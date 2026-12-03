@@ -773,7 +773,7 @@ export type BestStartingLineup = {
 };
 
 /** Asignación óptima de futbolistas a huecos, sin repetir jugadores. */
-function maximumWeightLineupAssignment(weights: number[][]): number[] {
+export function maximumWeightLineupAssignment(weights: number[][]): number[] {
   const rowCount = weights.length;
   if (!rowCount) return [];
   const columnCount = weights[0]?.length ?? 0;

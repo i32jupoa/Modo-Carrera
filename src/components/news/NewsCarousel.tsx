@@ -18,12 +18,19 @@ type Filter = "all" | NewsCat;
 
 export function NewsCarousel({
   news,
-  theme,
   myId,
+  editionDate,
+  className = "",
+  style,
 }: {
   news: NewsItem[];
-  theme: CentralTheme;
+  /** Se mantiene por compatibilidad; el periódico no depende del tema. */
+  theme?: CentralTheme;
   myId?: string;
+  /** Fecha del juego que aparece en la cabecera del periódico. */
+  editionDate?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [index, setIndex] = useState(0);
@@ -41,7 +48,10 @@ export function NewsCarousel({
     [],
   );
 
-  const list = useMemo(() => (filter === "all" ? news : news.filter((n) => n.cat === filter)), [news, filter]);
+  const list = useMemo(
+    () => (filter === "all" ? news : news.filter((n) => n.cat === filter)),
+    [news, filter],
+  );
   const availableCats = useMemo(() => Array.from(new Set(news.map((n) => n.cat))), [news]);
 
   // Si cambia la lista (filtro/nuevas noticias) mantenemos el índice válido.
@@ -93,166 +103,189 @@ export function NewsCarousel({
     if (Math.abs(dx) > 45) go(dx < 0 ? 1 : -1);
   };
 
+  const edition = new Intl.DateTimeFormat("es-ES", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const masthead = (
+    <header className="ct-paper__mast">
+      <span className="ct-paper__rule" aria-hidden="true" />
+      <div className="ct-paper__mast-row">
+        <Newspaper className="h-4 w-4" aria-hidden="true" />
+        <span className="ct-paper__name">El Diario del Míster</span>
+        {editionDate && (
+          <span className="ct-paper__edition">
+            {edition.format(Date.parse(`${editionDate}T12:00:00Z`))}
+          </span>
+        )}
+      </div>
+      <span className="ct-paper__rule" aria-hidden="true" />
+    </header>
+  );
+
   if (news.length === 0) {
     return (
-      <div className={`panel p-5 border ${theme.cardBorder}`}>
-        <div className="flex items-center gap-2 mb-2">
-          <Newspaper className="w-4 h-4 text-muted-foreground" />
-          <h3 className="font-bold">Noticias</h3>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Todavía no hay noticias. En cuanto se jueguen partidos y se muevan el mercado y las
-          competiciones, aquí aparecerá lo más importante que ocurra en tu partida.
-        </p>
-      </div>
+      <section className={`ct-news ct-reveal ${className}`} style={style} aria-label="Noticias">
+        <article className="ct-paper">
+          {masthead}
+          <div className="ct-paper__story">
+            <p className="ct-paper__kicker">Pretemporada</p>
+            <h3 className="ct-paper__headline">La redacción espera el primer partido</h3>
+            <p className="ct-paper__lead">
+              En cuanto se jueguen partidos y se muevan el mercado y las competiciones, aquí
+              aparecerá lo más importante que ocurra en tu partida.
+            </p>
+          </div>
+        </article>
+      </section>
     );
   }
 
   const cur = current ? NEWS_THEMES[current.theme ?? "liga"] : null;
 
   return (
-    <div
-      className={`panel p-5 border ${theme.cardBorder} outline-none focus-visible:ring-2 focus-visible:ring-primary/40`}
-      tabIndex={0}
-      onKeyDown={onKey}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+    <section
+      className={`ct-news ct-reveal ${className}`}
+      style={style}
+      aria-label="Noticias"
       aria-roledescription="carrusel de noticias"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <Newspaper className="w-4 h-4 text-primary" />
-          <h3 className="font-bold">Noticias</h3>
-          <span className="text-[0.6rem] uppercase tracking-wider text-muted-foreground">
-            {list.length > 0 ? `${Math.min(index, list.length - 1) + 1}/${list.length}` : "0"}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+      <article
+        className="ct-paper outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        tabIndex={0}
+        onKeyDown={onKey}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+      >
+        {masthead}
+
+        <nav className="ct-paper__sections" aria-label="Secciones">
           {(["all", ...availableCats] as Filter[]).map((f) => (
             <button
               key={f}
               type="button"
+              aria-pressed={filter === f}
               onClick={() => {
                 setFilter(f);
                 setIndex(0);
                 setTick((t) => t + 1);
               }}
-              className={`px-2 py-0.5 rounded-full border text-[0.6rem] font-bold uppercase tracking-wider transition ${
-                filter === f
-                  ? "bg-primary/20 border-primary/50 text-primary"
-                  : "border-border/60 text-muted-foreground hover:text-foreground"
-              }`}
+              className="ct-paper__section"
             >
-              {f === "all" ? "Todas" : NEWS_CAT_LABEL[f]}
+              {f === "all" ? "Portada" : NEWS_CAT_LABEL[f]}
             </button>
           ))}
-        </div>
-      </div>
+          <span className="ct-paper__count">
+            {list.length > 0 ? `${Math.min(index, list.length - 1) + 1} de ${list.length}` : "0"}
+          </span>
+        </nav>
 
-      {current && cur && (
-        <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} aria-live={autoplay ? "off" : "polite"}>
-          {/* ---------- Tarjeta compacta (rota sola). Al pulsarla se abre la ventana ---------- */}
-          <div key={current.id} className="animate-in fade-in slide-in-from-right-3 duration-500">
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => setOpened(current)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setOpened(current);
-                }
-              }}
-              className={`w-full text-left rounded-xl border transition p-4 flex flex-col gap-3 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${cur.card}`}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`px-1.5 py-0.5 rounded border text-[0.55rem] font-bold uppercase tracking-wider ${cur.chip}`}
-                >
-                  {current.icon} {cur.label}
-                </span>
-                <span className="text-[0.6rem] text-muted-foreground truncate">{current.when}</span>
-                {current.mine && (
-                  <span className="text-[0.55rem] font-bold uppercase tracking-wider text-primary">Tu club</span>
+        {current && cur && (
+          <div
+            onTouchStart={onTouchStart}
+            onTouchEnd={onTouchEnd}
+            aria-live={autoplay ? "off" : "polite"}
+          >
+            <div key={current.id} className="animate-in fade-in slide-in-from-right-3 duration-500">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setOpened(current)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setOpened(current);
+                  }
+                }}
+                className="ct-paper__story ct-paper__story--link"
+                data-theme={current.theme ?? "liga"}
+              >
+                <p className="ct-paper__kicker">
+                  <span>{cur.label}</span>
+                  {current.mine && <span className="ct-paper__mine">Tu club</span>}
+                  <span className="ct-paper__when">{current.when}</span>
+                </p>
+                <div className="ct-paper__body">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="ct-paper__headline">{current.title}</h3>
+                    <p className="ct-paper__lead">{current.lead}</p>
+                  </div>
+                  <VisualStrip
+                    visual={current.visual}
+                    transfer={current.transfer}
+                    hideTeams={!!current.fixture}
+                    size={30}
+                    className="ct-paper__visual shrink-0"
+                  />
+                </div>
+
+                {current.fixture && (
+                  <NewsMatchRow fixture={current.fixture} myId={myId} onOpen={setStatsFixture} />
+                )}
+
+                <span className="ct-paper__more">Leer la noticia completa →</span>
+              </div>
+            </div>
+
+            <div className="ct-paper__controls">
+              <button
+                type="button"
+                onClick={() => go(-1)}
+                className="ct-paper__nav"
+                aria-label="Noticia anterior"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-center gap-1">
+                  {list.map((n, i) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => {
+                        setIndex(i);
+                        setTick((t) => t + 1);
+                      }}
+                      aria-label={`Ir a la noticia ${i + 1}: ${n.title}`}
+                      aria-current={i === index || undefined}
+                      className="ct-paper__dot"
+                      data-state={i === index ? "current" : seenIds.has(n.id) ? "seen" : "new"}
+                    />
+                  ))}
+                </div>
+                {autoplay && (
+                  <div className="ct-paper__progress">
+                    <div
+                      key={`${current.id}-${tick}`}
+                      style={{ animation: `newsProgress ${AUTO_MS}ms linear forwards` }}
+                    />
+                  </div>
                 )}
               </div>
-
-              <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-                <VisualStrip
-                  visual={current.visual}
-                  transfer={current.transfer}
-                  hideTeams={!!current.fixture}
-                  size={26}
-                  className="shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-base sm:text-lg font-black leading-tight">{current.title}</div>
-                  <p className="text-xs text-muted-foreground leading-snug mt-1 line-clamp-2">{current.lead}</p>
-                </div>
-              </div>
-
-              {/* Partido tal y como se ve en Jornadas: se puede pulsar para ver sus estadísticas */}
-              {current.fixture && (
-                <NewsMatchRow fixture={current.fixture} myId={myId} onOpen={setStatsFixture} />
-              )}
-
-              <div className={`text-[0.65rem] font-bold ${cur.accent}`}>Leer noticia completa</div>
+              <button
+                type="button"
+                onClick={() => go(1)}
+                className="ct-paper__nav"
+                aria-label="Noticia siguiente"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
           </div>
+        )}
+      </article>
 
-          {/* ---------- Controles ---------- */}
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => go(-1)}
-              className="p-1.5 rounded-lg border border-border/60 hover:border-primary/50"
-              aria-label="Noticia anterior"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-center gap-1 flex-wrap">
-                {list.map((n, i) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => {
-                      setIndex(i);
-                      setTick((t) => t + 1);
-                    }}
-                    aria-label={`Ir a la noticia ${i + 1}: ${n.title}`}
-                    className={`h-1.5 rounded-full transition-all ${
-                      i === index ? "w-6 bg-primary" : seenIds.has(n.id) ? "w-1.5 bg-muted-foreground/40" : "w-1.5 bg-primary/60"
-                    }`}
-                  />
-                ))}
-              </div>
-              {autoplay && (
-                <div className="mt-2 h-0.5 rounded bg-border/40 overflow-hidden">
-                  <div
-                    key={`${current.id}-${tick}`}
-                    className="h-full bg-primary/70"
-                    style={{ animation: `newsProgress ${AUTO_MS}ms linear forwards` }}
-                  />
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => go(1)}
-              className="p-1.5 rounded-lg border border-border/60 hover:border-primary/50"
-              aria-label="Noticia siguiente"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      <NewsWindow item={opened} myId={myId} onClose={() => setOpened(null)} onOpenMatch={setStatsFixture} />
+      <NewsWindow
+        item={opened}
+        myId={myId}
+        onClose={() => setOpened(null)}
+        onOpenMatch={setStatsFixture}
+      />
       <MatchStatsModal fixture={statsFixture} onClose={() => setStatsFixture(null)} />
       <style>{`@keyframes newsProgress{from{width:0}to{width:100%}}`}</style>
-    </div>
+    </section>
   );
 }

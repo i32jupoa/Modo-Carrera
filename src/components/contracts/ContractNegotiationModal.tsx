@@ -1,10 +1,14 @@
 import { additionalWageCommitment } from "@/lib/transfers/BudgetManager";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { CalendarDays, CircleDollarSign, Handshake, HeartHandshake, Shield, Sparkles, TrendingUp, WalletCards, X, type LucideIcon } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertTriangle, Check, Clock, Handshake, Minus, Plus, Undo2, Wand2, X } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
-import { RoleBadge } from "@/components/RoleBadge";
 import { faceUrl } from "@/lib/playerFaces";
 import { formatEuro, type FcPlayer, usePlayersStore } from "@/store/playersStore";
 import {
@@ -23,7 +27,6 @@ import {
 import { getPlayer } from "@/lib/transfers/PlayerIndex";
 import { toast } from "sonner";
 import type { Contract, SquadRole } from "@/lib/transfers/types";
-import { WAGE_RULES } from "@/lib/transfers/constants";
 
 interface Props {
   player: FcPlayer;
@@ -37,87 +40,177 @@ interface Props {
   successTitle?: string;
   successDescription?: string;
   onClose: () => void;
-  onAccepted: (offer: InternalContractOffer) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  onAccepted: (
+    offer: InternalContractOffer,
+  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
   onPersist?: () => void;
 }
 
+const ROLES: SquadRole[] = ["star", "starter", "rotation", "secondary", "prospect"];
+const MAX_ROUNDS = 3;
+
 function roleLabel(role: SquadRole): string {
   switch (role) {
-    case "star": return "Estrella";
-    case "starter": return "Titular";
-    case "rotation": return "Rotación";
-    case "prospect": return "Promesa";
-    default: return "Secundario";
+    case "star":
+      return "Estrella";
+    case "starter":
+      return "Titular";
+    case "rotation":
+      return "Rotación";
+    case "prospect":
+      return "Promesa";
+    default:
+      return "Secundario";
   }
 }
 
-function NumberField({
-  label,
-  value,
-  onChange,
-  min = 0,
-  max,
-  step = 1,
-  suffix,
-  disabled = false,
-}: {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-  min?: number;
-  max?: number;
-  step?: number;
-  suffix: string;
-  disabled?: boolean;
-}) {
-  return (
-    <label className="space-y-1.5">
-      <span className="text-[0.61rem] font-black uppercase tracking-[0.16em] text-muted-foreground">{label}</span>
-      <div className="flex items-center rounded-xl border border-border/60 bg-secondary/50 focus-within:border-primary/60">
-        <input
-          aria-label={label}
-          type="number"
-          value={Number.isFinite(value) ? value : 0}
-          min={min}
-          max={max}
-          step={step}
-          disabled={disabled}
-          onChange={(event) => onChange(Number(event.target.value))}
-          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm font-black outline-none disabled:cursor-not-allowed disabled:opacity-50"
-        />
-        <span className="px-3 text-[0.62rem] font-black text-muted-foreground">{suffix}</span>
-      </div>
-    </label>
-  );
+function toMillions(euros: number): number {
+  return Math.round(euros / 10_000) / 100;
 }
 
-function ContractMetric({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-border/50 bg-background/25 p-3">
-      <Icon className="h-3.5 w-3.5 text-primary" />
-      <p className="mt-2 text-[0.52rem] font-black uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className="mt-0.5 text-xs font-black">{value}</p>
-    </div>
-  );
+function yearsText(n: number): string {
+  return `${n} ${n === 1 ? "año" : "años"}`;
 }
 
 function stateCopy(kind: InternalContractKind): { title: string; description: string } {
   if (kind === "promotion") {
     return {
       title: "Primer contrato profesional",
-      description: "La promesa ya está en tu estructura. Ahora decide si acepta las condiciones para dar el salto al primer equipo.",
+      description:
+        "La promesa ya está en tu estructura. Decide si acepta las condiciones para dar el salto al primer equipo.",
     };
   }
   if (kind === "youth-renewal") {
     return {
       title: "Renovación juvenil",
-      description: "Renueva su vínculo de cantera. La predisposición influye en cuánto margen tienes para negociar años y condiciones.",
+      description:
+        "Renueva su vínculo de cantera. Su predisposición marca cuánto margen tienes para negociar.",
     };
   }
   return {
     title: "Renovación de contrato",
-    description: "Negocia con tu propio jugador. El umbral es más flexible que con un fichaje externo, pero puede exigir mejoras o rechazar la propuesta.",
+    description:
+      "Negocia con tu propio jugador: es más flexible que un fichaje, pero puede pedir mejoras o rechazar la oferta.",
   };
+}
+
+/** Cifra en millones con botones − / + y la comparación con lo actual y lo que pide. */
+function MoneyField({
+  label,
+  value,
+  onChange,
+  step,
+  current,
+  demand,
+  disabled = false,
+  perYear = false,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  step: number;
+  current?: number;
+  demand?: number;
+  disabled?: boolean;
+  perYear?: boolean;
+}) {
+  const euros = Math.round(value * 1_000_000);
+  const bump = (dir: 1 | -1) => onChange(Math.max(0, Math.round((value + dir * step) * 100) / 100));
+  const delta = current && current > 0 ? Math.round(((euros - current) / current) * 100) : null;
+  const short = demand !== undefined && euros < demand;
+  return (
+    <div className="rn-field" data-disabled={disabled || undefined}>
+      <div className="rn-field__head">
+        <span className="rn-label">{label}</span>
+        {delta !== null && delta !== 0 && !disabled && (
+          <span className="rn-delta" data-dir={delta > 0 ? "up" : "down"}>
+            {delta > 0 ? "+" : ""}
+            {delta}% sobre lo actual
+          </span>
+        )}
+      </div>
+      <div className="rn-stepper">
+        <button
+          type="button"
+          onClick={() => bump(-1)}
+          disabled={disabled || value <= 0}
+          aria-label={`Bajar ${label.toLowerCase()}`}
+        >
+          <Minus aria-hidden="true" />
+        </button>
+        <label className="rn-stepper__input">
+          <span className="sr-only">{label} en millones de euros</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            value={Number.isFinite(value) ? value : 0}
+            min={0}
+            step={step}
+            disabled={disabled}
+            onChange={(event) => onChange(Math.max(0, Number(event.target.value)))}
+          />
+          <span>M €{perYear ? "/año" : ""}</span>
+        </label>
+        <button
+          type="button"
+          onClick={() => bump(1)}
+          disabled={disabled}
+          aria-label={`Subir ${label.toLowerCase()}`}
+        >
+          <Plus aria-hidden="true" />
+        </button>
+      </div>
+      <p className="rn-field__ref">
+        {current !== undefined && (
+          <span>
+            Actual <b>{formatEuro(current)}</b>
+          </span>
+        )}
+        {demand !== undefined && (
+          <span data-warn={short || undefined}>
+            Pide <b>{formatEuro(demand)}</b>
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** Fila de «lo que pide»: su petición, tu oferta y si la cumples. */
+function DemandRow({
+  label,
+  asked,
+  offered,
+  met,
+}: {
+  label: string;
+  asked: string;
+  offered: string;
+  met: boolean;
+}) {
+  return (
+    <li className="rn-demand__row" data-met={met || undefined}>
+      <span className="rn-demand__icon" aria-hidden="true">
+        {met ? <Check /> : <AlertTriangle />}
+      </span>
+      <span className="rn-demand__label">{label}</span>
+      <span className="rn-demand__asked">{asked}</span>
+      <span className="rn-demand__offered">
+        <span className="sr-only">{met ? "Cumples: " : "No cumples: "}</span>
+        {offered}
+      </span>
+    </li>
+  );
+}
+
+function offerSummary(offer: InternalContractOffer, withBonus: boolean): string {
+  const parts = [
+    yearsText(offer.years),
+    `${formatEuro(offer.wage)}/año`,
+    roleLabel(offer.squadRole),
+  ];
+  if (withBonus && offer.signingBonus > 0) parts.push(`prima ${formatEuro(offer.signingBonus)}`);
+  return parts.join(" · ");
 }
 
 export function ContractNegotiationModal({
@@ -160,7 +253,9 @@ export function ContractNegotiationModal({
     // si el presupuesto salarial real está disponible en Mercado.
     usePlayersStore.getState().syncWageStateFromMarket();
     const liveContext = contextRef.current;
-    const existing = getInternalContractNegotiation(`internal-contract:${kind}:${clubId}:${player.ID}`);
+    const existing = getInternalContractNegotiation(
+      `internal-contract:${kind}:${clubId}:${player.ID}`,
+    );
     const started = startInternalContractNegotiation({
       playerId: String(player.ID),
       clubId,
@@ -174,29 +269,43 @@ export function ContractNegotiationModal({
       return;
     }
     setSession(started);
-    const initial = started.offer ?? existing?.offer ?? buildInitialInternalOffer({ playerId: String(player.ID), kind, date: currentDate, context: liveContext });
+    const initial =
+      started.offer ??
+      existing?.offer ??
+      buildInitialInternalOffer({
+        playerId: String(player.ID),
+        kind,
+        date: currentDate,
+        context: liveContext,
+      });
     setYears(initial.years);
-    setWageM(initial.wage / 1_000_000);
-    setClauseM(initial.releaseClause / 1_000_000);
-    setBonusM(initial.signingBonus / 1_000_000);
+    // Cifras a dos decimales (decenas de miles de euros): más legibles al editar.
+    setWageM(toMillions(initial.wage));
+    setClauseM(toMillions(initial.releaseClause));
+    setBonusM(toMillions(initial.signingBonus));
     setRole(initial.squadRole);
     persistRef.current?.();
   }, [clubId, currentDate, kind, player.ID]);
 
-  const offer: InternalContractOffer = useMemo(() => ({
-    years,
-    wage: Math.max(0, Math.round(wageM * 1_000_000)),
-    releaseClause: Math.max(0, Math.round(clauseM * 1_000_000)),
-    signingBonus: kind === "youth-renewal" ? 0 : Math.max(0, Math.round(bonusM * 1_000_000)),
-    squadRole: role,
-  }), [bonusM, clauseM, kind, role, wageM, years]);
+  const offer: InternalContractOffer = useMemo(
+    () => ({
+      years,
+      wage: Math.max(0, Math.round(wageM * 1_000_000)),
+      releaseClause: Math.max(0, Math.round(clauseM * 1_000_000)),
+      signingBonus: kind === "youth-renewal" ? 0 : Math.max(0, Math.round(bonusM * 1_000_000)),
+      squadRole: role,
+    }),
+    [bonusM, clauseM, kind, role, wageM, years],
+  );
 
   const demand = session?.demand;
-  const currentWage = Number(currentContract.wage ?? getPlayerAnnualWageFallback(String(player.ID)));
+  const hasBonus = kind !== "youth-renewal";
+  const currentWage = Number(
+    currentContract.wage ?? getPlayerAnnualWageFallback(String(player.ID)),
+  );
   const currentYears = Number(currentContract.yearsLeft ?? 0);
   const currentClause = Number(currentContract.releaseClause ?? 0);
-  const currentBonus = Number(currentContract.signingBonus ?? 0);
-  const signingImpact = kind === "youth-renewal" ? 0 : offer.signingBonus;
+  const signingImpact = hasBonus ? offer.signingBonus : 0;
   const normalizedWageBudget = Math.min(
     Math.max(0, budget),
     wageBudget > 0 ? Math.round(wageBudget) : Math.round(budget * 0.05),
@@ -204,24 +313,57 @@ export function ContractNegotiationModal({
   // Renovar no exige disponer del salario anual completo: sólo la subida
   // respecto a la ficha actual consume margen salarial. En una promoción,
   // el salario actual es 0 y por tanto la ficha completa es la obligación nueva.
-  const wageCommitment = kind === "youth-renewal"
-    ? 0
-    : additionalWageCommitment(kind === "renewal" ? currentWage : 0, offer.wage);
+  const wageCommitment =
+    kind === "youth-renewal"
+      ? 0
+      : additionalWageCommitment(kind === "renewal" ? currentWage : 0, offer.wage);
   const availableRoom = Math.max(0, normalizedWageBudget);
   const wageOver = kind !== "youth-renewal" && wageCommitment > availableRoom;
   const transferBudget = Math.max(0, budget - normalizedWageBudget);
   const bonusOver = signingImpact > transferBudget;
   const mood = session?.mood ?? context.morale ?? 70;
-  const moodText = mood >= 78 ? "Muy predispuesto" : mood >= 60 ? "Dispuesto a negociar" : mood >= 45 ? "Dubitativo" : "Molesto";
-  const moodWidth = `${Math.max(5, Math.min(100, mood))}%`;
+  const moodText =
+    mood >= 78
+      ? "Muy predispuesto"
+      : mood >= 60
+        ? "Dispuesto a negociar"
+        : mood >= 45
+          ? "Dubitativo"
+          : "Molesto";
   const canSubmit = !!session && !busy && !blockedUntil && !wageOver && !bonusOver;
   const pendingOffer = session?.pendingAcceptedOffer;
+  const counterOffer = !pendingOffer ? session?.counterOffer : undefined;
   const response = session?.lastMessage ?? "El jugador está esperando tu propuesta.";
+  const round = Math.max(1, Math.min(session?.round ?? 1, MAX_ROUNDS));
+  const history = session?.history ?? [];
+  const confirmLabel = kind === "promotion" ? "Confirmar contrato" : "Confirmar renovación";
+
+  const wageLeft = Math.max(0, availableRoom - wageCommitment);
+  const budgetLeft = Math.max(0, budget - signingImpact);
+  const unmet = demand
+    ? [
+        offer.wage < demand.wage,
+        offer.years !== demand.years,
+        offer.squadRole !== demand.role,
+        hasBonus && offer.signingBonus < demand.signingBonus,
+      ].filter(Boolean).length
+    : 0;
+
+  function matchDemand() {
+    if (!demand) return;
+    setYears(demand.years);
+    setWageM(Math.ceil(demand.wage / 10_000) / 100);
+    setRole(demand.role);
+    if (hasBonus) setBonusM(Math.ceil(demand.signingBonus / 10_000) / 100);
+  }
 
   function applyMoodDelta(delta: number) {
     if (!delta) return;
     const current = usePlayersStore.getState().stats[String(player.ID)];
-    const nextMorale = Math.max(0, Math.min(100, Math.round((current?.morale ?? context.morale ?? 70) + delta)));
+    const nextMorale = Math.max(
+      0,
+      Math.min(100, Math.round((current?.morale ?? context.morale ?? 70) + delta)),
+    );
     if (!current) return;
     usePlayersStore.setState({
       stats: {
@@ -236,14 +378,21 @@ export function ContractNegotiationModal({
     setBusy(true);
     setError(null);
     try {
-      const result = submitInternalContractOffer({ negotiationId: session.id, offer, date: currentDate, context });
+      const result = submitInternalContractOffer({
+        negotiationId: session.id,
+        offer,
+        date: currentDate,
+        context,
+      });
       setSession(result.negotiation);
       applyMoodDelta(result.moraleDelta);
       onPersist?.();
       if (result.verdict === "rejected") {
         toast.error(`${player.Name} rechaza la propuesta.`, { description: result.message });
       } else if (result.verdict === "accepted") {
-        toast.success(`${player.Name} acepta las condiciones.`, { description: "Revisa el acuerdo y pulsa «Ahora cerrar operación» para confirmar la renovación." });
+        toast.success(`${player.Name} acepta las condiciones.`, {
+          description: `Revisa el acuerdo y pulsa «${confirmLabel}» para cerrarlo.`,
+        });
       }
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "No se pudo procesar la oferta.";
@@ -264,9 +413,12 @@ export function ContractNegotiationModal({
       setSession(accepted);
       applyMoodDelta(2);
       onPersist?.();
-      toast.success(`${player.Name} acepta la contraoferta.`, { description: "Revisa el acuerdo y pulsa «Ahora cerrar operación» para confirmar la renovación." });
+      toast.success(`${player.Name} acepta la contraoferta.`, {
+        description: `Revisa el acuerdo y pulsa «${confirmLabel}» para cerrarlo.`,
+      });
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "No se pudo aceptar la contraoferta.";
+      const message =
+        caught instanceof Error ? caught.message : "No se pudo aceptar la contraoferta.";
       setError(message);
       toast.error(message);
     } finally {
@@ -289,14 +441,16 @@ export function ContractNegotiationModal({
       const completed = getInternalContractNegotiation(session.id);
       setSession(completed ?? { ...session, status: "accepted", pendingAcceptedOffer: undefined });
       onPersist?.();
-      const fallbackSuccessTitle = kind === "promotion"
-        ? "Promoción confirmada"
-        : kind === "youth-renewal"
-          ? "Contrato juvenil renovado"
-          : "Renovación confirmada";
-      const fallbackSuccessDescription = kind === "promotion"
-        ? `${player.Name} se incorpora al primer equipo.`
-        : `${player.Name} continuará en el club con las nuevas condiciones.`;
+      const fallbackSuccessTitle =
+        kind === "promotion"
+          ? "Promoción confirmada"
+          : kind === "youth-renewal"
+            ? "Contrato juvenil renovado"
+            : "Renovación confirmada";
+      const fallbackSuccessDescription =
+        kind === "promotion"
+          ? `${player.Name} se incorpora al primer equipo.`
+          : `${player.Name} continuará en el club con las nuevas condiciones.`;
       toast.success(successTitle ?? fallbackSuccessTitle, {
         description: successDescription ?? fallbackSuccessDescription,
       });
@@ -314,157 +468,387 @@ export function ContractNegotiationModal({
     if (!session || busy) return;
     withdrawInternalContractNegotiation(session.id, currentDate);
     onPersist?.();
-    toast.message("Negociación retirada", { description: "El jugador podrá volver a hablar contigo más adelante." });
+    toast.message("Negociación retirada", {
+      description: "El jugador podrá volver a hablar contigo más adelante.",
+    });
     onClose();
   }
 
+  const moodLevel = mood >= 60 ? "ok" : mood >= 45 ? "warn" : "bad";
+
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[94vh] max-w-3xl overflow-y-auto overflow-x-hidden p-0">
-        <div className="relative overflow-hidden border-b border-border/50 bg-gradient-to-br from-emerald-500/25 via-primary/10 to-transparent p-5">
-          <div className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
-          <button type="button" onClick={onClose} disabled={busy} className="absolute right-3 top-3 z-10 rounded-full p-2 text-foreground/70 transition hover:bg-background/30 hover:text-foreground disabled:opacity-40" aria-label="Cerrar negociación">
-            <X className="h-4 w-4" />
+      <DialogContent className="rn-dialog max-w-[58rem] gap-0 overflow-hidden p-0 [&>button:last-child]:hidden">
+        {/* Cabecera: jugador y contrato actual */}
+        <DialogHeader className="rn-hero space-y-0 text-left">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="rn-close"
+            aria-label="Cerrar negociación"
+          >
+            <X aria-hidden="true" />
           </button>
-          <DialogHeader className="relative">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-              <div className="flex items-end gap-3">
-                <div className="grid h-28 w-24 shrink-0 place-items-center overflow-hidden rounded-2xl border border-border/60 bg-secondary/60 shadow-xl sm:h-32">
-                  <PlayerFace name={player.Name} image={faceUrl(String(player.ID), player.card)} role={roleFromPosition(player.Position)} size={96} className="rounded-2xl" />
-                </div>
-                <div className="mb-1 grid h-14 w-14 place-items-center rounded-2xl border border-primary/30 bg-background/40 text-2xl font-black shadow-lg">{Math.round(player.OVR)}</div>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <DialogTitle className="text-2xl font-black tracking-tight">{title ?? defaultCopy.title}</DialogTitle>
-                  <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-[0.55rem] font-black uppercase tracking-wider text-primary">Negociación interna</span>
-                </div>
-                <DialogDescription className="mt-1 text-xs font-semibold">{description ?? defaultCopy.description}</DialogDescription>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="rounded-xl border border-border/50 bg-background/35 px-2.5 py-2 text-xs font-black">{player.Name}</span>
-                  <span className="rounded-xl border border-border/50 bg-background/35 px-2.5 py-2 text-xs font-bold text-muted-foreground">{player.Age} años · {player.Nation ?? "—"}</span>
-                  <RoleBadge role={role} compact />
-                </div>
+          <div className="rn-hero__body">
+            <div className="rn-hero__photo">
+              <PlayerFace
+                name={player.Name}
+                image={faceUrl(String(player.ID), player.card)}
+                role={roleFromPosition(player.Position)}
+                size={76}
+              />
+              <span className="rn-hero__ovr" title="Media">
+                {Math.round(player.OVR)}
+              </span>
+            </div>
+            <div className="min-w-0">
+              <p className="rn-eyebrow">
+                <Handshake aria-hidden="true" />
+                {title ?? defaultCopy.title}
+              </p>
+              <DialogTitle className="rn-hero__name">{player.Name}</DialogTitle>
+              <p className="rn-hero__meta">
+                {player.Position} · {player.Age} años
+                {player.Nation ? ` · ${player.Nation}` : ""}
+              </p>
+              <DialogDescription className="rn-hero__desc">
+                {description ?? defaultCopy.description}
+              </DialogDescription>
+            </div>
+          </div>
+          <dl className="rn-current" aria-label="Contrato actual">
+            <div>
+              <dt>Salario actual</dt>
+              <dd>{formatEuro(currentWage)}/año</dd>
+            </div>
+            <div>
+              <dt>Le quedan</dt>
+              <dd data-warn={(currentYears > 0 && currentYears <= 1) || undefined}>
+                {currentYears ? yearsText(currentYears) : "—"}
+              </dd>
+            </div>
+            <div>
+              <dt>Cláusula</dt>
+              <dd>{currentClause ? formatEuro(currentClause) : "—"}</dd>
+            </div>
+            <div>
+              <dt>Rol actual</dt>
+              <dd>{roleLabel(context.currentRole ?? "rotation")}</dd>
+            </div>
+          </dl>
+        </DialogHeader>
+
+        {blockedUntil ? (
+          <div className="rn-body rn-body--single">
+            <div className="rn-cooldown">
+              <Clock aria-hidden="true" />
+              <div>
+                <p className="rn-cooldown__title">Ahora no quiere hablar</p>
+                <p>
+                  Prefiere dejar pasar un tiempo antes de volver a negociar. Podrás intentarlo de
+                  nuevo a partir del <b>{blockedUntil}</b>.
+                </p>
               </div>
             </div>
-          </DialogHeader>
-        </div>
+          </div>
+        ) : (
+          <div className="rn-body">
+            {/* Tu propuesta */}
+            <section className="rn-panel" aria-labelledby="rn-offer-title">
+              <div className="rn-panel__head">
+                <h3 id="rn-offer-title">Tu propuesta</h3>
+                {demand && unmet > 0 && !pendingOffer && (
+                  <button type="button" className="rn-link" onClick={matchDemand}>
+                    <Wand2 aria-hidden="true" />
+                    Igualar lo que pide
+                  </button>
+                )}
+              </div>
 
-        <div className="space-y-5 p-4 sm:p-5">
+              <div className="rn-field">
+                <div className="rn-field__head">
+                  <span className="rn-label" id="rn-years">
+                    Duración
+                  </span>
+                  {demand && <span className="rn-hint">Pide {yearsText(demand.years)}</span>}
+                </div>
+                <div className="rn-seg" role="radiogroup" aria-labelledby="rn-years">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      role="radio"
+                      aria-checked={years === n}
+                      data-asked={demand?.years === n || undefined}
+                      onClick={() => setYears(n)}
+                      disabled={!!pendingOffer}
+                    >
+                      {n}
+                      <small>{n === 1 ? "año" : "años"}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <MoneyField
+                label="Salario"
+                value={wageM}
+                onChange={setWageM}
+                step={0.05}
+                current={kind === "renewal" ? currentWage : undefined}
+                demand={demand?.wage}
+                disabled={!!pendingOffer}
+                perYear
+              />
+
+              <div className="rn-field">
+                <div className="rn-field__head">
+                  <span className="rn-label" id="rn-role">
+                    Rol en el equipo
+                  </span>
+                  {demand && <span className="rn-hint">Pide {roleLabel(demand.role)}</span>}
+                </div>
+                <div className="rn-seg rn-seg--roles" role="radiogroup" aria-labelledby="rn-role">
+                  {ROLES.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      role="radio"
+                      aria-checked={role === item}
+                      data-asked={demand?.role === item || undefined}
+                      onClick={() => setRole(item)}
+                      disabled={!!pendingOffer}
+                    >
+                      {roleLabel(item)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rn-pair">
+                <MoneyField
+                  label="Cláusula"
+                  value={clauseM}
+                  onChange={setClauseM}
+                  step={0.5}
+                  current={currentClause || undefined}
+                  disabled={!!pendingOffer}
+                />
+                <MoneyField
+                  label="Prima de firma"
+                  value={bonusM}
+                  onChange={setBonusM}
+                  step={0.05}
+                  demand={hasBonus ? demand?.signingBonus : undefined}
+                  disabled={!hasBonus || !!pendingOffer}
+                />
+              </div>
+            </section>
+
+            {/* Lado: lo que pide, impacto y conversación */}
+            <div className="rn-side">
+              <section className="rn-panel" aria-labelledby="rn-demand-title">
+                <div className="rn-panel__head">
+                  <h3 id="rn-demand-title">Lo que pide</h3>
+                  <span className="rn-hint">
+                    {demand
+                      ? unmet === 0
+                        ? "Cumples todo"
+                        : `${unmet} ${unmet === 1 ? "punto" : "puntos"} por debajo`
+                      : ""}
+                  </span>
+                </div>
+                {demand ? (
+                  <ul className="rn-demand">
+                    <DemandRow
+                      label="Salario"
+                      asked={formatEuro(demand.wage)}
+                      offered={formatEuro(offer.wage)}
+                      met={offer.wage >= demand.wage}
+                    />
+                    <DemandRow
+                      label="Duración"
+                      asked={yearsText(demand.years)}
+                      offered={yearsText(offer.years)}
+                      met={offer.years === demand.years}
+                    />
+                    <DemandRow
+                      label="Rol"
+                      asked={roleLabel(demand.role)}
+                      offered={roleLabel(offer.squadRole)}
+                      met={offer.squadRole === demand.role}
+                    />
+                    {hasBonus && (
+                      <DemandRow
+                        label="Prima"
+                        asked={formatEuro(demand.signingBonus)}
+                        offered={formatEuro(offer.signingBonus)}
+                        met={offer.signingBonus >= demand.signingBonus}
+                      />
+                    )}
+                  </ul>
+                ) : (
+                  <p className="rn-muted">Calculando sus condiciones…</p>
+                )}
+
+                <div className="rn-mood" data-level={moodLevel}>
+                  <div className="rn-mood__row">
+                    <span className="rn-label">Predisposición</span>
+                    <span className="rn-mood__value">
+                      {moodText} <b>{mood}</b>
+                    </span>
+                  </div>
+                  <div
+                    className="rn-meter"
+                    role="meter"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={mood}
+                    aria-label="Predisposición"
+                  >
+                    <span style={{ width: `${Math.max(4, Math.min(100, mood))}%` }} />
+                  </div>
+                </div>
+              </section>
+
+              <section className="rn-panel" aria-labelledby="rn-money-title">
+                <div className="rn-panel__head">
+                  <h3 id="rn-money-title">Impacto económico</h3>
+                </div>
+                <dl className="rn-impact">
+                  <div data-over={wageOver || undefined}>
+                    <dt>{kind === "renewal" ? "Subida salarial" : "Salario nuevo"}</dt>
+                    <dd>{formatEuro(wageCommitment)}/año</dd>
+                  </div>
+                  <div data-over={wageOver || undefined}>
+                    <dt>Margen salarial que queda</dt>
+                    <dd>{formatEuro(wageLeft)}</dd>
+                  </div>
+                  <div data-over={bonusOver || undefined}>
+                    <dt>Presupuesto tras la prima</dt>
+                    <dd>{formatEuro(budgetLeft)}</dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section className="rn-panel rn-chat" aria-labelledby="rn-chat-title">
+                <div className="rn-panel__head">
+                  <h3 id="rn-chat-title">Conversación</h3>
+                  <span className="rn-hint">
+                    Ronda {round} de {MAX_ROUNDS}
+                  </span>
+                </div>
+                <ol className="rn-chat__list" aria-live="polite">
+                  {history.length === 0 ? (
+                    <li data-by="player">
+                      <p>{response}</p>
+                    </li>
+                  ) : (
+                    history.slice(-6).map((entry, index) => (
+                      <li key={`${entry.round}-${entry.by}-${index}`} data-by={entry.by}>
+                        <span className="rn-chat__who">
+                          {entry.by === "club" ? "Tú" : player.Name.split(" ").slice(-1)[0]}
+                        </span>
+                        <p>{entry.text}</p>
+                        <span className="rn-chat__terms">
+                          {offerSummary(entry.offer, hasBonus)}
+                        </span>
+                      </li>
+                    ))
+                  )}
+                </ol>
+                {counterOffer && (
+                  <div className="rn-counter">
+                    <div className="min-w-0">
+                      <p className="rn-label">Su contraoferta</p>
+                      <p className="rn-counter__terms">{offerSummary(counterOffer, hasBonus)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="ct-btn ct-btn--ghost ct-btn--sm"
+                      onClick={acceptCounter}
+                      disabled={busy}
+                    >
+                      Aceptar
+                    </button>
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* Pie fijo con las acciones */}
+        <footer className="rn-actions">
+          {(error || wageOver || bonusOver) && (
+            <div role="alert" className="rn-alert">
+              <AlertTriangle aria-hidden="true" />
+              <span>
+                {error ??
+                  [
+                    wageOver &&
+                      `La subida supera el margen salarial disponible (${formatEuro(availableRoom)}).`,
+                    bonusOver &&
+                      `La prima supera el presupuesto de fichajes (${formatEuro(transferBudget)}).`,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+              </span>
+            </div>
+          )}
+
           {blockedUntil ? (
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
-              <p className="font-black text-amber-200">Negociación en enfriamiento</p>
-              <p className="mt-1 text-xs text-amber-100/75">El jugador quiere dejar pasar un tiempo antes de volver a hablar. Disponible a partir del {blockedUntil}.</p>
+            <div className="rn-actions__row">
+              <button type="button" className="ct-btn ct-btn--ghost" onClick={onClose}>
+                Cerrar
+              </button>
+            </div>
+          ) : pendingOffer ? (
+            <div className="rn-deal">
+              <div className="min-w-0">
+                <p className="rn-deal__title">
+                  <Check aria-hidden="true" />
+                  Acuerdo alcanzado
+                </p>
+                <p className="rn-deal__terms">{offerSummary(pendingOffer, hasBonus)}</p>
+              </div>
+              <button
+                type="button"
+                className="ct-btn ct-btn--primary"
+                onClick={confirmAcceptedAgreement}
+                disabled={busy}
+              >
+                {busy ? "Cerrando…" : confirmLabel}
+              </button>
             </div>
           ) : (
-            <>
-              <section className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <ContractMetric icon={WalletCards} label="Salario actual" value={`${formatEuro(currentWage)}/año`} />
-                <ContractMetric icon={CalendarDays} label="Contrato" value={`${currentYears || "—"} temp.`} />
-                <ContractMetric icon={Shield} label="Cláusula" value={formatEuro(currentClause)} />
-                <ContractMetric icon={CircleDollarSign} label="Prima" value={formatEuro(currentBonus)} />
-              </section>
-
-              <section className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
-                <div className="space-y-4 rounded-2xl border border-border/60 bg-card/50 p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div><p className="text-[0.61rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Tu propuesta</p><p className="mt-1 text-sm font-black">Condiciones del nuevo contrato</p></div>
-                    <Handshake className="h-5 w-5 text-primary" />
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <NumberField label="Duración" value={years} onChange={setYears} min={1} max={5} suffix="años" />
-                    <NumberField label="Salario anual" value={wageM} onChange={setWageM} min={0} step={0.05} suffix="M €" />
-                    <NumberField label="Cláusula" value={clauseM} onChange={setClauseM} min={0} step={0.1} suffix="M €" />
-                    <NumberField label="Prima" value={bonusM} onChange={setBonusM} min={0} step={0.05} suffix="M €" disabled={kind === "youth-renewal"} />
-                  </div>
-                  <label className="space-y-1.5">
-                    <span className="text-[0.61rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Rol esperado</span>
-                    <select aria-label="Rol esperado" value={role} onChange={(event) => setRole(event.target.value as SquadRole)} className="w-full rounded-xl border border-border/60 bg-secondary/50 px-3 py-2.5 text-sm font-black outline-none focus:border-primary/60">
-                      {(["star", "starter", "rotation", "prospect", "secondary"] as SquadRole[]).map((item) => <option key={item} value={item}>{roleLabel(item)}</option>)}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-4">
-                  <div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" /><p className="text-[0.61rem] font-black uppercase tracking-[0.16em] text-primary">Lo que espera el jugador</p></div>
-                  {demand ? (
-                    <div className="space-y-2 text-xs">
-                      <DemandRow label="Salario" value={`${formatEuro(demand.wage)}/año`} />
-                      <DemandRow label="Duración" value={`${demand.years} años`} />
-                      <DemandRow label="Rol" value={roleLabel(demand.role)} />
-                      {kind !== "youth-renewal" && <DemandRow label="Prima" value={formatEuro(demand.signingBonus)} />}
-                    </div>
-                  ) : <p className="text-xs text-muted-foreground">Calculando sus condiciones…</p>}
-                </div>
-              </section>
-
-              <section className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-2xl border border-border/60 bg-secondary/25 p-4">
-                  <div className="flex items-center justify-between gap-2"><span className="text-[0.61rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Predisposición</span><motion.span key={mood} initial={{ opacity: 0.5, y: 2 }} animate={{ opacity: 1, y: 0 }} className="text-xs font-black">{mood}/100 · {moodText}</motion.span></div>
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-secondary"><motion.div animate={{ width: moodWidth }} transition={{ duration: 0.35 }} className="h-full rounded-full bg-primary" /></div>
-                  <p className="mt-2 text-[0.64rem] text-muted-foreground">La lealtad, el tiempo en el club, el rol y tu trato durante la negociación influyen en este ánimo.</p>
-                </div>
-                <div className="rounded-2xl border border-border/60 bg-secondary/25 p-4">
-                  <p className="text-[0.61rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Impacto económico</p>
-                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                    <div className="rounded-xl border border-border/50 bg-background/25 p-2.5"><p className="text-muted-foreground">Margen salarial</p><p className={`mt-0.5 font-black ${wageOver ? "text-destructive" : "text-emerald-300"}`}>{formatEuro(Math.max(0, availableRoom - wageCommitment))}</p></div>
-                    <div className="rounded-xl border border-border/50 bg-background/25 p-2.5"><p className="text-muted-foreground">Presupuesto tras prima</p><p className={`mt-0.5 font-black ${bonusOver ? "text-destructive" : "text-emerald-300"}`}>{formatEuro(Math.max(0, budget - signingImpact))}</p></div>
-                  </div>
-                </div>
-              </section>
-
-              <AnimatePresence initial={false} mode="wait">
-                <motion.div key={response} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
-                  <div className="flex items-start gap-3"><div className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-primary/30 bg-primary/10"><HeartHandshake className="h-4 w-4 text-primary" /></div><div><p className="text-[0.6rem] font-black uppercase tracking-[0.16em] text-primary">Respuesta del jugador</p><p aria-live="polite" className="mt-1 text-sm font-semibold leading-relaxed">{response}</p></div></div>
-                </motion.div>
-              </AnimatePresence>
-
-              {!!session?.history.length && (
-                <section className="rounded-2xl border border-border/60 bg-card/40 p-4">
-                  <div className="mb-3 flex items-center justify-between"><div><p className="text-[0.61rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Historial</p><p className="mt-1 text-sm font-black">Ronda {Math.min(session.round, 3)} de 3</p></div><TrendingUp className="h-4 w-4 text-primary" /></div>
-                  <div className="space-y-2">{session.history.slice(-6).map((entry, index) => <div key={`${entry.round}-${entry.by}-${index}`} className="flex gap-3 rounded-xl border border-border/40 bg-secondary/20 p-2.5"><span className="mt-0.5 shrink-0 rounded-full bg-secondary px-2 py-1 text-[0.55rem] font-black uppercase">{entry.by === "club" ? "Club" : "Jugador"}</span><div className="min-w-0 flex-1"><p className="text-xs font-semibold">{entry.text}</p><p className="mt-1 text-[0.54rem] text-muted-foreground">Ronda {entry.round} · {entry.offer.years} años · {formatEuro(entry.offer.wage)}/año</p></div></div>)}</div>
-                </section>
-              )}
-
-              {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs font-semibold text-destructive">{error}</div>}
-              {(wageOver || bonusOver) && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs font-semibold text-destructive">{wageOver && `La subida salarial supera el margen disponible (${formatEuro(availableRoom)}). `}{bonusOver && `La prima supera el presupuesto de fichajes disponible (${formatEuro(transferBudget)}).`}</div>}
-
-              <AnimatePresence initial={false}>
-                {pendingOffer && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 shadow-lg shadow-emerald-950/10"
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
-                        <p className="text-[0.62rem] font-black uppercase tracking-[0.16em] text-emerald-300">Acuerdo alcanzado</p>
-                        <p className="mt-1 text-sm font-black">{player.Name} ha aceptado tu propuesta.</p>
-                        <p className="mt-1 text-xs text-emerald-100/70">Revisa las condiciones y confirma la renovación para aplicar el nuevo contrato y el impacto económico.</p>
-                      </div>
-                      <button type="button" onClick={confirmAcceptedAgreement} disabled={busy} className="shrink-0 rounded-xl bg-emerald-500 px-5 py-3 text-xs font-black text-emerald-950 shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Cerrando…" : "Ahora cerrar operación"}</button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <button type="button" onClick={withdraw} disabled={busy || !!pendingOffer} className="rounded-xl border border-border/60 bg-secondary/60 px-4 py-2.5 text-xs font-black transition hover:border-border disabled:opacity-40">Retirar oferta</button>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  {session?.counterOffer && !pendingOffer && <button type="button" onClick={acceptCounter} disabled={busy} className="rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs font-black text-primary transition hover:bg-primary/15 disabled:opacity-40">Aceptar contraoferta</button>}
-                  <button type="button" onClick={submitOffer} disabled={!canSubmit || !!pendingOffer} className="rounded-xl bg-primary px-5 py-2.5 text-xs font-black text-primary-foreground shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40">{busy ? "Negociando…" : "Ofrecer"}</button>
-                </div>
-              </div>
-            </>
+            <div className="rn-actions__row">
+              <button
+                type="button"
+                className="ct-btn ct-btn--ghost"
+                onClick={withdraw}
+                disabled={busy || !session}
+              >
+                <Undo2 aria-hidden="true" className="h-4 w-4" />
+                Retirar
+              </button>
+              <span className="rn-actions__spacer" />
+              <button
+                type="button"
+                className="ct-btn ct-btn--primary"
+                onClick={submitOffer}
+                disabled={!canSubmit}
+              >
+                <Handshake aria-hidden="true" className="h-4 w-4" />
+                {busy ? "Negociando…" : "Enviar oferta"}
+              </button>
+            </div>
           )}
-        </div>
+        </footer>
       </DialogContent>
     </Dialog>
   );
-}
-
-function DemandRow({ label, value }: { label: string; value: string }) {
-  return <div className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-background/20 px-3 py-2"><span className="text-muted-foreground">{label}</span><strong>{value}</strong></div>;
 }
 
 function getPlayerAnnualWageFallback(playerId: string): number {

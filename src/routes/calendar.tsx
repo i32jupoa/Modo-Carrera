@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   loadSave,
@@ -46,8 +46,6 @@ import {
   simulatePromotionPlayoffsThroughDate,
 } from "@/lib/store";
 
-import { monthDays, fmtMonth, COMP_COLORS } from "@/lib/calendar";
-
 import {
   startCalendarJumpProfile,
   finishCalendarJumpProfile,
@@ -81,7 +79,6 @@ import { CupDrawModal } from "@/components/CupDrawModal";
 
 import { UCLDrawModal } from "@/components/UCLDrawModal";
 import { EuropeanDrawModal } from "@/components/EuropeanDrawModal";
-import { Trophy } from "lucide-react";
 
 import { uclStartForSeason, uclCalendarForSeason, UCL_SEASON1_IDS, uclDayOffset } from "@/data/ucl";
 import { getEuropeanParticipantsForSave } from "@/lib/season/europeanQualification";
@@ -104,7 +101,8 @@ import { involvesTeam, unplayedOnDate } from "@/lib/matchEngine";
 import { opponentLabel, scheduleFixturesByDate, userFixtures } from "@/lib/leagueSchedule";
 import { getCupFixtureDateIso, getEuropeanFixtureDateIso } from "@/lib/fixtureDates";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { LockerRoom } from "@/components/calendar/LockerRoom";
+import { DeskCalendar, DayDetailCard, type DayInfo, type DayMatch, type DayDraw } from "@/components/calendar/DeskCalendar";
 
 // Helper to get league name from league ID
 
@@ -146,9 +144,22 @@ function EuropeanCalendarChip({ fixture, label, color, title }: {
   );
 }
 
-export const Route = createFileRoute("/calendar")({ component: CalendarPage });
+type CalendarSearch = {
+  /** Día que se abre ya seleccionado como destino del salto (Central → "Avanzar hasta la víspera"). */
+  ir?: string;
+  /** Día que solo se abre para consultarlo, sin preparar ningún salto. */
+  ver?: string;
+};
 
-const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const ISO_DAY = /^d{4}-d{2}-d{2}$/;
+
+export const Route = createFileRoute("/calendar")({
+  component: CalendarPage,
+  validateSearch: (search: Record<string, unknown>): CalendarSearch => ({
+    ...(typeof search.ir === "string" && ISO_DAY.test(search.ir) ? { ir: search.ir } : {}),
+    ...(typeof search.ver === "string" && ISO_DAY.test(search.ver) ? { ver: search.ver } : {}),
+  }),
+});
 
 function CalendarPage() {
   const renderStartedAtRef = useRef(typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -193,7 +204,11 @@ function CalendarPage() {
   const cancelJumpRequestedRef = useRef(false);
   const [jumpStartDate, setJumpStartDate] = useState<string | null>(null);
   const [selectedJumpDate, setSelectedJumpDate] = useState<string | null>(null);
+  // Día consultado en la ficha lateral (por defecto, el día actual del juego).
+  const [inspectDate, setInspectDate] = useState<string | null>(null);
   const [jumpMessage, setJumpMessage] = useState<string | null>(null);
+  const { ir: requestedDate, ver: requestedInspectDate } = Route.useSearch();
+  const requestedDateHandledRef = useRef<string | null>(null);
 
   const pendingUclDraw = usePlayersStore((s) => s.pendingUclDraw);
   const pendingDrawQueue = usePlayersStore((s) => s.pendingDrawQueue ?? []);
@@ -527,16 +542,35 @@ function CalendarPage() {
     setBrowseMonth(null);
   }, [currentDateIso]);
 
-  const viewYear = browseMonth?.year ?? gameDate.getFullYear();
+  // Llegada desde Central con un día concreto: se abre su mes y queda listo
+  // el salto, que el usuario confirma como siempre.
+  useEffect(() => {
+    if (requestedDate) {
+      if (requestedDateHandledRef.current === requestedDate) return;
+      if (!currentDateIso || requestedDate <= currentDateIso) return;
+      requestedDateHandledRef.current = requestedDate;
+      setInspectDate(requestedDate);
+      setSelectedJumpDate(requestedDate);
+      setJumpMessage(null);
+    } else if (requestedInspectDate && requestedDateHandledRef.current !== requestedInspectDate) {
+      requestedDateHandledRef.current = requestedInspectDate;
+      setInspectDate(requestedInspectDate);
+    }
+  }, [requestedDate, requestedInspectDate, currentDateIso]);
 
-  const viewMonth = browseMonth?.month ?? gameDate.getMonth();
+  // Mientras el salto pedido desde Central siga seleccionado, la hoja abierta
+  // por defecto es la de ese día (aunque la fecha del juego se rehidrate).
+  const defaultView =
+    requestedDate && selectedJumpDate === requestedDate
+      ? parseDateOnly(requestedDate)
+      : requestedInspectDate && inspectDate === requestedInspectDate
+        ? parseDateOnly(requestedInspectDate)
+        : gameDate;
 
+  const viewYear = browseMonth?.year ?? defaultView.getFullYear();
 
-  const grid = useMemo(
-    () => monthDays(viewYear, viewMonth),
+  const viewMonth = browseMonth?.month ?? defaultView.getMonth();
 
-    [viewYear, viewMonth],
-  );
 
   const myFixtures = useMemo(
     () => (myTeamId ? userFixtures(fixtures, myTeamId) : []),
@@ -774,6 +808,107 @@ function CalendarPage() {
     return days;
   }, [europeanCalendars, seasonStartYear]);
 
+  const seasonSpecials = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const add = (iso: string, label: string) => map.set(iso, [...(map.get(iso) ?? []), label]);
+    const anchors = getSeasonCalendarAnchors(seasonStartYear);
+    add(anchors.gameStartDate, "Inicio de temporada");
+    add(anchors.leagueKickoffSaturday, "Arranca la liga");
+    add(`${seasonStartYear + 1}-06-30`, "Cierre de temporada");
+    return map;
+  }, [seasonStartYear]);
+
+  const getDay = useCallback((iso: string, day: Date): DayInfo => {
+    const matches: DayMatch[] = [];
+    if (myTeamId) {
+      for (const f of allFixturesByDate.get(iso) ?? []) {
+        const homeId = f.homeId || f.homeTeam;
+        const awayId = f.awayId || f.awayTeam;
+        if (!homeId || !awayId) continue;
+        const isCup = f.competition === "cup";
+        const isPlayoff = Boolean((f as any).promotionPlayoff);
+        const savedResult = (f as any).result;
+        const scheduleResult = (f as any).isPlayed && (f as any).homeScore != null && (f as any).awayScore != null
+          ? `${(f as any).homeScore}–${(f as any).awayScore}`
+          : null;
+        matches.push({
+          id: String(f.id),
+          comp: isPlayoff ? "playoff" : isCup ? "cup" : "league",
+          code: isPlayoff ? "Playoff" : isCup ? "Copa" : `J${f.matchday}`,
+          round: isCup ? (f as any).round : `Jornada ${f.matchday}`,
+          homeId,
+          awayId,
+          isHome: homeId === myTeamId,
+          score: calendarResultLabel(savedResult) ?? scheduleResult,
+          note: savedResult?.penalties ? "Decidido por penaltis" : savedResult?.extraTime ? "Con prórroga" : undefined,
+        });
+      }
+      const pushEuropean = (map: Map<string, Fixture[]>, comp: "ucl" | "uel" | "uecl", code: string) => {
+        for (const f of map.get(iso) ?? []) {
+          matches.push({
+            id: String(f.id),
+            comp,
+            code,
+            round: (f as any).round,
+            homeId: f.homeId,
+            awayId: f.awayId,
+            isHome: f.homeId === myTeamId,
+            score: calendarResultLabel(f.result),
+            note: f.result?.penalties ? "Decidido por penaltis" : f.result?.extraTime ? "Con prórroga" : undefined,
+          });
+        }
+      };
+      pushEuropean(uclMatchDays, "ucl", "UCL");
+      pushEuropean(uelMatchDays, "uel", "UEL");
+      pushEuropean(ueclMatchDays, "uecl", "UECL");
+    }
+
+    const draws: DayDraw[] = [];
+    if (cupDrawDays.has(iso)) draws.push({ comp: "cup", label: "Sorteo de copa" });
+    if (uclDrawDays.has(iso)) draws.push({ comp: "ucl", label: "Sorteo de Champions League" });
+    for (const label of europeanDrawDays.get(iso) ?? []) {
+      draws.push({ comp: label.startsWith("Europa") ? "uel" : "uecl", label: `Sorteo ${label}` });
+    }
+
+    const inWindow = (d: Date) => isSummerTransferWindow(d) || isWinterTransferWindow(d);
+    let market: DayInfo["market"] = null;
+    if (inWindow(day)) {
+      const prev = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1);
+      const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+      const first = !inWindow(prev);
+      const last = !inWindow(next);
+      market = first && last ? "single" : first ? "start" : last ? "end" : "open";
+    }
+
+    return {
+      iso,
+      matches,
+      draws,
+      market,
+      specials: seasonSpecials.get(iso) ?? [],
+      isToday: iso === currentDateIso,
+      isPast: iso < currentDateIso,
+    };
+  }, [myTeamId, allFixturesByDate, uclMatchDays, uelMatchDays, ueclMatchDays, cupDrawDays, uclDrawDays, europeanDrawDays, seasonSpecials, currentDateIso]);
+
+  const handleSelectDay = useCallback((iso: string) => {
+    setInspectDate(iso);
+    // Durante un salto no se toca el destino: el motor lo está usando.
+    if (isAdvancing) return;
+    setSelectedJumpDate(iso > currentDateIso ? iso : null);
+    setJumpMessage(null);
+  }, [isAdvancing, currentDateIso]);
+
+  const renderCrest = useCallback((teamId: string, size: number) => <CalendarTeamLogo teamId={teamId} size={size} />, []);
+
+  const teamNameOf = useCallback((teamId: string) => {
+    try {
+      return teamById(teamId)?.name ?? teamId;
+    } catch {
+      return teamId;
+    }
+  }, []);
+
   function prevMonth() {
     if (viewMonth === 0) {
       setBrowseMonth({ year: viewYear - 1, month: 11 });
@@ -791,7 +926,7 @@ function CalendarPage() {
   }
 
   function goToToday() {
-    setBrowseMonth(null);
+    setBrowseMonth({ year: gameDate.getFullYear(), month: gameDate.getMonth() });
   }
 
   const handleAdvanceDay = async () => {
@@ -1726,12 +1861,14 @@ function CalendarPage() {
     sessionStorage.removeItem("cupDrawNotified");
   };
 
-  const viewDate = new Date(viewYear, viewMonth, 1);
+
 
   const onCurrentMonth = viewYear === gameDate.getFullYear() && viewMonth === gameDate.getMonth();
 
   return (
-    <div className="p-4 md:p-6 max-w-4xl mx-auto">
+    <div className="lr-page">
+      <LockerRoom />
+      <div className="relative p-4 md:p-6 max-w-7xl mx-auto">
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-black">Calendario</h1>
@@ -1753,7 +1890,7 @@ function CalendarPage() {
         </div>
       </div>
 
-      <MarketStatusBanner className="mb-6" />
+      <MarketStatusBanner variant="desk" className="mb-7" />
 
       {pendingPlayoffFixture && (
         <div className="mb-6 rounded-xl border border-primary/50 bg-primary/10 p-4 flex flex-wrap items-center justify-between gap-3" role="status">
@@ -1776,306 +1913,95 @@ function CalendarPage() {
         </div>
       )}
 
-      <div className="panel-glow p-4">
-        <div className="flex items-center justify-between mb-4">
-          <button
-            type="button"
-            onClick={prevMonth}
-            className="p-2 rounded-lg border border-border hover:border-primary/60 transition"
-            aria-label="Mes anterior"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start">
+        <DeskCalendar
+          year={viewYear}
+          month={viewMonth}
+          onPrev={prevMonth}
+          onNext={nextMonth}
+          onToday={goToToday}
+          showToday={!onCurrentMonth}
+          getDay={getDay}
+          selectedIso={inspectDate ?? selectedJumpDate}
+          onSelect={handleSelectDay}
+          renderCrest={renderCrest}
+          clubCrest={myTeamId ? <CalendarTeamLogo teamId={myTeamId} size={28} /> : undefined}
+          clubName={myTeamId ? teamNameOf(myTeamId) : undefined}
+          seasonLabel={`Temporada ${seasonStartYear}/${String((seasonStartYear + 1) % 100).padStart(2, "0")}`}
+        />
 
-          <div className="text-center">
-            <h2 className="text-lg font-black capitalize">{fmtMonth(viewDate)}</h2>
-
-            {!onCurrentMonth && (
-              <button
-                type="button"
-                onClick={goToToday}
-                className="text-xs text-primary hover:underline mt-0.5"
-              >
-                Ir al mes actual
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={nextMonth}
-            className="p-2 rounded-lg border border-border hover:border-primary/60 transition"
-            aria-label="Mes siguiente"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-7 gap-1 mb-1">
-          {WEEKDAYS.map((w) => (
-            <div
-              key={w}
-              className="text-center text-[0.65rem] font-bold uppercase text-muted-foreground py-1"
-            >
-              {w}
-            </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-7 gap-1">
-          {grid.map((day) => {
-            const inMonth = day.getMonth() === viewMonth;
-
-            const iso = toDateOnly(day);
-
-            const isToday = iso === currentDateIso;
-            const canSelectJumpDate = iso > currentDateIso && !isAdvancing;
-            const isSelectedJumpDate = selectedJumpDate === iso;
-
-            const isWindow = isSummerTransferWindow(day) || isWinterTransferWindow(day);
-
-            const windowHighlight = isMarketOpen && isTransferWindowDay(day, gameDate);
-
-            const dayFixtures = allFixturesByDate.get(iso) ?? [];
-
-            const isDrawDay = cupDrawDays.has(iso);
-
+        <aside className="flex flex-col gap-4 xl:sticky xl:top-4">
+          {(() => {
+            const iso = inspectDate ?? currentDateIso;
+            if (!iso) return null;
+            const date = parseDateOnly(iso);
             return (
-              <div
-                key={iso + String(inMonth)}
-                role={canSelectJumpDate ? "button" : undefined}
-                tabIndex={canSelectJumpDate ? 0 : -1}
-                aria-pressed={isSelectedJumpDate}
-                aria-label={canSelectJumpDate ? `Seleccionar ${iso} para saltar el calendario` : undefined}
-                onClick={() => {
-                  if (!canSelectJumpDate) return;
-                  setSelectedJumpDate(iso);
-                  setJumpMessage(null);
-                }}
-                onKeyDown={(event) => {
-                  if (canSelectJumpDate && (event.key === "Enter" || event.key === " ")) {
-                    event.preventDefault();
-                    setSelectedJumpDate(iso);
-                    setJumpMessage(null);
-                  }
-                }}
-                className={[
-                  "min-h-[4.5rem] rounded-md border p-1 flex flex-col items-stretch justify-start gap-0.5 transition",
-
-                  inMonth ? "border-border/60 bg-card/40" : "border-transparent opacity-30",
-                  canSelectJumpDate ? "cursor-pointer hover:border-primary/60 hover:bg-primary/5" : "",
-                  isSelectedJumpDate ? "ring-2 ring-amber-400 border-amber-400 bg-amber-400/10 z-[2]" : "",
-
-                  isWindow && inMonth ? "bg-emerald-500/5 border-emerald-500/20" : "",
-
-                  isToday
-                    ? "ring-2 ring-primary border-primary bg-primary/10 font-black z-[1]"
-                    : "",
-                ].join(" ")}
-              >
-                <span
-                  className={`text-xs text-center ${isToday ? "text-primary" : inMonth ? "text-foreground" : "text-muted-foreground"}`}
-                >
-                  {day.getDate()}
-                </span>
-
-                {isToday && (
-                  <span className="text-[0.55rem] uppercase tracking-wider text-primary font-bold text-center">
-                    Hoy
-                  </span>
-                )}
-
-                <div className="flex flex-col gap-0.5 w-full mt-auto">
-                  {inMonth &&
-                    myTeamId &&
-                    allFixturesByDate
-                      .get(iso)
-                      ?.map((f) => {
-                        const isHome = f.homeTeam === myTeamId || f.homeId === myTeamId;
-
-                        const opponentId = isHome ? f.awayTeam || f.awayId : f.homeTeam || f.homeId;
-
-                        if (!opponentId) return null;
-
-                        const isCup = f.competition === "cup";
-                        const color = isCup ? "bg-purple-600/90" : "bg-red-600/90";
-                        const label = isCup ? "C" : `J${f.matchday}`;
-                        const savedResult = (f as any).result;
-                        const scheduleResult = (f as any).isPlayed && (f as any).homeScore != null && (f as any).awayScore != null
-                          ? `${(f as any).homeScore}–${(f as any).awayScore}`
-                          : null;
-                        const score = calendarResultLabel(savedResult) ?? scheduleResult;
-                        const homeId = f.homeId || f.homeTeam;
-                        const awayId = f.awayId || f.awayTeam;
-                        if (!homeId || !awayId) return null;
-                        return (
-                          <div
-                            key={f.id}
-                            className={`flex items-center justify-center gap-1 w-full min-w-0 text-[0.5rem] leading-tight font-bold px-0.5 py-0.5 rounded ${color} text-white ${homeId === myTeamId || awayId === myTeamId ? "ring-1 ring-inset ring-primary/70" : ""}`}
-                            title={`${isCup ? "Copa" : "Liga"} · ${homeId === myTeamId ? "Local" : "Visitante"}${score ? ` · Resultado ${score}` : " · Pendiente"}`}
-                          >
-                            <CalendarTeamLogo teamId={homeId} size={12} />
-                            <span className="truncate">{score ?? label}</span>
-                            <CalendarTeamLogo teamId={awayId} size={12} />
-                          </div>
-                        );
-                      })
-                      .filter(Boolean)}
-
-                  {inMonth && uelMatchDays.has(iso) && uelMatchDays.get(iso)!.map((f) => (
-                    <EuropeanCalendarChip key={f.id} fixture={f} label="UEL" color="bg-orange-600/90" title={`Europa League · ${f.homeId === myTeamId ? "Local" : "Visitante"}`} />
-                  ))}
-
-                  {inMonth && ueclMatchDays.has(iso) && ueclMatchDays.get(iso)!.map((f) => (
-                    <EuropeanCalendarChip key={f.id} fixture={f} label="UECL" color="bg-green-600/90" title={`Conference League · ${f.homeId === myTeamId ? "Local" : "Visitante"}`} />
-                  ))}
-
-                  {windowHighlight && inMonth && !isToday && dayFixtures.length === 0 && (
-                    <span
-                      className="mx-auto w-1.5 h-1.5 rounded-full bg-emerald-400/80"
-                      title="Ventana de mercado"
-                    />
-                  )}
-
-                  {isDrawDay && inMonth && !isToday && (
-                    <div className="mx-auto flex items-center gap-1 px-2 py-1 bg-purple-500/20 border border-purple-500/40 rounded-full">
-                      <span className="text-[0.35rem] font-bold text-purple-300 uppercase">
-                        Sorteo
-                      </span>
-                    </div>
-                  )}
-
-                  {uclDrawDays.has(iso) && inMonth && (
-                    <div className="mx-auto flex items-center gap-1 px-2 py-1 bg-blue-500/20 border border-blue-500/40 rounded-full">
-                      <Trophy className="h-3 w-3 text-blue-300" />
-                      <span className="text-[0.35rem] font-bold text-blue-300 uppercase">
-                        UCL Draw
-                      </span>
-                    </div>
-                  )}
-
-                  {inMonth && europeanDrawDays.has(iso) && (
-                    <div className="flex flex-wrap justify-center gap-1">
-                      {europeanDrawDays.get(iso)!.map((label) => (
-                        <div key={label} className={`mx-auto flex items-center gap-1 px-1.5 py-0.5 rounded-full border ${label.startsWith("Europa") ? "bg-orange-500/20 border-orange-500/40" : "bg-green-500/20 border-green-500/40"}`}>
-                          <Trophy className={`h-2.5 w-2.5 ${label.startsWith("Europa") ? "text-orange-300" : "text-green-300"}`} />
-                          <span className={`text-[0.32rem] font-bold uppercase ${label.startsWith("Europa") ? "text-orange-300" : "text-green-300"}`}>
-                            {label}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {inMonth && uclMatchDays.has(iso) && uclMatchDays.get(iso)!.map((f) => (
-                    <EuropeanCalendarChip key={f.id} fixture={f} label="UCL" color="bg-blue-700/90" title={`Champions League · ${f.homeId === myTeamId ? "Local" : "Visitante"}`} />
-                  ))}
+              <DayDetailCard date={date} info={getDay(iso, date)} renderCrest={renderCrest} teamName={teamNameOf}>
+              {selectedJumpDate && selectedJumpDate > currentDateIso && (
+                <div className="mt-4 flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+                  <div>
+                    <p className="text-sm font-bold">Saltar al {parseDateOnly(selectedJumpDate).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</p>
+                    {isAdvancing ? (
+                      <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
+                        Procesando {parseDateOnly(currentDateIso).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })} · quedan {Math.max(0, Math.round((parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(currentDateIso).getTime()) / 86400000))} días
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs text-muted-foreground">Se simularán los días intermedios en orden, incluidos partidos, sorteos, estadísticas, sanciones, lesiones y eventos del mercado. Los eventos del propio día seleccionado quedarán pendientes como de costumbre.</p>
+                    )}
+                    {isAdvancing && jumpStartDate && (
+                      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-label="Progreso del salto">
+                        <div
+                          className="h-full rounded-full bg-primary transition-[width] duration-100"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, ((parseDateOnly(currentDateIso).getTime() - parseDateOnly(jumpStartDate).getTime()) / Math.max(1, parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(jumpStartDate).getTime())) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      disabled={false}
+                      onClick={() => {
+                        if (isAdvancing) {
+                          cancelJumpRequestedRef.current = true;
+                          setJumpMessage("Cancelando el salto al terminar el día en curso…");
+                        } else {
+                          setSelectedJumpDate(null);
+                        }
+                      }}
+                      className="rounded-lg border border-border px-3 py-2 text-xs font-bold hover:bg-muted disabled:opacity-50"
+                    >
+                      {isAdvancing ? "Detener avance" : "Cancelar"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAdvancing || !selectedJumpDate || selectedJumpDate <= currentDateIso}
+                      onClick={handleJumpToDate}
+                      className="rounded-lg bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isAdvancing ? `Simulando ${Math.max(0, Math.round((parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(currentDateIso).getTime()) / 86400000))} días…` : "Confirmar salto"}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              </DayDetailCard>
             );
-          })}
-        </div>
+          })()}
 
-        {selectedJumpDate && selectedJumpDate > currentDateIso && (
-          <div className="mt-5 flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-bold">Saltar al {parseDateOnly(selectedJumpDate).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</p>
-              {isAdvancing ? (
-                <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
-                  Procesando {parseDateOnly(currentDateIso).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })} · quedan {Math.max(0, Math.round((parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(currentDateIso).getTime()) / 86400000))} días
-                </p>
-              ) : (
-                <p className="mt-1 text-xs text-muted-foreground">Se simularán los días intermedios en orden, incluidos partidos, sorteos, estadísticas, sanciones, lesiones y eventos del mercado. Los eventos del propio día seleccionado quedarán pendientes como de costumbre.</p>
-              )}
-              {isAdvancing && jumpStartDate && (
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-label="Progreso del salto">
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-100"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, ((parseDateOnly(currentDateIso).getTime() - parseDateOnly(jumpStartDate).getTime()) / Math.max(1, parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(jumpStartDate).getTime())) * 100))}%`,
-                    }}
-                  />
-                </div>
+          {jumpMessage && (
+            <div className="rounded-lg border border-border bg-card/70 px-4 py-3 text-xs text-muted-foreground">
+              <p>{jumpMessage}</p>
+              {/temporada|competiciones pendientes|partidos pendientes|cierre/i.test(jumpMessage) && (
+                <Link to="/season" className="mt-2 inline-flex font-bold text-primary underline underline-offset-2">
+                  Abrir gestión y cierre de temporada
+                </Link>
               )}
             </div>
-            <div className="flex shrink-0 gap-2">
-              <button
-                type="button"
-                disabled={false}
-                onClick={() => {
-                  if (isAdvancing) {
-                    cancelJumpRequestedRef.current = true;
-                    setJumpMessage("Cancelando el salto al terminar el día en curso…");
-                  } else {
-                    setSelectedJumpDate(null);
-                  }
-                }}
-                className="rounded-lg border border-border px-3 py-2 text-xs font-bold hover:bg-muted disabled:opacity-50"
-              >
-                {isAdvancing ? "Detener avance" : "Cancelar"}
-              </button>
-              <button
-                type="button"
-                disabled={isAdvancing || !selectedJumpDate || selectedJumpDate <= currentDateIso}
-                onClick={handleJumpToDate}
-                className="rounded-lg bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isAdvancing ? `Simulando ${Math.max(0, Math.round((parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(currentDateIso).getTime()) / 86400000))} días…` : "Confirmar salto"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {jumpMessage && (
-          <div className="mt-3 rounded-lg border border-border bg-card/70 px-4 py-3 text-xs text-muted-foreground">
-            <p>{jumpMessage}</p>
-            {/temporada|competiciones pendientes|partidos pendientes|cierre/i.test(jumpMessage) && (
-              <Link to="/season" className="mt-2 inline-flex font-bold text-primary underline underline-offset-2">
-                Abrir gestión y cierre de temporada
-              </Link>
-            )}
-          </div>
-        )}
-
-        <div className="mt-6 pt-4 border-t border-border/40 flex flex-wrap gap-4 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-2">
-            <span className="w-3 h-3 rounded ring-2 ring-primary bg-primary/20" />
-            Día actual
-          </span>
-
-          <span className="inline-flex items-center gap-2">
-            <span className="w-3 h-3 rounded bg-emerald-500/20 border border-emerald-500/30" />
-            Ventana de fichajes
-          </span>
-
-          <span className="inline-flex items-center gap-2">
-            <span className="w-3 h-3 rounded bg-red-600/90" />
-            Partido de liga
-          </span>
-
-          <span className="inline-flex items-center gap-2">
-            <span className="w-3 h-3 rounded bg-purple-600/90" />
-            Partido de copa
-          </span>
-
-          <span className="inline-flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-purple-400/80" />
-            Sorteo de copa
-          </span>
-
-          <span className="inline-flex items-center gap-2">
-            <span className="w-3 h-3 rounded bg-blue-700/90" />
-            Partido UCL
-          </span>
-
-          <span className="inline-flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-400/80" />
-            Sorteo UCL
-          </span>
-
-          <span className="inline-flex items-center gap-2"><span className="w-3 h-3 rounded bg-orange-600/90" /> Europa League</span>
-          <span className="inline-flex items-center gap-2"><span className="w-3 h-3 rounded bg-green-600/90" /> Conference League</span>
-        </div>
+          )}
+        </aside>
       </div>
 
       {showUclDrawModal && activePendingDraw && activePendingDraw !== "cup" && (
@@ -2160,6 +2086,7 @@ function CalendarPage() {
           }}
         />
       )}
+      </div>
     </div>
   );
 }

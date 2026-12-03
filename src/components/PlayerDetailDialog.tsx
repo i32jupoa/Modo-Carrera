@@ -1,71 +1,57 @@
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
-  Activity,
-  Banknote,
-  CalendarDays,
-  Cake,
-  CircleDollarSign,
-  Goal,
+  Ban,
+  ChevronLeft,
+  ChevronRight,
+  DoorOpen,
+  FileClock,
   GraduationCap,
   Handshake,
   HeartHandshake,
-  Medal,
-  Shield,
+  HeartPulse,
+  LineChart as LineChartIcon,
   ShieldAlert,
-  Sparkles,
-  Star,
   Tag,
-  Target,
-  Timer,
-  TrendingDown,
-  TrendingUp,
-  Trophy,
-  Users,
   X,
 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { TeamLogo } from "@/components/TeamLogo";
-import { MoodFace } from "@/components/MoodFace";
-import { RoleBadge } from "@/components/RoleBadge";
-import { PlayerFace, ROLE_TEXT, roleFromPosition } from "@/components/PlayerFace";
+import { MoodFace, moodLabel } from "@/components/MoodFace";
+import { RoleTag } from "@/components/squad/SquadList";
+import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
 import { faceUrl } from "@/lib/playerFaces";
 import type { FcPlayer, PlayerStats } from "@/store/playersStore";
-import { formatEuro, mapEaPosition, POS_LABEL_ES, marketValueEuros } from "@/store/playersStore";
-import { buildPositions, formatShortPositions } from "@/lib/positions";
+import { mapEaPosition, marketValueEuros, usePlayersStore } from "@/store/playersStore";
+import { buildPositions } from "@/lib/positions";
 import { getPlayer, getPlayerAnnualWage } from "@/lib/transfers";
 import type { Team } from "@/data/teams";
-import type { LeagueId } from "@/data/teams";
-import { LEAGUES } from "@/data/teams";
 import type { DynamicPlayerStats } from "@/types/playerStats";
 import type { AcademySeasonStats } from "@/lib/academy/academyTypes";
-import { ResponsiveContainer, LineChart, CartesianGrid, XAxis, YAxis, Tooltip, Line, ReferenceLine } from "recharts";
+import type { SquadRole } from "@/lib/transfers/types";
+import { leagueNameOf, formatDayMonth } from "@/components/central/centralUtils";
+import { formatMoney, ovrTone, plural, posShort, ratingTone } from "@/components/squad/squadUtils";
+import {
+  ResponsiveContainer,
+  LineChart,
+  CartesianGrid,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Line,
+  ReferenceLine,
+} from "recharts";
 
-function getLeagueName(leagueId: string): string {
-  return LEAGUES[leagueId as LeagueId]?.name || leagueId;
-}
+/* ------------------------------------------------------------------------ */
+/* Utilidades                                                               */
+/* ------------------------------------------------------------------------ */
 
-function ovrTone(ovr: number): string {
-  if (ovr >= 85) return "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-  if (ovr >= 78) return "bg-primary/15 text-primary border-primary/40";
-  if (ovr >= 70) return "bg-yellow-500/15 text-yellow-300 border-yellow-500/40";
-  return "bg-muted text-muted-foreground border-border/40";
-}
-
-
-
-function formatBirthdate(birthdate?: string): string {
-  if (!birthdate) return "No disponible";
+function formatBirthdate(birthdate?: string): string | null {
+  if (!birthdate) return null;
   const match = birthdate.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (!match) return birthdate;
   const [, year, month, day] = match;
   return new Intl.DateTimeFormat("es-ES", {
-    day: "2-digit",
+    day: "numeric",
     month: "long",
     year: "numeric",
   }).format(new Date(Number(year), Number(month) - 1, Number(day)));
@@ -78,337 +64,300 @@ function formatMonthLabel(month: number, year: number): string {
   return `${label.replace(".", "")} ${String(year).slice(-2)}`;
 }
 
-function DetailMetric({
-  icon: Icon,
+const fmt1 = (n: number) =>
+  n.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fmt2 = (n: number) =>
+  n.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const ATTRS = [
+  { key: "PAC", label: "Ritmo" },
+  { key: "SHO", label: "Tiro" },
+  { key: "PAS", label: "Pase" },
+  { key: "DRI", label: "Regate" },
+  { key: "DEF", label: "Defensa" },
+  { key: "PHY", label: "Físico" },
+] as const;
+type AttrKey = (typeof ATTRS)[number]["key"];
+
+const ROLE_EXPECTATION: Record<SquadRole, string> = {
+  star: "Espera ser titular indiscutible",
+  starter: "Espera ser titular con regularidad",
+  rotation: "Espera minutos con frecuencia",
+  secondary: "Acepta un papel secundario",
+  prospect: "Necesita minutos para crecer",
+};
+
+/* ------------------------------------------------------------------------ */
+/* Piezas                                                                   */
+/* ------------------------------------------------------------------------ */
+
+function Stat({
   label,
   value,
-  accent = "text-foreground",
+  tone,
   hint,
 }: {
-  icon: typeof Goal;
   label: string;
-  value: string;
-  accent?: string;
+  value: ReactNode;
+  tone?: string;
   hint?: string;
 }) {
   return (
-    <div className="rounded-xl border border-border/60 bg-card/65 p-3 shadow-sm">
-      <div className="flex items-center gap-1.5 text-[0.55rem] font-bold uppercase tracking-wider text-muted-foreground">
-        <Icon className="h-3.5 w-3.5" />
-        {label}
-      </div>
-      <p className={`mt-1.5 scoreline text-lg font-black leading-none ${accent}`}>{value}</p>
-      {hint && <p className="mt-1 text-[0.55rem] text-muted-foreground">{hint}</p>}
+    <div className="pd-stat" data-tone={tone} title={hint}>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }
 
-function StatBar({ label, value }: { label: string; value: number }) {
-  const v = Math.max(0, Math.min(99, Math.round(value)));
-  const tone = v >= 85 ? "bg-emerald-400" : v >= 75 ? "bg-primary" : v >= 60 ? "bg-yellow-400" : "bg-muted-foreground";
-  return (
-    <div>
-      <div className="flex items-center justify-between text-[0.65rem] font-bold uppercase tracking-wider text-muted-foreground">
-        <span>{label}</span>
-        <span className="scoreline text-foreground">{v}</span>
-      </div>
-      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
-        <div className={`h-full ${tone}`} style={{ width: `${v}%` }} />
-      </div>
-    </div>
-  );
-}
-
-function SectionHeading({ icon: Icon, title, subtitle }: { icon: typeof Goal; title: string; subtitle?: string }) {
-  return (
-    <div className="flex items-end justify-between gap-3">
-      <div>
-        <div className="flex items-center gap-2">
-          <Icon className="h-4 w-4 text-primary" />
-          <h3 className="text-sm font-black">{title}</h3>
-        </div>
-        {subtitle && <p className="mt-1 text-[0.65rem] text-muted-foreground">{subtitle}</p>}
-      </div>
-    </div>
-  );
-}
-
-function SeasonProgressChart({
-  monthlyStats,
-  baseOvr,
-  currentOvr,
+function Section({
+  title,
+  aside,
+  children,
 }: {
-  monthlyStats?: DynamicPlayerStats["monthlyStats"];
-  baseOvr: number;
-  currentOvr: number;
+  title: string;
+  aside?: ReactNode;
+  children: ReactNode;
 }) {
-  const chartId = useId().replace(/:/g, "");
-  const points = useMemo(() => {
-    const monthly = [...(monthlyStats ?? [])]
-      .filter((entry) => Number.isFinite(Number(entry.ovr)))
-      .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month))
-      .map((entry) => ({
-        key: `${entry.year}-${entry.month}`,
-        label: formatMonthLabel(entry.month, entry.year),
-        fullLabel: new Intl.DateTimeFormat("es-ES", {
-          month: "long",
-          year: "numeric",
-        }).format(new Date(Date.UTC(entry.year, Math.max(0, entry.month - 1), 1))),
-        ovr: Number(Number(entry.ovr).toFixed(2)),
-        appearances: Number(entry.appearances ?? 0),
-      }));
-
-    const deduped: typeof monthly = [];
-    for (const point of monthly) {
-      if (deduped.length && deduped[deduped.length - 1].key === point.key) {
-        deduped[deduped.length - 1] = point;
-      } else {
-        deduped.push(point);
-      }
-    }
-
-    const startOvr = Number(baseOvr);
-    const actualVisibleOvr = Math.round(currentOvr);
-    const actualProgressionOvr = deduped[deduped.length - 1]?.ovr ?? actualVisibleOvr;
-    const startPoint = {
-      key: "career-start",
-      label: "Inicio",
-      fullLabel: "Media inicial",
-      ovr: Number(startOvr.toFixed(2)),
-      appearances: 0,
-    };
-    if (!deduped.length) {
-      return [startPoint, { key: "current", label: "Ahora", fullLabel: "Evolución actual", ovr: Number(actualProgressionOvr.toFixed(2)), appearances: 0 }];
-    }
-
-    const withStart = deduped[0].ovr === startOvr ? deduped : [startPoint, ...deduped];
-    const last = withStart[withStart.length - 1];
-    if (!last || Math.abs(last.ovr - actualProgressionOvr) > 0.005) {
-      withStart.push({ key: "current", label: "Ahora", fullLabel: "Evolución actual", ovr: Number(actualProgressionOvr.toFixed(2)), appearances: 0 });
-    }
-    return withStart;
-  }, [monthlyStats, baseOvr, currentOvr]);
-
-  const first = points[0]?.ovr ?? Number(baseOvr);
-  const last = points[points.length - 1]?.ovr ?? Number(currentOvr);
-  const peak = Math.max(...points.map((p) => p.ovr));
-  const low = Math.min(...points.map((p) => p.ovr));
-  const delta = last - first;
-  const range = Math.max(0.6, peak - low);
-  const padding = range <= 1.5 ? 0.45 : 0.3;
-  const domainMin = Math.max(1, low - padding);
-  const domainMax = Math.min(99, peak + padding);
-
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (!active || !payload?.length) return null;
-    const item = payload[0]?.payload;
-    if (!item) return null;
-    const firstOvr = Math.round(baseOvr);
-    const change = item.ovr - firstOvr;
-    return (
-      <div className="min-w-[180px] rounded-2xl border border-primary/20 bg-background/95 p-3 shadow-2xl backdrop-blur-xl">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-[0.5rem] font-black uppercase tracking-[0.18em] text-primary">Evolución</p>
-            <p className="mt-1 text-xs font-bold capitalize text-foreground">{item.fullLabel}</p>
-          </div>
-          <div className="flex min-w-[72px] flex-col items-end rounded-xl border border-primary/30 bg-primary/10 px-2.5 py-2 shadow-lg shadow-primary/10">
-            <span className="text-[0.45rem] font-black uppercase tracking-[0.12em] text-muted-foreground">Valor interno</span>
-            <span className="mt-0.5 text-lg font-black text-primary">{Number(item.ovr).toFixed(2)}</span>
-          </div>
-        </div>
-        <div className="mt-3 flex items-center justify-between border-t border-border/50 pt-2 text-[0.62rem] font-bold">
-          <span className="text-muted-foreground">Cambio desde el inicio</span>
-          <span className={change > 0 ? "text-emerald-300" : change < 0 ? "text-destructive" : "text-muted-foreground"}>
-            {change > 0 ? "+" : ""}{Number(change).toFixed(2)}
-          </span>
-        </div>
-        {item.appearances > 0 && (
-          <div className="mt-1 flex items-center justify-between text-[0.6rem] font-semibold text-muted-foreground">
-            <span>Partidos registrados</span>
-            <span className="text-foreground">{item.appearances}</span>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const progressionTone = delta > 0
-    ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
-    : delta < 0
-      ? "border-destructive/30 bg-destructive/10 text-destructive"
-      : "border-border/60 bg-muted/20 text-muted-foreground";
-
   return (
-    <section className="relative overflow-hidden rounded-3xl border border-primary/15 bg-[radial-gradient(circle_at_top_right,hsl(var(--primary)/0.12),transparent_32%),radial-gradient(circle_at_bottom_left,hsl(160_70%_50%/0.08),transparent_28%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--card)/0.72))] shadow-[0_24px_80px_rgba(0,0,0,0.22)]">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/70 to-transparent" />
-
-      <div className="border-b border-border/50 px-4 pb-4 pt-5 sm:px-6 sm:pt-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[0.55rem] font-black uppercase tracking-[0.2em] text-primary">
-              <TrendingUp className="h-3.5 w-3.5" />
-              Progreso del jugador
-            </div>
-            <h4 className="mt-3 text-lg font-black tracking-tight">Evolución de la media durante la temporada</h4>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-              La media que ves en el juego siempre es entera; esta línea muestra los decimales internos para que se aprecie cada paso de la evolución.
-            </p>
-          </div>
-
-          <div className={`inline-flex items-center gap-3 self-start rounded-2xl border px-3.5 py-2.5 lg:self-auto ${progressionTone}`}>
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-background/40">
-              {delta > 0 ? <TrendingUp className="h-4 w-4" /> : delta < 0 ? <TrendingDown className="h-4 w-4" /> : <Activity className="h-4 w-4" />}
-            </div>
-            <div>
-              <p className="text-[0.5rem] font-black uppercase tracking-wider text-muted-foreground">Cambio interno</p>
-              <p className="mt-0.5 text-xl font-black scoreline">{delta > 0 ? "+" : ""}{Number(delta).toFixed(2)}</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-5 grid gap-2 sm:grid-cols-4">
-          <div className="rounded-2xl border border-border/50 bg-background/25 p-3">
-            <p className="text-[0.5rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Inicio</p>
-            <p className="mt-1.5 text-2xl font-black scoreline">{Math.round(baseOvr)}</p>
-          </div>
-          <div className="rounded-2xl border border-primary/30 bg-primary/10 p-3 shadow-inner shadow-primary/5">
-            <p className="text-[0.5rem] font-black uppercase tracking-[0.16em] text-primary">Actual</p>
-            <p className="mt-1.5 text-2xl font-black scoreline text-primary">{Math.round(currentOvr)}</p>
-          </div>
-          <div className="rounded-2xl border border-border/50 bg-background/25 p-3">
-            <p className="text-[0.5rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Mejor media</p>
-            <p className="mt-1.5 text-2xl font-black scoreline">{Math.round(peak)}</p>
-          </div>
-          <div className="rounded-2xl border border-border/50 bg-background/25 p-3">
-            <p className="text-[0.5rem] font-black uppercase tracking-[0.16em] text-muted-foreground">Registros</p>
-            <p className="mt-1.5 text-2xl font-black scoreline">{Math.max(0, points.length - 1)}</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="p-3 sm:p-5">
-        <div className="relative overflow-hidden rounded-2xl border border-primary/15 bg-gradient-to-b from-background/65 to-background/20 p-2 shadow-inner sm:p-3">
-          <div className="pointer-events-none absolute inset-x-10 top-4 h-16 rounded-full bg-primary/10 blur-3xl" />
-          <div className="relative h-[320px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={points} margin={{ top: 18, right: 18, left: -4, bottom: 18 }}>
-                <defs>
-                  <linearGradient id={`ovrLine-${chartId}`} x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="hsl(var(--primary))" />
-                    <stop offset="55%" stopColor="hsl(187 86% 62%)" />
-                    <stop offset="100%" stopColor="hsl(142 76% 46%)" />
-                  </linearGradient>
-                  <filter id={`ovrGlow-${chartId}`} x="-30%" y="-30%" width="160%" height="160%">
-                    <feGaussianBlur stdDeviation="4" result="blur" />
-                    <feMerge>
-                      <feMergeNode in="blur" />
-                      <feMergeNode in="SourceGraphic" />
-                    </feMerge>
-                  </filter>
-                </defs>
-
-                <CartesianGrid strokeDasharray="2 7" className="stroke-border/25" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tickLine={false}
-                  axisLine={false}
-                  tick={{ fontSize: 9, fontWeight: 700 }}
-                  minTickGap={26}
-                  dy={8}
-                />
-                <YAxis
-                  domain={[domainMin, domainMax]}
-                  allowDecimals={true}
-                  tickFormatter={(value: number) => Number(value).toFixed(1)}
-                  tickLine={false}
-                  axisLine={false}
-                  tick={{ fontSize: 9, fontWeight: 700 }}
-                  width={28}
-                  dx={-2}
-                />
-                <ReferenceLine y={Number(baseOvr)} stroke="hsl(var(--border))" strokeDasharray="5 5" strokeOpacity={0.45} />
-                <Tooltip cursor={{ stroke: "hsl(var(--primary) / 0.18)", strokeWidth: 1.5 }} content={<CustomTooltip />} />
-                <Line
-                  type="monotone"
-                  dataKey="ovr"
-                  stroke={`url(#ovrLine-${chartId})`}
-                  strokeWidth={1.8}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  dot={({ cx, cy, index }: any) => {
-                    const item = points[index];
-                    const isCurrent = index === points.length - 1;
-                    return (
-                      <g key={`dot-${item?.key ?? index}`}>
-                        <circle cx={cx} cy={cy} r={isCurrent ? 6.5 : 4} fill="hsl(var(--background))" stroke="hsl(var(--primary))" strokeWidth={2} />
-                        {isCurrent && <circle cx={cx} cy={cy} r={10} fill="none" stroke="hsl(var(--primary) / 0.16)" strokeWidth={2.5} />}
-                      </g>
-                    );
-                  }}
-                  activeDot={{ r: 6, fill: "hsl(var(--primary))", stroke: "hsl(var(--background))", strokeWidth: 2 }}
-                  isAnimationActive={false}
-                  filter={`url(#ovrGlow-${chartId})`}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-
-            <div className="pointer-events-none absolute left-3 top-2 rounded-lg border border-border/50 bg-background/60 px-2 py-1 text-[0.48rem] font-black uppercase tracking-[0.14em] text-muted-foreground backdrop-blur-md">
-              Inicio: {Math.round(baseOvr)}
-            </div>
-            <div className="pointer-events-none absolute right-3 top-2 rounded-lg border border-primary/25 bg-primary/10 px-2 py-1 text-[0.48rem] font-black uppercase tracking-[0.14em] text-primary backdrop-blur-md">
-              OVR visible: {Math.round(currentOvr)} · Evolución: {Number(last).toFixed(2)}
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-4 grid gap-2 sm:grid-cols-3">
-          <div className="rounded-xl border border-border/50 bg-background/20 px-3 py-2.5">
-            <p className="text-[0.5rem] font-black uppercase tracking-wider text-muted-foreground">Punto más bajo</p>
-            <p className="mt-1 text-sm font-black scoreline">{low}</p>
-          </div>
-          <div className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5">
-            <p className="text-[0.5rem] font-black uppercase tracking-wider text-primary">Lectura</p>
-            <p className="mt-1 text-sm font-black">
-              {Math.abs(delta) < 0.005 ? "Estable" : delta > 0 ? "Crecimiento" : "Regresión"}
-            </p>
-          </div>
-          <div className="rounded-xl border border-border/50 bg-background/20 px-3 py-2.5">
-            <p className="text-[0.5rem] font-black uppercase tracking-wider text-muted-foreground">Último registro</p>
-            <p className="mt-1 text-sm font-black">{points[points.length - 1]?.label ?? "Actual"}</p>
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/40 bg-background/15 px-3 py-2 text-[0.55rem] font-bold text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary shadow-[0_0_10px_hsl(var(--primary)/0.7)]" /> Evolución del OVR</span>
-          <span>La línea usa la evolución decimal interna; el OVR mostrado en el resto del juego sigue siendo entero.</span>
-        </div>
-      </div>
+    <section className="pd-section">
+      <header className="pd-section__head">
+        <h3>{title}</h3>
+        {aside}
+      </header>
+      {children}
     </section>
   );
 }
-function FormStrip({ values }: { values: number[] }) {
-  const recent = values.slice(-10);
-  if (!recent.length) return null;
+
+/** Hexágono con los seis atributos; la línea discontinua es cómo empezó. */
+function AttributeRadar({
+  values,
+  base,
+}: {
+  values: Record<AttrKey, number>;
+  base: Record<AttrKey, number>;
+}) {
+  const size = 200;
+  const c = size / 2;
+  const r = 70;
+  const point = (i: number, v: number) => {
+    const angle = (Math.PI / 3) * i - Math.PI / 2;
+    const k = (Math.max(0, Math.min(99, v)) / 99) * r;
+    return [c + Math.cos(angle) * k, c + Math.sin(angle) * k] as const;
+  };
+  const poly = (vals: Record<AttrKey, number>) =>
+    ATTRS.map((a, i) =>
+      point(i, vals[a.key])
+        .map((n) => n.toFixed(1))
+        .join(","),
+    ).join(" ");
+  const changed = ATTRS.some((a) => Math.round(values[a.key]) !== Math.round(base[a.key]));
   return (
-    <div className="rounded-xl border border-border/60 bg-card/55 p-3">
-      <div className="mb-2 flex items-center justify-between">
-        <div>
-          <p className="text-[0.58rem] font-black uppercase tracking-[0.18em] text-muted-foreground">Forma reciente</p>
-          <p className="mt-1 text-xs text-muted-foreground">Últimas valoraciones registradas</p>
-        </div>
-        <span className="text-[0.55rem] font-bold uppercase tracking-wider text-muted-foreground">{recent.length} partidos</span>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {recent.map((rating, index) => (
-          <span key={`${index}-${rating}`} className={`grid h-8 min-w-8 place-items-center rounded-lg border px-1.5 text-[0.65rem] font-black ${rating >= 8 ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : rating >= 7 ? "border-primary/30 bg-primary/10 text-primary" : rating >= 6 ? "border-yellow-500/30 bg-yellow-500/10 text-yellow-300" : "border-destructive/30 bg-destructive/10 text-destructive"}`}>
-            {Number(rating).toFixed(1)}
-          </span>
-        ))}
-      </div>
+    <svg
+      className="pd-radar"
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+      aria-label="Gráfico de atributos"
+    >
+      {[0.25, 0.5, 0.75, 1].map((ring) => (
+        <polygon
+          key={ring}
+          className="pd-radar__ring"
+          points={ATTRS.map((_, i) =>
+            point(i, 99 * ring)
+              .map((n) => n.toFixed(1))
+              .join(","),
+          ).join(" ")}
+        />
+      ))}
+      {ATTRS.map((_, i) => {
+        const [x, y] = point(i, 99);
+        return <line key={i} className="pd-radar__axis" x1={c} y1={c} x2={x} y2={y} />;
+      })}
+      {changed && <polygon className="pd-radar__base" points={poly(base)} />}
+      <polygon className="pd-radar__shape" points={poly(values)} />
+      {ATTRS.map((a, i) => {
+        const angle = (Math.PI / 3) * i - Math.PI / 2;
+        const x = c + Math.cos(angle) * (r + 18);
+        const y = c + Math.sin(angle) * (r + 18);
+        return (
+          <text
+            key={a.key}
+            className="pd-radar__label"
+            x={x}
+            y={y}
+            textAnchor="middle"
+            dominantBaseline="middle"
+          >
+            <tspan x={x} dy="-0.45em">
+              {a.label}
+            </tspan>
+            <tspan x={x} dy="1.15em" className="pd-radar__value">
+              {Math.round(values[a.key])}
+            </tspan>
+          </text>
+        );
+      })}
+    </svg>
+  );
+}
+
+function AttributeBars({
+  values,
+  base,
+}: {
+  values: Record<AttrKey, number>;
+  base: Record<AttrKey, number>;
+}) {
+  return (
+    <ul className="pd-bars">
+      {ATTRS.map((a) => {
+        const v = Math.round(values[a.key]);
+        const delta = v - Math.round(base[a.key]);
+        return (
+          <li key={a.key} data-tone={ovrTone(v)}>
+            <span className="pd-bars__label">{a.label}</span>
+            <span className="pd-bars__track">
+              <span style={{ width: `${Math.max(0, Math.min(99, v))}%` }} />
+            </span>
+            <span className="pd-bars__value">{v}</span>
+            <span
+              className="pd-bars__delta"
+              data-dir={delta > 0 ? "up" : delta < 0 ? "down" : undefined}
+            >
+              {delta ? `${delta > 0 ? "+" : ""}${delta}` : ""}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Notas de los últimos partidos, con el mismo código de color que en Central. */
+function FormPills({ values, max = 10 }: { values: number[]; max?: number }) {
+  const recent = values.slice(-max);
+  if (!recent.length) return <p className="pd-empty">Todavía no ha jugado ningún partido.</p>;
+  return (
+    <ol
+      className="pd-form"
+      aria-label="Notas de los últimos partidos, de más antiguo a más reciente"
+    >
+      {recent.map((rating, index) => (
+        <li key={`${index}-${rating}`} data-tone={ratingTone(rating)}>
+          {fmt1(rating)}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+type ChartPoint = { key: string; label: string; fullLabel: string; ovr: number };
+
+function buildEvolution(
+  monthlyStats: DynamicPlayerStats["monthlyStats"] | undefined,
+  baseOvr: number,
+): ChartPoint[] {
+  const monthly = [...(monthlyStats ?? [])]
+    .filter((entry) => Number.isFinite(Number(entry.ovr)))
+    .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month))
+    .map((entry) => ({
+      key: `${entry.year}-${entry.month}`,
+      label: formatMonthLabel(entry.month, entry.year),
+      fullLabel: new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" }).format(
+        new Date(Date.UTC(entry.year, Math.max(0, entry.month - 1), 1)),
+      ),
+      ovr: Number(Number(entry.ovr).toFixed(2)),
+    }));
+  const deduped: ChartPoint[] = [];
+  for (const point of monthly) {
+    if (deduped.length && deduped[deduped.length - 1].key === point.key)
+      deduped[deduped.length - 1] = point;
+    else deduped.push(point);
+  }
+  const start = {
+    key: "start",
+    label: "Inicio",
+    fullLabel: "Media inicial",
+    ovr: Number(Number(baseOvr).toFixed(2)),
+  };
+  return deduped.length && deduped[0].ovr === start.ovr ? deduped : [start, ...deduped];
+}
+
+function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; baseOvr: number }) {
+  const id = useId().replace(/:/g, "");
+  const values = points.map((p) => p.ovr);
+  const low = Math.min(...values);
+  const peak = Math.max(...values);
+  const pad = Math.max(0.3, (peak - low) * 0.25);
+  return (
+    <div className="pd-chart">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={points} margin={{ top: 12, right: 14, left: 4, bottom: 4 }}>
+          <defs>
+            <linearGradient id={`pd-line-${id}`} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="var(--ct-accent)" stopOpacity={0.55} />
+              <stop offset="100%" stopColor="var(--ct-accent)" />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="2 6" stroke="rgb(255 255 255 / 0.08)" vertical={false} />
+          <XAxis
+            dataKey="label"
+            tickLine={false}
+            axisLine={false}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+            minTickGap={20}
+            dy={6}
+          />
+          <YAxis
+            domain={[Math.max(1, low - pad), Math.min(99, peak + pad)]}
+            tickFormatter={(v: number) => fmt1(v)}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+            width={44}
+          />
+          <ReferenceLine y={baseOvr} stroke="rgb(255 255 255 / 0.25)" strokeDasharray="4 4" />
+          <Tooltip
+            cursor={{ stroke: "rgb(255 255 255 / 0.15)" }}
+            content={({ active, payload }) => {
+              const item = active ? (payload?.[0]?.payload as ChartPoint | undefined) : undefined;
+              if (!item) return null;
+              const change = item.ovr - baseOvr;
+              return (
+                <div className="pd-tooltip">
+                  <p className="pd-tooltip__title">{item.fullLabel}</p>
+                  <p className="pd-tooltip__value">{fmt2(item.ovr)}</p>
+                  <p
+                    className="pd-tooltip__delta"
+                    data-dir={change > 0 ? "up" : change < 0 ? "down" : undefined}
+                  >
+                    {change > 0 ? "+" : ""}
+                    {fmt2(change)} desde el inicio
+                  </p>
+                </div>
+              );
+            }}
+          />
+          <Line
+            type="monotone"
+            dataKey="ovr"
+            stroke={`url(#pd-line-${id})`}
+            strokeWidth={2.4}
+            dot={{ r: 3.5, fill: "var(--card)", stroke: "var(--ct-accent)", strokeWidth: 2 }}
+            activeDot={{ r: 5.5, fill: "var(--ct-accent)", stroke: "var(--card)", strokeWidth: 2 }}
+            isAnimationActive={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
     </div>
   );
 }
+
+/* ------------------------------------------------------------------------ */
+/* Ficha                                                                    */
+/* ------------------------------------------------------------------------ */
 
 export interface PlayerDetailDialogProps {
   player: FcPlayer | null;
@@ -427,6 +376,13 @@ export interface PlayerDetailDialogProps {
   isMarketOpen?: boolean;
   /** Oculta el estado de ánimo en fichas públicas de Centro de Clubes. */
   showMorale?: boolean;
+  /** Partidos de sanción pendientes (Mi Plantilla). */
+  suspendedMatches?: number;
+  /** Pasar al jugador anterior / siguiente sin cerrar la ficha. */
+  onPrev?: () => void;
+  onNext?: () => void;
+  /** "3 de 32" */
+  navLabel?: string;
   academyMode?: boolean;
   academyPotentialEstimate?: { min: number; max: number };
   academyStats?: AcademySeasonStats;
@@ -442,6 +398,8 @@ export interface PlayerDetailDialogProps {
   academyStatusLabel?: string;
 }
 
+type TabKey = "summary" | "stats" | "evolution" | "contract";
+
 export function PlayerDetailDialog({
   player: selected,
   team,
@@ -449,14 +407,16 @@ export function PlayerDetailDialog({
   open,
   onClose,
   privateMode = false,
-  fixtures = [],
-  myTeamId = null,
   onRenew,
   onToggleListed,
   onListLoan,
   isListed = false,
   isMarketOpen = false,
   showMorale = true,
+  suspendedMatches = 0,
+  onPrev,
+  onNext,
+  navLabel,
   academyMode = false,
   academyPotentialEstimate,
   academyStats,
@@ -471,241 +431,781 @@ export function PlayerDetailDialog({
   onRetrain,
   academyStatusLabel,
 }: PlayerDetailDialogProps) {
+  const [tab, setTab] = useState<TabKey>("summary");
+  const currentDate = usePlayersStore((s) => s.currentDate);
+  const tabsId = useId();
+
+  useEffect(() => {
+    if (open) setTab("summary");
+  }, [open]);
+
+  const isAcademyCalledUp = academyMode && academyStatusLabel === "Convocado";
+  const academyView = academyMode && !isAcademyCalledUp;
+  const baseForChart = Math.round(
+    Number(
+      academyView
+        ? (academyStats?.startingOvr ?? selected?.OVR)
+        : (selectedStats?.dynamicStats?.baseOVR ?? selected?.OVR),
+    ),
+  );
+  const evolution = useMemo(
+    () =>
+      buildEvolution(
+        academyView
+          ? (academyStats?.monthlyStats ?? []).map((m) => ({ ...m, mvpCount: 0 }))
+          : selectedStats?.dynamicStats?.monthlyStats,
+        baseForChart,
+      ),
+    [academyView, academyStats, selectedStats, baseForChart],
+  );
+
   if (!selected || !team) return null;
 
-  const pos = mapEaPosition(selected.Position);
-  const detailPositions = buildPositions(selected.Position, selected["Alternative positions"]);
-  const primaryPosition = detailPositions[0] ? formatShortPositions([detailPositions[0]]) : selected.Position;
-  const secondaryPositions = detailPositions.length > 1 ? formatShortPositions(detailPositions.slice(1)) : "";
-  const isAcademyCalledUp = academyMode && academyStatusLabel === "Convocado";
-  const morale = selectedStats?.morale ?? 70;
-  const injured = !!selectedStats?.injuredUntilDate || (selectedStats?.injuredUntil ?? 0) > 0;
-  const marketPlayer = getPlayer(String(selected.ID));
-  const marketContract = marketPlayer?.contract;
+  const id = String(selected.ID);
+  const line = mapEaPosition(selected.Position);
+  const isGk = line === "GK";
+  const positions = buildPositions(selected.Position, selected["Alternative positions"]);
+  const primary = positions[0] ? posShort(positions[0]) : selected.Position;
+  const secondary = positions.slice(1).map(posShort);
+  const role = selectedStats?.squadRole ?? "secondary";
+  const morale = Math.max(0, Math.min(100, Math.round(Number(selectedStats?.morale ?? 70))));
+  const today = (currentDate ?? "").slice(0, 10);
+  const injuredUntil = selectedStats?.injuredUntilDate;
+  const injured = injuredUntil ? injuredUntil > today : (selectedStats?.injuredUntil ?? 0) > 0;
+  const marketPlayer = getPlayer(id);
+  const contract = marketPlayer?.contract;
   const value = marketValueEuros(selected);
-  const wage = marketContract?.wage ?? getPlayerAnnualWage(String(selected.ID));
-  const dynamicOvr = Math.round(Number(academyMode && !isAcademyCalledUp ? selected.OVR : selectedStats?.dynamicStats?.currentOVR ?? selected.OVR));
-  const baseOvr = Math.round(Number(academyMode && !isAcademyCalledUp ? selected.OVR : selectedStats?.dynamicStats?.baseOVR ?? selected.OVR));
-  const academyStartingOvr = Math.round(Number(academyStats?.startingOvr ?? selected.OVR));
-  const displayedBaseOvr = academyMode && !isAcademyCalledUp ? academyStartingOvr : baseOvr;
-  const potential = Math.round(Number(academyMode && !isAcademyCalledUp ? selected.potential : selectedStats?.dynamicStats?.potentialOVR ?? selected.potential ?? selected.OVR));
-  const ovrDelta = dynamicOvr - displayedBaseOvr;
-  const seasonAppearances = Number(selectedStats?.appearances ?? selectedStats?.dynamicStats?.seasonAppearances ?? 0);
-  const seasonMinutes = Number(selectedStats?.dynamicStats?.seasonMinutes ?? 0);
-  const seasonGoals = Number(selectedStats?.goals ?? selectedStats?.dynamicStats?.seasonGoals ?? 0);
-  const seasonAssists = Number(selectedStats?.assists ?? selectedStats?.dynamicStats?.seasonAssists ?? 0);
-  const seasonMVPs = Number(selectedStats?.dynamicStats?.seasonMVPs ?? selectedStats?.motm ?? 0);
-  const seasonCleanSheets = Number(selectedStats?.dynamicStats?.seasonCleanSheets ?? selectedStats?.cleanSheets ?? 0);
-  const seasonRating = Number(selectedStats?.dynamicStats?.seasonAverageRating ?? (selectedStats?.formHistory?.length ? selectedStats.formHistory.reduce((sum, value) => sum + value, 0) / selectedStats.formHistory.length : 0));
-  const seasonTrophies = Number(selectedStats?.dynamicStats?.seasonTrophies ?? 0);
-  const currentForm = selectedStats?.formHistory?.length ? selectedStats.formHistory[selectedStats.formHistory.length - 1] : 0;
-  const dynamicAttributes = academyMode && !isAcademyCalledUp ? undefined : selectedStats?.dynamicStats?.attributes;
-  const progressionReason = selectedStats?.dynamicStats?.lastProgressionReason;
-  const academySeasonAppearances = academyStats?.appearances ?? 0;
-  const academySeasonMinutes = academyStats?.minutes ?? 0;
-  const academySeasonGoals = academyStats?.goals ?? 0;
-  const academySeasonAssists = academyStats?.assists ?? 0;
-  const academySeasonCleanSheets = academyStats?.cleanSheets ?? 0;
-  const academySeasonYellowCards = academyStats?.yellowCards ?? 0;
-  const academySeasonRedCards = academyStats?.redCards ?? 0;
-  const academySeasonRating = academyStats?.averageRating ?? 0;
+  const wage = contract?.wage ?? getPlayerAnnualWage(id);
+  const yearsLeft = contract?.yearsLeft ?? null;
+  const expiring = !academyMode && yearsLeft !== null && yearsLeft <= 1;
+  const onLoanElsewhere = !!marketPlayer?.loanClubId;
+
+  const dyn = selectedStats?.dynamicStats;
+  const ovr = Math.round(Number(academyView ? selected.OVR : (dyn?.currentOVR ?? selected.OVR)));
+  const potential = Math.round(
+    Number(
+      academyView ? selected.potential : (dyn?.potentialOVR ?? selected.potential ?? selected.OVR),
+    ),
+  );
+  const ovrDelta = ovr - baseForChart;
+  const progressionReason = dyn?.lastProgressionReason;
+
+  const baseAttrs = Object.fromEntries(
+    ATTRS.map((a) => [a.key, Number(selected[a.key])]),
+  ) as Record<AttrKey, number>;
+  const liveAttrs = academyView ? undefined : dyn?.attributes;
+  const attrs = Object.fromEntries(
+    ATTRS.map((a) => [
+      a.key,
+      Number((liveAttrs as Record<string, number> | undefined)?.[a.key] ?? selected[a.key]),
+    ]),
+  ) as Record<AttrKey, number>;
+
+  // Primer equipo
+  const apps = Number(selectedStats?.appearances ?? dyn?.seasonAppearances ?? 0);
+  const minutes = Number(dyn?.seasonMinutes ?? 0);
+  const goals = Number(selectedStats?.goals ?? dyn?.seasonGoals ?? 0);
+  const assists = Number(selectedStats?.assists ?? dyn?.seasonAssists ?? 0);
+  const mvps = Number(dyn?.seasonMVPs ?? selectedStats?.motm ?? 0);
+  const cleanSheets = Number(dyn?.seasonCleanSheets ?? selectedStats?.cleanSheets ?? 0);
+  const form = selectedStats?.formHistory ?? [];
+  const rating = Number(
+    dyn?.seasonAverageRating ?? (form.length ? form.reduce((s, v) => s + v, 0) / form.length : 0),
+  );
+  const trophies = Number(dyn?.seasonTrophies ?? 0);
+  const yellows = Number(selectedStats?.yellowCards ?? 0);
+  const reds = Number(selectedStats?.redCards ?? 0);
+  const per90 = (n: number) => (minutes >= 90 ? fmt2((n / minutes) * 90) : "—");
+
+  // Cantera
+  const ac = academyStats;
+
+  const firstTeamVisible = !academyMode || isAcademyCalledUp;
+  const quick = academyView
+    ? {
+        apps: ac?.appearances ?? 0,
+        goals: ac?.goals ?? 0,
+        assists: ac?.assists ?? 0,
+        cleanSheets: ac?.cleanSheets ?? 0,
+        rating: ac?.averageRating ?? 0,
+        form: ac?.formHistory ?? [],
+      }
+    : { apps, goals, assists, cleanSheets, rating, form };
+
+  // Contrato
+  const [cy, cm] = today.split("-").map(Number);
+  const seasonStart = Number.isFinite(cy) ? (cm >= 7 ? cy : cy - 1) : new Date().getFullYear();
+  const contractEnd = yearsLeft !== null ? seasonStart + Math.max(1, yearsLeft) : null;
+
+  const tabs: { key: TabKey; label: string }[] = [
+    { key: "summary", label: "Resumen" },
+    { key: "stats", label: "Estadísticas" },
+    { key: "evolution", label: "Evolución" },
+    ...(privateMode ? [{ key: "contract" as const, label: "Contrato" }] : []),
+  ];
+  const activeTab: TabKey = tabs.some((t) => t.key === tab) ? tab : "summary";
+
+  const badges: { key: string; icon: typeof Tag; label: string; tone: string }[] = [];
+  if (injured)
+    badges.push({
+      key: "inj",
+      icon: HeartPulse,
+      label: injuredUntil
+        ? `Lesionado hasta el ${formatDayMonth(injuredUntil)}${selectedStats?.injuryType ? ` · ${selectedStats.injuryType}` : ""}`
+        : "Lesionado",
+      tone: "bad",
+    });
+  if (privateMode && suspendedMatches > 0)
+    badges.push({
+      key: "sus",
+      icon: Ban,
+      label: `Sancionado · ${plural(suspendedMatches, "partido", "partidos")}`,
+      tone: "warn",
+    });
+  if (privateMode && isListed)
+    badges.push({ key: "sale", icon: Tag, label: "En venta", tone: "info" });
+  if (privateMode && marketPlayer?.loanListed)
+    badges.push({ key: "loanl", icon: Handshake, label: "Busca cesión", tone: "info" });
+  if (privateMode && onLoanElsewhere)
+    badges.push({ key: "loan", icon: Handshake, label: "Cedido", tone: "info" });
+  if (privateMode && selectedStats?.mailboxWantsOut)
+    badges.push({ key: "out", icon: DoorOpen, label: "Quiere salir", tone: "bad" });
+  if (privateMode && expiring)
+    badges.push({ key: "ctr", icon: FileClock, label: "Contrato en su último año", tone: "warn" });
+  if (academyMode || selected.academyPromotionYear)
+    badges.push({
+      key: "acad",
+      icon: GraduationCap,
+      label: `Canterano${selected.academyPromotionYear ? ` · ${selected.academyPromotionYear}` : ""}`,
+      tone: "ok",
+    });
+
+  const birth = formatBirthdate(selected.birthdate);
+  const meta = [
+    plural(Number(selected.Age) || 0, "año", "años"),
+    selected.Nation,
+    birth ? `Nacido el ${birth}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const showActions = privateMode && (academyMode || onRenew || onToggleListed || onListLoan);
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const el = event.target as HTMLElement;
+    if (el.closest("input, select, textarea, [role='tablist']")) return;
+    if (event.key === "ArrowLeft" && onPrev) {
+      event.preventDefault();
+      onPrev();
+    } else if (event.key === "ArrowRight" && onNext) {
+      event.preventDefault();
+      onNext();
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto overflow-x-hidden p-0">
-        <div className="relative overflow-hidden border border-border/60 bg-gradient-to-br from-muted/40 to-card p-5">
-          <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-background/10 blur-3xl" />
-          <button type="button" onClick={onClose} className="absolute right-3 top-3 z-10 rounded-full p-2 text-foreground/70 transition hover:bg-background/30 hover:text-foreground" aria-label="Cerrar">
-            <X className="h-4 w-4" />
-          </button>
-          <DialogHeader className="relative">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-              <div className="flex items-end gap-3">
-                <div className="grid h-36 w-28 shrink-0 place-items-center overflow-hidden rounded-2xl border border-border/60 bg-secondary/50 shadow-xl">
-                  <PlayerFace name={selected.Name} image={faceUrl(String(selected.ID), selected.card)} role={roleFromPosition(selected.Position)} size={112} shape="square" />
-                </div>
-                <div className="mb-1 flex flex-col items-center gap-2">
-                  <div className={`grid h-16 w-16 place-items-center rounded-2xl border scoreline text-2xl font-black shadow-lg ${ovrTone(dynamicOvr)}`}>{dynamicOvr}</div>
-                  {privateMode && (
-                    <div className="rounded-xl border border-border/50 bg-background/45 px-2.5 py-1.5 text-center backdrop-blur">
-                      <p className="text-[0.48rem] font-black uppercase tracking-wider text-muted-foreground">{academyMode ? "POT. ESTIMADO" : "POT"}</p>
-                      <p className="scoreline text-sm font-black">{academyMode && academyPotentialEstimate ? `${academyPotentialEstimate.min}–${academyPotentialEstimate.max}` : Math.round(potential)}</p>
-                    </div>
-                  )}
-                </div>
+      <DialogContent
+        className="pd-dialog max-w-3xl gap-0 overflow-hidden border-0 p-0 [&>button:last-child]:hidden"
+        onKeyDown={onKeyDown}
+        style={{
+          ["--pd-club" as string]: team.color || "var(--primary)",
+          ["--pd-club2" as string]: team.secondaryColor || team.color || "var(--primary)",
+        }}
+      >
+        {/* ---- Cabecera ---- */}
+        <header className="pd-hero" data-line={line}>
+          <div className="pd-hero__bar">
+            <span className="pd-hero__club">
+              <TeamLogo teamName={team.name} leagueName={leagueNameOf(team.league)} size={22} />
+              <span className="truncate">{team.name}</span>
+            </span>
+            <div className="pd-hero__nav">
+              {(onPrev || onNext) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onPrev}
+                    disabled={!onPrev}
+                    aria-label="Jugador anterior"
+                    title="Anterior (←)"
+                  >
+                    <ChevronLeft aria-hidden="true" />
+                  </button>
+                  {navLabel && <span className="pd-hero__count">{navLabel}</span>}
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    disabled={!onNext}
+                    aria-label="Jugador siguiente"
+                    title="Siguiente (→)"
+                  >
+                    <ChevronRight aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar ficha"
+                className="pd-hero__close"
+              >
+                <X aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="pd-hero__body">
+            <div className="pd-photo">
+              <PlayerFace
+                name={selected.Name}
+                image={faceUrl(id, selected.card)}
+                role={roleFromPosition(selected.Position)}
+                size={112}
+                shape="square"
+              />
+            </div>
+            <div className="pd-hero__ratings">
+              <div className="pd-rating" data-tone={ovrTone(ovr)}>
+                <span className="pd-rating__value">{ovr}</span>
+                <span className="pd-rating__label">Media</span>
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <DialogTitle className="text-2xl font-black tracking-tight">{selected.Name}</DialogTitle>
-                  <span className="flex items-baseline gap-1.5 rounded-full border border-border/50 bg-background/30 px-2 py-0.5">
-                    <span className={`text-sm font-black ${ROLE_TEXT[roleFromPosition(selected.Position)]}`}>{primaryPosition}</span>
-                    {secondaryPositions && <span className="text-[0.55rem] font-bold text-muted-foreground">{secondaryPositions}</span>}
+              {privateMode && (
+                <div className="pd-rating pd-rating--pot">
+                  <span className="pd-rating__value">
+                    {academyMode && academyPotentialEstimate
+                      ? `${academyPotentialEstimate.min}–${academyPotentialEstimate.max}`
+                      : potential}
                   </span>
-                  {privateMode && isListed && <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-amber-300">En venta</span>}
-                  {(academyMode || selected.academyPromotionYear) && <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-emerald-300">Canterano{selected.academyPromotionYear ? ` · ${selected.academyPromotionYear}` : ""}</span>}
+                  <span className="pd-rating__label">
+                    {academyMode ? "Pot. estimado" : "Potencial"}
+                  </span>
                 </div>
-                <DialogDescription className="mt-1 text-xs font-semibold uppercase tracking-wider">{selected.Age} años · {selected.Nation ?? "Nacionalidad no disponible"}</DialogDescription>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-2 rounded-xl border border-border/50 bg-background/35 px-2.5 py-2 backdrop-blur">
-                    <TeamLogo teamName={team.name} leagueName={getLeagueName(team.league)} size={30} className="rounded-md" />
-                    <div><p className="text-[0.48rem] font-bold uppercase tracking-wider text-muted-foreground">Equipo</p><p className="text-xs font-black">{team.name}</p></div>
+              )}
+            </div>
+            <div className="pd-hero__info">
+              <DialogTitle className="pd-name">{selected.Name}</DialogTitle>
+              <div className="pd-positions">
+                <span className="sq-pos" data-line={line}>
+                  {primary}
+                </span>
+                {secondary.map((code) => (
+                  <span key={code} className="pd-positions__alt">
+                    {code}
+                  </span>
+                ))}
+                {privateMode && <RoleTag role={role} />}
+              </div>
+              <DialogDescription className="pd-meta">{meta}</DialogDescription>
+              {badges.length > 0 && (
+                <ul className="pd-badges">
+                  {badges.map(({ key, icon: Icon, label, tone }) => (
+                    <li key={key} data-tone={tone}>
+                      <Icon aria-hidden="true" />
+                      {label}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <div className="pd-tabs" role="tablist" aria-label="Secciones de la ficha">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                id={`${tabsId}-${t.key}`}
+                aria-selected={activeTab === t.key}
+                aria-controls={`${tabsId}-panel`}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {/* ---- Contenido ---- */}
+        <div
+          className="pd-body"
+          role="tabpanel"
+          id={`${tabsId}-panel`}
+          aria-labelledby={`${tabsId}-${activeTab}`}
+        >
+          {activeTab === "summary" && (
+            <>
+              <Section title="Atributos">
+                <div className="pd-attrs">
+                  <AttributeRadar values={attrs} base={baseAttrs} />
+                  <AttributeBars values={attrs} base={baseAttrs} />
+                </div>
+              </Section>
+
+              <Section
+                title={academyView ? "Temporada en la cantera" : "Temporada"}
+                aside={
+                  <button type="button" className="pd-more" onClick={() => setTab("stats")}>
+                    Ver estadísticas
+                  </button>
+                }
+              >
+                <dl className="pd-stats">
+                  <Stat label="Partidos" value={quick.apps} />
+                  {isGk ? (
+                    <Stat label="Porterías a 0" value={quick.cleanSheets} tone="win" />
+                  ) : (
+                    <>
+                      <Stat label="Goles" value={quick.goals} />
+                      <Stat label="Asistencias" value={quick.assists} />
+                    </>
+                  )}
+                  <Stat
+                    label="Nota media"
+                    value={quick.rating > 0 ? fmt2(quick.rating) : "—"}
+                    tone="accent"
+                  />
+                </dl>
+              </Section>
+
+              <Section
+                title="Forma"
+                aside={
+                  quick.form.length ? (
+                    <span className="pd-aside">Últimos {Math.min(10, quick.form.length)}</span>
+                  ) : undefined
+                }
+              >
+                <FormPills values={quick.form} />
+              </Section>
+
+              {showMorale && (
+                <Section title="Satisfacción">
+                  <div
+                    className="pd-mood"
+                    data-level={morale >= 60 ? "ok" : morale >= 40 ? "warn" : "bad"}
+                  >
+                    <MoodFace morale={morale} size={28} />
+                    <div className="min-w-0 flex-1">
+                      <p className="pd-mood__title">
+                        {moodLabel(morale).label} <span>{morale}/100</span>
+                      </p>
+                      <div className="pd-mood__bar">
+                        <span style={{ width: `${Math.max(4, morale)}%` }} />
+                      </div>
+                      <p className="pd-mood__reason">
+                        {selectedStats?.satisfactionLastReason ?? "Satisfacción estable."}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 rounded-xl border border-border/50 bg-background/35 px-2.5 py-2 text-xs font-bold backdrop-blur"><Cake className="h-3.5 w-3.5" />{formatBirthdate(selected.birthdate)}</div>
-                </div>
-              </div>
-            </div>
-          </DialogHeader>
+                  {privateMode && !academyMode && (
+                    <ul className="pd-expect">
+                      <li>
+                        <RoleTag role={role} /> {ROLE_EXPECTATION[role]}
+                        {selectedStats?.squadRoleIsNegotiated ? " (pactado en su contrato)" : ""}
+                      </li>
+                      <li>
+                        Juega <b>{apps > 0 ? `${Math.round(minutes / apps)} min` : "0 min"}</b> por
+                        partido · {plural(apps, "partido", "partidos")}
+                      </li>
+                      {(selectedStats?.satisfactionBenchStreak ?? 0) > 0 && (
+                        <li data-warn>
+                          Lleva{" "}
+                          {plural(selectedStats!.satisfactionBenchStreak!, "partido", "partidos")}{" "}
+                          seguidos en el banquillo
+                        </li>
+                      )}
+                      {(selectedStats?.satisfactionNotCalledStreak ?? 0) > 0 && (
+                        <li data-warn>
+                          Lleva{" "}
+                          {plural(
+                            selectedStats!.satisfactionNotCalledStreak!,
+                            "partido",
+                            "partidos",
+                          )}{" "}
+                          sin ser convocado
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </Section>
+              )}
+            </>
+          )}
+
+          {activeTab === "stats" && (
+            <>
+              {academyMode && (
+                <Section title="Cantera" aside={<span className="pd-aside">Filial o juvenil</span>}>
+                  <dl className="pd-stats">
+                    <Stat label="Partidos" value={ac?.appearances ?? 0} />
+                    <Stat label="Minutos" value={(ac?.minutes ?? 0).toLocaleString("es-ES")} />
+                    <Stat
+                      label="Nota media"
+                      value={(ac?.averageRating ?? 0) > 0 ? fmt2(ac!.averageRating) : "—"}
+                      tone="accent"
+                    />
+                    <Stat label="Goles" value={ac?.goals ?? 0} />
+                    <Stat label="Asistencias" value={ac?.assists ?? 0} />
+                    <Stat label="Porterías a 0" value={ac?.cleanSheets ?? 0} tone="win" />
+                    <Stat label="Amarillas" value={ac?.yellowCards ?? 0} tone="warn" />
+                    <Stat label="Rojas" value={ac?.redCards ?? 0} tone="loss" />
+                  </dl>
+                  {ac?.lastMatchDate && (
+                    <p className="pd-note">
+                      Último partido: <b>{ac.lastOpponent ?? "Rival de cantera"}</b> ·{" "}
+                      {formatDayMonth(ac.lastMatchDate)}
+                    </p>
+                  )}
+                </Section>
+              )}
+
+              {firstTeamVisible ? (
+                <>
+                  <Section title={isAcademyCalledUp ? "Con el primer equipo" : "Temporada"}>
+                    <dl className="pd-stats">
+                      <Stat label="Partidos" value={apps} />
+                      <Stat label="Minutos" value={minutes.toLocaleString("es-ES")} />
+                      <Stat
+                        label="Nota media"
+                        value={rating > 0 ? fmt2(rating) : "—"}
+                        tone="accent"
+                      />
+                      <Stat label="Goles" value={goals} />
+                      <Stat label="Asistencias" value={assists} />
+                      <Stat label="MVP" value={mvps} tone="gold" />
+                      <Stat label="Trofeos" value={trophies} tone="gold" />
+                    </dl>
+                  </Section>
+
+                  <Section
+                    title="Por cada 90 minutos"
+                    aside={
+                      minutes < 90 ? (
+                        <span className="pd-aside">Necesita 90 min jugados</span>
+                      ) : undefined
+                    }
+                  >
+                    <dl className="pd-stats">
+                      <Stat label="Goles / 90" value={per90(goals)} />
+                      <Stat label="Asist. / 90" value={per90(assists)} />
+                      <Stat label="G + A / 90" value={per90(goals + assists)} tone="accent" />
+                      <Stat
+                        label="Min. por partido"
+                        value={apps > 0 ? Math.round(minutes / apps) : "—"}
+                      />
+                    </dl>
+                  </Section>
+
+                  {isGk && (
+                    <Section title="Portería">
+                      <dl className="pd-stats">
+                        <Stat label="Porterías a 0" value={cleanSheets} tone="win" />
+                        <Stat
+                          label="% a cero"
+                          value={apps > 0 ? `${Math.round((cleanSheets / apps) * 100)}%` : "—"}
+                          hint="Partidos sin encajar sobre partidos jugados"
+                        />
+                      </dl>
+                    </Section>
+                  )}
+
+                  <Section title="Disciplina">
+                    <dl className="pd-stats">
+                      <Stat label="Amarillas" value={yellows} tone="warn" />
+                      <Stat label="Rojas" value={reds} tone="loss" />
+                      {privateMode && (
+                        <Stat
+                          label="Sanción"
+                          value={
+                            suspendedMatches > 0
+                              ? plural(suspendedMatches, "partido", "partidos")
+                              : "No"
+                          }
+                        />
+                      )}
+                    </dl>
+                  </Section>
+                </>
+              ) : (
+                <p className="pd-note">
+                  Sin estadísticas del primer equipo: todavía no está convocado.
+                </p>
+              )}
+            </>
+          )}
+
+          {activeTab === "evolution" && (
+            <>
+              <Section title="Media">
+                <p className="pd-evo">
+                  <span>
+                    Inicio <b>{baseForChart}</b>
+                  </span>
+                  <span aria-hidden="true">→</span>
+                  <span>
+                    Actual{" "}
+                    <b data-dir={ovrDelta > 0 ? "up" : ovrDelta < 0 ? "down" : undefined}>{ovr}</b>
+                    {ovrDelta !== 0 && (
+                      <small data-dir={ovrDelta > 0 ? "up" : "down"}>
+                        {ovrDelta > 0 ? "+" : ""}
+                        {ovrDelta}
+                      </small>
+                    )}
+                  </span>
+                  <span className="pd-evo__sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>
+                    Mejor <b>{Math.round(Math.max(ovr, ...evolution.map((p) => p.ovr)))}</b>
+                  </span>
+                  {privateMode && !academyMode && (
+                    <>
+                      <span className="pd-evo__sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <span title="Proyección dinámica, no un techo">
+                        Potencial <b>{potential}</b>
+                      </span>
+                    </>
+                  )}
+                </p>
+                {progressionReason && (
+                  <p className="pd-note">
+                    Último cambio: <b>{progressionReason}</b>
+                  </p>
+                )}
+              </Section>
+
+              <Section title="Evolución mes a mes">
+                {evolution.length >= 3 ? (
+                  <>
+                    <EvolutionChart points={evolution} baseOvr={baseForChart} />
+                    <p className="pd-note">
+                      La línea usa los decimales internos de la media; en el resto del juego se
+                      muestra redondeada.
+                    </p>
+                  </>
+                ) : (
+                  <div className="pd-empty pd-empty--box">
+                    <LineChartIcon aria-hidden="true" />
+                    <p>La gráfica aparecerá cuando haya al menos tres meses de registros.</p>
+                  </div>
+                )}
+              </Section>
+            </>
+          )}
+
+          {activeTab === "contract" && privateMode && (
+            <>
+              {academyMode ? (
+                <Section title="Contrato">
+                  <dl className="pd-stats">
+                    <Stat label="Tipo" value="Juvenil" />
+                    <Stat label="Estado" value={academyStatusLabel ?? "En cantera"} />
+                    <Stat label="Valor" value={formatMoney(value)} tone="win" />
+                  </dl>
+                </Section>
+              ) : (
+                <>
+                  {expiring && (
+                    <p className="pd-alert" role="status">
+                      <ShieldAlert aria-hidden="true" />
+                      Su contrato acaba esta temporada: renuévalo o véndelo antes de que se marche
+                      gratis.
+                    </p>
+                  )}
+                  <Section title="Duración">
+                    <div
+                      className="pd-term"
+                      aria-label={
+                        yearsLeft === null
+                          ? "Sin contrato"
+                          : `${plural(yearsLeft, "año", "años")} de contrato`
+                      }
+                    >
+                      {Array.from({ length: 5 }, (_, i) => (
+                        <span
+                          key={i}
+                          data-on={yearsLeft !== null && i < yearsLeft ? "" : undefined}
+                          data-warn={expiring || undefined}
+                        />
+                      ))}
+                    </div>
+                    <p className="pd-term__text">
+                      {yearsLeft === null ? (
+                        "Sin contrato"
+                      ) : (
+                        <>
+                          <b>{plural(yearsLeft, "año", "años")}</b>
+                          {contractEnd ? ` · termina el 30 de junio de ${contractEnd}` : ""}
+                        </>
+                      )}
+                    </p>
+                  </Section>
+                  <Section title="Condiciones">
+                    <dl className="pd-stats">
+                      <Stat
+                        label="Salario"
+                        value={`${formatMoney(wage)}/año`}
+                        tone="accent"
+                        hint={`${formatMoney(wage / 52)} a la semana`}
+                      />
+                      <Stat
+                        label="Cláusula"
+                        value={
+                          contract?.releaseClause
+                            ? formatMoney(contract.releaseClause)
+                            : "Sin cláusula"
+                        }
+                        tone="gold"
+                      />
+                      <Stat label="Valor de mercado" value={formatMoney(value)} tone="win" />
+                    </dl>
+                  </Section>
+                </>
+              )}
+            </>
+          )}
         </div>
 
-        <div className="space-y-5 p-4 sm:p-5">
-          {privateMode && (
-            <section className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <DetailMetric icon={Target} label="Valor" value={formatEuro(value)} accent="text-emerald-300" hint="Valor estimado" />
-              <DetailMetric icon={Banknote} label="Salario" value={academyMode ? "Contrato juvenil" : `${formatEuro(wage)}/año`} accent="text-primary" />
-              <DetailMetric icon={CalendarDays} label="Contrato" value={`${marketContract?.yearsLeft ?? (academyMode ? "Juvenil" : 0)}${academyMode ? "" : " temp."}`} />
-              <DetailMetric icon={Shield} label={academyMode ? "Estado" : "Cláusula"} value={academyMode ? (academyStatusLabel ?? "En cantera") : formatEuro(marketContract?.releaseClause ?? 0)} accent="text-amber-300" />
-            </section>
-          )}
-
-          {academyMode && (
-            <section className="space-y-3 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-              <SectionHeading icon={GraduationCap} title="Rendimiento de cantera" subtitle="Partidos simulados del equipo filial/juvenil · separado del primer equipo" />
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
-                <DetailMetric icon={Users} label="Partidos" value={String(academySeasonAppearances)} />
-                <DetailMetric icon={Timer} label="Minutos" value={academySeasonMinutes.toLocaleString("es-ES")} />
-                <DetailMetric icon={Star} label="Media" value={academySeasonRating > 0 ? academySeasonRating.toFixed(2) : "—"} accent="text-primary" />
-                <DetailMetric icon={Goal} label="Goles" value={String(academySeasonGoals)} />
-                <DetailMetric icon={Sparkles} label="Asistencias" value={String(academySeasonAssists)} />
-                <DetailMetric icon={Shield} label="Porterías a 0" value={String(academySeasonCleanSheets)} accent="text-emerald-300" />
-                <DetailMetric icon={ShieldAlert} label="Tarjetas" value={`${academySeasonYellowCards} A · ${academySeasonRedCards} R`} accent={academySeasonRedCards > 0 ? "text-destructive" : "text-foreground"} />
+        {/* ---- Acciones ---- */}
+        {showActions && (
+          <footer className="pd-actions">
+            {!academyMode ? (
+              <div className="pd-actions__row">
+                {onRenew && (
+                  <button
+                    type="button"
+                    onClick={onRenew}
+                    className="ct-btn ct-btn--sm ct-btn--primary"
+                  >
+                    <HeartHandshake aria-hidden="true" className="h-4 w-4" />
+                    Renovar
+                  </button>
+                )}
+                {onToggleListed && (
+                  <button
+                    type="button"
+                    onClick={onToggleListed}
+                    disabled={!isMarketOpen}
+                    className="ct-btn ct-btn--sm ct-btn--ghost"
+                    data-active={isListed || undefined}
+                  >
+                    <Tag aria-hidden="true" className="h-4 w-4" />
+                    {isListed ? "Retirar de venta" : "Poner en venta"}
+                  </button>
+                )}
+                {onListLoan && (
+                  <button
+                    type="button"
+                    onClick={onListLoan}
+                    disabled={!isMarketOpen || onLoanElsewhere}
+                    className="ct-btn ct-btn--sm ct-btn--ghost"
+                  >
+                    <Handshake aria-hidden="true" className="h-4 w-4" />
+                    {marketPlayer?.loanListed ? "Retirar de cesión" : "Buscar cesión"}
+                  </button>
+                )}
               </div>
-              {academyStats?.lastMatchDate && (
-                <p className="text-[0.65rem] text-muted-foreground">Último partido: <span className="font-bold text-foreground">{academyStats.lastOpponent ?? "Rival de cantera"}</span> · {academyStats.lastMatchDate}</p>
-              )}
-            </section>
-          )}
-
-          {(!academyMode || isAcademyCalledUp) && (
-            <section className="space-y-3">
-              <SectionHeading icon={Medal} title={isAcademyCalledUp ? "Rendimiento con el primer equipo" : "Rendimiento de temporada"} subtitle="Impacto real en los partidos disputados" />
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                <DetailMetric icon={Users} label="Partidos" value={String(seasonAppearances)} />
-                <DetailMetric icon={Timer} label="Minutos" value={seasonMinutes.toLocaleString("es-ES")} />
-                <DetailMetric icon={Star} label="Media" value={seasonRating > 0 ? seasonRating.toFixed(2) : "—"} accent="text-primary" />
-                <DetailMetric icon={Goal} label="Goles" value={String(seasonGoals)} />
-                <DetailMetric icon={Sparkles} label="Asistencias" value={String(seasonAssists)} />
-                <DetailMetric icon={Trophy} label="Trofeos" value={String(seasonTrophies)} accent="text-amber-300" />
+            ) : (
+              <div className="pd-actions__row">
+                {onPromote && (
+                  <button
+                    type="button"
+                    onClick={onPromote}
+                    disabled={selected.Age < 18}
+                    title={selected.Age < 18 ? "Necesita tener 18 años" : undefined}
+                    className="ct-btn ct-btn--sm ct-btn--primary"
+                  >
+                    Subir al primer equipo
+                  </button>
+                )}
+                {onCallUp && (
+                  <button
+                    type="button"
+                    onClick={onCallUp}
+                    className="ct-btn ct-btn--sm ct-btn--ghost"
+                  >
+                    Convocar
+                  </button>
+                )}
+                {onUncall && (
+                  <button
+                    type="button"
+                    onClick={onUncall}
+                    disabled={onUncallDisabled}
+                    title={
+                      onUncallDisabled ? "Retíralo primero del once o del banquillo" : undefined
+                    }
+                    className="ct-btn ct-btn--sm ct-btn--ghost"
+                  >
+                    Desconvocar
+                  </button>
+                )}
+                {onLoan && (
+                  <button
+                    type="button"
+                    onClick={onLoan}
+                    disabled={!isMarketOpen}
+                    className="ct-btn ct-btn--sm ct-btn--ghost"
+                  >
+                    Buscar cesión
+                  </button>
+                )}
+                {onSellAcademy && (
+                  <button
+                    type="button"
+                    onClick={onSellAcademy}
+                    disabled={!isMarketOpen}
+                    className="ct-btn ct-btn--sm ct-btn--ghost"
+                  >
+                    {academyStatusLabel === "En venta" ? "Retirar de venta" : "Poner en venta"}
+                  </button>
+                )}
+                {onRetrain && (
+                  <button
+                    type="button"
+                    onClick={onRetrain}
+                    className="ct-btn ct-btn--sm ct-btn--ghost"
+                  >
+                    Reconversión
+                  </button>
+                )}
+                {onRenewYouth && (
+                  <button
+                    type="button"
+                    onClick={onRenewYouth}
+                    className="ct-btn ct-btn--sm ct-btn--ghost"
+                  >
+                    Renovar juvenil
+                  </button>
+                )}
+                {onRelease && (
+                  <button
+                    type="button"
+                    onClick={onRelease}
+                    className="ct-btn ct-btn--sm ct-btn--danger"
+                  >
+                    Liberar
+                  </button>
+                )}
               </div>
-              {pos === "GK" && (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  <DetailMetric icon={Shield} label="Porterías a 0" value={String(seasonCleanSheets)} accent="text-emerald-300" hint="Esta temporada" />
-                  <DetailMetric icon={Star} label="MVP" value={String(seasonMVPs)} accent="text-amber-300" />
-                  <DetailMetric icon={Shield} label="Ratio" value={seasonAppearances > 0 ? `${((seasonCleanSheets / seasonAppearances) * 100).toFixed(0)}%` : "—"} hint="Partidos con portería a cero" />
-                </div>
-              )}
-            </section>
-          )}
-
-          {academyMode && !isAcademyCalledUp && (
-            <p className="rounded-xl border border-border/50 bg-secondary/30 px-3 py-2 text-[0.65rem] font-semibold text-muted-foreground">Sin estadísticas de primer equipo: el jugador todavía no está convocado.</p>
-          )}
-
-          <section className="space-y-3">
-            <SectionHeading icon={TrendingUp} title="Evolución del jugador" subtitle="Cómo ha cambiado su media durante la partida" />
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <DetailMetric icon={Shield} label="Media inicial" value={String(displayedBaseOvr)} />
-              <DetailMetric icon={TrendingUp} label="Media actual" value={String(dynamicOvr)} accent={ovrDelta >= 0 ? "text-emerald-300" : "text-destructive"} hint={`${ovrDelta >= 0 ? "+" : ""}${ovrDelta} OVR`} />
-              {privateMode && <DetailMetric icon={Medal} label="Potencial estimado" value={String(Math.round(potential))} hint="Proyección dinámica, no un techo." />}
-              <DetailMetric icon={Star} label="Forma" value={currentForm > 0 ? Number(currentForm).toFixed(1) : "—"} accent="text-primary" />
-            </div>
-            {progressionReason && <p className="text-[0.65rem] text-muted-foreground">Última evolución: <span className="font-bold text-foreground">{progressionReason}</span></p>}
-          </section>
-
-          {academyMode && (
-            <SeasonProgressChart
-              monthlyStats={(academyStats?.monthlyStats ?? []).map((month) => ({ ...month, mvpCount: 0 }))}
-              baseOvr={displayedBaseOvr}
-              currentOvr={dynamicOvr}
-            />
-          )}
-          {(!academyMode || isAcademyCalledUp) && (
-            <SeasonProgressChart
-              monthlyStats={selectedStats?.dynamicStats?.monthlyStats ?? []}
-              baseOvr={baseOvr}
-              currentOvr={dynamicOvr}
-            />
-          )}
-          {academyMode ? <FormStrip values={academyStats?.formHistory ?? []} /> : <FormStrip values={selectedStats?.formHistory ?? []} />}
-          {isAcademyCalledUp && (selectedStats?.formHistory?.length ?? 0) > 0 && (
-            <FormStrip values={selectedStats?.formHistory ?? []} />
-          )}
-
-          {showMorale && (
-            <section className="rounded-xl border border-border/60 bg-card/55 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-[0.58rem] font-black uppercase tracking-[0.18em] text-muted-foreground">Satisfacción</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{morale}/100 · impacto de la satisfacción</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RoleBadge role={selectedStats?.squadRole} compact />
-                  <MoodFace morale={morale} size={17} showLabel />
-                </div>
-              </div>
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted/40"><div className={`h-full ${morale >= 60 ? "bg-emerald-400" : morale >= 40 ? "bg-yellow-400" : morale >= 20 ? "bg-orange-400" : "bg-destructive"}`} style={{ width: `${Math.max(4, Math.min(100, morale))}%` }} /></div>
-              <p className="mt-2 text-[0.65rem] text-muted-foreground">{selectedStats?.satisfactionLastReason ?? "Satisfacción estable."}</p>
-            </section>
-          )}
-
-          <section className="space-y-3">
-            <SectionHeading icon={Target} title="Perfil técnico" subtitle="Atributos principales del jugador" />
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-border/60 bg-card/55 p-4">
-              <StatBar label="PAC" value={Number(dynamicAttributes?.PAC ?? selected.PAC)} />
-              <StatBar label="SHO" value={Number(dynamicAttributes?.SHO ?? selected.SHO)} />
-              <StatBar label="PAS" value={Number(dynamicAttributes?.PAS ?? selected.PAS)} />
-              <StatBar label="DRI" value={Number(dynamicAttributes?.DRI ?? selected.DRI)} />
-              <StatBar label="DEF" value={Number(dynamicAttributes?.DEF ?? selected.DEF)} />
-              <StatBar label="PHY" value={Number(dynamicAttributes?.PHY ?? selected.PHY)} />
-            </div>
-          </section>
-
-          {(injured || (privateMode && isListed)) && (
-            <div className="flex flex-wrap gap-2">
-              {injured && <span className="flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[0.65rem] font-bold uppercase tracking-wider text-destructive"><Activity className="h-3 w-3" />Lesionado</span>}
-              {privateMode && isListed && <span className="flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[0.65rem] font-bold uppercase tracking-wider text-amber-300"><Tag className="h-3 w-3" />En el mercado</span>}
-            </div>
-          )}
-
-          {privateMode && (
-            <div className="grid grid-cols-1 gap-2 border-t border-border/50 pt-4 sm:grid-cols-3">
-              {onRenew && <button type="button" onClick={onRenew} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-xs font-black text-emerald-300 transition hover:bg-emerald-500/20"><HeartHandshake className="h-4 w-4" />Renovar contrato</button>}
-              {onToggleListed && <button type="button" onClick={onToggleListed} disabled={!isMarketOpen} className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${isListed ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25" : "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"}`}><Tag className="h-4 w-4" />{isListed ? "Retirar de venta" : "Poner en venta"}</button>}
-              {onListLoan && <button type="button" onClick={onListLoan} disabled={!isMarketOpen || !!marketPlayer?.loanClubId} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-xs font-black text-primary transition disabled:cursor-not-allowed disabled:opacity-40"><Handshake className="h-4 w-4" />{marketPlayer?.loanListed ? "Retirar de cesión" : "Listar en cesión"}</button>}
-            </div>
-          )}
-
-          {privateMode && !isMarketOpen && <p className="flex items-center gap-1 text-[0.65rem] text-muted-foreground"><ShieldAlert className="h-3 w-3" />Mercado cerrado. Las operaciones se reanudarán en la próxima ventana.</p>}
-          {academyMode && (
-            <section className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-black">Gestión del canterano</p>
-                  <p className="mt-1 text-xs text-muted-foreground">La IA no puede moverlo. Tú decides cuándo promocionarlo, renovarlo o liberarlo.</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {onPromote && <button type="button" onClick={onPromote} disabled={selected.Age < 18} className="rounded-xl bg-primary px-3 py-2 text-xs font-black text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40">Subir al primer equipo</button>}
-                  {onCallUp && <button type="button" onClick={onCallUp} className="rounded-xl border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs font-black text-blue-300">Convocar</button>}
-                  {onUncall && <button type="button" onClick={onUncall} disabled={onUncallDisabled} title={onUncallDisabled ? "Retíralo primero del once/banquillo" : undefined} className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-black text-sky-300 disabled:cursor-not-allowed disabled:opacity-40">Desconvocar</button>}
-                  {onLoan && <button type="button" onClick={onLoan} disabled={!isMarketOpen} title={!isMarketOpen ? "Mercado cerrado" : undefined} className="rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-black text-primary disabled:cursor-not-allowed disabled:opacity-40">Buscar cesión</button>}
-                  {onSellAcademy && <button type="button" onClick={onSellAcademy} disabled={!isMarketOpen} title={!isMarketOpen ? "Mercado cerrado" : undefined} className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-black text-amber-300 disabled:cursor-not-allowed disabled:opacity-40">{academyStatusLabel === "En venta" ? "Retirar de venta" : "Poner en venta"}</button>}
-                  {onRetrain && <button type="button" onClick={onRetrain} className="rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs font-black text-violet-300">Reconversión</button>}
-                  {onRenewYouth && <button type="button" onClick={onRenewYouth} className="rounded-xl border border-border bg-secondary px-3 py-2 text-xs font-black">Renovar juvenil</button>}
-                  {onRelease && <button type="button" onClick={onRelease} className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-black text-rose-300">Liberar</button>}
-                </div>
-              </div>
-            </section>
-          )}
-        </div>
+            )}
+            {!isMarketOpen && (onToggleListed || onListLoan || onLoan || onSellAcademy) && (
+              <p className="pd-actions__note">
+                <ShieldAlert aria-hidden="true" />
+                Mercado cerrado: las ventas y cesiones vuelven con la próxima ventana.
+              </p>
+            )}
+            {!academyMode && onListLoan && onLoanElsewhere && isMarketOpen && (
+              <p className="pd-actions__note">
+                Está cedido en otro club: no se puede volver a ceder.
+              </p>
+            )}
+          </footer>
+        )}
       </DialogContent>
     </Dialog>
   );

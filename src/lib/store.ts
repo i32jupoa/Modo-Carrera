@@ -4794,6 +4794,14 @@ export function getMyNextFixture(save: SaveGame): Fixture | null {
 }
 
 export function getMyNextFixtureAny(save: SaveGame): Fixture | null {
+  return getMyUpcomingFixturesAny(save, 1)[0] ?? null;
+}
+
+/**
+ * Próximos partidos pendientes del usuario en todas las competiciones,
+ * ordenados por fecha. `getMyNextFixtureAny` es el primero de esta lista.
+ */
+export function getMyUpcomingFixturesAny(save: SaveGame, limit = 5): Fixture[] {
   const myTeamId = save.myTeamId;
 
   // Central debe mostrar siempre el siguiente fixture REAL pendiente. Los
@@ -4894,7 +4902,7 @@ export function getMyNextFixtureAny(save: SaveGame): Fixture | null {
     addFixture(fixture, parseIso(getEuropeanFixtureDateIso(fixture, "uecl", getSeasonStartYear(save.season))) ?? parseIso(fixture.date));
   }
 
-  if (candidateFixtures.length === 0) return null;
+  if (candidateFixtures.length === 0) return [];
 
   // En las carreras normales todos los fixtures tienen fecha. Si alguno
   // carece de ella, lo colocamos detrás de los que sí la tienen usando
@@ -4911,7 +4919,7 @@ export function getMyNextFixtureAny(save: SaveGame): Fixture | null {
     return a.order - b.order;
   });
 
-  return candidateFixtures[0]?.fixture ?? null;
+  return candidateFixtures.slice(0, Math.max(0, limit)).map((candidate) => candidate.fixture);
 }
 
 export function getMyUpcomingCupFixtures(save: SaveGame): Fixture[] {
