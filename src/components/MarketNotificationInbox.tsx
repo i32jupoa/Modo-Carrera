@@ -76,7 +76,7 @@ export function MarketNotificationInbox() {
     setOpen(false);
     markNotificationRead(notification.id);
     if (notification.section === "mailbox") navigate({ to: "/chat" });
-    else navigate({ to: "/transfers", search: { q: "" } });
+    else navigate({ to: "/transfers", search: { q: "", tab: notification.section === "offers" ? "offers" : "deals" } });
   };
 
   return (

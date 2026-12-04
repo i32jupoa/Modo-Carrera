@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ArrowRight, BadgeCheck } from "lucide-react";
 import { teamById, getAllTeams, LEAGUES, type LeagueId } from "@/data/teams";
 import { formatEuro } from "@/store/playersStore";
 import {
@@ -258,76 +259,204 @@ export function MarketFeed({
     return { ...summary, total: scoped.length, totalFees: fees, record };
   }, [summary, history, clubInScope, noFilter]);
 
+
+  const scopeLabel = teamId !== "all"
+    ? clubName(teamId)
+    : scope === "all"
+      ? "Todas las ligas"
+      : scope === "top5"
+        ? "5 grandes ligas"
+        : getLeagueName(scope);
+
   return (
-    <div className="space-y-4">
+    <div className="mk-section">
       {/* Filtros del feed */}
-      <div className="panel p-3 flex flex-wrap items-center gap-2">
-        <span className="text-xs uppercase tracking-wider text-muted-foreground mr-1">
-          Filtrar por
-        </span>
-        <Select
-          value={scope}
-          onValueChange={(value) => {
-            setScope(value as Scope);
-            setTeamId("all");
-          }}
-        >
-          <SelectTrigger className="w-[15rem] bg-secondary">
-            <SelectValue placeholder="Todas las ligas" />
-          </SelectTrigger>
-          <SelectContent className="max-h-80">
-            <SelectItem value="all">Todas las ligas</SelectItem>
-            <SelectItem value="top5">5 grandes ligas</SelectItem>
-            {leagueOptions.map((l) => (
-              <SelectItem key={l.id} value={l.id}>
-                <span className="flex items-center gap-2">
-                  <LeagueLogo league={l.name} size="sm" fallback={<span>{l.flag}</span>} />
-                  <span className="truncate">{l.name}</span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={teamId} onValueChange={setTeamId}>
-          <SelectTrigger className="w-[15rem] bg-secondary">
-            <SelectValue placeholder="Todos los equipos" />
-          </SelectTrigger>
-          <SelectContent className="max-h-80">
-            <SelectItem value="all">Todos los equipos</SelectItem>
-            {teamOptions.map((t) => (
-              <SelectItem key={t.id} value={t.id}>
-                <span className="flex items-center gap-2">
-                  <ClubBadge clubId={t.id} size={18} />
-                  <span className="truncate">{t.name}</span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {(scope !== "all" || teamId !== "all") && (
-          <button
-            type="button"
-            onClick={() => {
-              setScope("all");
-              setTeamId("all");
-            }}
-            className="text-xs text-muted-foreground hover:text-primary"
-          >
-            Limpiar
-          </button>
-        )}
+      <div className="sq-toolbar">
+        <div className="sq-toolbar__row">
+          <div className="mk-field" style={{ flex: "1 1 14rem", maxWidth: "18rem" }}>
+            <Select
+              value={scope}
+              onValueChange={(value) => {
+                setScope(value as Scope);
+                setTeamId("all");
+              }}
+            >
+              <SelectTrigger aria-label="Liga">
+                <SelectValue placeholder="Todas las ligas" />
+              </SelectTrigger>
+              <SelectContent className="max-h-80">
+                <SelectItem value="all">Todas las ligas</SelectItem>
+                <SelectItem value="top5">5 grandes ligas</SelectItem>
+                {leagueOptions.map((l) => (
+                  <SelectItem key={l.id} value={l.id}>
+                    <span className="flex items-center gap-2">
+                      <LeagueLogo league={l.name} size="sm" fallback={<span>{l.flag}</span>} />
+                      <span className="truncate">{l.name}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="mk-field" style={{ flex: "1 1 14rem", maxWidth: "18rem" }}>
+            <Select value={teamId} onValueChange={setTeamId}>
+              <SelectTrigger aria-label="Equipo">
+                <SelectValue placeholder="Todos los equipos" />
+              </SelectTrigger>
+              <SelectContent className="max-h-80">
+                <SelectItem value="all">Todos los equipos</SelectItem>
+                {teamOptions.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    <span className="flex items-center gap-2">
+                      <ClubBadge clubId={t.id} size={18} />
+                      <span className="truncate">{t.name}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {(scope !== "all" || teamId !== "all") && (
+            <button
+              type="button"
+              className="mk-clear"
+              onClick={() => {
+                setScope("all");
+                setTeamId("all");
+              }}
+            >
+              Quitar filtro
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="panel p-4">
-          <h2 className="font-bold mb-3">Rumores del mercado</h2>
+      <div className="mk-feed">
+        {/* Fichajes confirmados */}
+        <section className="ct-card mk-confirmed" aria-labelledby="mk-closed-title">
+          <div className="ct-card__head">
+            <div className="ct-card__title-wrap">
+              <span className="ct-card__icon" aria-hidden="true">
+                <BadgeCheck className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="mk-closed-title" className="ct-card__title">
+                  Fichajes confirmados
+                </h2>
+                <p className="ct-card__subtitle">{scopeLabel}</p>
+              </div>
+            </div>
+          </div>
+          <div className="ct-card__body flex flex-col gap-3">
+            <div className="mk-fields" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(9.5rem, 1fr))" }}>
+              <label className="mk-field">
+                <span className="mk-field__label">Orden</span>
+                <select className="mk-select" value={historySort} onChange={(e) => setHistorySort(e.target.value as HistorySort)}>
+                  <option value="recent">Más recientes</option>
+                  <option value="fee-desc">Más caros</option>
+                  <option value="fee-asc">Más baratos</option>
+                </select>
+              </label>
+              <label className="mk-field">
+                <span className="mk-field__label">Importe</span>
+                <select className="mk-select" value={minFee} onChange={(e) => setMinFee(e.target.value as MinFee)}>
+                  {(Object.keys(MIN_FEE_LABELS) as MinFee[]).map((key) => (
+                    <option key={key} value={key}>
+                      {MIN_FEE_LABELS[key]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {filteredSummary && filteredSummary.total > 0 && (
+              <dl className="mk-feed-sum">
+                <div>
+                  <dt>Operaciones</dt>
+                  <dd>{filteredSummary.total}</dd>
+                </div>
+                <div>
+                  <dt>Gasto total</dt>
+                  <dd>{formatEuro(filteredSummary.totalFees)}</dd>
+                </div>
+                <div>
+                  <dt>Récord</dt>
+                  <dd>{filteredSummary.record ? formatEuro(filteredSummary.record.fee) : "—"}</dd>
+                </div>
+              </dl>
+            )}
+
+            {filteredHistory.length === 0 ? (
+              <p className="ct-empty__text">
+                {noFilter
+                  ? "Todavía no se ha cerrado ninguna operación."
+                  : "Este filtro no tiene operaciones cerradas todavía."}
+              </p>
+            ) : (
+              <ul className="mk-deals-list">
+                {filteredHistory.map((record) => {
+                  const rawPlayer = fcPlayerById(record.playerId);
+                  const marketPlayer = getPlayer(record.playerId);
+                  const playerPosition = rawPlayer?.Position ?? marketPlayer?.position ?? "MID";
+                  return (
+                    <li key={record.id}>
+                      <PlayerFace
+                        name={record.playerName}
+                        image={rawPlayer?.card}
+                        role={roleFromPosition(playerPosition)}
+                        size={36}
+                        showRing={false}
+                      />
+                      <span className="mk-route" aria-hidden="true">
+                        <ClubBadge clubId={record.fromClubId} size={18} />
+                        <ArrowRight />
+                        <ClubBadge clubId={record.toClubId} size={18} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="mk-deals-list__name">
+                          <span className="mk-official">Oficial</span>
+                          {record.playerName}
+                        </p>
+                        <p className="mk-deals-list__sub">
+                          {record.isReleaseClause || record.fee <= 0
+                            ? describeTransfer(record)
+                            : `${clubName(record.fromClubId)} → ${clubName(record.toClubId)}`}
+                        </p>
+                      </div>
+                      <span className="mk-deals-list__fee">
+                        {record.fee > 0
+                          ? formatEuro(record.fee)
+                          : record.type.startsWith("loan")
+                            ? "Cesión"
+                            : record.type === "free"
+                              ? "Libre"
+                              : "—"}
+                        <small>{record.date}</small>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
+        {/* Rumores: columna del periódico, a la derecha */}
+        <section className="ct-paper" aria-labelledby="mk-paper-title">
+          <div className="ct-paper__mast">
+            <span className="ct-paper__rule" aria-hidden="true" />
+            <div className="ct-paper__mast-row">
+              <h2 id="mk-paper-title" className="ct-paper__name">
+                Rumores del mercado
+              </h2>
+              <span className="ct-paper__edition">{scopeLabel}</span>
+            </div>
+            <span className="ct-paper__rule" aria-hidden="true" />
+          </div>
 
           {feedItems.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No hay rumores para este filtro. Prueba con otra liga u otro equipo.
-            </p>
+            <p className="mk-paper-empty">Sin rumores para este filtro. Prueba con otra liga u otro equipo.</p>
           ) : (
-            <ul className="space-y-2 max-h-[26rem] overflow-auto pr-1">
+            <ul className="mk-paper-list">
               {feedItems.map((item) => {
                 if (item.kind === "deal") {
                   const deal = item.deal;
@@ -338,36 +467,33 @@ export function MarketFeed({
                   const sellerClubId = isFreeAgentDeal ? null : (deal.direction === "in" ? deal.otherClubId : deal.userClubId);
                   const buyerClubId = deal.direction === "in" ? deal.userClubId : deal.otherClubId;
                   return (
-                    <li
-                      key={`deal:${deal.id}`}
-                      className="flex items-center gap-3 text-sm border-b border-border/40 pb-3 last:border-0"
-                    >
+                    <li key={`deal:${deal.id}`} className="mk-paper-item">
                       <PlayerFace
                         name={deal.playerName}
                         image={rawPlayer?.card}
                         role={roleFromPosition(playerPosition)}
-                        size={48}
+                        size={44}
                         showRing={false}
                       />
-                      <div className="flex items-center gap-1 shrink-0">
-                        {sellerClubId ? (
-                          <ClubBadge clubId={sellerClubId} size={20} />
-                        ) : (
-                          <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-[0.55rem] font-black uppercase text-primary">Libre</span>
-                        )}
-                        <span className="text-muted-foreground text-xs">→</span>
-                        <ClubBadge clubId={buyerClubId} size={20} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold leading-snug">
+                      <div className="min-w-0">
+                        <p className="mk-paper-item__kicker">
+                          <span data-mine>Tu club</span>
+                          <span>{deal.updatedOn}</span>
+                        </p>
+                        <p className="mk-paper-item__head">
                           {deal.direction === "in"
                             ? (isFreeAgentDeal
-                              ? `Tu club negocia el fichaje de ${deal.playerName} directamente con el jugador (agente libre).`
+                              ? `Tu club negocia el fichaje de ${deal.playerName}, agente libre.`
                               : `Tu club negocia el fichaje de ${deal.playerName} con el ${clubName(deal.otherClubId)}.`)
                             : `El ${clubName(deal.otherClubId)} negocia el fichaje de ${deal.playerName}.`}
                         </p>
-                        <p className="mt-1 text-[0.65rem] text-muted-foreground">
-                          {isFreeAgentDeal ? `Agente libre → ${clubName(buyerClubId)}` : `${clubName(sellerClubId!)} → ${clubName(buyerClubId)}`} · {deal.updatedOn} · fiabilidad 100%
+                        <p className="mk-paper-item__route">
+                          {sellerClubId ? <ClubBadge clubId={sellerClubId} size={16} /> : <span>Libre</span>}
+                          <ArrowRight aria-hidden="true" />
+                          <ClubBadge clubId={buyerClubId} size={16} />
+                          <span>
+                            {isFreeAgentDeal ? `Agente libre → ${clubName(buyerClubId)}` : `${clubName(sellerClubId!)} → ${clubName(buyerClubId)}`}
+                          </span>
                         </p>
                       </div>
                     </li>
@@ -379,28 +505,37 @@ export function MarketFeed({
                 const rawPlayer = rumor.playerId ? fcPlayerById(rumor.playerId) : undefined;
                 const sellerClubId = rumor.targetClubId ?? marketPlayer?.clubId ?? null;
                 const playerPosition = rawPlayer?.Position ?? marketPlayer?.position ?? "MID";
+                const reliability = Math.round(rumor.reliability * 100);
+                const bars = Math.max(1, Math.min(5, Math.round(rumor.reliability * 5)));
 
                 return (
-                  <li
-                    key={rumor.id}
-                    className="flex items-center gap-3 text-sm border-b border-border/40 pb-3 last:border-0"
-                  >
+                  <li key={rumor.id} className="mk-paper-item">
                     <PlayerFace
                       name={marketPlayer?.name ?? "Jugador"}
                       image={rawPlayer?.card}
                       role={roleFromPosition(playerPosition)}
-                      size={48}
+                      size={44}
                       showRing={false}
                     />
-                    <div className="flex items-center gap-1 shrink-0">
-                      <ClubBadge clubId={sellerClubId} size={20} />
-                      <span className="text-muted-foreground text-xs">→</span>
-                      <ClubBadge clubId={rumor.clubId} size={20} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold leading-snug">{rumor.text}</p>
-                      <p className="mt-1 text-[0.65rem] text-muted-foreground">
-                        {sellerClubId ? `${clubName(sellerClubId)} → ${clubName(rumor.clubId)}` : clubName(rumor.clubId)} · {rumor.date} · fiabilidad {Math.round(rumor.reliability * 100)}%
+                    <div className="min-w-0">
+                      <p className="mk-paper-item__kicker">
+                        <span>{RUMOR_KIND_LABEL[rumor.kind] ?? "Rumor"}</span>
+                        <span>{rumor.date}</span>
+                        <span className="mk-reliability" title={`Fiabilidad ${reliability}%`}>
+                          {Array.from({ length: 5 }, (_, i) => (
+                            <i key={i} data-on={i < bars || undefined} />
+                          ))}
+                          <span className="sr-only">Fiabilidad {reliability}%</span>
+                        </span>
+                      </p>
+                      <p className="mk-paper-item__head">{rumor.text}</p>
+                      <p className="mk-paper-item__route">
+                        <ClubBadge clubId={sellerClubId} size={16} />
+                        {sellerClubId && <ArrowRight aria-hidden="true" />}
+                        <ClubBadge clubId={rumor.clubId} size={16} />
+                        <span>
+                          {sellerClubId ? `${clubName(sellerClubId)} → ${clubName(rumor.clubId)}` : clubName(rumor.clubId)}
+                        </span>
                       </p>
                     </div>
                   </li>
@@ -410,99 +545,15 @@ export function MarketFeed({
           )}
         </section>
 
-        <section className="panel p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="font-bold">Traspasos recientes</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <Select value={historySort} onValueChange={(v) => setHistorySort(v as HistorySort)}>
-                <SelectTrigger className="h-8 w-[12rem] bg-secondary text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="recent">Más recientes</SelectItem>
-                  <SelectItem value="fee-desc">Precio: más caros</SelectItem>
-                  <SelectItem value="fee-asc">Precio: más baratos</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={minFee} onValueChange={(v) => setMinFee(v as MinFee)}>
-                <SelectTrigger className="h-8 w-[11rem] bg-secondary text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(MIN_FEE_LABELS) as MinFee[]).map((key) => (
-                    <SelectItem key={key} value={key}>
-                      {MIN_FEE_LABELS[key]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          {filteredSummary && filteredSummary.total > 0 && (
-            <div className="grid grid-cols-3 gap-2 mb-3 text-xs">
-              <div className="bg-secondary/50 rounded px-2 py-1.5">
-                <p className="text-[0.6rem] uppercase text-muted-foreground">Operaciones</p>
-                <p className="font-bold">{filteredSummary.total}</p>
-              </div>
-              <div className="bg-secondary/50 rounded px-2 py-1.5">
-                <p className="text-[0.6rem] uppercase text-muted-foreground">Gasto total</p>
-                <p className="font-bold">{formatEuro(filteredSummary.totalFees)}</p>
-              </div>
-              <div className="bg-secondary/50 rounded px-2 py-1.5">
-                <p className="text-[0.6rem] uppercase text-muted-foreground">Récord</p>
-                <p className="font-bold">
-                  {filteredSummary.record ? formatEuro(filteredSummary.record.fee) : "—"}
-                </p>
-              </div>
-            </div>
-          )}
-          {filteredHistory.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {noFilter
-                ? "Todavía no se ha cerrado ninguna operación."
-                : "Este filtro no tiene operaciones cerradas todavía."}
-            </p>
-          ) : (
-            <ul className="space-y-2 max-h-[26rem] overflow-auto pr-1">
-              {filteredHistory.map((record) => {
-                const rawPlayer = fcPlayerById(record.playerId);
-                const marketPlayer = getPlayer(record.playerId);
-                const playerPosition = rawPlayer?.Position ?? marketPlayer?.position ?? "MID";
-                return (
-                  <li
-                    key={record.id}
-                    className="flex items-center gap-3 text-sm border-b border-border/40 pb-2 last:border-0"
-                  >
-                    <PlayerFace
-                      name={record.playerName}
-                      image={rawPlayer?.card}
-                      role={roleFromPosition(playerPosition)}
-                      size={42}
-                      showRing={false}
-                    />
-                    <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                      <ClubBadge clubId={record.fromClubId} size={20} />
-                      <span className="text-muted-foreground text-xs">→</span>
-                      <ClubBadge clubId={record.toClubId} size={20} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-bold truncate">{record.playerName}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {record.isReleaseClause
-                          ? describeTransfer(record)
-                          : `${clubName(record.fromClubId)} → ${clubName(record.toClubId)} · ${record.fee > 0 ? formatEuro(record.fee) : describeTransfer(record)} · ${record.date}`}
-                      </p>
-                      {record.isReleaseClause && (
-                        <p className="text-[0.65rem] text-muted-foreground">{record.date}</p>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
       </div>
     </div>
   );
 }
+
+const RUMOR_KIND_LABEL: Record<string, string> = {
+  interest: "Interés",
+  "wants-out": "Quiere salir",
+  searching: "Busca refuerzos",
+  "bid-war": "Puja",
+  renewal: "Renovación",
+};

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { Pin, PinOff } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, FileText, MessageSquare, Minus, Pin, PinOff, Plus, Wallet, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
-import { formatEuro, fcPlayerById, usePlayersStore } from "@/store/playersStore";
+import { formatEuro, fcPlayerById, marketValueEuros, usePlayersStore } from "@/store/playersStore";
 import { stageLabel, MARKET_TIMING, type UserDeal, type SquadRole } from "@/lib/transfers";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
 import { getPlayer } from "@/lib/transfers/PlayerIndex";
 import { TeamLogo } from "@/components/TeamLogo";
+import { dealSteps, dealTone, durationLabel, LOAN_TYPE_LABEL, ROLE_OPTIONS } from "./marketUtils";
 
 interface Props {
   deal: UserDeal;
@@ -42,24 +44,25 @@ function leagueName(clubId: string): string {
   }
 }
 
-const STAGE_TONE: Record<string, string> = {
-  "waiting-club": "border-yellow-500/45 text-yellow-300",
-  "club-counter": "border-orange-500/50 text-orange-300",
-  "club-waiting": "border-yellow-500/50 text-yellow-300",
-  "player-terms": "border-orange-500/50 text-orange-300",
-  // El acuerdo entre clubes ya está cerrado; ahora falta la decisión del
-  // jugador. El violeta distingue esta fase del resto de estados del mercado.
-  "player-decision": "border-violet-500/50 text-violet-300",
-  closing: "border-green-500/50 text-green-300",
-  ready: "border-green-500/50 text-green-300",
-  incoming: "border-yellow-500/50 text-yellow-300",
-  completed: "border-green-500/40 text-green-400",
-  failed: "border-red-500/45 text-red-300",
-};
+const SELL_ON_OPTIONS = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
+const WAGE_SHARE_OPTIONS = Array.from({ length: 21 }, (_, index) => index * 5);
+const LOAN_DURATIONS = [6, 12, 24];
 
-type DealVisualTone = "rejected" | "loan" | "player-decision" | "accepted" | "incoming" | "default";
+function roleLabel(role?: SquadRole): string {
+  return ROLE_OPTIONS.find((option) => option.value === (role ?? "rotation"))?.label ?? "Rotación";
+}
 
-/** Tarjeta de una negociación: estado, condiciones y acciones. */
+function loanCondition(type: string | undefined, fee: number | undefined): string {
+  if (type === "loan-option") return `Con opción · ${formatEuro(fee ?? 0)}`;
+  if (type === "loan-obligation") return `Obligatoria · ${formatEuro(fee ?? 0)}`;
+  return "Sin opción de compra";
+}
+
+/**
+ * Tarjeta de una negociación: quién, en qué fase está, las condiciones y lo
+ * que puedes hacer ahora. Solo cuatro tonos: dorado si te toca responder,
+ * gris si esperas, verde si hay acuerdo y rojo si se ha roto.
+ */
 export function DealCard({
   deal,
   onImprove,
@@ -247,800 +250,1242 @@ export function DealCard({
   const incomingAccent = deal.direction === "out";
   const isRejected = deal.stage === "failed" ||
     ["rejected", "final-rejection", "withdrawn", "expired"].includes(deal.offer.status);
-  // Las cesiones conservan su identidad azul incluso durante la decisión del
-  // jugador. El rechazo, en cambio, siempre tiene prioridad visual y es rojo.
-  // Una vez que el jugador da el sí, el estado pasa a closing/ready/completed.
-  // El acuerdo entre clubes pendiente de su respuesta sigue siendo violeta.
-  const playerAccepted = deal.offer.status === "accepted" &&
-    ["closing", "ready", "completed"].includes(deal.stage);
-  const visualTone: DealVisualTone = isRejected
-    ? "rejected"
-    : isLoan
-      ? "loan"
-      : deal.stage === "player-decision"
-        ? "player-decision"
-        : playerAccepted
-          ? "accepted"
-          : incomingAccent && !closed
-            ? "incoming"
-            : "default";
-  const accentText = visualTone === "rejected"
-    ? "text-red-300"
-    : visualTone === "loan"
-      ? "text-blue-300"
-      : visualTone === "player-decision"
-        ? "text-violet-300"
-        : visualTone === "accepted"
-          ? "text-emerald-300"
-          : incomingAccent ? "text-yellow-300" : "text-green-300";
-  const accentBorder = visualTone === "rejected"
-    ? "border-red-400/35"
-    : visualTone === "loan"
-      ? "border-blue-400/30"
-      : visualTone === "player-decision"
-        ? "border-violet-400/35"
-        : visualTone === "accepted"
-          ? "border-emerald-400/40"
-          : incomingAccent ? "border-yellow-400/25" : "border-green-400/20";
-  const accentBackground = visualTone === "rejected"
-    ? "bg-red-500/[0.08]"
-    : visualTone === "loan"
-      ? "bg-blue-500/[0.08]"
-      : visualTone === "player-decision"
-        ? "bg-violet-500/[0.08]"
-        : visualTone === "accepted"
-          ? "bg-emerald-500/[0.09]"
-          : incomingAccent ? "bg-yellow-400/5" : "bg-green-400/5";
-  const headerAccentText = visualTone === "rejected"
-    ? "text-red-200"
-    : visualTone === "loan"
-      ? "text-blue-200"
-      : visualTone === "player-decision"
-        ? "text-violet-200"
-        : visualTone === "accepted"
-          ? "text-emerald-200"
-          : visualTone === "incoming" ? "text-yellow-200" : "";
-  const statusTone = visualTone === "rejected"
-    ? STAGE_TONE.failed
-    : visualTone === "loan"
-      ? "border-blue-500/40 text-blue-300"
-      : visualTone === "player-decision"
-        ? "border-violet-500/45 text-violet-300"
-        : visualTone === "accepted"
-          ? "border-emerald-500/45 text-emerald-300"
-          : visualTone === "incoming"
-            ? "border-cyan-500/40 text-cyan-300"
-            : STAGE_TONE[deal.stage] ?? "border-border/50 text-muted-foreground";
-  const cardBorder = visualTone === "rejected"
-    ? "border-red-500/45"
-    : visualTone === "loan"
-      ? "border-blue-400/35"
-      : visualTone === "player-decision"
-        ? "border-violet-400/40"
-        : visualTone === "accepted"
-          ? "border-emerald-400/45"
-          : incomingAccent && !closed
-            ? "market-deal-card--pending border-yellow-400/55 ring-1 ring-yellow-400/15 shadow-[0_8px_28px_rgba(244,201,93,0.10)]"
-            : STAGE_TONE[deal.stage] ?? "border-border/60";
-  const headerGradient = visualTone === "rejected"
-    ? "to-red-400/5"
-    : visualTone === "loan"
-      ? "to-blue-400/10"
-      : visualTone === "player-decision"
-        ? "to-violet-400/10"
-        : visualTone === "accepted"
-          ? "to-emerald-400/10"
-          : incomingAccent ? "to-yellow-400/5" : "to-primary/5";
   const roleClubName = deal.direction === "out"
     ? (otherClub?.name ?? deal.otherClubId)
     : clubName(deal.userClubId);
 
+  const tone = dealTone(deal);
+  const { steps, current: currentStep } = dealSteps(deal);
+  const round = deal.stage === "player-terms" ? (deal.playerNegotiationRounds ?? 0) : deal.rounds;
+  const otherName = otherClub?.name ?? deal.otherClubId;
+  const statusLabel = isRejected && deal.stage !== "failed" ? "Rechazada" : stageLabel(deal.stage);
+  // Valor de tu propio jugador: solo en ofertas de compra recibidas, para
+  // saber de un vistazo si la oferta está por encima o por debajo.
+  const ownValue = deal.direction === "out" && !isLoan && rawPlayer ? marketValueEuros(rawPlayer) : 0;
+  const valueDelta = ownValue > 0 && deal.offer.amount > 0
+    ? Math.round((deal.offer.amount / ownValue - 1) * 100)
+    : null;
+  const compactOperation = deal.offer.isReleaseClause
+    ? "Cláusula de rescisión"
+    : isLoan
+      ? "Propuesta de cesión"
+      : deal.direction === "out"
+        ? "Oferta de compra"
+        : "Oferta de traspaso";
+  const amountLabel = deal.offer.isReleaseClause
+    ? "Cláusula"
+    : isLoan
+      ? "Prima de cesión"
+      : deal.offer.type === "free"
+        ? "Prima acordada"
+        : deal.direction === "out"
+          ? "Oferta del club"
+          : "Tu oferta";
+
+  // Ventana abierta para la fase actual (contraoferta del club, oferta
+  // recibida o negociación con el jugador). Se cierra sola si cambia la fase.
+  const [dialog, setDialog] = useState<null | "counter" | "incoming" | "player">(null);
+  useEffect(() => {
+    setDialog(null);
+  }, [deal.stage]);
+
+  const sendClubCounter = () => {
+    if (deal.direction === "out") {
+      onCounterOutgoing(
+        deal.id,
+        Math.round(amount * 1_000_000),
+        isLoan
+          ? {
+              wageShare: (100 - loanWageShare) / 100,
+              loanDurationMonths,
+              optionFee: loanTypeDemand === "loan" ? 0 : Math.round(loanOptionFee * 1_000_000),
+              loanType: loanTypeDemand,
+              squadRole: incomingLoanRole,
+            }
+          : { sellOnPercent: sellOn / 100 },
+      );
+    } else {
+      onImprove(
+        deal.id,
+        Math.round(amount * 1_000_000),
+        isLoan ? deal.offer.wageOffer : Math.round(wage * 1_000_000),
+        isLoan
+          ? {
+              wageShare: loanWageShare / 100,
+              loanDurationMonths,
+              squadRole: playerRole,
+              sellOnPercent: deal.offer.type === "loan" ? 0 : sellOn / 100,
+              optionFee: deal.offer.type === "loan" ? 0 : Math.round(loanOptionFee * 1_000_000),
+            }
+          : { sellOnPercent: sellOn / 100 },
+      );
+    }
+    setDialog(null);
+  };
+
+  const sendIncomingCounter = () => {
+    onCounterIncoming(
+      deal.id,
+      Math.round(demand * 1_000_000),
+      isLoan
+        ? {
+            wageShare: loanWageShare / 100,
+            loanDurationMonths,
+            optionFee: loanTypeDemand === "loan" ? 0 : Math.round(loanOptionFee * 1_000_000),
+            loanType: loanTypeDemand,
+            squadRole: incomingLoanRole,
+            sellOnPercent: 0,
+          }
+        : { sellOnPercent: sellOn / 100 },
+    );
+    setDialog(null);
+  };
+
+  const sendPlayerTerms = () => {
+    onImproveWage(deal.id, isLoan ? deal.offer.wageOffer : Math.round(wage * 1_000_000), {
+      squadRole: playerRole,
+      contractYears,
+      ...(freeAgentDeal ? { signingBonus: Math.round(signingBonus * 1_000_000) } : {}),
+    });
+    setDialog(null);
+  };
+
+  const counterDisabled =
+    userCounterOverBudget ||
+    (deal.direction === "out" && (deal.outgoingCounterRounds ?? 0) >= MARKET_TIMING.maxNegotiationRounds);
+  const playerTermsDisabled = playerFinanciallyBlocked || playerSalaryOverBudget || signingBonusOverBudget;
+  const recentLog = deal.log.slice(-4);
+
   return (
-    <article
-      className={`market-deal-card panel overflow-hidden border ${cardBorder} ${visualTone === "loan" ? "market-loan-tone" : visualTone === "player-decision" ? "market-player-decision-tone" : visualTone === "rejected" ? "market-rejected-tone" : visualTone === "accepted" ? "market-accepted-tone" : ""}`}
-    >
-      <div className={`relative ${compactHeader ? "p-3" : "p-4 pb-3"} bg-gradient-to-r from-card via-card ${headerGradient}`}>
-        <div className="flex items-center gap-3">
-          {!compactHeader && (
-            <PlayerFace
-              name={deal.playerName}
-              image={rawPlayer?.card}
-              role={roleFromPosition(rawPlayer?.Position ?? "MID")}
-              size={58}
-              showRing={false}
-            />
-          )}
-          {compactHeader && otherClub && (
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border/60 bg-secondary/60 shadow-sm">
-              <TeamLogo
-                teamName={otherClub.name}
-                leagueName={otherClubLeague}
-                size={30}
-              />
+    <article className="mk-deal" data-tone={tone}>
+      {/* Cabecera: jugador (o club, dentro de un grupo), operación y estado */}
+      <div className="mk-deal__head">
+        {compactHeader ? (
+          <span className="mk-deal__crest">
+            {otherClub ? (
+              <TeamLogo teamName={otherClub.name} leagueName={otherClubLeague} size={30} />
+            ) : (
+              <span className="mk-free">LIBRE</span>
+            )}
+          </span>
+        ) : (
+          <PlayerFace
+            name={deal.playerName}
+            image={rawPlayer?.card}
+            role={roleFromPosition(rawPlayer?.Position ?? "MID")}
+            size={48}
+            showRing={false}
+          />
+        )}
+        <div className="mk-deal__who">
+          <p className="mk-deal__name">{compactHeader ? displayOtherClubName : deal.playerName}</p>
+          <p className="mk-deal__op">
+            {!compactHeader && otherClub && (
+              <TeamLogo teamName={otherClub.name} leagueName={otherClubLeague} size={18} />
+            )}
+            <span>
+              {compactHeader ? (
+                compactOperation
+              ) : (
+                <>
+                  {operationLabel}
+                  <b>{displayOtherClubName}</b>
+                </>
+              )}
+              {round > 0 ? ` · Ronda ${round}` : ""}
+            </span>
+          </p>
+        </div>
+        <div className="mk-deal__side">
+          <span className="mk-deal__amount">{formatEuro(deal.offer.amount)}</span>
+          <span className="mk-deal__chips">
+            {onTogglePin && (
+              <button
+                type="button"
+                className="mk-pin"
+                aria-pressed={pinned}
+                aria-label={pinned ? "Desfijar oferta" : "Fijar oferta"}
+                title={pinned ? "Desfijar oferta" : "Fijar arriba de las ofertas"}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onTogglePin(deal.id, !pinned);
+                }}
+              >
+                {pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+                <span>{pinned ? "Fijada" : "Fijar"}</span>
+              </button>
+            )}
+            <span className="mk-pill">{statusLabel}</span>
+          </span>
+        </div>
+      </div>
+
+      {/* Fases de la operación */}
+      {!closed && !isRejected && (
+        <ol className="mk-track" aria-label="Fases de la operación">
+          {steps.map((step, index) => {
+            const state = index < currentStep ? "done" : index === currentStep ? "current" : "todo";
+            return (
+              <li key={step} data-state={state} aria-current={state === "current" ? "step" : undefined}>
+                <span className="mk-track__dot">{state === "done" ? <Check aria-hidden="true" /> : index + 1}</span>
+                {step}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      <div className="mk-deal__body">
+        {/* Condiciones actuales */}
+        <dl className="mk-terms">
+          <div>
+            <dt>{amountLabel}</dt>
+            <dd>
+              {formatEuro(deal.offer.amount)}
+              {valueDelta !== null && (
+                <small>
+                  {" "}
+                  · {valueDelta > 0 ? "+" : ""}
+                  {valueDelta}% s/ valor
+                </small>
+              )}
+            </dd>
+          </div>
+          {deal.clubDemand > 0 && !(deal.direction === "in" && deal.stage === "player-terms") && (
+            <div>
+              <dt>El club pide</dt>
+              <dd data-tone={deal.stage === "club-counter" ? "action" : undefined}>{formatEuro(deal.clubDemand)}</dd>
             </div>
           )}
-          <div className="min-w-0 flex-1">
-            {!compactHeader && <p className="font-black truncate text-base">{deal.playerName}</p>}
-            <div className={`${compactHeader ? "" : "mt-1.5"} flex items-center gap-2`}>
-              {!compactHeader && otherClub && (
-                <TeamLogo
-                  teamName={otherClub.name}
-                  leagueName={otherClubLeague}
-                  size={24}
-                />
+          {!isLoan && deal.direction === "in" && deal.stage === "player-terms" && deal.playerWageDemand > 0 && (
+            <div>
+              <dt>El jugador pide</dt>
+              <dd data-tone="action">
+                {formatEuro(deal.playerWageDemand)}
+                <small>/año</small>
+              </dd>
+            </div>
+          )}
+          {isLoan && (
+            <>
+              <div>
+                <dt>Sueldo que paga mi club</dt>
+                <dd>{Math.round(myClubLoanShare * 100)}%</dd>
+              </div>
+              <div>
+                <dt>Duración</dt>
+                <dd>{durationLabel(duration)}</dd>
+              </div>
+              <div>
+                <dt>Rol en {roleClubName}</dt>
+                <dd>{roleLabel(displayedLoanClauses.squadRole)}</dd>
+              </div>
+              <div>
+                <dt>Compra</dt>
+                <dd>{loanCondition(deal.offer.type, deal.offer.clauses.optionFee)}</dd>
+              </div>
+            </>
+          )}
+          {!isLoan && (
+            <div>
+              <dt>Futura venta</dt>
+              <dd>{Math.round((deal.offer.clauses.sellOnPercent ?? 0) * 100)}%</dd>
+            </div>
+          )}
+        </dl>
+
+        {/* Lo que dicen el club y el jugador */}
+        {(deal.clubMessage || (deal.playerMessage && deal.stage !== "player-terms")) && (
+          <div className="mk-msgs">
+            {deal.clubMessage && (
+              <div className="mk-msg">
+                <span className="mk-msg__who">{isFreeAgentDeal ? "Agente del jugador" : otherName}</span>
+                <p>{deal.clubMessage}</p>
+              </div>
+            )}
+            {deal.playerMessage && deal.stage !== "player-terms" && (
+              <div className="mk-msg" data-tone={deal.stage === "failed" ? "bad" : undefined}>
+                <span className="mk-msg__who">{deal.playerName}</span>
+                <p>{deal.playerMessage}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Contraoferta del club: resumen y ventana de respuesta */}
+        {!closed && deal.stage === "club-counter" && (
+          <div className="mk-panel" data-tone="action">
+            <div>
+              <p className="mk-panel__kicker">Te toca responder</p>
+              <p className="mk-panel__title">
+                {deal.direction === "out" ? `${otherName} responde a tu petición` : `${otherName} ha contraofertado`}
+              </p>
+              <p className="mk-panel__text">
+                {deal.clubDemand > 0 ? (
+                  <>
+                    Pide <b>{formatEuro(deal.clubDemand)}</b>
+                    {isLoan ? " y nuevas condiciones para la cesión." : "."}
+                  </>
+                ) : (
+                  "Revisa sus condiciones y decide."
+                )}
+              </p>
+            </div>
+            <div className="mk-buttons">
+              <button type="button" className="ct-btn ct-btn--primary ct-btn--sm" onClick={() => setDialog("counter")}>
+                Responder
+              </button>
+              <span className="mk-buttons__spacer" />
+              <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => onAbandon(deal.id)}>
+                Retirarse
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* El club valora tu contraoferta */}
+        {!closed && deal.stage === "club-waiting" && (
+          <div className="mk-panel">
+            <div className="mk-panel__head">
+              <div>
+                <p className="mk-panel__kicker">Propuesta en valoración</p>
+                <p className="mk-panel__title">{otherName} está estudiando tu propuesta</p>
+              </div>
+              <span className="mk-panel__when">
+                Respuesta: <b>{deal.respondsOn}</b>
+              </span>
+            </div>
+            {isLoan && (deal.lastUserCounterClauses || deal.lastUserCounterAmount !== undefined) && (
+              <dl className="mk-terms">
+                <div>
+                  <dt>Prima de cesión</dt>
+                  <dd>{formatEuro(deal.lastUserCounterAmount ?? deal.offer.amount)}</dd>
+                </div>
+                <div>
+                  <dt>Sueldo que paga mi club</dt>
+                  <dd>
+                    {deal.direction === "out"
+                      ? 100 - Math.round(((deal.lastUserCounterClauses?.wageShare as number | undefined) ?? deal.offer.clauses.wageShare ?? 0) * 100)
+                      : Math.round(((deal.lastUserCounterClauses?.wageShare as number | undefined) ?? deal.offer.clauses.wageShare ?? 0) * 100)}
+                    %
+                  </dd>
+                </div>
+                <div>
+                  <dt>Duración</dt>
+                  <dd>{durationLabel(deal.lastUserCounterClauses?.loanDurationMonths ?? deal.offer.clauses.loanDurationMonths ?? 12)}</dd>
+                </div>
+                <div>
+                  <dt>Rol en {roleClubName}</dt>
+                  <dd>{roleLabel((deal.lastUserCounterClauses?.squadRole as SquadRole | undefined) ?? displayedLoanClauses.squadRole)}</dd>
+                </div>
+                <div>
+                  <dt>Compra</dt>
+                  <dd>
+                    {loanCondition(
+                      deal.lastUserCounterClauses?.loanType ?? deal.offer.type,
+                      deal.lastUserCounterClauses?.optionFee ?? deal.offer.clauses.optionFee ?? 0,
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            )}
+            <div className="mk-buttons">
+              <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => onAbandon(deal.id)}>
+                Retirarse
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Negociación con el jugador: resumen y sala de negociación */}
+        {!closed && deal.stage === "player-terms" && (
+          <div className="mk-panel" data-tone="action">
+            <div>
+              <p className="mk-panel__kicker">{deal.offer.isReleaseClause ? "Paso 1 de 2 · Te toca proponer" : "Te toca proponer"}</p>
+              <p className="mk-panel__title">Negociación con el jugador</p>
+              <p className="mk-panel__text">
+                {!isLoan && deal.playerWageDemand > 0 ? (
+                  <>
+                    Pide <b>{formatEuro(deal.playerWageDemand)}/año</b>
+                    {deal.playerYearsDemand ? <> durante <b>{deal.playerYearsDemand} {deal.playerYearsDemand === 1 ? "año" : "años"}</b></> : null}
+                    {deal.playerRoleDemand ? <> como <b>{roleLabel(deal.playerRoleDemand)}</b></> : null}.
+                  </>
+                ) : (
+                  "El jugador espera tu propuesta de rol para cerrar la cesión."
+                )}
+              </p>
+            </div>
+            <div className="mk-buttons">
+              <button
+                type="button"
+                className="ct-btn ct-btn--primary ct-btn--sm"
+                disabled={playerFinanciallyBlocked}
+                onClick={() => setDialog("player")}
+              >
+                Negociar con el jugador
+              </button>
+              <span className="mk-buttons__spacer" />
+              <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => onAbandon(deal.id)}>
+                Abandonar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* El jugador decide */}
+        {!closed && deal.stage === "player-decision" && !playerFinanciallySealed && (
+          <div className="mk-panel">
+            <div className="mk-panel__head">
+              <div>
+                <p className="mk-panel__kicker">Decisión del jugador</p>
+                <p className="mk-panel__title">{visiblePlayerMessage || "El jugador está valorando la operación."}</p>
+              </div>
+              {deal.respondsOn && (
+                <span className="mk-panel__when">
+                  Respuesta: <b>{deal.respondsOn}</b>
+                </span>
               )}
-              <div className="min-w-0">
-                <p className={`text-xs font-semibold truncate ${headerAccentText}`}>{operationLabel}{displayOtherClubName}</p>
-                <p className="text-[0.68rem] text-muted-foreground">
-                  Ronda {deal.stage === "player-terms" ? (deal.playerNegotiationRounds ?? 0) : deal.rounds}
+            </div>
+            <p className="mk-panel__text">Recibirás su respuesta automáticamente.</p>
+          </div>
+        )}
+
+        {!closed && deal.stage === "player-decision" && playerFinanciallySealed && (
+          <div className="mk-panel">
+            <p className="mk-panel__kicker">Negociación en pausa</p>
+            <p className="mk-panel__text">
+              {deal.playerMessage ||
+                "El margen salarial disponible no cubre las condiciones actuales. La negociación se reabrirá cuando recuperes margen o ajustes el presupuesto salarial."}
+            </p>
+          </div>
+        )}
+
+        {/* Venta acordada: cierre administrativo */}
+        {!closed && deal.stage === "closing" && (
+          <div className="mk-panel">
+            <div className="mk-panel__head">
+              <div>
+                <p className="mk-panel__kicker">Cierre administrativo</p>
+                <p className="mk-panel__title">La operación ya está acordada</p>
+              </div>
+              <span className="mk-panel__when">
+                Efectiva: <b>{deal.respondsOn}</b>
+              </span>
+            </div>
+            <p className="mk-panel__text">Ese día se ingresará el importe y se liberará su salario.</p>
+          </div>
+        )}
+
+        {/* Todo acordado: falta tu firma */}
+        {!closed && deal.stage === "ready" && (
+          <div className="mk-panel" data-tone="action">
+            <div>
+              <p className="mk-panel__kicker">Todo acordado</p>
+              <p className="mk-panel__title">Solo falta tu confirmación</p>
+            </div>
+            <div className="mk-buttons">
+              <button type="button" className="ct-btn ct-btn--primary ct-btn--sm" onClick={() => onConfirm(deal.id)}>
+                {deal.offer.isReleaseClause
+                  ? "Pagar cláusula y cerrar fichaje"
+                  : isLoan
+                    ? "Cerrar cesión"
+                    : deal.direction === "in"
+                      ? "Cerrar fichaje"
+                      : "Cerrar venta"}
+              </button>
+              <span className="mk-buttons__spacer" />
+              <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => onAbandon(deal.id)}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Oferta recibida por un jugador tuyo: resumen y carta oficial */}
+        {!closed && deal.stage === "incoming" && (
+          <div className="mk-panel" data-tone="action">
+            <div>
+              <p className="mk-panel__kicker">Te toca responder</p>
+              <p className="mk-panel__title">
+                {isLoan ? `${otherName} propone una cesión` : `${otherName} quiere comprar a ${deal.playerName}`}
+              </p>
+              <p className="mk-panel__text">
+                {isLoan ? (
+                  <>
+                    {durationLabel(duration)} · tu club pagaría el <b>{Math.round(myClubLoanShare * 100)}%</b> de la ficha.
+                  </>
+                ) : valueDelta !== null ? (
+                  <>
+                    Ofrece <b>{formatEuro(deal.offer.amount)}</b>, un{" "}
+                    <b>
+                      {Math.abs(valueDelta)}% {valueDelta >= 0 ? "por encima" : "por debajo"}
+                    </b>{" "}
+                    de su valor.
+                  </>
+                ) : (
+                  <>
+                    Ofrece <b>{formatEuro(deal.offer.amount)}</b>.
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="mk-buttons">
+              <button
+                type="button"
+                className="ct-btn ct-btn--primary ct-btn--sm"
+                onClick={() => onAcceptIncoming(deal.id, isLoan ? { squadRole: incomingLoanRole } : undefined)}
+              >
+                {isLoan ? "Aceptar cesión" : "Aceptar oferta"}
+              </button>
+              <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => setDialog("incoming")}>
+                Ver oferta y negociar
+              </button>
+              <span className="mk-buttons__spacer" />
+              <button type="button" className="ct-btn ct-btn--danger ct-btn--sm" onClick={() => onRejectIncoming(deal.id)}>
+                Rechazar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Oferta enviada, esperando al club */}
+        {!closed && deal.stage === "waiting-club" && (
+          <div className="mk-panel">
+            <div className="mk-panel__head">
+              <div>
+                <p className="mk-panel__kicker">Esperando respuesta</p>
+                <p className="mk-panel__title">
+                  {isFreeAgentDeal ? "Propuesta enviada al jugador" : `Oferta enviada a ${otherName}`}
+                </p>
+              </div>
+              <span className="mk-panel__when">
+                Respuesta prevista: <b>{deal.respondsOn}</b>
+              </span>
+            </div>
+            <div className="mk-buttons">
+              <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => onAbandon(deal.id)}>
+                Retirar oferta
+              </button>
+            </div>
+          </div>
+        )}
+
+        {deal.log.length > 0 && (
+          <details className="mk-log">
+            <summary>
+              <ChevronRight aria-hidden="true" />
+              Historial de la negociación ({deal.log.length})
+            </summary>
+            <ol>
+              {deal.log.map((entry, index) => (
+                <li key={`${entry.date}-${index}`}>
+                  <time>{entry.date}</time>
+                  {entry.text}
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
+        {playerFinanciallySealed && (
+          <div className="mk-seal" aria-live="polite">
+            <div className="mk-seal__box">
+              <AlertTriangle aria-hidden="true" />
+              <div>
+                <p className="mk-seal__title">Negociación en pausa</p>
+                <p className="mk-seal__text">
+                  El margen salarial disponible no cubre las condiciones actuales. Se reabrirá automáticamente cuando
+                  recuperes margen o ajustes el reparto del presupuesto.
                 </p>
               </div>
             </div>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-1.5">
-            {compactHeader && (
-              <span className={`text-sm font-black tracking-tight ${headerAccentText || "text-foreground"}`}>
-                {formatEuro(deal.offer.amount)}
-              </span>
-            )}
-            <div className="flex items-center gap-1.5">
-              {onTogglePin && (
-                <button
-                  type="button"
-                  aria-label={pinned ? "Desfijar oferta" : "Fijar oferta"}
-                  title={pinned ? "Desfijar oferta" : "Fijar oferta arriba del mercado"}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onTogglePin(deal.id, !pinned);
-                  }}
-                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 transition ${
-                    pinned
-                      ? "border-cyan-400/40 bg-cyan-400/10 text-cyan-200 hover:bg-cyan-400/20"
-                      : "border-border/60 bg-secondary/60 text-muted-foreground hover:border-cyan-400/40 hover:text-cyan-200"
-                  }`}
-                >
-                  {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-                  <span className="hidden text-[0.58rem] font-black uppercase tracking-wide sm:inline">
-                    {pinned ? "Desfijar" : "Fijar"}
+        )}
+      </div>
+
+      {/* ================= Ventanas de cada fase ================= */}
+      <Dialog open={dialog !== null} onOpenChange={(open) => !open && setDialog(null)}>
+        <DialogContent className="rn-dialog mk-dialog max-w-[58rem] gap-0 overflow-hidden p-0 [&>button:last-child]:hidden">
+          <DialogHeader className="rn-hero space-y-0 text-left">
+            <button type="button" onClick={() => setDialog(null)} className="rn-close" aria-label="Cerrar">
+              <X aria-hidden="true" />
+            </button>
+            <div className="rn-hero__body">
+              <div className="rn-hero__photo">
+                <PlayerFace
+                  name={deal.playerName}
+                  image={rawPlayer?.card}
+                  role={roleFromPosition(rawPlayer?.Position ?? "MID")}
+                  size={76}
+                />
+                {rawPlayer && (
+                  <span className="rn-hero__ovr" title="Media">
+                    {Math.round(rawPlayer.OVR)}
                   </span>
-                </button>
-              )}
-              <span className={`text-[0.62rem] uppercase tracking-wider font-black px-2 py-1 rounded-full bg-secondary/70 border ${statusTone}`}>
-                {stageLabel(deal.stage)}
-              </span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="rn-eyebrow">
+                  {dialog === "player" ? <MessageSquare aria-hidden="true" /> : <FileText aria-hidden="true" />}
+                  {dialog === "incoming"
+                    ? `Oferta oficial · ${otherName}`
+                    : dialog === "counter"
+                      ? `Contraoferta · ${otherName}`
+                      : deal.offer.isReleaseClause
+                        ? "Cláusula · contrato del jugador"
+                        : "Negociación con el jugador"}
+                </p>
+                <DialogTitle className="rn-hero__name">{deal.playerName}</DialogTitle>
+                <p className="rn-hero__meta flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {otherClub && <TeamLogo teamName={otherClub.name} leagueName={otherClubLeague} size={18} />}
+                  <span>
+                    {operationLabel}
+                    {displayOtherClubName}
+                    {rawPlayer ? ` · ${rawPlayer.Age} años` : ""}
+                    {round > 0 ? ` · Ronda ${round}` : ""}
+                  </span>
+                </p>
+                <DialogDescription className="sr-only">
+                  {dialog === "incoming"
+                    ? "Responde a la oferta recibida por tu jugador."
+                    : dialog === "counter"
+                      ? "Responde a la contraoferta del club."
+                      : "Propón al jugador las condiciones de su contrato."}
+                </DialogDescription>
+              </div>
             </div>
-          </div>
-        </div>
-      </div>
-      <div className="p-4 space-y-3">
 
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <Cell tone={visualTone} label={deal.offer.isReleaseClause ? "Cláusula de rescisión" : isLoan ? "Prima de cesión" : deal.offer.type === "free" ? "Prima de fichaje acordada" : deal.direction === "out" ? "Oferta del club" : "Tu oferta"} value={formatEuro(deal.offer.amount)} />
-        {deal.clubDemand > 0 && !(deal.direction === "in" && deal.stage === "player-terms") && (
-          <Cell tone={visualTone} label="El club pide" value={formatEuro(deal.clubDemand)} />
-        )}
-        {!isLoan && deal.direction === "in" && deal.stage === "player-terms" && deal.playerWageDemand > 0 && (
-          <Cell tone={visualTone} label="El jugador pide" value={`${formatEuro(deal.playerWageDemand)}/año`} />
-        )}
-        {isLoan && (
-          <>
-            <Cell
-              tone={visualTone}
-              label="Sueldo que paga mi club"
-              value={`${Math.round(myClubLoanShare * 100)}%`}
-            />
-            <Cell tone={visualTone} label="Duración" value={`${duration} meses`} />
-            <Cell
-              tone={visualTone}
-              label={`Rol en ${roleClubName}`}
-              value={ROLE_OPTIONS.find((option) => option.value === (displayedLoanClauses.squadRole ?? "rotation"))?.label ?? "Rotación"}
-            />
-            <Cell
-              tone={visualTone}
-              label="Condición de compra"
-              value={deal.offer.type === "loan-option" ? `Con opción · ${formatEuro(deal.offer.clauses.optionFee)}` : deal.offer.type === "loan-obligation" ? `Compra obligatoria · ${formatEuro(deal.offer.clauses.optionFee)}` : "Sin opción de compra"}
-            />
-          </>
-        )}
-        {!isLoan && (
-          <Cell
-            tone={visualTone}
-            label="Futura venta"
-            value={`${Math.round((deal.offer.clauses.sellOnPercent ?? 0) * 100)}%`}
-          />
-        )}
-      </div>
-
-      {deal.clubMessage && <p className="text-xs text-muted-foreground">{deal.clubMessage}</p>}
-
-      {deal.playerMessage && deal.stage !== "player-terms" && (
-        <p className={`text-xs ${deal.stage === "failed" ? "text-destructive" : accentText}`}>
-          {deal.playerMessage}
-        </p>
-      )}
-
-      {!closed && deal.stage === "club-counter" && (
-        <div className="space-y-2">
-          {!isLoan && (
-            <div className="grid grid-cols-2 gap-2">
-              <NumberInput
-                label="Nueva oferta (M €)"
-                value={amount}
-                max={deal.direction === "in" ? transferBudget / 1_000_000 : undefined}
-                onChange={setAmount}
-                accent={incomingAccent}
-              />
-              <SelectNumber
-                label="% de futura venta"
-                value={sellOn}
-                onChange={setSellOn}
-                options={[0,5,10,15,20,25,30,35,40,45,50]}
-                accent={incomingAccent}
-              />
-            </div>
-          )}
-          {isLoan && (
-            <div className="rounded-2xl border border-blue-400/30 bg-blue-500/[0.06] p-3 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            {/* Cifras clave de la fase */}
+            {dialog === "incoming" && (
+              <dl className="rn-current">
                 <div>
-                  <p className={`text-[0.62rem] uppercase tracking-[0.18em] ${accentText} font-black`}>Condiciones de cesión</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Ajusta todas las condiciones antes de enviar tu contraoferta.</p>
+                  <dt>{isLoan ? "Prima de cesión" : "Oferta"}</dt>
+                  <dd>{formatEuro(deal.offer.amount)}</dd>
                 </div>
-                <span className="rounded-full border border-border/50 bg-secondary/60 px-2 py-1 text-[0.6rem] font-black uppercase tracking-wider">Negociable</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <NumberInput
-                  label="Prima de cesión (M €)"
-                  value={amount}
-                  onChange={setAmount}
-                  blue
-                />
-                <SelectNumber label="Sueldo que paga mi club" value={loanWageShare} onChange={setLoanWageShare} options={Array.from({ length: 21 }, (_, index) => index * 5)} blue />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <SelectNumber label="Duración" value={loanDurationMonths} onChange={setLoanDurationMonths} options={[6,12,24]} formatter={(v) => v === 6 ? "6 meses" : v === 12 ? "1 año" : "2 años"} blue />
-              </div>
-              <label className="block text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-                {`Rol en ${roleClubName}`}
-                <select
-                  value={incomingLoanRole}
-                  onChange={(e) => setIncomingLoanRole(e.target.value as SquadRole)}
-                  className="mt-1 w-full rounded-xl border border-blue-400/35 bg-secondary px-3 py-2 text-sm font-bold text-blue-200 outline-none focus:border-blue-400/60"
-                >
-                  {ROLE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-                  Condición de compra
-                  <select
-                    value={loanTypeDemand}
-                    onChange={(e) => setLoanTypeDemand(e.target.value as "loan" | "loan-option" | "loan-obligation")}
-                    className="mt-1 w-full rounded-xl border border-blue-400/35 bg-secondary px-3 py-2 text-sm font-bold text-blue-200"
-                  >
-                    <option value="loan">Sin opción de compra</option>
-                    <option value="loan-option">Con opción de compra</option>
-                    <option value="loan-obligation">Con compra obligatoria</option>
-                  </select>
-                </label>
-                {loanTypeDemand !== "loan" ? (
-                  <NumberInput
-                    label={loanTypeDemand === "loan-option" ? "Precio opción (M €)" : "Precio compra obligatoria (M €)"}
-                    value={loanOptionFee}
-                    onChange={setLoanOptionFee}
-                    step={0.1}
-                    blue
-                  />
+                {isLoan ? (
+                  <>
+                    <div>
+                      <dt>Duración</dt>
+                      <dd>{durationLabel(duration)}</dd>
+                    </div>
+                    <div>
+                      <dt>Tu club paga</dt>
+                      <dd>{Math.round(myClubLoanShare * 100)}% ficha</dd>
+                    </div>
+                    <div>
+                      <dt>Compra</dt>
+                      <dd>{loanCondition(deal.offer.type, deal.offer.clauses.optionFee)}</dd>
+                    </div>
+                  </>
                 ) : (
-                  <div className="rounded-xl border border-blue-400/25 bg-blue-500/[0.055] px-3 py-2">
-                    <p className="text-[0.58rem] uppercase tracking-wider text-muted-foreground font-black">Compra</p>
-                    <p className="mt-1 text-xs font-bold text-blue-100">Sin opción</p>
-                  </div>
+                  <>
+                    <div>
+                      <dt>Valor del jugador</dt>
+                      <dd>{ownValue > 0 ? formatEuro(ownValue) : "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>Diferencia</dt>
+                      <dd data-tone={valueDelta !== null && valueDelta >= 0 ? "ok" : undefined}>
+                        {valueDelta === null ? "—" : `${valueDelta > 0 ? "+" : ""}${valueDelta}%`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Futura venta</dt>
+                      <dd>{Math.round((deal.offer.clauses.sellOnPercent ?? 0) * 100)}%</dd>
+                    </div>
+                  </>
                 )}
-              </div>
-              {loanTypeDemand !== "loan" && (
-                <SelectNumber label="% para tu club en futura reventa" value={sellOn} onChange={setSellOn} options={[0,5,10,15,20,25,30,35,40,45,50]} blue />
-              )}
-              <div className="rounded-xl border border-blue-400/25 bg-blue-500/[0.055] px-3 py-2 text-[0.7rem] text-muted-foreground">
-                Mi club pagará el <span className="font-black text-blue-100">{loanWageShare}%</span> de la ficha y {otherClub?.name ?? deal.otherClubId} pagará el <span className="font-black text-blue-100">{100 - loanWageShare}%</span>. El jugador irá como <span className="font-black text-blue-100">{ROLE_OPTIONS.find((option) => option.value === incomingLoanRole)?.label ?? "Rotación"}</span>.
-              </div>
-            </div>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Action
-              label="Aceptar condiciones propuestas"
-              onClick={() => onAcceptDemand(deal.id)}
-              primary={!incomingAccent}
-              tone={incomingAccent ? "warning" : undefined}
-              disabled={clubDemandOverBudget}
-            />
-            {clubDemandOverBudget && deal.direction === "in" && !isLoan && (
-              <p className="basis-full text-xs text-orange-400">
-                No puedes igualar la petición del club porque supera tu presupuesto de fichajes. Puedes contraofertar cualquier importe que tengas disponible.
-              </p>
+              </dl>
             )}
-            <Action
-              label="Contraofertar"
-              tone={incomingAccent ? "warning" : undefined}
-              disabled={
-                userCounterOverBudget ||
-                (deal.direction === "out" &&
-                  (deal.outgoingCounterRounds ?? 0) >= MARKET_TIMING.maxNegotiationRounds)
-              }
-              onClick={() =>
-                deal.direction === "out"
-                  ? onCounterOutgoing(
-                      deal.id,
-                      Math.round(amount * 1_000_000),
-                      isLoan
-                        ? {
-                            wageShare: (100 - loanWageShare) / 100,
-                            loanDurationMonths,
-                            optionFee: loanTypeDemand === "loan" ? 0 : Math.round(loanOptionFee * 1_000_000),
-                            loanType: loanTypeDemand,
-                            squadRole: incomingLoanRole,
-                          }
-                        : { sellOnPercent: sellOn / 100 },
-                    )
-                  : onImprove(
-                      deal.id,
-                      Math.round(amount * 1_000_000),
-                      isLoan ? deal.offer.wageOffer : Math.round(wage * 1_000_000),
-                      isLoan
-                        ? {
-                            wageShare: loanWageShare / 100,
-                            loanDurationMonths,
-                            squadRole: playerRole,
-                            sellOnPercent: deal.offer.type === "loan" ? 0 : sellOn / 100,
-                            optionFee: deal.offer.type === "loan" ? 0 : Math.round(loanOptionFee * 1_000_000),
-                          }
-                        : { sellOnPercent: sellOn / 100 },
-                    )
-              }
-            />
-            <Action label="Retirarse" onClick={() => onAbandon(deal.id)} />
-          </div>
-        </div>
-      )}
-
-      {!closed && deal.stage === "club-waiting" && (
-        <div className={`rounded-2xl border p-3 space-y-2 ${isLoan ? "border-blue-400/30 bg-blue-500/[0.06]" : incomingAccent ? "border-cyan-400/25 bg-cyan-400/[0.055]" : "border-blue-500/20 bg-blue-500/5"}`}>
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className={`text-[0.62rem] uppercase tracking-[0.18em] font-black ${isLoan ? "text-blue-300" : incomingAccent ? "text-cyan-300" : "text-blue-300"}`}>Propuesta en valoración</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">El club está valorando tu propuesta. Espera su respuesta.</p>
-            </div>
-            <span className="text-[0.62rem] font-black text-muted-foreground">Respuesta: {deal.respondsOn}</span>
-          </div>
-          {isLoan && (deal.lastUserCounterClauses || deal.lastUserCounterAmount !== undefined) && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <Cell tone={visualTone} label="Prima de cesión" value={formatEuro(deal.lastUserCounterAmount ?? deal.offer.amount)} />
-              <Cell tone={visualTone} label="Sueldo que paga mi club" value={`${deal.direction === "out" ? 100 - Math.round(((deal.lastUserCounterClauses?.wageShare as number | undefined) ?? deal.offer.clauses.wageShare ?? 0) * 100) : Math.round(((deal.lastUserCounterClauses?.wageShare as number | undefined) ?? deal.offer.clauses.wageShare ?? 0) * 100)}%`} />
-              <Cell tone={visualTone} label="Duración" value={`${deal.lastUserCounterClauses?.loanDurationMonths ?? deal.offer.clauses.loanDurationMonths ?? 12} meses`} />
-              <Cell tone={visualTone} label={`Rol en ${roleClubName}`} value={(ROLE_OPTIONS.find((option) => option.value === ((deal.lastUserCounterClauses?.squadRole as SquadRole | undefined) ?? displayedLoanClauses.squadRole ?? "rotation"))?.label ?? "Rotación")} />
-              <Cell tone={visualTone} label="Condición de compra" value={(deal.lastUserCounterClauses?.loanType ?? deal.offer.type) === "loan-option" ? `Con opción · ${formatEuro(deal.lastUserCounterClauses?.optionFee ?? deal.offer.clauses.optionFee ?? 0)}` : (deal.lastUserCounterClauses?.loanType ?? deal.offer.type) === "loan-obligation" ? `Compra obligatoria · ${formatEuro(deal.lastUserCounterClauses?.optionFee ?? deal.offer.clauses.optionFee ?? 0)}` : "Sin opción de compra"} />
-            </div>
-          )}
-          <Action label="Retirarse" onClick={() => onAbandon(deal.id)} />
-        </div>
-      )}
-
-      {!closed && deal.stage === "player-terms" && (
-        <div className="space-y-3">
-          <div className={`rounded-xl border ${accentBorder} ${accentBackground} px-3 py-2.5`}>
-            <p className={`text-[0.62rem] uppercase tracking-wider ${accentText} font-black`}>{deal.offer.isReleaseClause ? "Paso 1 de 2" : "Paso 2 de 2"}</p>
-            <p className="mt-0.5 font-black text-sm">Negociación con el jugador</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {deal.offer.isReleaseClause
-                ? "El club vendedor no interviene. Negocia ahora el salario, el rol y los años directamente con el jugador. Solo si acepta podrás pagar la cláusula y cerrar el fichaje."
-                : "El club ya ha aceptado la operación. Ahora se negocian directamente las condiciones del jugador."}
-            </p>
-          </div>
-          {(deal.playerMessage || playerFinanciallySealed) && (
-            <div className={`rounded-xl border px-3 py-3 ${playerFinanciallySealed || incomingAccent ? "border-cyan-400/30 bg-cyan-500/5" : "border-primary/20 bg-secondary/40"}`}>
-              <p className={`text-[0.6rem] uppercase tracking-wider font-black ${playerFinanciallySealed || incomingAccent ? "text-cyan-300" : "text-primary"}`}>{deal.playerName}</p>
-              <p className="mt-1 text-sm leading-relaxed font-medium">{playerFinanciallySealed ? "El margen salarial disponible no cubre las condiciones actuales. La negociación se reabrirá cuando recuperes margen o ajustes el presupuesto salarial." : visiblePlayerMessage}</p>
-            </div>
-          )}
-          <div className={isLoan ? "grid grid-cols-2 gap-2" : freeAgentDeal ? "grid grid-cols-2 sm:grid-cols-4 gap-2" : "grid grid-cols-3 gap-2"}>
-            {!isLoan && freeAgentDeal && (
-              <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-                Prima de fichaje
-                <NumberInput
-                  label="Prima de fichaje (M €)"
-                  value={signingBonus}
-                  onChange={setSigningBonus}
-                  step={0.1}
-                />
-              </label>
-            )}
-            <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-              Rol ofrecido
-              <select value={playerRole} onChange={(e) => setPlayerRole(e.target.value as SquadRole)} className="mt-1 w-full bg-secondary border border-border rounded-lg px-2 py-1.5 text-sm font-bold">
-                {ROLE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            </label>
-            <div className="space-y-1.5">
-              <span className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">Salario anual</span>
-              {isLoan ? (
-                <div className="w-full bg-secondary border border-border rounded-lg px-2 py-1.5 text-sm font-bold">
-                  {formatEuro(deal.offer.wageOffer)}/año <span className="text-muted-foreground font-normal">· no ajustable</span>
+            {dialog === "counter" && (
+              <dl className="rn-current">
+                <div>
+                  <dt>{deal.direction === "out" ? "Su oferta" : "Tu oferta"}</dt>
+                  <dd>{formatEuro(deal.offer.amount)}</dd>
                 </div>
-              ) : (
-                <NumberInput
-                  label="Salario anual (M €)"
-                  value={wage}
-                  onChange={setWage}
-                  step={0.1}
-                />
-              )}
-            </div>
-            {!isLoan && (
-              <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-                Años de contrato
-                <select value={contractYears} onChange={(e) => setContractYears(Number(e.target.value))} className="mt-1 w-full bg-secondary border border-border rounded-lg px-2 py-1.5 text-sm font-bold">
-                  {[1,2,3,4,5,6].map((years) => <option key={years} value={years}>{years}</option>)}
-                </select>
-              </label>
+                <div>
+                  <dt>{deal.direction === "out" ? "Tú pedías" : "El club pide"}</dt>
+                  <dd data-tone="action">{deal.clubDemand > 0 ? formatEuro(deal.clubDemand) : "—"}</dd>
+                </div>
+                <div>
+                  <dt>Diferencia</dt>
+                  <dd>{deal.clubDemand > 0 ? formatEuro(Math.abs(deal.clubDemand - deal.offer.amount)) : "—"}</dd>
+                </div>
+                <div>
+                  <dt>{deal.direction === "in" ? "Dinero para fichajes" : "Rondas"}</dt>
+                  <dd>
+                    {deal.direction === "in"
+                      ? formatEuro(transferBudget)
+                      : `${deal.outgoingCounterRounds ?? 0}/${MARKET_TIMING.maxNegotiationRounds}`}
+                  </dd>
+                </div>
+              </dl>
             )}
-          </div>
-          {isLoan && (
-            <p className="text-xs text-muted-foreground">La duración de la cesión y el reparto del sueldo ya quedaron acordados con el club en el paso 1.</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {!isLoan && (
-              <div className={`rounded-lg border px-3 py-2 text-xs ${playerFinanciallyBlocked || playerSalaryOverBudget || signingBonusOverBudget ? "border-destructive/35 bg-destructive/5 text-destructive" : "border-border/60 bg-secondary/30 text-muted-foreground"}`}>
-                <span className="font-bold text-foreground">Máximo salarial para este fichaje: {formatEuro(effectivePlayerWageBudget)}</span>
-                {freeAgentDeal && (
-                  <span className="block mt-1 text-muted-foreground">Prima propuesta: {formatEuro(Math.max(0, Math.round(signingBonus * 1_000_000)))} · disponible para fichajes: {formatEuro(transferBudget)}</span>
-                )}
-              </div>
+            {dialog === "player" && (
+              <dl className="rn-current">
+                <div>
+                  <dt>Salario que pide</dt>
+                  <dd data-tone="action">
+                    {!isLoan && deal.playerWageDemand > 0 ? (
+                      <>
+                        {formatEuro(deal.playerWageDemand)}
+                        <small>/año</small>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Duración que pide</dt>
+                  <dd>{deal.playerYearsDemand ? `${deal.playerYearsDemand} ${deal.playerYearsDemand === 1 ? "año" : "años"}` : "—"}</dd>
+                </div>
+                <div>
+                  <dt>Rol que pide</dt>
+                  <dd>{deal.playerRoleDemand ? roleLabel(deal.playerRoleDemand) : "—"}</dd>
+                </div>
+                <div>
+                  <dt>Máximo salarial</dt>
+                  <dd>{isLoan ? "—" : formatEuro(effectivePlayerWageBudget)}</dd>
+                </div>
+              </dl>
             )}
-            {playerFinanciallyBlocked && (
-              <p className="basis-full text-xs text-orange-400">
-                El margen salarial disponible no cubre las condiciones actuales. La negociación se reabrirá cuando recuperes margen o ajustes el presupuesto salarial.
-              </p>
-            )}
-            <Action
-              label="Negociar con el jugador"
-              primary={!incomingAccent}
-              tone={incomingAccent ? "warning" : undefined}
-              disabled={playerFinanciallyBlocked || playerSalaryOverBudget || signingBonusOverBudget}
-              onClick={() => onImproveWage(
-                deal.id,
-                isLoan ? deal.offer.wageOffer : Math.round(wage * 1_000_000),
-                {
-                  squadRole: playerRole,
-                  contractYears,
-                  ...(freeAgentDeal ? { signingBonus: Math.round(signingBonus * 1_000_000) } : {}),
-                },
-              )}
-            />
-            <Action label="Abandonar" onClick={() => onAbandon(deal.id)} />
-          </div>
-        </div>
-      )}
+          </DialogHeader>
 
-      {!closed && deal.stage === "player-decision" && !playerFinanciallySealed && (
-        <div className={`rounded-xl border ${accentBorder} ${accentBackground} px-3 py-3`}>
-          <p className={`text-[0.62rem] uppercase tracking-wider ${accentText} font-black`}>Decisión del jugador</p>
-          <p className="mt-1 text-sm font-bold">{visiblePlayerMessage || "El jugador está valorando la operación."}</p>
-          <p className="mt-1 text-xs text-muted-foreground">Recibirás la respuesta automáticamente en la fecha indicada.</p>
-        </div>
-      )}
-
-      {!closed && deal.stage === "player-decision" && playerFinanciallySealed && (
-        <div className="rounded-xl border border-orange-400/30 bg-orange-500/5 px-3 py-3">
-          <p className="text-[0.62rem] uppercase tracking-wider text-orange-300 font-black">Negociación con el jugador</p>
-          <p className="mt-1 text-sm font-bold text-orange-100">{deal.playerMessage || "El margen salarial disponible no cubre las condiciones actuales. La negociación se reabrirá cuando recuperes margen o ajustes el presupuesto salarial."}</p>
-        </div>
-      )}
-
-      {!closed && deal.stage === "closing" && (
-        <div className={`rounded-xl border ${accentBorder} ${accentBackground} px-3 py-3`}>
-          <p className={`text-[0.62rem] uppercase tracking-wider ${accentText} font-black`}>Cierre administrativo</p>
-          <p className="mt-1 text-sm font-bold">La operación ya está acordada.</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            La venta se hará efectiva el {deal.respondsOn}. En ese momento se ingresará el importe y se liberará el salario.
-          </p>
-        </div>
-      )}
-
-      {!closed && deal.stage === "ready" && (
-        <div className="flex flex-wrap gap-2">
-          <Action
-            label={deal.offer.isReleaseClause ? "Pagar cláusula y cerrar fichaje" : isLoan ? "Cerrar cesión" : deal.direction === "in" ? "Cerrar fichaje" : "Cerrar venta"}
-            primary={!incomingAccent}
-            tone={incomingAccent ? "warning" : undefined}
-            onClick={() => onConfirm(deal.id)}
-          />
-          <Action label="Cancelar" onClick={() => onAbandon(deal.id)} />
-        </div>
-      )}
-
-      {!closed && deal.stage === "incoming" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <Action
-              label={isLoan ? "Aceptar cesión" : "Aceptar oferta"}
-              tone="success"
-              onClick={() => onAcceptIncoming(deal.id, isLoan ? { squadRole: incomingLoanRole } : undefined)}
-            />
-            <Action label="Rechazar" tone="danger" onClick={() => onRejectIncoming(deal.id)} />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <NumberInput label={isLoan ? "Pedir prima (M €)" : "Pedir precio (M €)"} value={demand} onChange={setDemand} accent={incomingAccent && !isLoan} blue={isLoan} />
-            {!isLoan && (
-              <SelectNumber
-                label="% de futura venta"
-                value={sellOn}
-                onChange={setSellOn}
-                options={[0,5,10,15,20,25,30,35,40,45,50]}
-                accent={incomingAccent}
-              />
-            )}
-            {isLoan && (
+          <div className="rn-body">
+            {/* ---- Contraoferta del club ---- */}
+            {dialog === "counter" && (
               <>
-                <div className="col-span-2 space-y-1.5">
-                  <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">Condición de compra</label>
-                  <select
-                    value={loanTypeDemand}
-                    onChange={(e) => setLoanTypeDemand(e.target.value as "loan" | "loan-option" | "loan-obligation")}
-                    className="w-full rounded-lg border border-blue-400/35 bg-secondary px-2 py-1.5 text-sm font-bold text-blue-200"
-                  >
-                    <option value="loan">Sin opción de compra</option>
-                    <option value="loan-option">Con opción de compra</option>
-                    <option value="loan-obligation">Con compra obligatoria</option>
-                  </select>
+                <section className="rn-panel" aria-labelledby={`mk-counter-${deal.id}`}>
+                  <div className="rn-panel__head">
+                    <h3 id={`mk-counter-${deal.id}`}>Tu respuesta</h3>
+                  </div>
+                  {!isLoan ? (
+                    <div className="rn-pair">
+                      <MoneyStepper
+                        label="Nueva oferta"
+                        value={amount}
+                        onChange={setAmount}
+                        step={0.5}
+                        max={deal.direction === "in" ? transferBudget / 1_000_000 : undefined}
+                      />
+                      <NumberSelect label="% de futura venta" value={sellOn} onChange={setSellOn} options={SELL_ON_OPTIONS} />
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mk-fields">
+                        <MoneyField label="Prima de cesión" value={amount} onChange={setAmount} />
+                        <NumberSelect label="Sueldo que paga mi club" value={loanWageShare} onChange={setLoanWageShare} options={WAGE_SHARE_OPTIONS} />
+                        <NumberSelect label="Duración" value={loanDurationMonths} onChange={setLoanDurationMonths} options={LOAN_DURATIONS} formatter={durationLabel} />
+                        <TextSelect
+                          label={`Rol en ${roleClubName}`}
+                          value={incomingLoanRole}
+                          onChange={(value) => setIncomingLoanRole(value as SquadRole)}
+                          options={ROLE_OPTIONS}
+                        />
+                        <TextSelect
+                          label="Condición de compra"
+                          value={loanTypeDemand}
+                          onChange={(value) => setLoanTypeDemand(value as "loan" | "loan-option" | "loan-obligation")}
+                          options={LOAN_TYPE_OPTIONS}
+                        />
+                        {loanTypeDemand !== "loan" && (
+                          <MoneyField
+                            label={loanTypeDemand === "loan-option" ? "Precio de la opción" : "Precio de compra obligatoria"}
+                            value={loanOptionFee}
+                            onChange={setLoanOptionFee}
+                            step={0.1}
+                          />
+                        )}
+                        {loanTypeDemand !== "loan" && (
+                          <NumberSelect label="% de futura reventa" value={sellOn} onChange={setSellOn} options={SELL_ON_OPTIONS} />
+                        )}
+                      </div>
+                      <p className="rn-hint">
+                        Mi club pagará el {loanWageShare}% de la ficha y {otherName} el {100 - loanWageShare}%. Irá como{" "}
+                        {roleLabel(incomingLoanRole)}.
+                      </p>
+                    </>
+                  )}
+                  {clubDemandOverBudget && deal.direction === "in" && !isLoan && (
+                    <p className="rn-alert">
+                      <AlertTriangle aria-hidden="true" />
+                      Su petición supera tu dinero para fichajes: puedes contraofertar hasta lo que tengas disponible.
+                    </p>
+                  )}
+                </section>
+                <ConversationPanel
+                  title={`Lo que dice ${isFreeAgentDeal ? "el agente" : otherName}`}
+                  message={deal.clubMessage}
+                  who={otherName}
+                  log={recentLog}
+                />
+              </>
+            )}
+
+            {/* ---- Oferta recibida ---- */}
+            {dialog === "incoming" && (
+              <>
+                <section className="rn-panel" aria-labelledby={`mk-letter-${deal.id}`}>
+                  <div className="rn-panel__head">
+                    <h3 id={`mk-letter-${deal.id}`}>Carta de {otherName}</h3>
+                  </div>
+                  <div className="mk-letter">
+                    {otherClub && (
+                      <span className="mk-letter__crest">
+                        <TeamLogo teamName={otherClub.name} leagueName={otherClubLeague} size={44} />
+                      </span>
+                    )}
+                    <p className="mk-letter__body">
+                      {deal.clubMessage ||
+                        `La dirección deportiva de ${otherName} presenta una oferta formal ${isLoan ? "de cesión" : "de traspaso"} por ${deal.playerName}.`}
+                    </p>
+                    <p className="mk-letter__sign">Dirección deportiva · {otherName}</p>
+                  </div>
+                  {recentLog.length > 0 && (
+                    <ol className="mk-timeline">
+                      {recentLog.map((entry, index) => (
+                        <li key={`${entry.date}-${index}`}>
+                          <time>{entry.date}</time>
+                          {entry.text}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+                <section className="rn-panel" aria-labelledby={`mk-ask-${deal.id}`}>
+                  <div className="rn-panel__head">
+                    <h3 id={`mk-ask-${deal.id}`}>Pedir otras condiciones</h3>
+                  </div>
+                  {!isLoan ? (
+                    <div className="rn-pair">
+                      <MoneyStepper label="Precio que pides" value={demand} onChange={setDemand} step={0.5} />
+                      <NumberSelect label="% de futura venta" value={sellOn} onChange={setSellOn} options={SELL_ON_OPTIONS} />
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mk-fields">
+                        <MoneyField label="Prima que pides" value={demand} onChange={setDemand} />
+                        <TextSelect
+                          label="Condición de compra"
+                          value={loanTypeDemand}
+                          onChange={(value) => setLoanTypeDemand(value as "loan" | "loan-option" | "loan-obligation")}
+                          options={LOAN_TYPE_OPTIONS}
+                        />
+                        <NumberSelect label="% del sueldo que paga mi club" value={loanWageShare} onChange={setLoanWageShare} options={WAGE_SHARE_OPTIONS} />
+                        <NumberSelect label="Duración" value={loanDurationMonths} onChange={setLoanDurationMonths} options={LOAN_DURATIONS} formatter={durationLabel} />
+                        <TextSelect
+                          label={`Rol previsto en ${roleClubName}`}
+                          value={incomingLoanRole}
+                          onChange={(value) => setIncomingLoanRole(value as SquadRole)}
+                          options={ROLE_OPTIONS}
+                        />
+                        {loanTypeDemand !== "loan" && (
+                          <MoneyField
+                            label={loanTypeDemand === "loan-option" ? "Precio de la opción" : "Precio de compra obligatoria"}
+                            value={loanOptionFee}
+                            onChange={setLoanOptionFee}
+                            step={0.1}
+                          />
+                        )}
+                      </div>
+                      <p className="rn-hint">
+                        La ficha anual no cambia ({formatEuro(deal.offer.wageOffer)}/año). Mi club pagará el {loanWageShare}% y{" "}
+                        {otherName} el {100 - loanWageShare}%.
+                      </p>
+                    </>
+                  )}
+                  {ownValue > 0 && !isLoan && (
+                    <p className="rn-hint">
+                      Valor de mercado de {deal.playerName}: {formatEuro(ownValue)}.
+                    </p>
+                  )}
+                </section>
+              </>
+            )}
+
+            {/* ---- Negociación con el jugador ---- */}
+            {dialog === "player" && (
+              <>
+                <section className="rn-panel" aria-labelledby={`mk-terms-${deal.id}`}>
+                  <div className="rn-panel__head">
+                    <h3 id={`mk-terms-${deal.id}`}>Tu propuesta</h3>
+                  </div>
+                  <div className="rn-field">
+                    <span className="rn-label" id={`mk-role-${deal.id}`}>
+                      Rol en el equipo
+                    </span>
+                    <div className="rn-seg rn-seg--roles" role="radiogroup" aria-labelledby={`mk-role-${deal.id}`}>
+                      {ROLE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={playerRole === option.value}
+                          data-asked={deal.playerRoleDemand === option.value || undefined}
+                          onClick={() => setPlayerRole(option.value)}
+                        >
+                          {option.value === "prospect" ? "Promesa" : option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {!isLoan && (
+                    <div className="rn-field">
+                      <span className="rn-label" id={`mk-years-${deal.id}`}>
+                        Duración del contrato
+                      </span>
+                      <div className="rn-seg mk-seg-6" role="radiogroup" aria-labelledby={`mk-years-${deal.id}`}>
+                        {[1, 2, 3, 4, 5, 6].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            role="radio"
+                            aria-checked={contractYears === n}
+                            data-asked={deal.playerYearsDemand === n || undefined}
+                            onClick={() => setContractYears(n)}
+                          >
+                            {n}
+                            <small>{n === 1 ? "año" : "años"}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="rn-pair">
+                    {isLoan ? (
+                      <div className="rn-field">
+                        <span className="rn-label">Salario anual</span>
+                        <span className="mk-readonly">
+                          {formatEuro(deal.offer.wageOffer)}/año <small>· acordado con el club</small>
+                        </span>
+                      </div>
+                    ) : (
+                      <MoneyStepper label="Salario anual" value={wage} onChange={setWage} step={0.1} suffix="M €/año" />
+                    )}
+                    {!isLoan && freeAgentDeal && (
+                      <MoneyStepper label="Prima de fichaje" value={signingBonus} onChange={setSigningBonus} step={0.1} />
+                    )}
+                  </div>
+                  <span className="rn-hint">El punto ámbar marca lo que pide el jugador.</span>
+                </section>
+                <div className="rn-side">
+                  <ConversationPanel
+                    title={`Habla ${deal.playerName}`}
+                    message={
+                      playerFinanciallySealed
+                        ? "El margen salarial disponible no cubre las condiciones actuales. La negociación se reabrirá cuando recuperes margen o ajustes el presupuesto salarial."
+                        : visiblePlayerMessage
+                    }
+                    who={deal.playerName}
+                    log={[]}
+                  />
+                  {!isLoan && (
+                    <section className="rn-panel" aria-labelledby={`mk-impact-${deal.id}`}>
+                      <div className="rn-panel__head">
+                        <h3 id={`mk-impact-${deal.id}`}>
+                          <Wallet aria-hidden="true" />
+                          Impacto
+                        </h3>
+                      </div>
+                      <dl className="rn-impact">
+                        <div>
+                          <dt>Margen salarial</dt>
+                          <dd>{formatEuro(effectivePlayerWageBudget)}</dd>
+                        </div>
+                        <div data-over={playerSalaryOverBudget || undefined}>
+                          <dt>Salario propuesto</dt>
+                          <dd>{formatEuro(Math.max(0, Math.round(wage * 1_000_000)))}</dd>
+                        </div>
+                        {freeAgentDeal && (
+                          <div data-over={signingBonusOverBudget || undefined}>
+                            <dt>Prima / fichajes</dt>
+                            <dd>
+                              {formatEuro(Math.max(0, Math.round(signingBonus * 1_000_000)))} de {formatEuro(transferBudget)}
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+                    </section>
+                  )}
                 </div>
-                <SelectNumber
-                  label="% del sueldo que paga mi club"
-                  value={loanWageShare}
-                  onChange={setLoanWageShare}
-                  options={Array.from({ length: 21 }, (_, index) => index * 5)}
-                  blue
-                />
-                <SelectNumber
-                  label="Duración"
-                  value={loanDurationMonths}
-                  onChange={setLoanDurationMonths}
-                  options={[6,12,24]}
-                  formatter={(v) => v === 6 ? "6 meses" : v === 12 ? "1 año" : "2 años"}
-                  blue
-                />
-                <label className="col-span-2 text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-                  {`Rol previsto en ${roleClubName}`}
-                  <select
-                    value={incomingLoanRole}
-                    onChange={(e) => setIncomingLoanRole(e.target.value as SquadRole)}
-                    className="mt-1 w-full rounded-lg border border-blue-400/35 bg-secondary px-2 py-1.5 text-sm font-bold text-blue-200"
-                  >
-                    {ROLE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
-                </label>
-                {loanTypeDemand !== "loan" && (
-                  <NumberInput label={loanTypeDemand === "loan-option" ? "Precio opción de compra (M €)" : "Precio compra obligatoria (M €)"} value={loanOptionFee} onChange={setLoanOptionFee} step={0.1} />
-                )}
               </>
             )}
           </div>
-          {isLoan && (
-            <p className="text-xs text-muted-foreground">
-              La ficha anual no se modifica: <span className="font-bold text-blue-100">{formatEuro(deal.offer.wageOffer)}/año</span>. Mi club pagará el <span className="font-bold text-blue-100">{loanWageShare}%</span> de la ficha y {otherClub?.name ?? deal.otherClubId} pagará el <span className="font-bold text-blue-100">{100 - loanWageShare}%</span>. El rol previsto en {roleClubName} será <span className="font-bold text-blue-100">{ROLE_OPTIONS.find((option) => option.value === incomingLoanRole)?.label ?? "Rotación"}</span>.
-            </p>
-          )}
-          <Action
-            label="Contraofertar"
-            tone="warning"
-            onClick={() =>
-              onCounterIncoming(
-                deal.id,
-                Math.round(demand * 1_000_000),
-                isLoan
-                  ? {
-                      wageShare: loanWageShare / 100,
-                      loanDurationMonths,
-                      optionFee: loanTypeDemand === "loan" ? 0 : Math.round(loanOptionFee * 1_000_000),
-                      loanType: loanTypeDemand,
-                      squadRole: incomingLoanRole,
-                      sellOnPercent: 0,
-                    }
-                  : { sellOnPercent: sellOn / 100 },
-              )
-            }
-          />
-        </div>
-      )}
 
-      {!closed && deal.stage === "waiting-club" && (
-        <div className="flex flex-wrap gap-2">
-          <span className="text-xs text-muted-foreground">
-            Respuesta prevista: {deal.respondsOn}
-          </span>
-          <Action label="Retirar oferta" onClick={() => onAbandon(deal.id)} />
-        </div>
-      )}
-
-      <details className="text-xs">
-        <summary className="cursor-pointer text-muted-foreground">
-          Historial de la negociación
-        </summary>
-        <ul className="mt-2 space-y-1">
-          {deal.log.map((entry, index) => (
-            <li key={`${entry.date}-${index}`} className="text-muted-foreground">
-              <span className="text-foreground">{entry.date}</span> · {entry.text}
-            </li>
-          ))}
-        </ul>
-      </details>
-      </div>
-      {playerFinanciallySealed && (
-        <div className="absolute inset-0 z-30 pointer-events-auto overflow-hidden rounded-[inherit] cursor-not-allowed" aria-hidden="true">
-          <div className="absolute inset-0 bg-black/35 backdrop-grayscale-[0.9]" />
-          <div className="absolute -left-[12%] -right-[12%] top-1/2 -translate-y-1/2 -rotate-6 border-y-2 border-dashed border-red-400 bg-red-600/80 px-4 py-3 shadow-[0_0_28px_rgba(239,68,68,0.28)]">
-            <div className="flex items-center justify-center gap-2 text-white font-black tracking-[0.24em] text-[0.62rem] uppercase">
-              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-red-300/70 bg-black/25">🔒</span>
-              Precintado · Negociación bloqueada
-              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-red-300/70 bg-black/25">🔒</span>
+          {/* Acciones */}
+          <div className="rn-actions">
+            {dialog === "player" && (playerFinanciallyBlocked || playerSalaryOverBudget || signingBonusOverBudget) && (
+              <p className="rn-alert">
+                <AlertTriangle aria-hidden="true" />
+                {playerFinanciallyBlocked
+                  ? "El margen salarial no cubre las condiciones actuales. Ajusta el reparto del presupuesto para continuar."
+                  : signingBonusOverBudget
+                    ? "La prima supera tu dinero para fichajes."
+                    : "El salario supera tu margen salarial."}
+              </p>
+            )}
+            <div className="rn-actions__row">
+              {dialog === "counter" && (
+                <>
+                  <button type="button" className="ct-btn ct-btn--ghost" onClick={() => onAbandon(deal.id)}>
+                    Retirarse
+                  </button>
+                  <span className="rn-actions__spacer" />
+                  <button type="button" className="ct-btn ct-btn--ghost" disabled={counterDisabled} onClick={sendClubCounter}>
+                    Contraofertar
+                  </button>
+                  <button
+                    type="button"
+                    className="ct-btn ct-btn--primary"
+                    disabled={clubDemandOverBudget}
+                    onClick={() => {
+                      onAcceptDemand(deal.id);
+                      setDialog(null);
+                    }}
+                  >
+                    Aceptar sus condiciones
+                  </button>
+                </>
+              )}
+              {dialog === "incoming" && (
+                <>
+                  <button
+                    type="button"
+                    className="ct-btn ct-btn--danger"
+                    onClick={() => {
+                      onRejectIncoming(deal.id);
+                      setDialog(null);
+                    }}
+                  >
+                    Rechazar
+                  </button>
+                  <span className="rn-actions__spacer" />
+                  <button type="button" className="ct-btn ct-btn--ghost" onClick={sendIncomingCounter}>
+                    Contraofertar
+                  </button>
+                  <button
+                    type="button"
+                    className="ct-btn ct-btn--primary"
+                    onClick={() => {
+                      onAcceptIncoming(deal.id, isLoan ? { squadRole: incomingLoanRole } : undefined);
+                      setDialog(null);
+                    }}
+                  >
+                    {isLoan ? "Aceptar cesión" : "Aceptar oferta"}
+                  </button>
+                </>
+              )}
+              {dialog === "player" && (
+                <>
+                  <button type="button" className="ct-btn ct-btn--ghost" onClick={() => onAbandon(deal.id)}>
+                    Abandonar
+                  </button>
+                  <span className="rn-actions__spacer" />
+                  <button type="button" className="ct-btn ct-btn--primary" disabled={playerTermsDisabled} onClick={sendPlayerTerms}>
+                    Enviar propuesta
+                  </button>
+                </>
+              )}
             </div>
-            <p className="mt-1 text-center text-[0.62rem] font-semibold text-white tracking-normal normal-case">
-              El margen salarial disponible no cubre las condiciones actuales. Se reabrirá automáticamente cuando recuperes margen o ajustes el presupuesto salarial.
-            </p>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </article>
   );
 }
 
-function Cell({ label, value, tone = "default" }: { label: string; value: string; tone?: DealVisualTone }) {
-  const styles: Record<DealVisualTone, { box: string; label: string; value: string }> = {
-    rejected: {
-      box: "border-red-400/35 bg-red-500/[0.08]",
-      label: "text-red-200/80",
-      value: "text-red-100",
-    },
-    loan: {
-      box: "border-blue-400/30 bg-blue-500/[0.08]",
-      label: "text-blue-200/80",
-      value: "text-blue-100",
-    },
-    "player-decision": {
-      box: "border-violet-400/35 bg-violet-500/[0.08]",
-      label: "text-violet-200/80",
-      value: "text-violet-100",
-    },
-    accepted: {
-      box: "border-emerald-400/40 bg-emerald-500/[0.09]",
-      label: "text-emerald-200/80",
-      value: "text-emerald-100",
-    },
-    incoming: {
-      box: "border-cyan-400/25 bg-cyan-400/[0.055]",
-      label: "text-cyan-100/75",
-      value: "text-yellow-200",
-    },
-    default: {
-      box: "border-transparent bg-secondary/50",
-      label: "text-muted-foreground",
-      value: "text-foreground",
-    },
-  };
-  const style = styles[tone];
+const LOAN_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "loan", label: LOAN_TYPE_LABEL.loan },
+  { value: "loan-option", label: LOAN_TYPE_LABEL["loan-option"] },
+  { value: "loan-obligation", label: LOAN_TYPE_LABEL["loan-obligation"] },
+];
 
-  return (
-    <div className={`rounded border px-2 py-1.5 ${style.box}`}>
-      <p className={`text-[0.6rem] uppercase ${style.label}`}>{label}</p>
-      <p className={`font-bold ${style.value}`}>{value}</p>
-    </div>
-  );
-}
-
-function SelectNumber({
-  label,
-  value,
-  onChange,
-  options,
-  formatter = (v) => `${v}%`,
-  accent = false,
-  blue = false,
-}: {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-  options: number[];
-  formatter?: (value: number) => string;
-  accent?: boolean;
-  blue?: boolean;
-}) {
-  return (
-    <label className="space-y-1.5 block">
-      <span className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className={`w-full rounded-lg border bg-secondary px-3 py-2 text-sm ${blue ? "border-blue-400/35 text-blue-200 focus:border-blue-400/60" : accent ? "border-cyan-400/35 text-yellow-200 focus:border-cyan-400/60" : "border-border text-foreground"}`}
-      >
-        {options.map((option) => (
-          <option key={option} value={option}>{formatter(option)}</option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function NumberInput({
+/** Importe en millones de euros. */
+function MoneyField({
   label,
   value,
   onChange,
   step = 0.5,
   max,
-  accent = false,
-  blue = false,
+  suffix = "M €",
 }: {
   label: string;
   value: number;
   onChange: (value: number) => void;
   step?: number;
   max?: number;
-  accent?: boolean;
-  blue?: boolean;
+  suffix?: string;
 }) {
   return (
-    <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-      {label}
-      <input
-        type="number"
-        min={0}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => {
-          const parsed = Math.max(0, Number(e.target.value));
-          onChange(max === undefined ? parsed : Math.min(parsed, max));
-        }}
-        className={`mt-1 w-32 rounded-lg border bg-secondary px-2 py-1.5 text-sm font-bold ${blue ? "border-blue-400/35 text-blue-200 focus:border-blue-400/60" : accent ? "border-cyan-400/35 text-yellow-200 focus:border-cyan-400/60" : "border-border text-foreground"}`}
-      />
+    <label className="mk-field">
+      <span className="mk-field__label">{label}</span>
+      <span className="mk-money">
+        <input
+          type="number"
+          inputMode="decimal"
+          className="mk-input"
+          min={0}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => {
+            const parsed = Math.max(0, Number(e.target.value));
+            onChange(max === undefined ? parsed : Math.min(parsed, max));
+          }}
+        />
+        <span>{suffix}</span>
+      </span>
     </label>
   );
 }
 
-function Action({
+function NumberSelect({
   label,
-  onClick,
-  primary,
-  tone,
-  disabled = false,
+  value,
+  onChange,
+  options,
+  formatter = (v) => `${v}%`,
 }: {
   label: string;
-  onClick: () => void;
-  primary?: boolean;
-  tone?: "success" | "danger" | "warning";
-  disabled?: boolean;
+  value: number;
+  onChange: (value: number) => void;
+  options: number[];
+  formatter?: (value: number) => string;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`px-3 py-2 rounded-lg text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
-        tone === "success" ? "border border-emerald-500/40 bg-emerald-500 text-white hover:bg-emerald-600"
-          : tone === "danger" ? "border border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20"
-            : tone === "warning" ? "border border-cyan-400/40 bg-cyan-400/10 text-yellow-200 hover:bg-cyan-400/20"
-              : primary ? "bg-primary text-primary-foreground hover:brightness-110" : "bg-secondary hover:bg-secondary/70"
-      }`}
-    >
-      {label}
-    </button>
+    <label className="mk-field">
+      <span className="mk-field__label">{label}</span>
+      <select className="mk-select" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {formatter(option)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
+function TextSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: Array<{ value: string; label: string }>;
+}) {
+  return (
+    <label className="mk-field">
+      <span className="mk-field__label">{label}</span>
+      <select className="mk-select" value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
-const ROLE_OPTIONS: Array<{ value: SquadRole; label: string }> = [
-  { value: "star", label: "Estrella" },
-  { value: "starter", label: "Titular" },
-  { value: "rotation", label: "Rotación" },
-  { value: "secondary", label: "Rol Secundario" },
-  { value: "prospect", label: "Futuro del club / Promesa" },
-];
+/** Importe en millones con botones − / +, igual que en las renovaciones. */
+function MoneyStepper({
+  label,
+  value,
+  onChange,
+  step = 0.5,
+  max,
+  suffix = "M €",
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  step?: number;
+  max?: number;
+  suffix?: string;
+}) {
+  const clamp = (next: number) => {
+    const rounded = Math.round(Math.max(0, next) * 100) / 100;
+    return max === undefined ? rounded : Math.min(rounded, max);
+  };
+  return (
+    <label className="rn-field">
+      <span className="rn-label">{label}</span>
+      <span className="rn-stepper">
+        <button type="button" onClick={() => onChange(clamp(value - step))} disabled={value <= 0} aria-label={`Bajar ${label}`}>
+          <Minus aria-hidden="true" />
+        </button>
+        <span className="rn-stepper__input">
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => {
+              const parsed = Math.max(0, Number(e.target.value));
+              onChange(max === undefined ? parsed : Math.min(parsed, max));
+            }}
+          />
+          <span>{suffix}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => onChange(clamp(value + step))}
+          disabled={max !== undefined && value >= max}
+          aria-label={`Subir ${label}`}
+        >
+          <Plus aria-hidden="true" />
+        </button>
+      </span>
+    </label>
+  );
+}
 
+/** Lo último que ha dicho la otra parte y las últimas líneas del historial. */
+function ConversationPanel({
+  title,
+  message,
+  who,
+  log,
+}: {
+  title: string;
+  message?: string;
+  who: string;
+  log: Array<{ date: string; text: string }>;
+}) {
+  return (
+    <section className="rn-panel">
+      <div className="rn-panel__head">
+        <h3>
+          <MessageSquare aria-hidden="true" />
+          {title}
+        </h3>
+      </div>
+      {message ? (
+        <ul className="rn-chat__list">
+          <li>
+            <span className="rn-chat__who">{who}</span>
+            <p>{message}</p>
+          </li>
+        </ul>
+      ) : (
+        <p className="rn-muted">Todavía no ha dicho nada.</p>
+      )}
+      {log.length > 0 && (
+        <ol className="mk-timeline">
+          {log.map((entry, index) => (
+            <li key={`${entry.date}-${index}`}>
+              <time>{entry.date}</time>
+              {entry.text}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

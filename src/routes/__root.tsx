@@ -19,6 +19,7 @@ import { MatchDayModal } from "@/components/MatchDayModal";
 import { usePlayersReady } from "@/components/PlayersLoading";
 import { MarketClock } from "@/hooks/useMarketClock";
 import { MarketNotifier } from "@/components/MarketNotifier";
+import { TransferCeremonyHost } from "@/components/market/TransferCeremony";
 import { useEffect, useState } from "react";
 import { cleanupOrphanedStorage } from "@/lib/safeStorage";
 import {
@@ -218,6 +219,8 @@ function AppShell() {
       <GameAmbient />
       <div className={`game-shell min-h-screen flex w-full ${immersiveMatch ? "match-immersive" : ""}`}>
         {!immersiveMatch && <MarketNotifier />}
+        {/* Presentación de fichajes y despedida de jugadores vendidos */}
+        {!immersiveMatch && <TransferCeremonyHost />}
         {!immersiveMatch && !isHomePage && <AppSidebar />}
         <div className="flex-1 flex flex-col min-w-0">
           {!immersiveMatch && !isHomePage && <header className="h-12 flex items-center gap-3 game-topbar sticky top-0 z-40 px-3">

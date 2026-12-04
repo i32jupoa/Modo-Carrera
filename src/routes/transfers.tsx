@@ -4,10 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { loadSave, SaveGame } from "@/lib/store";
 import { getCurrentSaveId } from "@/lib/savedGames";
 import { teamById, getAllTeams, LeagueId, LEAGUES, leagueIdFromName } from "@/data/teams";
+import type { Position } from "@/data/players";
 import { TeamLogo } from "@/components/TeamLogo";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
 import { LeagueLogo } from "@/components/LeagueLogo";
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
+import { RoomBackdrop } from "@/components/RoomBackdrop";
 import {
   Select,
   SelectContent,
@@ -17,31 +19,68 @@ import {
 } from "@/components/ui/select";
 import {
   usePlayersStore,
-  formatEuro,
   FcPlayer,
   fcPlayerById,
+  mapEaPosition,
 } from "@/store/playersStore";
-import { getPlayerAnnualWage, getPlayer, isPlayerSettled, canPlayerMoveAgain, hasRejectedDealFor, releaseClauseCanBePaid } from "@/lib/transfers";
-import { Search, Wallet, UserPlus, Filter, X, Banknote, Coins, Handshake, ArrowDownToLine, ArrowUpFromLine, CheckCircle2, Radar, Eye, Clock3, Trash2, LockKeyhole, Pin } from "lucide-react";
-import { Slider } from "@/components/ui/slider";
+import {
+  getPlayerAnnualWage,
+  getPlayer,
+  isPlayerSettled,
+  canPlayerMoveAgain,
+  hasRejectedDealFor,
+  releaseClauseCanBePaid,
+} from "@/lib/transfers";
+import {
+  ArrowDownUp,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ChevronDown,
+  Handshake,
+  Inbox,
+  Info,
+  LayoutGrid,
+  LockKeyhole,
+  Pin,
+  Radar,
+  Rows3,
+  Search,
+  SearchX,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { useTransferMarket } from "@/hooks/useTransferMarket";
-import { MarketStatusBanner } from "@/components/MarketStatusBanner";
 import { useUserMarket } from "@/hooks/useUserMarket";
 import { NegotiationModal } from "@/components/market/NegotiationModal";
-import { ALL_POS_CODES, buildPositions, POS_SHORT, formatShortPositions, type PosCode } from "@/lib/positions";
+import { ALL_POS_CODES, buildPositions, POS_SHORT, type PosCode } from "@/lib/positions";
 import { DealCard } from "@/components/market/DealCard";
 import { MarketFeed } from "@/components/market/MarketFeed";
 import { TransferHistoryCard } from "@/components/market/TransferHistoryCard";
 import { NegotiationDetailsModal } from "@/components/market/NegotiationDetailsModal";
 import { ScoutingDetailsModal } from "@/components/market/ScoutingDetailsModal";
+import { MarketHeader } from "@/components/market/MarketHeader";
+import { MarketBudgetCard } from "@/components/market/MarketBudgetCard";
+import { MarketNav, type TabBadge } from "@/components/market/MarketNav";
+import { MarketPlayerCards, MarketPlayerTable } from "@/components/market/MarketPlayerList";
+import { OvrBadge } from "@/components/squad/SquadList";
+import { LINE_META, LINE_ORDER } from "@/components/squad/squadUtils";
+import {
+  dealPriority,
+  dealTone,
+  formatMoney,
+  isMarketTab,
+  plural,
+  ROLE_LABEL,
+  type MarketRow,
+  type MarketTab,
+} from "@/components/market/marketUtils";
 import { useNotificationsStore } from "@/store/notificationsStore";
 import { getClubScout } from "@/lib/transfers";
 import { FREE_AGENT_IMPORTANT_OVR } from "@/lib/transfers/constants";
 import { userWageBudgetBounds } from "@/lib/transfers/SalaryBudget";
 import { resolveCurrentPlayerClub } from "@/lib/playerClub";
-import { PlayerClubCrest } from "@/components/PlayerClubCrest";
-import { windowForDate } from "@/lib/transferWindows";
-import type { ScoutingReport, UserDeal } from "@/lib/transfers";
+import { daysIntoTransferWindow, transferWindowLengthDays, windowForDate } from "@/lib/transferWindows";
+import type { ScoutingEntry, ScoutingReport, TransferRecord, UserDeal } from "@/lib/transfers";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,11 +92,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-// Helper to get league name from league ID
-function getLeagueName(leagueId: string): string {
-  return LEAGUES[leagueId as LeagueId]?.name || leagueId;
-}
-
+/** Foto de fondo de la sección: la secretaría técnica del club. */
+const MARKET_ROOM_IMAGE = "/mercado/secretaria.webp";
 
 // Filter state: age/media are free numeric ranges and positions are multi-select.
 type SortField = "ovr" | "age";
@@ -67,8 +103,10 @@ type NumericFilterValue = number | "";
 type ClubStatus = "all" | "free";
 type HistoryWindowFilter = "all" | "summer" | "winter";
 type HistoryOperationFilter = "all" | "permanent" | "loan" | "free";
+type ListView = "table" | "cards";
 
 interface FilterState {
+  line: Position | "all";
   positions: PosCode[];
   league: LeagueId | "all";
   team: string;
@@ -86,11 +124,61 @@ interface FilterOption<T> {
   label: string;
 }
 
-const POSITION_OPTIONS: PosCode[] = ALL_POS_CODES;
+const EMPTY_FILTERS: FilterState = {
+  line: "all",
+  positions: [],
+  league: "all",
+  team: "all",
+  clubStatus: "all",
+  ageMin: "",
+  ageMax: "",
+  ratingMin: "",
+  ratingMax: "",
+  sortField: "ovr",
+  sortOrder: "desc",
+};
 
-const CLUB_STATUS_OPTIONS: FilterOption<ClubStatus>[] = [
-  { value: "all", label: "Todos los jugadores" },
-  { value: "free", label: "Solo agentes libres" },
+const POSITION_OPTIONS: PosCode[] = ALL_POS_CODES;
+const RESULT_LIMIT = 250;
+
+const SORT_OPTIONS: Array<{ value: `${SortField}-${SortOrder}`; label: string }> = [
+  { value: "ovr-desc", label: "Media: de mayor a menor" },
+  { value: "ovr-asc", label: "Media: de menor a mayor" },
+  { value: "age-asc", label: "Edad: más jóvenes primero" },
+  { value: "age-desc", label: "Edad: más veteranos primero" },
+];
+
+/** Atajos de búsqueda frecuentes (solo usan datos públicos del jugador). */
+const PRESETS: Array<{
+  key: string;
+  label: string;
+  isActive: (f: FilterState) => boolean;
+  apply: (f: FilterState, active: boolean) => FilterState;
+}> = [
+  {
+    key: "free",
+    label: "Agentes libres",
+    isActive: (f) => f.clubStatus === "free",
+    apply: (f, active) => ({ ...f, clubStatus: active ? "all" : "free", league: "all", team: "all" }),
+  },
+  {
+    key: "u21",
+    label: "Sub-21",
+    isActive: (f) => f.ageMin === "" && f.ageMax === 21,
+    apply: (f, active) => ({ ...f, ageMin: "", ageMax: active ? "" : 21 }),
+  },
+  {
+    key: "vet",
+    label: "30 años o más",
+    isActive: (f) => f.ageMin === 30 && f.ageMax === "",
+    apply: (f, active) => ({ ...f, ageMin: active ? "" : 30, ageMax: "" }),
+  },
+  {
+    key: "80",
+    label: "Media 80+",
+    isActive: (f) => f.ratingMin === 80 && f.ratingMax === "",
+    apply: (f, active) => ({ ...f, ratingMin: active ? "" : 80, ratingMax: "" }),
+  },
 ];
 
 type MarketBadgeSection = "scouted" | "deals" | "offers";
@@ -141,21 +229,21 @@ function unseenMarketBadgeCount(section: MarketBadgeSection, ids: string[]): num
   return ids.reduce((count, id) => count + (seen.has(id) ? 0 : 1), 0);
 }
 
-const SORT_FIELD_OPTIONS: FilterOption<SortField>[] = [
-  { value: "ovr", label: "Media" },
-  { value: "age", label: "Edad" },
-];
-
-const SORT_ORDER_OPTIONS: FilterOption<SortOrder>[] = [
-  { value: "desc", label: "Descendente" },
-  { value: "asc", label: "Ascendente" },
-];
+function readPref<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const value = window.localStorage.getItem(key) as T | null;
+    return value && allowed.includes(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 // Helper to get all leagues with proper names and flags
 function getLeaguesFromTeams(): FilterOption<LeagueId | "all">[] {
   const allLeagues = Object.values(LEAGUES);
   return [
-    { value: "all", label: "Liga: Todas" },
+    { value: "all", label: "Todas las ligas" },
     ...allLeagues.map((l) => ({
       value: l.id as LeagueId,
       label: `${l.flag} ${l.name}`,
@@ -165,10 +253,10 @@ function getLeaguesFromTeams(): FilterOption<LeagueId | "all">[] {
 
 // Helper to get teams for a specific league
 function getTeamsForLeague(league: LeagueId | "all"): FilterOption<string>[] {
-  if (league === "all") return [{ value: "all", label: "Equipo: Todos" }];
+  if (league === "all") return [{ value: "all", label: "Todos los equipos" }];
   const teams = getAllTeams().filter((t) => t.league === league);
   return [
-    { value: "all", label: "Equipo: Todos" },
+    { value: "all", label: "Todos los equipos" },
     ...teams.map((t) => ({ value: t.name, label: t.name })),
   ];
 }
@@ -188,6 +276,9 @@ function applyFilters(
 
     // Search query filter
     if (searchQuery && !p.Name.toLowerCase().includes(searchQuery)) return false;
+
+    // Línea principal (botones rápidos POR/DEF/MED/DEL).
+    if (filters.line !== "all" && mapEaPosition(p.Position) !== filters.line) return false;
 
     // Position filter: match any of the player's detailed positions or alternatives.
     if (filters.positions.length > 0) {
@@ -221,57 +312,21 @@ function applyFilters(
 }
 
 export const Route = createFileRoute("/transfers")({
-  // Permite llegar desde Equipos con ?q=nombre&player=id
+  // Permite llegar desde Equipos con ?q=nombre&player=id y abrir una sección
+  // concreta con ?tab=offers (notificaciones, avisos de Plantilla…).
   // `q` NO lleva `?`: la implementación de abajo siempre devuelve string
-  // (con "" de fallback), nunca undefined — marcarlo opcional aquí era
-  // mentira de cara a TypeScript y hacía que `search.trim()` en
-  // TransfersPage tuviera que tratarlo como `string | undefined` sin
-  // motivo real. `player` sí se deja opcional a propósito: hay enlaces
-  // (p. ej. en teams.tsx, el botón "Ver en el mercado") que navegan aquí
-  // pasando sólo `q`, sin `player`.
-  validateSearch: (search: Record<string, unknown>): { q: string; player?: string } => ({
+  // (con "" de fallback), nunca undefined. `player` y `tab` sí son opcionales:
+  // hay enlaces que navegan aquí pasando sólo `q`.
+  validateSearch: (search: Record<string, unknown>): { q: string; player?: string; tab?: MarketTab } => ({
     q: typeof search.q === "string" ? search.q : "",
     player: typeof search.player === "string" ? search.player : "",
+    tab: isMarketTab(search.tab) ? search.tab : undefined,
   }),
   component: TransfersPage,
 });
 
-function ovrBadgeClass(ovr: number): string {
-  if (ovr >= 85) return "bg-green-500/20 text-green-300 border-green-500/40";
-  if (ovr >= 75) return "bg-yellow-500/20 text-yellow-300 border-yellow-500/40";
-  return "bg-muted text-muted-foreground border-border/40";
-}
-
-type MarketTab = "market" | "scouted" | "deals" | "offers" | "entries" | "exits" | "feed";
-
-const TABS: { value: MarketTab; label: string }[] = [
-  { value: "market", label: "Buscar jugadores" },
-  { value: "scouted", label: "Jugadores ojeados" },
-  { value: "deals", label: "Mis negociaciones" },
-  { value: "offers", label: "Ofertas recibidas" },
-  { value: "entries", label: "Entradas" },
-  { value: "exits", label: "Salidas" },
-  { value: "feed", label: "Rumores y traspasos" },
-];
-
-const ACTIVE_TAB_TONE: Record<MarketTab, string> = {
-  market: "border-green-300 bg-green-400 text-slate-950 shadow-lg shadow-green-950/20",
-  scouted: "border-orange-300 bg-orange-400 text-slate-950 shadow-lg shadow-orange-950/20",
-  deals: "border-orange-300 bg-orange-400 text-slate-950 shadow-lg shadow-orange-950/20",
-  offers: "border-yellow-300 bg-yellow-400 text-slate-950 shadow-lg shadow-yellow-950/20",
-  entries: "border-green-300 bg-green-400 text-slate-950 shadow-lg shadow-green-950/20",
-  exits: "border-orange-300 bg-orange-400 text-slate-950 shadow-lg shadow-orange-950/20",
-  feed: "border-yellow-300 bg-yellow-400 text-slate-950 shadow-lg shadow-yellow-950/20",
-};
-
-const LOAN_OFFER_TYPES = new Set<UserDeal["offer"]["type"]>([
-  "loan",
-  "loan-option",
-  "loan-obligation",
-]);
-
 function isLoanOffer(deal: UserDeal): boolean {
-  return LOAN_OFFER_TYPES.has(deal.offer.type);
+  return deal.offer.type === "loan" || deal.offer.type === "loan-option" || deal.offer.type === "loan-obligation";
 }
 
 function groupIncomingOffersByPlayer(deals: UserDeal[]): Array<[string, UserDeal[]]> {
@@ -287,18 +342,7 @@ function groupIncomingOffersByPlayer(deals: UserDeal[]): Array<[string, UserDeal
 
 function TransfersPage() {
   const navigate = useNavigate();
-
-  // Marca la ruta activa para aplicar la paleta del mercado y retirarla al salir.
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-game-route", "transfers");
-    return () => {
-      if (root.getAttribute("data-game-route") === "transfers") {
-        root.removeAttribute("data-game-route");
-      }
-    };
-  }, []);
-  const { q: initialQuery, player: initialPlayerId } = Route.useSearch();
+  const { q: initialQuery, player: initialPlayerId, tab: urlTab } = Route.useSearch();
   const { loading, ready } = usePlayersReady();
   const budget = usePlayersStore((s) => s.budget);
   const wageBudget = usePlayersStore((s) => s.wageBudget);
@@ -308,13 +352,13 @@ function TransfersPage() {
   const myTeamId = usePlayersStore((s) => s.myTeamId);
   const currentDate = usePlayersStore((s) => s.currentDate);
   const playerStats = usePlayersStore((s) => s.stats);
-  const effectiveEconomicBudget = totalEconomicBudget;
   const transferBudget = Math.max(0, totalEconomicBudget - wageBudget);
+  const wageRoom = Math.max(0, wageBudget - wageBill);
   const wageBudgetRange = userWageBudgetBounds(totalEconomicBudget, wageBill, wageBudget);
   const rawPlayers = useMemo(() => usePlayersStore.getState().getRawPlayers?.() || [], [playerStats, currentDate]);
   const setMyTeam = usePlayersStore((s) => s.setMyTeam);
   const rosterIds = usePlayersStore((s) => s.rosterIds);
-  const { isMarketOpen } = useTransferMarket();
+  const { isMarketOpen, windowLabel } = useTransferMarket();
   const market = useUserMarket(ready);
 
   const pinnedIncomingDeals = useMemo(
@@ -341,8 +385,35 @@ function TransfersPage() {
   const [search, setSearch] = useState(initialQuery);
   const [showFilters, setShowFilters] = useState(false);
   const [positionPickerOpen, setPositionPickerOpen] = useState(false);
-  const [tab, setTab] = useState<MarketTab>("market");
+  const [tab, setTab] = useState<MarketTab>(urlTab ?? "market");
+  // En pantallas estrechas la vista por defecto es Tarjetas; si ya elegiste una, se respeta.
+  const [view, setView] = useState<ListView>(() =>
+    readPref("market.view", ["table", "cards"] as const, typeof window !== "undefined" && window.innerWidth < 640 ? "cards" : "table"),
+  );
   const markSectionRead = useNotificationsStore((s) => s.markSectionRead);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("market.view", view);
+    } catch {
+      /* preferencia visual */
+    }
+  }, [view]);
+
+  // Si la URL cambia de sección (p. ej. desde una notificación), la seguimos.
+  useEffect(() => {
+    if (urlTab) setTab(urlTab);
+  }, [urlTab]);
+
+  /** Cambia de sección y la deja en la URL para poder enlazarla o volver a ella. */
+  function selectTab(next: MarketTab) {
+    setTab(next);
+    navigate({
+      to: "/transfers",
+      search: { q: initialQuery, tab: next === "market" ? undefined : next },
+      replace: true,
+    });
+  }
 
   useEffect(() => {
     if (tab === "offers") markSectionRead("offers");
@@ -355,25 +426,14 @@ function TransfersPage() {
   const [scoutingDetailsPlayer, setScoutingDetailsPlayer] = useState<FcPlayer | null>(null);
   const [scoutingDetailsReport, setScoutingDetailsReport] = useState<ScoutingReport | null>(null);
   const [removeScoutingId, setRemoveScoutingId] = useState<string | null>(null);
-  const [detailsRecord, setDetailsRecord] = useState<import("@/lib/transfers").TransferRecord | null>(null);
+  const [detailsRecord, setDetailsRecord] = useState<TransferRecord | null>(null);
   const [detailsDirection, setDetailsDirection] = useState<"in" | "out">("in");
   const selectedMarketPlayer = target ? getPlayer(String(target.ID)) : null;
   const selectedClauseEligibility = selectedMarketPlayer && myTeamId
     ? releaseClauseCanBePaid(String(target?.ID), myTeamId, market.currentDate)
     : null;
 
-  const [filters, setFilters] = useState<FilterState>({
-    positions: [],
-    league: "all",
-    team: "all",
-    clubStatus: "all",
-    ageMin: "",
-    ageMax: "",
-    ratingMin: "",
-    ratingMax: "",
-    sortField: "ovr",
-    sortOrder: "desc",
-  });
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [historyWindowFilter, setHistoryWindowFilter] = useState<HistoryWindowFilter>("all");
   const [historyOperationFilter, setHistoryOperationFilter] = useState<HistoryOperationFilter>("all");
 
@@ -399,6 +459,12 @@ function TransfersPage() {
 
   const inRoster = useMemo(() => new Set<string>(rosterIds as string[]), [rosterIds]);
 
+  const scoutingMap = useMemo(() => {
+    const map = new Map<string, ScoutingEntry>();
+    for (const entry of market.scouting) map.set(entry.playerId, entry);
+    return map;
+  }, [market.scouting]);
+
   // Si llegamos desde Equipos con un jugador concreto, abrimos su negociación.
   const autoOpened = useRef(false);
   useEffect(() => {
@@ -412,31 +478,87 @@ function TransfersPage() {
     setReport(scoutingEntry?.status === "completed" ? market.scout(String(found.ID)) : null);
   }, [ready, initialPlayerId, rawPlayers, market]);
 
-  const players = useMemo(() => {
-    if (!ready) return [];
+  const searchResults = useMemo(() => {
+    if (!ready) return { list: [] as FcPlayer[], total: 0 };
     const filtered = applyFilters(rawPlayers, filters, inRoster, search.trim().toLowerCase());
     const sorted = [...filtered].sort((a, b) => {
       const comparison = filters.sortField === "age" ? a.Age - b.Age : a.OVR - b.OVR;
       return filters.sortOrder === "asc" ? comparison : -comparison;
     });
-    return sorted.slice(0, 250);
+    return { list: sorted.slice(0, RESULT_LIMIT), total: sorted.length };
   }, [ready, filters, inRoster, search, rawPlayers]);
+  const players = searchResults.list;
 
-  const scoutingMap = useMemo(() => {
-    const map = new Map<string, import("@/lib/transfers").ScoutingEntry>();
-    for (const entry of market.scouting) map.set(entry.playerId, entry);
-    return map;
-  }, [market.scouting]);
+  const lineCounts = useMemo(() => {
+    const counts: Record<Position, number> = { GK: 0, DEF: 0, MID: 0, FWD: 0 };
+    if (!ready) return counts;
+    // Recuento con el resto de filtros aplicados, para que los botones de línea informen.
+    const base = applyFilters(rawPlayers, { ...filters, line: "all" }, inRoster, search.trim().toLowerCase());
+    for (const p of base) counts[mapEaPosition(p.Position)]++;
+    return counts;
+  }, [ready, filters, inRoster, search, rawPlayers]);
 
   const scoutedPlayers = useMemo(() => {
     const playersById = new Map((rawPlayers as FcPlayer[]).map((player) => [String(player.ID), player]));
     return market.scouting
       .map((entry) => ({ entry, player: playersById.get(entry.playerId) }))
-      .filter((item): item is { entry: import("@/lib/transfers").ScoutingEntry; player: FcPlayer } => Boolean(item.player));
+      .filter((item): item is { entry: ScoutingEntry; player: FcPlayer } => Boolean(item.player));
   }, [market.scouting, rawPlayers]);
 
   const hiredScout = market.ready ? getClubScout(market.currentDate) : null;
 
+  const negotiatingIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const d of market.deals) {
+      if (d.stage !== "completed" && d.stage !== "failed") ids.add(d.playerId);
+    }
+    return ids;
+  }, [market.deals]);
+
+  /** Todo lo que la lista necesita de un jugador. La lógica de bloqueo es la de siempre. */
+  function buildRow(p: FcPlayer): MarketRow {
+    const id = String(p.ID);
+    const currentClub = resolveCurrentPlayerClub(id, p);
+    const negotiating = negotiatingIds.has(id);
+    const blocked = !!myTeamId && hasRejectedDealFor(id, myTeamId, market.currentDate);
+    const scout = scoutingMap.get(id);
+    const pending = scout?.status === "pending";
+    const noScout = !hiredScout && !scout;
+    const atCapacity = !!hiredScout && !scout && market.activeScouts >= market.maxActiveScouts;
+    return {
+      p,
+      id,
+      line: mapEaPosition(p.Position),
+      positions: buildPositions(p.Position, p["Alternative positions"]),
+      clubName: currentClub.teamName,
+      isFree: currentClub.isFreeAgent,
+      scout,
+      scoutDisabled: !market.ready || noScout || atCapacity || pending,
+      scoutTitle: noScout
+        ? "Contrata primero un ojeador en Mi equipo → Ojeador"
+        : atCapacity
+          ? "Has alcanzado la capacidad de tu ojeador"
+          : pending
+            ? "El informe aún está en preparación"
+            : "Abrir o solicitar informe de ojeador",
+      scoutLocked: noScout || atCapacity,
+      negotiating,
+      blocked,
+      moved: !canPlayerMoveAgain(id, market.currentDate),
+      negotiateDisabled: !isMarketOpen || negotiating || !market.ready || blocked,
+    };
+  }
+
+  const searchRows = useMemo(
+    () => players.map(buildRow),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [players, negotiatingIds, scoutingMap, hiredScout, market.activeScouts, market.maxActiveScouts, market.ready, market.currentDate, isMarketOpen, myTeamId],
+  );
+  const trackingRows = useMemo(
+    () => scoutedPlayers.map(({ player }) => buildRow(player)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scoutedPlayers, negotiatingIds, scoutingMap, hiredScout, market.activeScouts, market.maxActiveScouts, market.ready, market.currentDate, isMarketOpen, myTeamId],
+  );
 
   const activeFiltersCount = useMemo(() => {
     return (
@@ -452,7 +574,7 @@ function TransfersPage() {
   const leagueOptions = useMemo(() => getLeaguesFromTeams(), []);
   const teamOptions = useMemo(() => getTeamsForLeague(filters.league), [filters.league]);
 
-  const historyMatches = useMemo(() => (record: import("@/lib/transfers").TransferRecord) => {
+  const historyMatches = useMemo(() => (record: TransferRecord) => {
     if (historyWindowFilter !== "all" && windowForDate(record.date) !== historyWindowFilter) return false;
     if (historyOperationFilter === "permanent" && !["permanent"].includes(record.type)) return false;
     if (historyOperationFilter === "loan" && !record.type.startsWith("loan")) return false;
@@ -488,20 +610,14 @@ function TransfersPage() {
     () => market.windowRumors.filter((rumor) => historyWindowFilter === "all" || windowForDate(rumor.date) === historyWindowFilter),
     [market.windowRumors, historyWindowFilter],
   );
+  const ledger = useMemo(() => {
+    const spent = userEntries.reduce((sum, r) => sum + Math.max(0, r.fee), 0);
+    const income = userExits.reduce((sum, r) => sum + Math.max(0, r.fee), 0);
+    return { spent, income, balance: income - spent };
+  }, [userEntries, userExits]);
 
   const resetFilters = () => {
-    setFilters({
-      positions: [],
-      league: "all",
-      team: "all",
-      clubStatus: "all",
-      ageMin: "",
-      ageMax: "",
-      ratingMin: "",
-      ratingMax: "",
-      sortField: "ovr",
-      sortOrder: "desc",
-    });
+    setFilters(EMPTY_FILTERS);
     setSearch("");
     setPositionPickerOpen(false);
   };
@@ -550,6 +666,11 @@ function TransfersPage() {
   const myTeam = myTeamId ? teamById(myTeamId) : null;
   const openDeals = market.outgoing.filter((d) => d.stage !== "completed" && d.stage !== "failed");
   const openOffers = market.incoming.filter((d) => d.stage !== "completed" && d.stage !== "failed");
+  const dealsToAnswer = openDeals.filter((d) => dealTone(d) === "action").length;
+  const sortedOutgoing = useMemo(
+    () => market.outgoing.slice().sort((a, b) => dealPriority(a) - dealPriority(b)),
+    [market.outgoing],
+  );
 
   const marketBadgeIds: Record<MarketBadgeSection, string[]> = {
     scouted: scoutedPlayers.map(({ entry }) => `${entry.playerId}:${entry.startedAt}`),
@@ -562,932 +683,731 @@ function TransfersPage() {
     writeMarketBadgeSeen(tab, marketBadgeIds[tab]);
   }, [tab, marketBadgeIds.scouted.join("|"), marketBadgeIds.deals.join("|"), marketBadgeIds.offers.join("|")]);
 
+  // Contadores de las pestañas: dorado si hay novedades que piden respuesta,
+  // gris con el total en el resto de casos.
+  const tabBadges: Partial<Record<MarketTab, TabBadge>> = {};
+  for (const section of ["scouted", "deals", "offers"] as const) {
+    const unseen = tab !== section ? unseenMarketBadgeCount(section, marketBadgeIds[section]) : 0;
+    const total = section === "scouted" ? scoutedPlayers.length : section === "deals" ? openDeals.length : openOffers.length;
+    tabBadges[section] = unseen > 0
+      ? { count: unseen, tone: section === "scouted" ? undefined : "action" }
+      : { count: total };
+  }
+
   if (!save) return null;
-  if (loading) {
+  if (loading || !myTeam) {
     return (
-      <div className="market-page p-4 md:p-6 max-w-6xl mx-auto">
-        <PlayersLoading message="Cargando mercado de fichajes…" />
+      <div className="ct-page mk-page">
+        <div className="ct-shell">
+          <PlayersLoading message="Cargando mercado de fichajes…" />
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="market-page p-4 md:p-6 max-w-6xl mx-auto">
-      <MarketStatusBanner className="mb-6" />
+  const windowDay = daysIntoTransferWindow(market.currentDate);
+  const windowLength = transferWindowLengthDays(market.currentDate);
+  const daysLeft = windowLength > 0 && windowDay > 0 ? Math.max(0, windowLength - windowDay) : null;
 
-      <div className="market-budget-panel mb-6 rounded-2xl border border-border bg-card/70 p-4 md:p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground font-bold">Presupuesto del club</p>
-            <h2 className="text-lg font-black mt-1">Fichajes y salarios</h2>
-            <p className="text-xs text-muted-foreground mt-1">Reparte el presupuesto total según tu estrategia. La masa salarial real se muestra aparte.</p>
-          </div>
-          <div className="text-right">
-            <p className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">Presupuesto total</p>
-            <p className="text-lg font-black">{formatEuro(totalEconomicBudget)}</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-3 mb-4 md:grid-cols-3">
-          <div className="market-budget-metric market-budget-metric--transfers rounded-xl border border-border/50 bg-secondary/60 p-3 flex items-center gap-3">
-            <Banknote className="h-5 w-5 text-primary" />
-            <div>
-              <p className="text-[0.65rem] uppercase text-muted-foreground font-bold">Fichajes</p>
-              <p className="font-black text-lg">{formatEuro(transferBudget)}</p>
-            </div>
-          </div>
-          <div className="market-budget-metric market-budget-metric--wages rounded-xl border border-border/50 bg-secondary/60 p-3 flex items-center gap-3">
-            <Coins className="h-5 w-5 text-primary" />
-            <div>
-              <p className="text-[0.65rem] uppercase text-muted-foreground font-bold">Presupuesto salarial</p>
-              <p className="font-black text-lg">{formatEuro(wageBudget)}</p>
-            </div>
-          </div>
-          <div className="market-budget-metric market-budget-metric--bill rounded-xl border border-primary/20 bg-primary/5 p-3">
-            <p className="text-[0.65rem] uppercase text-muted-foreground font-bold">Masa real</p>
-            <p className="font-black text-lg">{formatEuro(wageBill)}<span className="text-xs font-normal text-muted-foreground">/año</span></p>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-3 text-xs font-bold">
-          <span>Distribución económica</span>
-          <span className="text-primary">{effectiveEconomicBudget > 0 ? ((Math.min(wageBudget, effectiveEconomicBudget) / effectiveEconomicBudget) * 100).toFixed(1) : "0.0"}% salarios · del presupuesto total</span>
-        </div>
-        <Slider
-          value={[Math.min(wageBudgetRange.max, Math.max(wageBudgetRange.min, wageBudget))]}
-          min={wageBudgetRange.min}
-          max={wageBudgetRange.max}
-          step={250_000}
-          onValueChange={(values) => setWageBudget(Math.min(values[0] ?? wageBudget, effectiveEconomicBudget))}
-          aria-label="Distribución del presupuesto entre salarios y fichajes, entre 5% y 30% para salarios"
-          className="market-budget-slider mt-3"
-        />
-        <div className="flex justify-between mt-2 text-[0.7rem] text-muted-foreground">
-          <span>Más dinero para fichajes</span>
-          <span>30% máximo para salarios</span>
-        </div>
-      </div>
+  const positionsSummary = filters.positions.length === 1
+    ? POS_SHORT[filters.positions[0]]
+    : `${filters.positions.length} posiciones`;
+  const rangeLabel = (min: NumericFilterValue, max: NumericFilterValue, unit: string) =>
+    min !== "" && max !== "" ? `${unit} ${min}–${max}` : min !== "" ? `${unit} ≥ ${min}` : `${unit} ≤ ${max}`;
+  const filterChips: Array<{ key: string; label: string; clear: () => void }> = [];
+  if (filters.positions.length > 0)
+    filterChips.push({ key: "pos", label: positionsSummary, clear: () => setFilters((f) => ({ ...f, positions: [] })) });
+  if (filters.clubStatus === "free")
+    filterChips.push({ key: "free", label: "Agentes libres", clear: () => setFilters((f) => ({ ...f, clubStatus: "all" })) });
+  if (filters.league !== "all")
+    filterChips.push({ key: "league", label: LEAGUES[filters.league]?.name ?? String(filters.league), clear: () => setFilters((f) => ({ ...f, league: "all" })) });
+  if (filters.team !== "all")
+    filterChips.push({ key: "team", label: filters.team, clear: () => setFilters((f) => ({ ...f, team: "all" })) });
+  if (filters.ageMin !== "" || filters.ageMax !== "")
+    filterChips.push({ key: "age", label: rangeLabel(filters.ageMin, filters.ageMax, "Edad"), clear: () => setFilters((f) => ({ ...f, ageMin: "", ageMax: "" })) });
+  if (filters.ratingMin !== "" || filters.ratingMax !== "")
+    filterChips.push({ key: "ovr", label: rangeLabel(filters.ratingMin, filters.ratingMax, "Media"), clear: () => setFilters((f) => ({ ...f, ratingMin: "", ratingMax: "" })) });
 
-      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-black">Mercado de fichajes</h1>
-          <p className="text-xs text-muted-foreground mt-1">
-            Negociaciones reales con clubes y jugadores
-            {myTeam ? ` · ${myTeam.name}` : ""}
-            {market.deadlineDay ? " · último día de mercado" : ""}
-          </p>
-        </div>
-        <div className="panel-glow px-4 py-3 flex items-center gap-3 min-w-[200px]">
-          <Wallet className="h-5 w-5 text-primary shrink-0" />
-          <div>
-            <p className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-              Presupuesto total
+  const listHandlers = {
+    onScout: (row: MarketRow) => startOrOpenScouting(row.p),
+    onRemove: (row: MarketRow) => setRemoveScoutingId(row.id),
+    onNegotiate: (row: MarketRow) => openNegotiation(row.p),
+  };
+
+  const dealHandlers = {
+    onImprove: market.improveOffer,
+    onAcceptDemand: market.acceptDemand,
+    onImproveWage: market.improveWage,
+    onConfirm: market.confirmDeal,
+    onAbandon: market.abandonDeal,
+    onAcceptIncoming: market.acceptIncoming,
+    onCounterIncoming: market.counterIncoming,
+    onCounterOutgoing: market.counterOutgoing,
+    onRejectIncoming: market.rejectIncoming,
+  };
+
+  const viewToggle = (
+    <div className="sq-seg" role="group" aria-label="Vista">
+      <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")} title="Tabla">
+        <Rows3 aria-hidden="true" />
+        <span>Tabla</span>
+      </button>
+      <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")} title="Tarjetas">
+        <LayoutGrid aria-hidden="true" />
+        <span>Tarjetas</span>
+      </button>
+    </div>
+  );
+
+  /** Grupo de ofertas recibidas por un mismo jugador de tu plantilla. */
+  const renderOfferGroup = (playerId: string, deals: UserDeal[], kind: "transfer" | "loan") => {
+    const player = fcPlayerById(playerId);
+    const playerName = deals[0]?.playerName ?? playerId;
+    const role = playerStats[playerId]?.squadRole;
+    const best = deals.reduce((max, deal) => Math.max(max, deal.offer.amount), 0);
+    return (
+      <section key={`${kind}-group-${playerId}`} className="mk-group">
+        <div className="mk-group__head">
+          <PlayerFace
+            name={playerName}
+            image={player?.card}
+            role={roleFromPosition(player?.Position ?? "MID")}
+            size={46}
+            showRing={false}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="mk-group__name truncate">{playerName}</p>
+            <p className="mk-group__meta">
+              {player && <span>{player.Age} años</span>}
+              {role && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{ROLE_LABEL[role]}</span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span>
+                <b>{plural(deals.length, "oferta", "ofertas")}</b>
+                {kind === "transfer" && best > 0 ? ` · la mejor, ${formatMoney(best)}` : ""}
+              </span>
             </p>
-            <p className="text-xl font-black scoreline text-primary">{formatEuro(budget)}</p>
           </div>
+          {player && <OvrBadge value={player.OVR} size="sm" />}
         </div>
-      </div>
+        <div className="mk-group__body">
+          {deals.map((deal) => (
+            <DealCard
+              key={deal.id}
+              deal={deal}
+              compactHeader
+              pinned={Boolean(deal.pinnedAt)}
+              onTogglePin={market.setOfferPinned}
+              {...dealHandlers}
+            />
+          ))}
+        </div>
+      </section>
+    );
+  };
 
-      {/* Pestañas del mercado */}
-      <div className="flex flex-wrap gap-2 mb-4">
-        {TABS.map((option) => {
-          const badgeIds: Record<MarketBadgeSection, string[]> = {
-            scouted: scoutedPlayers.map(({ entry }) => `${entry.playerId}:${entry.startedAt}`),
-            deals: openDeals.map((deal) => deal.id),
-            offers: openOffers.map((offer) => offer.id),
-          };
-          const section = option.value === "deals" || option.value === "offers" || option.value === "scouted"
-            ? option.value
-            : null;
-          const count = section && tab !== section
-            ? unseenMarketBadgeCount(section, badgeIds[section])
-            : 0;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => setTab(option.value)}
-              className={`px-3 py-2 rounded-lg text-sm font-bold border transition ${
-                tab === option.value
-                  ? ACTIVE_TAB_TONE[option.value]
-                  : "bg-card/80 border-border/70 text-muted-foreground hover:text-foreground hover:border-primary/60"
-              }`}
-            >
-              {option.label}
-              {count > 0 && (
-                <span
-                  className={`ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 py-0.5 text-[0.6rem] font-black ${
-                    option.value === "offers"
-                      ? "market-tab-notification-badge border border-yellow-400 bg-yellow-400 text-slate-950"
-                      : option.value === "deals" || option.value === "scouted"
-                        ? "market-tab-notification-badge border border-orange-400 bg-orange-400 text-slate-950"
-                        : "bg-secondary text-foreground"
-                  }`}
+  return (
+    <div className="ct-page mk-page">
+      <RoomBackdrop image={MARKET_ROOM_IMAGE} />
+      <div className="ct-shell">
+        <MarketHeader
+          team={myTeam}
+          season={save.season ?? ""}
+          isMarketOpen={isMarketOpen}
+          windowLabel={windowLabel}
+          daysLeft={daysLeft}
+          deadlineDay={market.deadlineDay}
+          transferBudget={transferBudget}
+          wageRoom={wageRoom}
+          wageBill={wageBill}
+          openDeals={openDeals.length}
+          dealsToAnswer={dealsToAnswer}
+          openOffers={openOffers.length}
+          activeScouts={market.activeScouts}
+          maxScouts={market.maxActiveScouts}
+        />
+
+        <MarketBudgetCard
+          total={totalEconomicBudget}
+          wageBudget={wageBudget}
+          wageBill={wageBill}
+          transferBudget={transferBudget}
+          range={wageBudgetRange}
+          onWageBudget={setWageBudget}
+        />
+
+        <MarketNav tab={tab} onTab={selectTab} badges={tabBadges} />
+
+        {/* ---------------- Buscar jugadores ---------------- */}
+        {tab === "market" && (
+          <section className="mk-section" aria-label="Buscar jugadores">
+            <div className="sq-toolbar">
+              <div className="sq-toolbar__row">
+                <label className="sq-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Buscar por nombre…"
+                    aria-label="Buscar jugador por nombre"
+                  />
+                  {search && (
+                    <button type="button" onClick={() => setSearch("")} aria-label="Borrar búsqueda">
+                      <X />
+                    </button>
+                  )}
+                </label>
+                <button
+                  type="button"
+                  className="mk-filter-btn"
+                  aria-expanded={showFilters}
+                  aria-controls="mk-filters"
+                  onClick={() => setShowFilters(!showFilters)}
                 >
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+                  <SlidersHorizontal aria-hidden="true" />
+                  Filtros
+                  {activeFiltersCount > 0 && <span className="mk-count" data-tone="action">{activeFiltersCount}</span>}
+                </button>
+                <label className="sq-sort">
+                  <ArrowDownUp aria-hidden="true" />
+                  <select
+                    value={`${filters.sortField}-${filters.sortOrder}`}
+                    onChange={(e) => {
+                      const [field, order] = e.target.value.split("-") as [SortField, SortOrder];
+                      setFilters((prev) => ({ ...prev, sortField: field, sortOrder: order }));
+                    }}
+                    aria-label="Ordenar resultados"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {viewToggle}
+              </div>
 
-      {tab === "market" && (
-        <>
-          <div className="flex flex-col sm:flex-row gap-3 mb-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar por nombre…"
-                className="w-full bg-secondary border border-border rounded-lg pl-9 pr-3 py-2 text-sm"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowFilters(!showFilters)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold border transition ${
-                showFilters || activeFiltersCount > 0
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card border-border hover:border-primary/50"
-              }`}
-            >
-              <Filter className="h-4 w-4" />
-              Filtros
-              {activeFiltersCount > 0 && (
-                <span className="ml-1 bg-primary-foreground text-primary rounded-full px-2 py-0.5 text-xs">
-                  {activeFiltersCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {showFilters && (
-            <div className="panel p-4 mb-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold">Filtros avanzados</h3>
-                {activeFiltersCount > 0 && (
+              <div className="sq-toolbar__row">
+                <div className="sq-seg sq-seg--lines" role="group" aria-label="Línea">
                   <button
                     type="button"
-                    onClick={resetFilters}
-                    className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1"
+                    aria-pressed={filters.line === "all"}
+                    onClick={() => setFilters((f) => ({ ...f, line: "all" }))}
                   >
-                    <X className="h-3 w-3" />
-                    Limpiar filtros
+                    Todas
                   </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <MultiPositionField
-                  positions={filters.positions}
-                  open={positionPickerOpen}
-                  onOpenChange={setPositionPickerOpen}
-                  onChange={(positions) => setFilters((prev) => ({ ...prev, positions }))}
-                />
-
-                <div className="grid grid-cols-2 gap-2">
-                  <NumberFilterField
-                    label="Edad mínima"
-                    value={filters.ageMin}
-                    min={0}
-                    max={100}
-                    onChange={(value) => setFilters((prev) => ({ ...prev, ageMin: value }))}
-                  />
-                  <NumberFilterField
-                    label="Edad máxima"
-                    value={filters.ageMax}
-                    min={0}
-                    max={100}
-                    onChange={(value) => setFilters((prev) => ({ ...prev, ageMax: value }))}
-                  />
+                  {LINE_ORDER.map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      data-line={l}
+                      aria-pressed={filters.line === l}
+                      onClick={() => setFilters((f) => ({ ...f, line: f.line === l ? "all" : l }))}
+                      title={LINE_META[l].label}
+                    >
+                      {LINE_META[l].short} <b>{lineCounts[l].toLocaleString("es-ES")}</b>
+                    </button>
+                  ))}
                 </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <NumberFilterField
-                    label="Media mínima"
-                    value={filters.ratingMin}
-                    min={0}
-                    max={99}
-                    onChange={(value) => setFilters((prev) => ({ ...prev, ratingMin: value }))}
-                  />
-                  <NumberFilterField
-                    label="Media máxima"
-                    value={filters.ratingMax}
-                    min={0}
-                    max={99}
-                    onChange={(value) => setFilters((prev) => ({ ...prev, ratingMax: value }))}
-                  />
-                </div>
-
-                <SelectField
-                  label="Situación"
-                  value={filters.clubStatus}
-                  options={CLUB_STATUS_OPTIONS}
-                  onChange={(value) => setFilters((prev) => ({
-                    ...prev,
-                    clubStatus: value as ClubStatus,
-                    league: value === "free" ? "all" : prev.league,
-                    team: value === "free" ? "all" : prev.team,
-                  }))}
-                />
-
-                <div className="space-y-1.5">
-                  <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-                    Liga
-                  </label>
-                  <Select
-                    value={filters.league}
-                    disabled={filters.clubStatus === "free"}
-                    onValueChange={(value) =>
-                      setFilters((prev) => ({ ...prev, league: value as LeagueId | "all" }))
-                    }
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Liga: Todas" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {leagueOptions.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {opt.value === "all" ? (
-                            <span>{opt.label}</span>
-                          ) : (
-                            <div className="flex items-center gap-2">
-                              <LeagueLogo
-                                league={LEAGUES[opt.value as LeagueId]?.name || ""}
-                                size="sm"
-                              />
-                              <span>{LEAGUES[opt.value as LeagueId]?.name || opt.label}</span>
-                            </div>
-                          )}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-                    Equipo
-                  </label>
-                  <Select
-                    value={filters.team}
-                    disabled={filters.league === "all" || filters.clubStatus === "free"}
-                    onValueChange={(value) => setFilters((prev) => ({ ...prev, team: value }))}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Equipo: Todos" />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-80">
-                      {teamOptions.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {opt.value === "all" ? (
-                            <span>{opt.label}</span>
-                          ) : (
-                            <span className="flex items-center gap-2">
-                              <TeamLogo
-                                teamName={opt.label}
-                                leagueName={LEAGUES[filters.league as LeagueId]?.name || ""}
-                                size={18}
-                              />
-                              <span className="truncate">{opt.label}</span>
-                            </span>
-                          )}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <SelectField
-                    label="Ordenar por"
-                    value={filters.sortField}
-                    options={SORT_FIELD_OPTIONS}
-                    onChange={(value) =>
-                      setFilters((prev) => ({ ...prev, sortField: value as SortField }))
-                    }
-                  />
-                  <SelectField
-                    label="Orden"
-                    value={filters.sortOrder}
-                    options={SORT_ORDER_OPTIONS}
-                    onChange={(value) =>
-                      setFilters((prev) => ({ ...prev, sortOrder: value as SortOrder }))
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {players.length === 0 ? (
-            <div className="panel p-10 text-center text-sm text-muted-foreground">
-              No hay jugadores que coincidan con los filtros.
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {players.map((p) => {
-                const id = String(p.ID);
-                const positions = buildPositions(p.Position, p["Alternative positions"]);
-                const primaryPosition = positions[0];
-                const currentClub = resolveCurrentPlayerClub(id, p);
-                const negotiating = market.deals.some(
-                  (d) => d.playerId === id && d.stage !== "completed" && d.stage !== "failed",
-                );
-                const blockedThisWindow = !!myTeamId && hasRejectedDealFor(id, myTeamId, market.currentDate);
-
-                return (
-                  <article
-                    key={id}
-                    className="relative panel overflow-hidden flex flex-col transition hover:border-primary/40"
-                  >
-                    <div className="flex gap-3 p-3 border-b border-border/40">
-                      <div className="w-14 h-[4.5rem] shrink-0 rounded overflow-hidden bg-secondary/60 grid place-items-center">
-                        {p.card ? (
-                          <img
-                            src={p.card}
-                            alt=""
-                            className="w-full h-full object-cover object-top"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="w-6 h-6 rounded-full bg-white/5 opacity-80" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold truncate text-sm leading-tight">{p.Name}</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          <span>{formatShortPositions([primaryPosition].filter(Boolean) as any)} · {p.Age}a</span>
-                          {positions.length > 1 && (
-                            <span className="ml-1 text-[0.58rem] text-muted-foreground/70">
-                              · {formatShortPositions(positions.slice(1))}
-                            </span>
-                          )}
-                        </p>
-                        <div className="flex items-center gap-1.5 mt-1.5 min-w-0">
-                          {currentClub.isFreeAgent ? (
-                            <span className="inline-grid h-[18px] w-[18px] shrink-0 place-items-center rounded border border-emerald-400/30 bg-emerald-400/10 text-[0.48rem] font-black text-emerald-300">FA</span>
-                          ) : (
-                            <PlayerClubCrest playerId={id} player={p} size={18} />
-                          )}
-                          <span className="text-[0.65rem] text-muted-foreground truncate">
-                            {currentClub.teamName}
-                          </span>
-                        </div>
-                        {!canPlayerMoveAgain(id, market.currentDate) && (
-                          <p className="text-[0.6rem] text-cyan-400 mt-1">
-                            Ya cambió de club este año o temporada
-                          </p>
-                        )}
-                      </div>
-                      <span
-                        className={`scoreline text-sm font-black px-2 py-1 rounded border h-fit ${ovrBadgeClass(p.OVR)}`}
+                <div className="mk-presets" role="group" aria-label="Atajos">
+                  {PRESETS.map((preset) => {
+                    const active = preset.isActive(filters);
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        className="mk-preset"
+                        aria-pressed={active}
+                        onClick={() => setFilters((f) => preset.apply(f, active))}
                       >
-                        {p.OVR}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-end gap-2 p-3 mt-auto">
-                      <div className="flex items-center gap-2">
-                        {(() => {
-                          const scout = scoutingMap.get(id);
-                          const pending = scout?.status === "pending";
-                          const completed = scout?.status === "completed";
-                          const noScout = !hiredScout && !scout;
-                          const atCapacity = !!hiredScout && !scout && market.activeScouts >= market.maxActiveScouts;
-                          const disabled = !market.ready || noScout || atCapacity || pending;
-                          return (
-                            <>
-                              <button
-                                type="button"
-                                disabled={disabled}
-                                title={noScout ? "Contrata primero un ojeador en Mi equipo → Ojeador" : atCapacity ? "Has alcanzado la capacidad de tu ojeador" : pending ? "El informe aún está en preparación" : "Abrir o solicitar informe de ojeador"}
-                                onClick={() => startOrOpenScouting(p)}
-                                className="market-action-button inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition disabled:opacity-45 disabled:cursor-not-allowed"
-                              >
-                                {pending ? <Clock3 className="h-3.5 w-3.5 animate-pulse" /> : completed ? <Eye className="h-3.5 w-3.5" /> : noScout || atCapacity ? <LockKeyhole className="h-3.5 w-3.5" /> : <Radar className="h-3.5 w-3.5" />}
-                                {pending ? "Ojeando..." : completed ? "Ver informe" : "Ojear"}
-                              </button>
-                              {scout && (
-                                <button
-                                  type="button"
-                                  onClick={() => setRemoveScoutingId(id)}
-                                  className="inline-flex items-center justify-center rounded-lg border border-border bg-card px-2.5 py-2 text-muted-foreground hover:border-destructive/40 hover:text-destructive transition"
-                                  aria-label={`Eliminar a ${p.Name} del ojeo`}
-                                  title="Eliminar de la lista de ojeo"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </>
-                          );
-                        })()}
-                        <button
-                          type="button"
-                          disabled={!isMarketOpen || negotiating || !market.ready || blockedThisWindow}
-                          onClick={() => openNegotiation(p)}
-                          className="market-action-button inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border disabled:opacity-40 disabled:cursor-not-allowed hover:brightness-110 transition"
-                        >
-                          <UserPlus className="h-3.5 w-3.5" />
-                          {blockedThisWindow ? "Bloqueado" : negotiating ? "Negociando" : "Negociar"}
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
-
-      {tab === "scouted" && (
-        <div className="space-y-5">
-          <div className="rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/10 via-card to-card p-5 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary/15 text-primary">
-                <Radar className="h-5 w-5" />
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-black text-lg">Jugadores ojeados</h3>
-                  <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-black text-primary">
-                    {scoutedPlayers.length}
+
+              {(filterChips.length > 0 || search) && (
+                <div className="sq-toolbar__row">
+                  <div className="mk-chips">
+                    {filterChips.map((chip) => (
+                      <span key={chip.key} className="sq-chip">
+                        {chip.label}
+                        <button type="button" onClick={chip.clear} aria-label={`Quitar filtro ${chip.label}`}>
+                          <X />
+                        </button>
+                      </span>
+                    ))}
+                    <button type="button" className="mk-clear" onClick={resetFilters}>
+                      Limpiar todo
+                    </button>
+                  </div>
+                  <span className="sq-toolbar__count">
+                    {searchResults.total > players.length
+                      ? `Mostrando ${players.length} de ${searchResults.total.toLocaleString("es-ES")}`
+                      : plural(searchResults.total, "jugador", "jugadores")}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">Todos los jugadores que están siendo ojeados o cuyo informe ya está listo. Puedes negociar directamente desde aquí.</p>
-              </div>
+              )}
             </div>
-          </div>
 
-          {scoutedPlayers.length === 0 ? (
-            <div className="panel p-12 text-center">
-              <Radar className="mx-auto h-9 w-9 text-muted-foreground/40" />
-              <p className="mt-3 font-bold">Todavía no tienes jugadores ojeados.</p>
-              <p className="mt-1 text-sm text-muted-foreground">Añade jugadores desde Buscar jugadores para encontrarlos aquí.</p>
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {scoutedPlayers.map(({ player: p, entry: scout }) => {
-                const id = String(p.ID);
-                const positions = buildPositions(p.Position, p["Alternative positions"]);
-                const primaryPosition = positions[0];
-                const currentClub = resolveCurrentPlayerClub(id, p);
-                const negotiating = market.deals.some(
-                  (d) => d.playerId === id && d.stage !== "completed" && d.stage !== "failed",
-                );
-                const blockedThisWindow = !!myTeamId && hasRejectedDealFor(id, myTeamId, market.currentDate);
-                const pending = scout.status === "pending";
-                const completed = scout.status === "completed";
+            {showFilters && (
+              <div id="mk-filters" className="ct-card ct-card__body">
+                <div className="mk-filters">
+                  <MultiPositionField
+                    positions={filters.positions}
+                    open={positionPickerOpen}
+                    onOpenChange={setPositionPickerOpen}
+                    onChange={(positions) => setFilters((prev) => ({ ...prev, positions }))}
+                  />
 
-                return (
-                  <article
-                    key={id}
-                    className="relative panel overflow-hidden flex flex-col transition hover:border-primary/40"
-                  >
-                    <div className="flex gap-3 p-3 border-b border-border/40">
-                      <div className="w-14 h-[4.5rem] shrink-0 rounded overflow-hidden bg-secondary/60 grid place-items-center">
-                        {p.card ? (
-                          <img
-                            src={p.card}
-                            alt=""
-                            className="w-full h-full object-cover object-top"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="w-6 h-6 rounded-full bg-white/5 opacity-80" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold truncate text-sm leading-tight">{p.Name}</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          <span>{formatShortPositions([primaryPosition].filter(Boolean) as any)} · {p.Age}a</span>
-                          {positions.length > 1 && (
-                            <span className="ml-1 text-[0.58rem] text-muted-foreground/70">
-                              · {formatShortPositions(positions.slice(1))}
-                            </span>
-                          )}
-                        </p>
-                        <div className="flex items-center gap-1.5 mt-1.5 min-w-0">
-                          {currentClub.isFreeAgent ? (
-                            <span className="inline-grid h-[18px] w-[18px] shrink-0 place-items-center rounded border border-emerald-400/30 bg-emerald-400/10 text-[0.48rem] font-black text-emerald-300">FA</span>
-                          ) : (
-                            <PlayerClubCrest playerId={id} player={p} size={18} />
-                          )}
-                          <span className="text-[0.65rem] text-muted-foreground truncate">
-                            {currentClub.teamName}
-                          </span>
-                        </div>
-                        {!canPlayerMoveAgain(id, market.currentDate) && (
-                          <p className="text-[0.6rem] text-cyan-400 mt-1">
-                            Ya cambió de club este año o temporada
-                          </p>
-                        )}
-                      </div>
-                      <span
-                        className={`scoreline text-sm font-black px-2 py-1 rounded border h-fit ${ovrBadgeClass(p.OVR)}`}
-                      >
-                        {p.OVR}
-                      </span>
+                  <div className="mk-field">
+                    <span className="mk-field__label">Edad</span>
+                    <div className="mk-field__pair">
+                      <NumberFilterField
+                        label="Edad mínima"
+                        placeholder="Mín."
+                        value={filters.ageMin}
+                        min={0}
+                        max={100}
+                        onChange={(value) => setFilters((prev) => ({ ...prev, ageMin: value }))}
+                      />
+                      <NumberFilterField
+                        label="Edad máxima"
+                        placeholder="Máx."
+                        value={filters.ageMax}
+                        min={0}
+                        max={100}
+                        onChange={(value) => setFilters((prev) => ({ ...prev, ageMax: value }))}
+                      />
                     </div>
-                    <div className="flex items-center justify-end gap-2 p-3 mt-auto">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={pending}
-                          title={pending ? "El informe aún está en preparación" : "Abrir informe de ojeador"}
-                          onClick={() => startOrOpenScouting(p)}
-                          className="market-action-button inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition disabled:opacity-45 disabled:cursor-not-allowed"
-                        >
-                          {pending ? <Clock3 className="h-3.5 w-3.5 animate-pulse" /> : <Eye className="h-3.5 w-3.5" />}
-                          {pending ? "Ojeando..." : "Ver informe"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRemoveScoutingId(id)}
-                          className="inline-flex items-center justify-center rounded-lg border border-border bg-card px-2.5 py-2 text-muted-foreground hover:border-destructive/40 hover:text-destructive transition"
-                          aria-label={`Eliminar a ${p.Name} del ojeo`}
-                          title="Eliminar de la lista de ojeo"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!isMarketOpen || negotiating || !market.ready || blockedThisWindow}
-                          onClick={() => openNegotiation(p)}
-                          className="market-action-button inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border disabled:opacity-40 disabled:cursor-not-allowed hover:brightness-110 transition"
-                        >
-                          <UserPlus className="h-3.5 w-3.5" />
-                          {blockedThisWindow ? "Bloqueado" : negotiating ? "Negociando" : "Negociar"}
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === "deals" && (
-        <div className="space-y-3">
-          <div className="rounded-2xl border border-violet-400/25 bg-gradient-to-r from-violet-500/10 via-card to-blue-500/5 p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="grid h-10 w-10 place-items-center rounded-xl border border-violet-400/20 bg-violet-400/10 text-violet-300"><Handshake className="h-5 w-5" /></div>
-              <div className="min-w-0"><h3 className="text-base font-black">Tus negociaciones</h3><p className="mt-0.5 text-xs text-muted-foreground">Sigue las respuestas de los clubes y ajusta las condiciones de cada operación.</p></div>
-              <span className="ml-auto rounded-full border border-violet-400/25 bg-violet-400/10 px-3 py-1 text-xs font-black text-violet-200">{market.outgoing.length}</span>
-            </div>
-          </div>
-          {market.outgoing.length === 0 ? (
-            <div className="panel p-10 text-center text-sm text-muted-foreground">
-              No tienes negociaciones abiertas. Busca un jugador y envía una oferta.
-            </div>
-          ) : (
-            market.outgoing.map((deal) => (
-              <DealCard
-                key={deal.id}
-                deal={deal}
-                onImprove={market.improveOffer}
-                onAcceptDemand={market.acceptDemand}
-                onImproveWage={market.improveWage}
-                onConfirm={market.confirmDeal}
-                onAbandon={market.abandonDeal}
-                onAcceptIncoming={market.acceptIncoming}
-                onCounterIncoming={market.counterIncoming}
-                onCounterOutgoing={market.counterOutgoing}
-                onRejectIncoming={market.rejectIncoming}
-              />
-            ))
-          )}
-        </div>
-      )}
-
-      {tab === "offers" && (
-        <div className="space-y-6">
-          {pinnedIncomingDeals.length > 0 && (
-            <section className="space-y-3">
-              <div className="rounded-2xl border border-cyan-400/30 bg-gradient-to-r from-cyan-400/10 via-card to-card p-4 shadow-sm">
-                <div className="flex items-center gap-3">
-                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-cyan-400/25 bg-cyan-400/10 text-cyan-200">
-                    <Pin className="h-4 w-4" />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-black text-lg">Ofertas fijadas</h3>
-                      <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 text-xs font-black text-cyan-200">
-                        {pinnedIncomingDeals.length}
-                      </span>
+
+                  <div className="mk-field">
+                    <span className="mk-field__label">Media</span>
+                    <div className="mk-field__pair">
+                      <NumberFilterField
+                        label="Media mínima"
+                        placeholder="Mín."
+                        value={filters.ratingMin}
+                        min={0}
+                        max={99}
+                        onChange={(value) => setFilters((prev) => ({ ...prev, ratingMin: value }))}
+                      />
+                      <NumberFilterField
+                        label="Media máxima"
+                        placeholder="Máx."
+                        value={filters.ratingMax}
+                        min={0}
+                        max={99}
+                        onChange={(value) => setFilters((prev) => ({ ...prev, ratingMax: value }))}
+                      />
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Permanecen aquí, en el mismo orden, hasta que las desfijes o desaparezcan del mercado.
-                    </p>
+                  </div>
+
+                  <label className="mk-field">
+                    <span className="mk-field__label">Situación</span>
+                    <select
+                      className="mk-select"
+                      value={filters.clubStatus}
+                      onChange={(e) => {
+                        const value = e.target.value as ClubStatus;
+                        setFilters((prev) => ({
+                          ...prev,
+                          clubStatus: value,
+                          league: value === "free" ? "all" : prev.league,
+                          team: value === "free" ? "all" : prev.team,
+                        }));
+                      }}
+                    >
+                      <option value="all">Todos los jugadores</option>
+                      <option value="free">Solo agentes libres</option>
+                    </select>
+                  </label>
+
+                  <div className="mk-field">
+                    <span className="mk-field__label">Liga</span>
+                    <Select
+                      value={filters.league}
+                      disabled={filters.clubStatus === "free"}
+                      onValueChange={(value) =>
+                        setFilters((prev) => ({ ...prev, league: value as LeagueId | "all" }))
+                      }
+                    >
+                      <SelectTrigger className="w-full" aria-label="Liga">
+                        <SelectValue placeholder="Todas las ligas" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {leagueOptions.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.value === "all" ? (
+                              <span>{opt.label}</span>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <LeagueLogo league={LEAGUES[opt.value as LeagueId]?.name || ""} size="sm" />
+                                <span>{LEAGUES[opt.value as LeagueId]?.name || opt.label}</span>
+                              </div>
+                            )}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="mk-field">
+                    <span className="mk-field__label">Equipo</span>
+                    <Select
+                      value={filters.team}
+                      disabled={filters.league === "all" || filters.clubStatus === "free"}
+                      onValueChange={(value) => setFilters((prev) => ({ ...prev, team: value }))}
+                    >
+                      <SelectTrigger className="w-full" aria-label="Equipo">
+                        <SelectValue placeholder="Todos los equipos" />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-80">
+                        {teamOptions.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.value === "all" ? (
+                              <span>{opt.label}</span>
+                            ) : (
+                              <span className="flex items-center gap-2">
+                                <TeamLogo
+                                  teamName={opt.label}
+                                  leagueName={LEAGUES[filters.league as LeagueId]?.name || ""}
+                                  size={18}
+                                />
+                                <span className="truncate">{opt.label}</span>
+                              </span>
+                            )}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
               </div>
-              <div className="grid gap-3">
+            )}
+
+            {!isMarketOpen && (
+              <p className="mk-note">
+                <span className="mk-note__label">Mercado cerrado</span>
+                <span>Puedes seguir buscando y pidiendo informes, pero no podrás negociar hasta que se abra la próxima ventana.</span>
+              </p>
+            )}
+            {market.ready && !hiredScout && (
+              <p className="mk-note" data-tone="action">
+                <span className="mk-note__label">Sin ojeador</span>
+                <span>
+                  Sin informe no verás el valor, el salario ni el precio que piden. Puedes contratar uno en{" "}
+                  <b>Mi equipo · Ojeador</b>.
+                </span>
+              </p>
+            )}
+            {market.ready && !!hiredScout && market.activeScouts >= market.maxActiveScouts && (
+              <p className="mk-note">
+                <span className="mk-note__label">Ojeador ocupado</span>
+                <span>
+                  {market.activeScouts} de {market.maxActiveScouts} informes en curso. Podrás pedir otro cuando termine alguno.
+                </span>
+              </p>
+            )}
+
+            {players.length === 0 ? (
+              <div className="ct-card ct-card__body ct-empty">
+                <span className="ct-empty__icon" aria-hidden="true">
+                  <SearchX className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="ct-empty__title">Ningún jugador coincide</p>
+                  <p className="ct-empty__text">Prueba con otro nombre o quita algún filtro.</p>
+                </div>
+              </div>
+            ) : view === "table" ? (
+              <MarketPlayerTable rows={searchRows} mode="search" today={market.currentDate} {...listHandlers} />
+            ) : (
+              <MarketPlayerCards rows={searchRows} mode="search" today={market.currentDate} {...listHandlers} />
+            )}
+          </section>
+        )}
+
+        {/* ---------------- Seguimiento ---------------- */}
+        {tab === "scouted" && (
+          <section className="mk-section" aria-label="Seguimiento">
+            <div className="mk-section__head">
+              <div className="mk-section__title">
+                <span className="ct-card__icon" aria-hidden="true">
+                  <Radar className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2>Seguimiento</h2>
+                  <p>
+                    {scoutedPlayers.length === 0
+                      ? "Jugadores con informe pedido o terminado."
+                      : `${plural(scoutedPlayers.length, "jugador", "jugadores")} · ${market.activeScouts}/${market.maxActiveScouts} informes en curso`}
+                  </p>
+                </div>
+              </div>
+              {scoutedPlayers.length > 0 && viewToggle}
+            </div>
+
+            {scoutedPlayers.length === 0 ? (
+              <div className="ct-card ct-card__body ct-empty">
+                <span className="ct-empty__icon" aria-hidden="true">
+                  <Radar className="h-5 w-5" />
+                </span>
+                <div className="flex-1">
+                  <p className="ct-empty__title">Todavía no sigues a ningún jugador</p>
+                  <p className="ct-empty__text">Pide un informe desde Buscar jugadores y aparecerá aquí.</p>
+                </div>
+                <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => selectTab("market")}>
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  Buscar jugadores
+                </button>
+              </div>
+            ) : view === "table" ? (
+              <MarketPlayerTable rows={trackingRows} mode="tracking" today={market.currentDate} {...listHandlers} />
+            ) : (
+              <MarketPlayerCards rows={trackingRows} mode="tracking" today={market.currentDate} {...listHandlers} />
+            )}
+          </section>
+        )}
+
+        {/* ---------------- Mis negociaciones ---------------- */}
+        {tab === "deals" && (
+          <section className="mk-section" aria-label="Mis negociaciones">
+            <div className="mk-section__head">
+              <div className="mk-section__title">
+                <span className="ct-card__icon" aria-hidden="true">
+                  <Handshake className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2>Mis negociaciones</h2>
+                  <p>
+                    {openDeals.length === 0
+                      ? "Las operaciones que abras aparecerán aquí."
+                      : dealsToAnswer > 0
+                        ? `${plural(dealsToAnswer, "operación espera", "operaciones esperan")} tu respuesta · ${plural(openDeals.length, "abierta", "abiertas")} en total`
+                        : `${plural(openDeals.length, "operación abierta", "operaciones abiertas")} · ninguna espera tu respuesta`}
+                  </p>
+                </div>
+              </div>
+            </div>
+            {market.outgoing.length === 0 ? (
+              <div className="ct-card ct-card__body ct-empty">
+                <span className="ct-empty__icon" aria-hidden="true">
+                  <Handshake className="h-5 w-5" />
+                </span>
+                <div className="flex-1">
+                  <p className="ct-empty__title">No tienes negociaciones abiertas</p>
+                  <p className="ct-empty__text">Busca un jugador y envía una oferta a su club.</p>
+                </div>
+                <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => selectTab("market")}>
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  Buscar jugadores
+                </button>
+              </div>
+            ) : (
+              sortedOutgoing.map((deal) => <DealCard key={deal.id} deal={deal} {...dealHandlers} />)
+            )}
+          </section>
+        )}
+
+        {/* ---------------- Ofertas recibidas ---------------- */}
+        {tab === "offers" && (
+          <div className="flex flex-col gap-6">
+            {pinnedIncomingDeals.length > 0 && (
+              <section className="mk-section" aria-label="Ofertas fijadas">
+                <div className="mk-section__head">
+                  <div className="mk-section__title">
+                    <span className="ct-card__icon" aria-hidden="true">
+                      <Pin className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <h2>Fijadas</h2>
+                      <p>Se quedan aquí, en el mismo orden, hasta que las desfijes o caduquen.</p>
+                    </div>
+                  </div>
+                  <span className="mk-count">{pinnedIncomingDeals.length}</span>
+                </div>
                 {pinnedIncomingDeals.map((deal) => (
-                  <DealCard
-                    key={deal.id}
-                    deal={deal}
-                    pinned
-                    onTogglePin={market.setOfferPinned}
-                    onImprove={market.improveOffer}
-                    onAcceptDemand={market.acceptDemand}
-                    onImproveWage={market.improveWage}
-                    onConfirm={market.confirmDeal}
-                    onAbandon={market.abandonDeal}
-                    onAcceptIncoming={market.acceptIncoming}
-                    onCounterIncoming={market.counterIncoming}
-                    onCounterOutgoing={market.counterOutgoing}
-                    onRejectIncoming={market.rejectIncoming}
-                  />
+                  <DealCard key={deal.id} deal={deal} pinned onTogglePin={market.setOfferPinned} {...dealHandlers} />
+                ))}
+              </section>
+            )}
+
+            <section className="mk-section" aria-label="Traspasos recibidos">
+              <div className="mk-section__head">
+                <div className="mk-section__title">
+                  <span className="ct-card__icon" aria-hidden="true">
+                    <Inbox className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h2>Ofertas de traspaso</h2>
+                    <p>Agrupadas por jugador para comparar a los clubes interesados.</p>
+                  </div>
+                </div>
+                <span className="mk-count">{market.incoming.filter((deal) => !isLoanOffer(deal)).length}</span>
+              </div>
+              {incomingTransferGroups.length === 0 ? (
+                <div className="ct-card ct-card__body ct-empty">
+                  <span className="ct-empty__icon" aria-hidden="true">
+                    <Inbox className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="ct-empty__title">Ninguna oferta de traspaso</p>
+                    <p className="ct-empty__text">Pon jugadores en venta desde Plantilla para recibir ofertas antes.</p>
+                  </div>
+                </div>
+              ) : (
+                incomingTransferGroups.map(([playerId, deals]) => renderOfferGroup(playerId, deals, "transfer"))
+              )}
+            </section>
+
+            <section className="mk-section" aria-label="Cesiones recibidas">
+              <div className="mk-section__head">
+                <div className="mk-section__title">
+                  <span className="ct-card__icon" aria-hidden="true">
+                    <Handshake className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h2>Ofertas de cesión</h2>
+                    <p>Separadas de los traspasos y agrupadas por jugador.</p>
+                  </div>
+                </div>
+                <span className="mk-count">{market.incoming.filter((deal) => isLoanOffer(deal)).length}</span>
+              </div>
+              {incomingLoanGroups.length === 0 ? (
+                <div className="ct-card ct-card__body ct-empty">
+                  <span className="ct-empty__icon" aria-hidden="true">
+                    <Handshake className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="ct-empty__title">Ninguna oferta de cesión</p>
+                    <p className="ct-empty__text">Los clubes interesados en una cesión aparecerán aquí.</p>
+                  </div>
+                </div>
+              ) : (
+                incomingLoanGroups.map(([playerId, deals]) => renderOfferGroup(playerId, deals, "loan"))
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* ---------------- Registro: filtros comunes ---------------- */}
+        {(tab === "entries" || tab === "exits" || tab === "feed") && (
+          <div className="sq-toolbar">
+            <div className="sq-toolbar__row">
+              <div className="sq-seg" role="group" aria-label="Ventana de mercado">
+                {(
+                  [
+                    ["all", "Todo"],
+                    ["summer", "Verano"],
+                    ["winter", "Invierno"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={historyWindowFilter === value} onClick={() => setHistoryWindowFilter(value)}>
+                    {label}
+                  </button>
                 ))}
               </div>
-            </section>
-          )}
-
-          <section className="space-y-3">
-            <div className="rounded-2xl border border-orange-400/25 bg-gradient-to-r from-orange-400/10 via-card to-card p-5 shadow-sm">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="grid h-11 w-11 place-items-center rounded-xl bg-orange-400/15 text-orange-300">
-                  <Banknote className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-black text-lg">Traspasos recibidos</h3>
-                    <span className="rounded-full border border-orange-400/30 bg-orange-400 px-2.5 py-1 text-xs font-black text-black">
-                      {market.incoming.filter((deal) => !isLoanOffer(deal)).length}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Todas las ofertas de compra agrupadas por jugador para comparar rápidamente a los clubes interesados.
-                  </p>
-                </div>
+              <div className="sq-seg" role="group" aria-label="Tipo de operación">
+                {(
+                  [
+                    ["all", "Todas"],
+                    ["permanent", "Traspasos"],
+                    ["loan", "Cesiones"],
+                    ["free", "Libres"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={historyOperationFilter === value} onClick={() => setHistoryOperationFilter(value)}>
+                    {label}
+                  </button>
+                ))}
               </div>
-            </div>
-
-            {incomingTransferGroups.length === 0 ? (
-              <div className="panel p-10 text-center text-sm text-muted-foreground">
-                Ningún club ha presentado una oferta de traspaso todavía.
-              </div>
-            ) : (
-              incomingTransferGroups.map(([playerId, deals]) => {
-                const player = fcPlayerById(playerId);
-                const playerName = deals[0]?.playerName ?? playerId;
-
-                return (
-                  <section
-                    key={`transfer-group-${playerId}`}
-                    className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm"
-                  >
-                    <div className="flex items-center gap-3 border-b border-orange-400/15 bg-gradient-to-r from-secondary/70 via-card to-orange-400/5 px-4 py-3.5">
-                      <PlayerFace
-                        name={playerName}
-                        image={player?.card}
-                        role={roleFromPosition(player?.Position ?? "MID")}
-                        size={56}
-                        showRing={false}
-                        className="bg-secondary/70 shadow-sm"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <h4 className="truncate text-base font-black uppercase tracking-tight">{playerName}</h4>
-                          <span className="rounded-full border border-orange-400/30 bg-orange-400 px-2 py-0.5 text-[0.62rem] font-black uppercase tracking-wider text-slate-950">
-                            {deals.length} {deals.length === 1 ? "oferta" : "ofertas"}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {deals.length > 1
-                            ? "Todos los clubes interesados en este jugador, juntos."
-                            : "Oferta recibida por tu jugador."}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3 p-3 sm:p-4">
-                      {deals.map((deal) => (
-                        <DealCard
-                          key={deal.id}
-                          deal={deal}
-                          compactHeader
-                          pinned={Boolean(deal.pinnedAt)}
-                          onTogglePin={market.setOfferPinned}
-                          onImprove={market.improveOffer}
-                          onAcceptDemand={market.acceptDemand}
-                          onImproveWage={market.improveWage}
-                          onConfirm={market.confirmDeal}
-                          onAbandon={market.abandonDeal}
-                          onAcceptIncoming={market.acceptIncoming}
-                          onCounterIncoming={market.counterIncoming}
-                          onCounterOutgoing={market.counterOutgoing}
-                          onRejectIncoming={market.rejectIncoming}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                );
-              })
-            )}
-          </section>
-
-          <section className="space-y-3">
-            <div className="market-loan-tone rounded-2xl border border-blue-500/30 bg-gradient-to-r from-blue-500/15 via-card to-card p-5 shadow-sm">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="grid h-11 w-11 place-items-center rounded-xl border border-blue-400/25 bg-blue-500/15 text-blue-300">
-                  <UserPlus className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-black text-lg">Cesiones recibidas</h3>
-                    <span className="rounded-full border border-blue-400/30 bg-blue-500/10 px-2.5 py-1 text-xs font-black text-blue-300">
-                      {market.incoming.filter((deal) => isLoanOffer(deal)).length}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Ofertas de cesión separadas automáticamente de los traspasos y agrupadas por jugador.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {incomingLoanGroups.length === 0 ? (
-              <div className="panel p-10 text-center text-sm text-muted-foreground">
-                Ningún club ha enviado una oferta de cesión todavía.
-              </div>
-            ) : (
-              incomingLoanGroups.map(([playerId, deals]) => {
-                const player = fcPlayerById(playerId);
-                const playerName = deals[0]?.playerName ?? playerId;
-
-                return (
-                  <section
-                    key={`loan-group-${playerId}`}
-                    className="market-loan-tone overflow-hidden rounded-2xl border border-blue-500/30 bg-card shadow-sm"
-                  >
-                    <div className="flex items-center gap-3 border-b border-blue-500/25 bg-gradient-to-r from-blue-500/15 via-card to-card px-4 py-3.5">
-                      <PlayerFace
-                        name={playerName}
-                        image={player?.card}
-                        role={roleFromPosition(player?.Position ?? "MID")}
-                        size={56}
-                        showRing={false}
-                        className="bg-secondary/70 shadow-sm"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <h4 className="truncate text-base font-black uppercase tracking-tight">{playerName}</h4>
-                          <span className="rounded-full border border-blue-400/30 bg-blue-500/10 px-2 py-0.5 text-[0.62rem] font-black uppercase tracking-wider text-blue-300">
-                            {deals.length} {deals.length === 1 ? "oferta" : "ofertas"}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {deals.length > 1
-                            ? "Todas las propuestas de cesión para este jugador, juntas."
-                            : "Oferta de cesión recibida por tu jugador."}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3 p-3 sm:p-4">
-                      {deals.map((deal) => (
-                        <DealCard
-                          key={deal.id}
-                          deal={deal}
-                          compactHeader
-                          pinned={Boolean(deal.pinnedAt)}
-                          onTogglePin={market.setOfferPinned}
-                          onImprove={market.improveOffer}
-                          onAcceptDemand={market.acceptDemand}
-                          onImproveWage={market.improveWage}
-                          onConfirm={market.confirmDeal}
-                          onAbandon={market.abandonDeal}
-                          onAcceptIncoming={market.acceptIncoming}
-                          onCounterIncoming={market.counterIncoming}
-                          onCounterOutgoing={market.counterOutgoing}
-                          onRejectIncoming={market.rejectIncoming}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                );
-              })
-            )}
-          </section>
-        </div>
-      )}
-
-      {(tab === "entries" || tab === "exits" || tab === "feed") && (
-        <div className="mb-4 rounded-2xl border border-border/60 bg-card/80 p-3 shadow-sm">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[180px]">
-              <label className="mb-1 block text-[0.62rem] font-black uppercase tracking-wider text-muted-foreground">Ventana</label>
-              <Select value={historyWindowFilter} onValueChange={(value) => setHistoryWindowFilter(value as HistoryWindowFilter)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todo el mercado</SelectItem>
-                  <SelectItem value="summer">Mercado de verano</SelectItem>
-                  <SelectItem value="winter">Mercado de invierno</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-[180px]">
-              <label className="mb-1 block text-[0.62rem] font-black uppercase tracking-wider text-muted-foreground">Operación</label>
-              <Select value={historyOperationFilter} onValueChange={(value) => setHistoryOperationFilter(value as HistoryOperationFilter)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todas</SelectItem>
-                  <SelectItem value="permanent">Fichajes</SelectItem>
-                  <SelectItem value="loan">Cesiones</SelectItem>
-                  <SelectItem value="free">Agentes libres</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <p className="pb-2 text-xs text-muted-foreground">
-              Puedes separar rápidamente qué operaciones pertenecen al verano y cuáles al mercado de enero.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {tab === "entries" && (
-        <div className="space-y-5">
-          <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-r from-emerald-500/10 via-card to-card p-5 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-500/15 text-emerald-400">
-                <ArrowDownToLine className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="font-black text-lg">Entradas</h3>
-                <p className="text-xs text-muted-foreground">Todos los jugadores que han llegado a tu club mediante un fichaje o una cesión.</p>
-              </div>
-              <span className="ml-auto rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-black text-emerald-400">{userEntries.length}</span>
             </div>
           </div>
-          {userEntries.length === 0 ? (
-            <div className="panel p-12 text-center">
-              <CheckCircle2 className="mx-auto h-9 w-9 text-muted-foreground/40" />
-              <p className="mt-3 font-bold">Todavía no hay entradas.</p>
-              <p className="mt-1 text-sm text-muted-foreground">Las operaciones cerradas aparecerán aquí automáticamente.</p>
-            </div>
-          ) : (
-            <div className="grid gap-3">
-              {userEntries.map((record) => (
-                <TransferHistoryCard key={record.id} record={record} direction="in" onDetails={(r) => { setDetailsRecord(r); setDetailsDirection("in"); }} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+        )}
 
-      {tab === "exits" && (
-        <div className="space-y-5">
-          <div className="market-exits-banner rounded-2xl border border-orange-500/20 bg-gradient-to-r from-orange-500/10 via-card to-card p-5 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-xl bg-orange-500/15 text-orange-400">
-                <ArrowUpFromLine className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="font-black text-lg">Salidas</h3>
-                <p className="text-xs text-muted-foreground">Todos los jugadores que han abandonado tu club mediante un fichaje o una cesión.</p>
-              </div>
-              <span className="ml-auto rounded-full bg-orange-500/10 px-3 py-1 text-xs font-black text-orange-400">{userExits.length}</span>
+        {(tab === "entries" || tab === "exits") && (
+          <dl className="mk-ledger-sum ct-reveal" style={{ ["--i" as string]: 3 }}>
+            <div>
+              <dt>Operaciones</dt>
+              <dd>{userEntries.length + userExits.length}</dd>
             </div>
-          </div>
-          {userExits.length === 0 ? (
-            <div className="panel p-12 text-center">
-              <CheckCircle2 className="mx-auto h-9 w-9 text-muted-foreground/40" />
-              <p className="mt-3 font-bold">Todavía no hay salidas.</p>
-              <p className="mt-1 text-sm text-muted-foreground">Las operaciones cerradas aparecerán aquí automáticamente.</p>
+            <div>
+              <dt>Gastado</dt>
+              <dd>{formatMoney(ledger.spent)}</dd>
             </div>
-          ) : (
-            <div className="grid gap-3">
-              {userExits.map((record) => (
-                <TransferHistoryCard key={record.id} record={record} direction="out" onDetails={(r) => { setDetailsRecord(r); setDetailsDirection("out"); }} />
-              ))}
+            <div>
+              <dt>Ingresado</dt>
+              <dd>{formatMoney(ledger.income)}</dd>
             </div>
-          )}
-        </div>
-      )}
+            <div>
+              <dt>Balance</dt>
+              <dd data-tone={ledger.balance > 0 ? "ok" : ledger.balance < 0 ? "bad" : undefined}>
+                {ledger.balance < 0 ? "−" : ledger.balance > 0 ? "+" : ""}
+                {formatMoney(Math.abs(ledger.balance))}
+              </dd>
+            </div>
+          </dl>
+        )}
 
-      {tab === "feed" && (
-        <MarketFeed
-          rumors={filteredMarketRumors}
-          windowRumors={filteredWindowRumors}
-          history={filteredMarketHistory}
-          summary={market.summary}
-          userDeals={market.deals}
-          myTeamId={myTeamId}
-        />
-      )}
+        {tab === "entries" && (
+          <LedgerSection
+            title="Entradas"
+            icon={<ArrowDownToLine className="h-4 w-4" />}
+            subtitle="Jugadores que han llegado a tu club."
+            records={userEntries}
+            direction="in"
+            onDetails={(r) => {
+              setDetailsRecord(r);
+              setDetailsDirection("in");
+            }}
+          />
+        )}
+
+        {tab === "exits" && (
+          <LedgerSection
+            title="Salidas"
+            icon={<ArrowUpFromLine className="h-4 w-4" />}
+            subtitle="Jugadores que han dejado tu club."
+            records={userExits}
+            direction="out"
+            onDetails={(r) => {
+              setDetailsRecord(r);
+              setDetailsDirection("out");
+            }}
+          />
+        )}
+
+        {tab === "feed" && (
+          <MarketFeed
+            rumors={filteredMarketRumors}
+            windowRumors={filteredWindowRumors}
+            history={filteredMarketHistory}
+            summary={market.summary}
+            userDeals={market.deals}
+            myTeamId={myTeamId}
+          />
+        )}
+      </div>
 
       <AlertDialog open={!!removeScoutingId} onOpenChange={(open) => !open && setRemoveScoutingId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Eliminar jugador del ojeador?</AlertDialogTitle>
+            <AlertDialogTitle>¿Quitar del seguimiento?</AlertDialogTitle>
             <AlertDialogDescription>
               {(() => {
                 const player = removeScoutingId ? (rawPlayers as FcPlayer[]).find((candidate) => String(candidate.ID) === removeScoutingId) : null;
-                return player ? `Se eliminará ${player.Name} de la lista de ojeados.` : "Se eliminará este jugador de la lista de ojeados.";
+                return player
+                  ? `${player.Name} saldrá de tu lista de seguimiento y se descartará su informe.`
+                  : "Este jugador saldrá de tu lista de seguimiento y se descartará su informe.";
               })()}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1499,7 +1419,7 @@ function TransfersPage() {
                 setRemoveScoutingId(null);
               }}
             >
-              Eliminar
+              Quitar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1530,6 +1450,7 @@ function TransfersPage() {
         <NegotiationModal
           playerName={target.Name}
           playerCard={target.card}
+          position={target.Position}
           ovr={target.OVR}
           age={target.Age}
           clubName={target ? resolveCurrentPlayerClub(String(target.ID), target).teamName : ""}
@@ -1551,7 +1472,7 @@ function TransfersPage() {
           onStartReleaseClauseNegotiation={() => {
             if (market.startReleaseClauseNegotiation(String(target.ID))) {
               setTarget(null);
-              setTab("deals");
+              selectTab("deals");
             }
           }}
           onClose={() => setTarget(null)}
@@ -1561,49 +1482,97 @@ function TransfersPage() {
           }}
         />
       )}
-
     </div>
+  );
+}
+
+/** Lista del registro (entradas o salidas) con su vacío. */
+function LedgerSection({
+  title,
+  subtitle,
+  icon,
+  records,
+  direction,
+  onDetails,
+}: {
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  records: TransferRecord[];
+  direction: "in" | "out";
+  onDetails: (record: TransferRecord) => void;
+}) {
+  return (
+    <section className="mk-section" aria-label={title}>
+      <div className="mk-section__head">
+        <div className="mk-section__title">
+          <span className="ct-card__icon" aria-hidden="true">
+            {icon}
+          </span>
+          <div>
+            <h2>{title}</h2>
+            <p>{subtitle}</p>
+          </div>
+        </div>
+        <span className="mk-count">{records.length}</span>
+      </div>
+      {records.length === 0 ? (
+        <div className="ct-card ct-card__body ct-empty">
+          <span className="ct-empty__icon" aria-hidden="true">
+            {icon}
+          </span>
+          <div>
+            <p className="ct-empty__title">{direction === "in" ? "Todavía no hay entradas" : "Todavía no hay salidas"}</p>
+            <p className="ct-empty__text">Las operaciones cerradas aparecerán aquí automáticamente.</p>
+          </div>
+        </div>
+      ) : (
+        <div className="mk-ledger">
+          {records.map((record) => (
+            <TransferHistoryCard key={record.id} record={record} direction={direction} onDetails={onDetails} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
 function NumberFilterField({
   label,
+  placeholder,
   value,
   min,
   max,
   onChange,
 }: {
   label: string;
+  placeholder: string;
   value: NumericFilterValue;
   min: number;
   max: number;
   onChange: (value: NumericFilterValue) => void;
 }) {
   return (
-    <div className="space-y-1.5">
-      <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-        {label}
-      </label>
-      <input
-        type="number"
-        inputMode="numeric"
-        value={value}
-        min={min}
-        max={max}
-        placeholder="—"
-        onChange={(e) => {
-          const raw = e.target.value;
-          if (raw === "") {
-            onChange("");
-            return;
-          }
-          const next = Number(raw);
-          if (!Number.isFinite(next)) return;
-          onChange(Math.min(max, Math.max(min, next)));
-        }}
-        className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-sm"
-      />
-    </div>
+    <input
+      type="number"
+      inputMode="numeric"
+      className="mk-input"
+      aria-label={label}
+      value={value}
+      min={min}
+      max={max}
+      placeholder={placeholder}
+      onChange={(e) => {
+        const raw = e.target.value;
+        if (raw === "") {
+          onChange("");
+          return;
+        }
+        const next = Number(raw);
+        if (!Number.isFinite(next)) return;
+        onChange(Math.min(max, Math.max(min, next)));
+      }}
+    />
   );
 }
 
@@ -1628,110 +1597,60 @@ function MultiPositionField({
 
   const summary = positions.length === 0
     ? "Todas"
-    : positions.length === 1
-      ? POS_SHORT[positions[0]]
+    : positions.length <= 3
+      ? positions.map((p) => POS_SHORT[p]).join(", ")
       : `${positions.length} posiciones`;
 
   return (
-    <div className="space-y-1.5">
-      <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-        Posición
-      </label>
-      <div className="relative">
+    <div className="mk-field">
+      <span className="mk-field__label">Posición</span>
+      <div className="mk-pos-picker">
         <button
           type="button"
           onClick={() => onOpenChange(!open)}
-          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-secondary px-3 py-2 text-sm text-left"
+          className="mk-select mk-pos-picker__trigger"
+          style={{ backgroundImage: "none" }}
           aria-expanded={open}
           aria-haspopup="listbox"
         >
-          <span className="truncate">Posición: {summary}</span>
-          <span className="text-muted-foreground">⌄</span>
+          <span className="truncate">{summary}</span>
+          <ChevronDown aria-hidden="true" />
         </button>
 
         {open && (
-          <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border bg-card p-2 shadow-xl">
+          <div className="mk-pos-picker__menu">
             <button
               type="button"
               onClick={() => onChange([])}
-              className={`mb-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold transition ${positions.length === 0 ? "bg-primary/10 text-primary" : "hover:bg-secondary"}`}
+              className="mk-pos-picker__all"
+              aria-selected={positions.length === 0}
             >
-              <span className={`grid h-4 w-4 place-items-center rounded border text-[10px] ${positions.length === 0 ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}>
-                {positions.length === 0 ? "✓" : ""}
-              </span>
-              Todas
+              Todas las posiciones
             </button>
 
-            <div className="grid grid-cols-3 gap-1.5" role="listbox" aria-label="Posiciones específicas">
-              {POSITION_OPTIONS.map((position) => {
-                const checked = positions.includes(position);
-                return (
-                  <button
-                    key={position}
-                    type="button"
-                    onClick={() => togglePosition(position)}
-                    className={`flex items-center gap-2 rounded-lg px-2 py-2 text-xs font-bold transition ${checked ? "bg-primary/10 text-primary" : "hover:bg-secondary"}`}
-                    role="option"
-                    aria-selected={checked}
-                  >
-                    <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border text-[10px] ${checked ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}>
-                      {checked ? "✓" : ""}
-                    </span>
-                    <span>{position}</span>
-                  </button>
-                );
-              })}
+            <div className="mk-pos-picker__grid" role="listbox" aria-label="Posiciones específicas" aria-multiselectable="true">
+              {POSITION_OPTIONS.map((position) => (
+                <button
+                  key={position}
+                  type="button"
+                  onClick={() => togglePosition(position)}
+                  role="option"
+                  aria-selected={positions.includes(position)}
+                >
+                  {POS_SHORT[position] ?? position}
+                </button>
+              ))}
             </div>
 
-            {positions.length > 0 && (
-              <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2">
-                <span className="text-[0.65rem] text-muted-foreground">
-                  {positions.length} seleccionadas
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onChange([])}
-                  className="text-[0.65rem] font-bold text-primary hover:underline"
-                >
-                  Quitar selección
-                </button>
-              </div>
-            )}
+            <div className="mk-pos-picker__foot">
+              <span>{positions.length > 0 ? `${positions.length} seleccionadas` : "Ninguna seleccionada"}</span>
+              <button type="button" onClick={() => onOpenChange(false)}>
+                Hecho
+              </button>
+            </div>
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-/** Desplegable simple reutilizado por los filtros. */
-function SelectField<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: FilterOption<T>[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">
-        {label}
-      </label>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-sm"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
     </div>
   );
 }

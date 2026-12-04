@@ -1,5 +1,6 @@
 import { Component, type ComponentType, type ErrorInfo, type ReactNode } from "react";
-import { Activity, Clock3, Goal, SearchCheck, ShieldCheck, Sparkles, Target, TrendingUp } from "lucide-react";
+import { useState } from "react";
+import { DoorOpen, FileSearch, Tag, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { faceUrl } from "@/lib/playerFaces";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
@@ -7,7 +8,7 @@ import { getScoutCapabilities, type ScoutRating, type ScoutingEntry } from "@/li
 import { buildPositions, formatShortPositions } from "@/lib/positions";
 import type { ScoutingReport } from "@/lib/transfers/UserNegotiation";
 import { estimateScoutingMoney, estimateScoutingPotential, isScoutingFieldDetected } from "@/lib/transfers/ScoutingReport";
-import { formatEuro, usePlayersStore, type FcPlayer, type PlayerStats } from "@/store/playersStore";
+import { formatEuro, mapEaPosition, usePlayersStore, type FcPlayer, type PlayerStats } from "@/store/playersStore";
 import { PlayerClubCrest } from "@/components/PlayerClubCrest";
 import { resolveCurrentPlayerClub } from "@/lib/playerClub";
 
@@ -126,7 +127,7 @@ function safeFaceSrc(player: FcPlayer): string | undefined {
   }
 }
 
-function SafePlayerFace({ player }: { player: FcPlayer }) {
+function SafePlayerFace({ player, size = 76 }: { player: FcPlayer; size?: number }) {
   const name = safeText(player.Name, "Jugador");
   const src = safeFaceSrc(player);
   let role: ReturnType<typeof roleFromPosition> = "MID";
@@ -141,27 +142,144 @@ function SafePlayerFace({ player }: { player: FcPlayer }) {
       name={name}
       image={src}
       role={role}
-      size={112}
-      showRing={false}
-      className="rounded-2xl border border-border/60 bg-secondary/60 shadow-lg"
+      size={size}
     />
   );
 }
 
-function Stat({ label, value, icon: Icon }: { label: string; value: string | number; icon?: ComponentType<{ className?: string }> }) {
+type ReportTab = "report" | "season" | "contract";
+
+/** Bloque con título, como en la ficha del jugador de Plantilla. */
+function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-border/60 bg-secondary/40 p-3">
-      <div className="flex items-center gap-2 text-[0.65rem] font-bold uppercase tracking-wider text-muted-foreground">
-        {Icon ? <Icon className="h-3.5 w-3.5" /> : null}
-        {label}
-      </div>
-      <div className="mt-1 break-words font-black">{value}</div>
+    <section className="pd-section">
+      <header className="pd-section__head">
+        <h3>{title}</h3>
+        {aside}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function Stat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: string; hint?: string }) {
+  return (
+    <div className="pd-stat" data-tone={tone} title={hint}>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }
 
-function ScoutStarsInline({ rating }: { rating: number }) {
-  return <span className="text-xs font-black tracking-tight text-orange-300">{safeNumber(rating, 0.5).toLocaleString("es-ES")}★</span>;
+/** Dato que el ojeador puede no haber detectado. */
+function ScoutStat({ label, value, detected }: { label: string; value: ReactNode; detected: boolean }) {
+  return (
+    <div className="pd-stat mk-scout-stat" data-unknown={!detected || undefined}>
+      <dt>{label}</dt>
+      <dd>{detected ? value : "No detectado"}</dd>
+    </div>
+  );
+}
+
+/** Cabecera común del informe: la misma que la ficha del jugador. */
+function ReportHero({
+  player,
+  ovr,
+  potentialText,
+  badges,
+  eyebrow,
+  onClose,
+  children,
+}: {
+  player: FcPlayer;
+  ovr: number;
+  potentialText?: string | null;
+  badges?: Array<{ key: string; label: string; tone?: string; icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }> }>;
+  eyebrow: string;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const currentClub = resolveCurrentPlayerClub(player.ID, player);
+  const positions = safePositions(player);
+  const line = (() => {
+    try {
+      return mapEaPosition(String(player.Position));
+    } catch {
+      return "MID";
+    }
+  })();
+  return (
+    <header className="pd-hero" data-line={line}>
+      <div className="pd-hero__bar">
+        <span className="pd-hero__club">
+          <PlayerClubCrest playerId={player.ID} player={player} size={22} />
+          <span className="truncate">{currentClub.teamName}</span>
+        </span>
+        <div className="pd-hero__nav">
+          <span className="pd-hero__count">{eyebrow}</span>
+          <button type="button" onClick={onClose} aria-label="Cerrar informe" className="pd-hero__close">
+            <X aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      <div className="pd-hero__body">
+        <div className="pd-photo">
+          <SafePlayerFace player={player} size={112} />
+        </div>
+        <div className="pd-hero__ratings">
+          <div className="pd-rating" data-tone={ovr >= 85 ? "elite" : ovr >= 78 ? "high" : ovr >= 70 ? "mid" : "low"}>
+            <span className="pd-rating__value">{ovr}</span>
+            <span className="pd-rating__label">Media</span>
+          </div>
+          <div className="pd-rating pd-rating--pot">
+            <span className="pd-rating__value">{potentialText ?? "?"}</span>
+            <span className="pd-rating__label">Pot. estimado</span>
+          </div>
+        </div>
+        <div className="pd-hero__info">
+          <DialogTitle className="pd-name">{safeText(player.Name, "Jugador")}</DialogTitle>
+          <div className="pd-positions">
+            {positions[0] && (
+              <span className="sq-pos" data-line={line}>
+                {formatShortPositions(positions.slice(0, 1))}
+              </span>
+            )}
+            {positions.slice(1).map((code) => (
+              <span key={code} className="pd-positions__alt">
+                {formatShortPositions([code])}
+              </span>
+            ))}
+          </div>
+          <DialogDescription className="pd-meta">
+            {Math.round(safeNumber(player.Age))} años{player.Nation ? ` · ${player.Nation}` : ""}
+          </DialogDescription>
+          {badges && badges.length > 0 && (
+            <ul className="pd-badges">
+              {badges.map(({ key, icon: Icon, label, tone }) => (
+                <li key={key} data-tone={tone}>
+                  <Icon aria-hidden={true} />
+                  {label}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      {children}
+    </header>
+  );
+}
+
+function teamStyle(player: FcPlayer): Record<string, string> {
+  try {
+    const team = resolveCurrentPlayerClub(player.ID, player).team as { color?: string; secondaryColor?: string } | null;
+    return {
+      ["--pd-club"]: team?.color || "var(--primary)",
+      ["--pd-club2"]: team?.secondaryColor || team?.color || "var(--primary)",
+    };
+  } catch {
+    return {};
+  }
 }
 
 class ReportModalBoundary extends Component<
@@ -180,47 +298,24 @@ class ReportModalBoundary extends Component<
 
   render() {
     if (!this.state.failed) return this.props.children;
-
     const player = this.props.player;
-    const name = safeText(player?.Name, "Jugador");
-    const ovr = Math.round(safeNumber(player?.OVR));
-    const age = Math.round(safeNumber(player?.Age));
-    const positions = safePositions(player);
-    const currentClub = resolveCurrentPlayerClub(player.ID, player);
-
     return (
       <Dialog open={this.props.open} onOpenChange={(value) => !value && this.props.onClose()}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-xl font-black">Informe de ojeador</DialogTitle>
-            <DialogDescription>Informe seguro de {name}. Los datos básicos y de temporada se muestran aunque exista información antigua incompatible.</DialogDescription>
-          </DialogHeader>
-          <div className="flex items-start gap-4 border-b border-border/60 pb-4">
-            <div className="h-28 w-24 shrink-0 overflow-hidden rounded-xl bg-secondary/60 shadow-lg">
-              <SafePlayerFace player={player} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h3 className="truncate text-2xl font-black">{name}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{positions.length ? formatShortPositions(positions.slice(0, 1)) : "—"} · {age} años</p>
-              <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-                <PlayerClubCrest playerId={player.ID} player={player} size={28} />
-                <span className="font-bold">{currentClub.teamName}</span>
-              </div>
-            </div>
-            <div className="rounded-xl border bg-secondary/40 px-3 py-2 text-center">
-              <div className="text-[0.6rem] font-bold uppercase text-muted-foreground">Media</div>
-              <div className="scoreline text-2xl font-black">{ovr}</div>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Potencial" value="—" icon={TrendingUp} />
-            <Stat label="Valor de mercado" value="—" icon={Target} />
-            <Stat label="Salario" value="—" />
-            <Stat label="Precio que pide el club" value="—" />
-            <Stat label="Salario que pide el jugador" value="—" />
-            <Stat label="Cláusula" value="—" icon={ShieldCheck} />
-            <Stat label="Años de contrato" value="—" icon={Clock3} />
-            <Stat label="Partidos" value="—" icon={Activity} />
+        <DialogContent
+          className="pd-dialog max-w-3xl gap-0 overflow-hidden border-0 p-0 [&>button:last-child]:hidden"
+          style={teamStyle(player)}
+        >
+          <ReportHero
+            player={player}
+            ovr={Math.round(safeNumber(player?.OVR))}
+            eyebrow="Informe de ojeador"
+            onClose={this.props.onClose}
+          />
+          <div className="pd-body">
+            <p className="pd-note">
+              Este informe tiene datos antiguos que no se pueden mostrar. Vuelve a pedirlo para obtener la información del
+              ojeador.
+            </p>
           </div>
         </DialogContent>
       </Dialog>
@@ -283,100 +378,160 @@ function ScoutingDetailsModalBody({
   const faceFallbackName = initialsFor(playerName);
   const currentClub = resolveCurrentPlayerClub(player.ID, player);
 
+  const [tab, setTab] = useState<ReportTab>("report");
+  const potentialDetected = safeDetected(scoutingEntry, "potential");
+  const potentialText = !scoutingEntry
+    ? null
+    : potentialDetected
+      ? potential.kind === "exact"
+        ? String(potential.value)
+        : potential.kind === "range"
+          ? `${potential.min}–${potential.max}`
+          : null
+      : null;
+  const isGk = String(player.Position).toUpperCase() === "GK";
+  const badges: Array<{ key: string; label: string; tone?: string; icon: typeof Tag }> = [];
+  if (report?.transferListed) badges.push({ key: "sale", label: "En venta", icon: Tag });
+  if (report?.wantsOut) badges.push({ key: "out", label: "Quiere salir", icon: DoorOpen, tone: "warn" });
+  if (report && !report.available) badges.push({ key: "nt", label: "Intransferible", icon: Tag, tone: "bad" });
+
+  const tabs: Array<{ key: ReportTab; label: string }> = [
+    { key: "report", label: "Informe" },
+    { key: "season", label: "Temporada" },
+    { key: "contract", label: "Contrato y mercado" },
+  ];
+
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-        <DialogHeader>
-          <div className="flex items-center justify-between gap-3 pr-6">
-            <DialogTitle className="text-xl font-black">Informe de ojeador</DialogTitle>
-            {scoutingEntry && (
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[0.65rem] font-black text-primary">
-                <SearchCheck className="h-3.5 w-3.5" /> {ratingLabel} ojeador
-              </span>
-            )}
+      <DialogContent
+        className="pd-dialog max-w-3xl gap-0 overflow-hidden border-0 p-0 [&>button:last-child]:hidden"
+        style={teamStyle(player)}
+      >
+        <ReportHero
+          player={player}
+          ovr={safeOvr}
+          potentialText={potentialText}
+          badges={badges}
+          eyebrow={scoutingEntry ? `Informe · ${ratingLabel}` : "Sin informe"}
+          onClose={onClose}
+        >
+          <div className="pd-tabs" role="tablist" aria-label="Secciones del informe">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.key}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
-          <DialogDescription>Información del jugador y datos detectados por el ojeador.</DialogDescription>
-        </DialogHeader>
+        </ReportHero>
 
-        <div className="flex items-start gap-4 border-b border-border/60 pb-4">
-          <div className="h-28 w-24 shrink-0 overflow-hidden rounded-xl bg-secondary/60 shadow-lg">
-            <SafePlayerFace player={player} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="truncate text-2xl font-black">{playerName}</h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {positions.length ? formatShortPositions(positions.slice(0, 1)) : "—"} · {Math.round(safeNumber(player.Age))} años
+        <div className="pd-body" role="tabpanel">
+          {tab === "report" && (
+            <>
+              {scoutingEntry ? (
+                <>
+                  <Section
+                    title="Lo que ha visto el ojeador"
+                    aside={
+                      <span className="pd-aside">
+                        {capabilities.fieldsDetected}/5 datos · precisión {precisionLabel}
+                      </span>
+                    }
+                  >
+                    <dl className="pd-stats">
+                      <ScoutStat label="Potencial" value={potentialText ?? "—"} detected={potentialDetected} />
+                      <ScoutStat label="Valor de mercado" value={formatEstimate(value)} detected={safeDetected(scoutingEntry, "marketValue")} />
+                    </dl>
+                  </Section>
+                  <Section title="Lo que costaría">
+                    <dl className="pd-stats">
+                      <ScoutStat label="Precio que pide el club" value={formatEstimate(askingPrice)} detected={safeDetected(scoutingEntry, "askingPrice")} />
+                      <ScoutStat label="Salario actual" value={`${formatEstimate(salary)}/año`} detected={safeDetected(scoutingEntry, "salary")} />
+                      <ScoutStat label="Salario que pediría" value={`${formatEstimate(wageDemand)}/año`} detected={safeDetected(scoutingEntry, "wageDemand")} />
+                    </dl>
+                  </Section>
+                  <p className="pd-note">
+                    Las cifras son estimaciones del ojeador ({ratingLabel}). Cuanto mejor es el ojeador, más datos detecta y
+                    más estrecho es el margen.
+                  </p>
+                </>
+              ) : (
+                <p className="pd-note">
+                  No hay informe de ojeador para este jugador. Pídelo desde el Mercado para conocer su valor y lo que pide su
+                  club.
                 </p>
-                {alternatives.length > 0 && <p className="mt-0.5 text-xs text-muted-foreground">También: {formatShortPositions(alternatives)}</p>}
-              </div>
-              <div className="rounded-xl border bg-secondary/40 px-3 py-2 text-center">
-                <div className="text-[0.6rem] font-bold uppercase text-muted-foreground">Media</div>
-                <div className="scoreline text-2xl font-black">{safeOvr}</div>
-              </div>
-            </div>
-            <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-              <PlayerClubCrest playerId={player.ID} player={player} size={28} />
-              <span className="font-bold">{currentClub.teamName}</span>
-            </div>
-          </div>
+              )}
+            </>
+          )}
+
+          {tab === "season" && (
+            <>
+              <Section
+                title="Temporada"
+                aside={<span className="pd-aside">Nota media {seasonAverageRating == null ? "—" : seasonAverageRating.toFixed(2)}</span>}
+              >
+                <dl className="pd-stats">
+                  <Stat label="Partidos" value={seasonAppearances} />
+                  {isGk ? (
+                    <Stat label="Porterías a 0" value={seasonCleanSheets} tone="win" />
+                  ) : (
+                    <>
+                      <Stat label="Goles" value={seasonGoals} />
+                      <Stat label="Asistencias" value={seasonAssists} />
+                    </>
+                  )}
+                  <Stat label="MVP" value={seasonMVPs} tone="gold" />
+                </dl>
+              </Section>
+              {!isGk && (
+                <Section title="Producción">
+                  <dl className="pd-stats">
+                    <Stat label="G + A" value={seasonGoals + seasonAssists} tone="accent" />
+                    <Stat label="Porterías a 0" value={seasonCleanSheets} />
+                  </dl>
+                </Section>
+              )}
+              <Section title="Disciplina">
+                <dl className="pd-stats">
+                  <Stat label="Amarillas" value={yellowCards} tone="warn" />
+                  <Stat label="Rojas" value={redCards} tone="loss" />
+                </dl>
+              </Section>
+            </>
+          )}
+
+          {tab === "contract" && (
+            <>
+              <Section title="Contrato">
+                <dl className="pd-stats">
+                  <Stat
+                    label="Le quedan"
+                    value={reportContractYears == null ? "—" : `${reportContractYears} ${reportContractYears === 1 ? "temporada" : "temporadas"}`}
+                    tone={reportContractYears != null && reportContractYears <= 1 ? "warn" : undefined}
+                  />
+                  <Stat label="Cláusula" value={reportReleaseClause === reportReleaseClause ? safeFormatEuro(reportReleaseClause) : "—"} />
+                </dl>
+              </Section>
+              {report ? (
+                <Section title="Situación en el mercado">
+                  <dl className="pd-stats">
+                    <Stat label="Transferible" value={report.available ? "Sí" : "No"} tone={report.available ? undefined : "loss"} />
+                    <Stat label="En la lista de venta" value={report.transferListed ? "Sí" : "No"} />
+                    <Stat label="Quiere salir" value={report.wantsOut ? "Sí" : "No"} tone={report.wantsOut ? "warn" : undefined} />
+                    <Stat label="Clubes interesados" value={Math.max(0, Math.round(safeNumber(report.competition)))} />
+                  </dl>
+                </Section>
+              ) : (
+                <p className="pd-note">Sin informe no se conoce su situación en el mercado.</p>
+              )}
+            </>
+          )}
         </div>
-
-        {scoutingEntry && (
-          <div className="mt-4 rounded-2xl border border-border/60 bg-card/40 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-[0.62rem] font-black uppercase tracking-wider text-primary">Datos detectados</p>
-                <p className="mt-1 text-xs text-muted-foreground">{capabilities.fieldsDetected}/5 campos · precisión {precisionLabel}</p>
-              </div>
-              <ScoutStarsInline rating={rating} />
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Stat
-                label="Potencial"
-                value={safeDetected(scoutingEntry, "potential")
-                  ? potential.kind === "exact"
-                    ? potential.value
-                    : potential.kind === "range"
-                      ? `${potential.min} – ${potential.max}`
-                      : "—"
-                  : "—"}
-                icon={TrendingUp}
-              />
-              <Stat label="Valor de mercado" value={safeDetected(scoutingEntry, "marketValue") ? formatEstimate(value) : "—"} icon={Target} />
-              <Stat label="Salario" value={safeDetected(scoutingEntry, "salary") ? `${formatEstimate(salary)}/año` : "—"} />
-              <Stat label="Precio que pide el club" value={safeDetected(scoutingEntry, "askingPrice") ? formatEstimate(askingPrice) : "—"} />
-              <Stat label="Salario que pide el jugador" value={safeDetected(scoutingEntry, "wageDemand") ? `${formatEstimate(wageDemand)}/año` : "—"} />
-            </div>
-          </div>
-        )}
-
-        <div className="mt-4 rounded-2xl border border-border/60 bg-card/40 p-4">
-          <p className="text-[0.62rem] font-black uppercase tracking-wider text-primary">Información adicional</p>
-          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Cláusula" value={reportReleaseClause === reportReleaseClause ? safeFormatEuro(reportReleaseClause) : "—"} icon={ShieldCheck} />
-            <Stat label="Años de contrato" value={reportContractYears == null ? "—" : reportContractYears} icon={Clock3} />
-            <Stat label="Partidos" value={seasonAppearances} icon={Activity} />
-            <Stat label="Goles" value={seasonGoals} icon={Goal} />
-            <Stat label="Asistencias" value={seasonAssists} icon={Sparkles} />
-            <Stat label="G+A" value={seasonGoals + seasonAssists} />
-            <Stat label="Tarjetas amarillas" value={yellowCards} />
-            <Stat label="Tarjetas rojas" value={redCards} />
-            <Stat label="Nota media" value={seasonAverageRating == null ? "—" : seasonAverageRating.toFixed(2)} />
-            <Stat label="MVP" value={seasonMVPs} />
-            <Stat label="Porterías a cero" value={seasonCleanSheets} />
-          </div>
-        </div>
-
-        {report && (
-          <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Competencia" value={Math.max(0, Math.round(safeNumber(report.competition)))} />
-            <Stat label="Disponible" value={report.available ? "Sí" : "No"} />
-            <Stat label="En venta" value={report.transferListed ? "Sí" : "No"} />
-            <Stat label="Quiere salir" value={report.wantsOut ? "Sí" : "No"} />
-          </div>
-        )}
         <div className="sr-only" aria-hidden="true">Cara: {faceFallbackName}</div>
       </DialogContent>
     </Dialog>
