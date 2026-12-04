@@ -102,7 +102,7 @@ function emptySlotLabel(posKey: string): PosCode {
 export const Route = createFileRoute("/lineup")({ component: LineupPage });
 
 /** Foto de fondo de la sala (pizarra táctica). Mientras no exista, se ve el estadio. */
-const LINEUP_ROOM_IMAGE = "/direccion/vestuario.webp";
+const LINEUP_ROOM_IMAGE = "/direccion/pizarra-tactica.webp";
 
 type RosterSort = "position" | "ovr" | "energy";
 const GROUP_SHORT: Record<PositionGroup, string> = { GK: "POR", DEF: "DEF", MID: "MED", FWD: "DEL" };
@@ -2518,6 +2518,9 @@ function LineupPage() {
           </section>
 
           {/* Convocatoria */}
+          {/* Columna derecha: convocatoria y plan de partido. El campo de la
+              izquierda se queda fijo mientras se recorre. */}
+          <div className="lu-side">
           <section className="lu-roster" aria-label={liveMode ? "Suplentes disponibles" : "Convocatoria"}>
             <div className="lu-roster__head">
               {liveMode ? (
@@ -2603,7 +2606,6 @@ function LineupPage() {
               </p>
             )}
           </section>
-        </div>
 
         {liveMode && live && (() => {
           const unassignedRedIds = liveRedUnassignedIds;
@@ -2658,6 +2660,8 @@ function LineupPage() {
         {/* Plan de partido */}
         <div id="tactics-advanced" className="scroll-mt-4">
           <TacticsPanel tactics={tactics} updateTactics={updateTactics} xiPlayers={xiPlayers as any} />
+        </div>
+          </div>
         </div>
 
       {liveMode &&

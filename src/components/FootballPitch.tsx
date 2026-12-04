@@ -82,9 +82,10 @@ function energyLevel(energy: number): "ok" | "low" | "critical" {
 }
 
 /**
- * Ficha de un titular: cara, media, apellido y, debajo, demarcación del hueco
- * y % de energía (que solo se colorea si está baja). El ánimo, el rol y las
- * otras posiciones van en el texto al pasar el ratón.
+ * Ficha de un titular: cara rodeada por un anillo de energía (verde, naranja
+ * por debajo de 60 y rojo por debajo de 35), media, apellido y, debajo,
+ * demarcación del hueco y % de energía. El ánimo, el rol y las otras
+ * posiciones van en el texto al pasar el ratón.
  */
 export function PlayerNode({
   player,
@@ -126,7 +127,11 @@ export function PlayerNode({
       aria-pressed={isSelected}
       disabled={isUnavailable}
     >
-      <span className="lu-node__face">
+      <span
+        className="lu-node__face"
+        data-level={energyLevel(energy)}
+        style={{ ["--e" as string]: Math.max(0, Math.min(100, energy)) }}
+      >
         <PlayerFace
           name={player.name}
           image={faceUrl(player.id, player.cardImage)}

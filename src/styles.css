@@ -5592,6 +5592,7 @@ html[data-room-backdrop="ready"] .game-ambient-shade { display: none; }
 @media (min-width: 1100px) {
   .lu-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+.lu-side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .lu-pitch-card {
   padding: 0.85rem;
   border-radius: 1.1rem;
@@ -5602,21 +5603,25 @@ html[data-room-backdrop="ready"] .game-ambient-shade { display: none; }
 .lu-pitch-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; padding: 0 0.2rem 0.65rem; }
 .lu-pitch-card__head h2 { font-size: 0.6875rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted-foreground); }
 .lu-pitch-card__head span { font-size: 0.75rem; font-weight: 700; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-/* En escritorio el campo se queda a la vista mientras recorres la lista. */
-@media (min-width: 1100px) and (min-height: 760px) {
+/* En escritorio el campo se queda fijo a la vista mientras recorres la
+ * lista, con un tamaño que siempre cabe entero en la pantalla. */
+@media (min-width: 1100px) and (min-height: 620px) {
   .lu-pitch-col { position: sticky; top: 4rem; }
 }
 
 /* Campo */
 .lu-pitch {
   position: relative;
-  width: min(100%, 28rem);
+  width: min(100%, 33rem);
   margin: 0 auto;
   aspect-ratio: 3 / 4;
   overflow: hidden;
   border-radius: 0.9rem;
   background: linear-gradient(180deg, color-mix(in oklab, var(--color-pitch) 90%, black), var(--color-pitch) 50%, color-mix(in oklab, var(--color-pitch) 90%, black));
   box-shadow: inset 0 0 0 1px color-mix(in oklab, white 10%, transparent), 0 18px 40px -26px rgb(0 0 0 / 0.9);
+}
+@media (min-width: 1100px) and (min-height: 620px) {
+  .lu-pitch { width: min(100%, 33rem, max(22rem, calc((100vh - 9rem) * 0.75))); }
 }
 .lu-pitch__stripes { position: absolute; inset: 0; background: repeating-linear-gradient(180deg, rgb(255 255 255 / 0.035) 0 12.5%, transparent 12.5% 25%); pointer-events: none; }
 .lu-pitch__lines { position: absolute; inset: 3.5%; border: 2px solid rgb(255 255 255 / 0.22); border-radius: 0.3rem; pointer-events: none; }
@@ -5643,13 +5648,30 @@ html[data-room-backdrop="ready"] .game-ambient-shade { display: none; }
 .lu-node:focus-visible { outline: none; }
 .lu-node:focus-visible .lu-node__face > :first-child { outline: 2px solid var(--ct-accent); outline-offset: 2px; }
 .lu-node[data-unavailable] { opacity: 0.55; }
-.lu-node__face { position: relative; }
-.lu-node__face > :first-child { border-radius: 999px; background: color-mix(in oklab, black 35%, transparent); box-shadow: 0 0 0 2px rgb(255 255 255 / 0.18), 0 8px 18px -8px rgb(0 0 0 / 0.9); transition: box-shadow 0.15s; }
-.lu-node[data-selected] .lu-node__face > :first-child { box-shadow: 0 0 0 3px var(--ct-accent), 0 0 18px color-mix(in oklab, var(--ct-accent) 55%, transparent); }
-.lu-node[data-target] .lu-node__face > :first-child { box-shadow: 0 0 0 2px var(--ct-accent), 0 8px 18px -8px rgb(0 0 0 / 0.9); animation: lu-pulse 1.4s ease-in-out infinite; }
+@property --e { syntax: "<number>"; inherits: true; initial-value: 100; }
+.lu-node__face { position: relative; --ring: var(--ct-win); transition: --e 0.6s ease; }
+.lu-node__face[data-level="low"] { --ring: var(--ct-warn); }
+.lu-node__face[data-level="critical"] { --ring: var(--ct-loss); }
+/* El anillo se llena en el sentido de las agujas del reloj desde arriba. */
+.lu-node__face::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  z-index: 1;
+  border-radius: 999px;
+  background: conic-gradient(var(--ring) calc(var(--e) * 1%), rgb(0 0 0 / 0.55) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  pointer-events: none;
+}
+.lu-node__face > :first-child { border-radius: 999px; background: color-mix(in oklab, black 35%, transparent); box-shadow: 0 0 0 2px rgb(0 0 0 / 0.55), 0 8px 18px -8px rgb(0 0 0 / 0.9); transition: box-shadow 0.15s; }
+.lu-node[data-selected] .lu-node__face > :first-child { box-shadow: 0 0 0 2px rgb(0 0 0 / 0.55), 0 0 0 8px var(--ct-accent), 0 0 22px color-mix(in oklab, var(--ct-accent) 55%, transparent); }
+.lu-node[data-target] .lu-node__face > :first-child { box-shadow: 0 0 0 2px rgb(0 0 0 / 0.55), 0 0 0 8px color-mix(in oklab, var(--ct-accent) 70%, transparent); animation: lu-pulse-node 1.4s ease-in-out infinite; }
+@keyframes lu-pulse-node { 50% { box-shadow: 0 0 0 2px rgb(0 0 0 / 0.55), 0 0 0 11px color-mix(in oklab, var(--ct-accent) 40%, transparent); } }
 @keyframes lu-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--ct-accent) 45%, transparent), 0 8px 18px -8px rgb(0 0 0 / 0.9); } }
 .lu-node__ovr {
   position: absolute;
+  z-index: 2;
   right: -0.55rem;
   bottom: -0.25rem;
   min-width: 1.55rem;
@@ -5665,7 +5687,7 @@ html[data-room-backdrop="ready"] .game-ambient-shade { display: none; }
   background: color-mix(in oklab, var(--card) 92%, black);
   box-shadow: 0 0 0 1px var(--ct-line), 0 4px 10px -4px rgb(0 0 0 / 0.9);
 }
-.lu-node__flag { position: absolute; top: -0.3rem; right: -0.4rem; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; border-radius: 999px; color: white; background: var(--ct-loss); box-shadow: 0 0 0 2px color-mix(in oklab, var(--card) 90%, black); }
+.lu-node__flag { position: absolute; z-index: 2; top: -0.3rem; right: -0.4rem; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; border-radius: 999px; color: white; background: var(--ct-loss); box-shadow: 0 0 0 2px color-mix(in oklab, var(--card) 90%, black); }
 .lu-node__flag svg { width: 0.7rem; height: 0.7rem; }
 .lu-node__pct { font-variant-numeric: tabular-nums; color: rgb(255 255 255 / 0.85); }
 .lu-node__pct[data-level="low"] { color: var(--ct-warn); }
@@ -5839,4 +5861,5 @@ html[data-room-backdrop="ready"] .game-ambient-shade { display: none; }
 .lu-actionbar .ct-btn:disabled { cursor: not-allowed; opacity: 0.42; }
 @media (prefers-reduced-motion: reduce) {
   .lu-node[data-target] .lu-node__face > :first-child, .lu-slot[data-target] .lu-slot__ring { animation: none; }
+  .lu-node__face { transition: none; }
 }
