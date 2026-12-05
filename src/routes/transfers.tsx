@@ -57,7 +57,8 @@ import { DealCard } from "@/components/market/DealCard";
 import { MarketFeed } from "@/components/market/MarketFeed";
 import { TransferHistoryCard } from "@/components/market/TransferHistoryCard";
 import { NegotiationDetailsModal } from "@/components/market/NegotiationDetailsModal";
-import { ScoutingDetailsModal } from "@/components/market/ScoutingDetailsModal";
+import { ScoutDossier } from "@/components/scouting/ScoutDossier";
+import type { SquadMate } from "@/components/scouting/dossier";
 import { MarketHeader } from "@/components/market/MarketHeader";
 import { MarketBudgetCard } from "@/components/market/MarketBudgetCard";
 import { MarketNav, type TabBadge } from "@/components/market/MarketNav";
@@ -75,7 +76,7 @@ import {
   type MarketTab,
 } from "@/components/market/marketUtils";
 import { useNotificationsStore } from "@/store/notificationsStore";
-import { getClubScout } from "@/lib/transfers";
+import { getClubScout, scoutNameForEntry } from "@/lib/transfers";
 import { FREE_AGENT_IMPORTANT_OVR } from "@/lib/transfers/constants";
 import { userWageBudgetBounds } from "@/lib/transfers/SalaryBudget";
 import { resolveCurrentPlayerClub } from "@/lib/playerClub";
@@ -457,6 +458,23 @@ function TransfersPage() {
     if (!myTeamId) setMyTeam(s.myTeamId);
   }, [navigate, myTeamId, setMyTeam]);
 
+  const squadMates = useMemo<SquadMate[]>(
+    () =>
+      (rosterIds as string[]).flatMap((id) => {
+        const p = (rawPlayers as FcPlayer[]).find((candidate) => String(candidate.ID) === String(id));
+        if (!p) return [];
+        return [
+          {
+            id: String(id),
+            name: p.Name,
+            ovr: Math.round(Number(p.OVR) || 0),
+            positions: buildPositions(p.Position, p["Alternative positions"]),
+            age: Math.round(Number(p.Age) || 0),
+          },
+        ];
+      }),
+    [rosterIds, rawPlayers],
+  );
   const inRoster = useMemo(() => new Set<string>(rosterIds as string[]), [rosterIds]);
 
   const scoutingMap = useMemo(() => {
@@ -1425,13 +1443,19 @@ function TransfersPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {scoutingDetailsPlayer && (
-        <ScoutingDetailsModal
+      {scoutingDetailsPlayer && scoutingMap.get(String(scoutingDetailsPlayer.ID)) && (
+        <ScoutDossier
           player={scoutingDetailsPlayer}
+          entry={scoutingMap.get(String(scoutingDetailsPlayer.ID))!}
           report={scoutingDetailsReport}
-          scoutingEntry={scoutingMap.get(String(scoutingDetailsPlayer.ID)) ?? null}
-          open={!!scoutingDetailsPlayer}
+          squad={squadMates}
+          scoutName={scoutNameForEntry(scoutingMap.get(String(scoutingDetailsPlayer.ID))!, market.currentDate)}
           onClose={() => {
+            setScoutingDetailsPlayer(null);
+            setScoutingDetailsReport(null);
+          }}
+          onDiscard={() => {
+            setRemoveScoutingId(String(scoutingDetailsPlayer.ID));
             setScoutingDetailsPlayer(null);
             setScoutingDetailsReport(null);
           }}

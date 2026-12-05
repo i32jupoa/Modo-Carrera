@@ -7,7 +7,9 @@ import {
   FileText,
   Footprints,
   Hourglass,
+  LayoutGrid,
   PencilLine,
+  Rows3,
   SearchX,
   Target,
 } from "lucide-react";
@@ -19,9 +21,11 @@ import type { ScoutingEntry } from "@/lib/transfers/Scouting";
 import { positionShort, preferredFootOf } from "./dossier";
 import { playerFaceSrc } from "./ScoutDossier";
 import { describeBrief, type Candidate, type SubmittedSearch } from "./scoutBrief";
-import { longDate, plural, scoutProgress } from "./scoutingUtils";
+import { longDate, plural, readPref, scoutProgress, writePref } from "./scoutingUtils";
 
 type SortKey = "ovr" | "age" | "name";
+type ViewMode = "table" | "cards";
+const VIEWS: readonly ViewMode[] = ["table", "cards"];
 const PAGE_SIZE = 24;
 
 function ResultCard({
@@ -129,6 +133,103 @@ function ResultCard({
   );
 }
 
+function ResultRow({
+  item,
+  entry,
+  today,
+  canScout,
+  lockedReason,
+  onScout,
+  onOpen,
+}: {
+  item: Candidate;
+  entry: ScoutingEntry | undefined;
+  today: string;
+  canScout: boolean;
+  lockedReason: string;
+  onScout: () => void;
+  onOpen: () => void;
+}) {
+  const club = useMemo(() => resolveCurrentPlayerClub(item.id, item.p), [item]);
+  const foot = preferredFootOf(item.p);
+  const pending = entry?.status === "pending";
+  const done = entry?.status === "completed";
+  const progress = pending && entry ? scoutProgress(entry, today) : null;
+  const line = roleFromPosition(item.p.Position);
+  return (
+    <tr data-line={line}>
+      <td className="sq-table__player">
+        <span className="sq-table__name">
+          <PlayerFace name={item.p.Name} image={playerFaceSrc(item.p)} role={line} size={32} />
+          <span className="sq-pos" data-line={line}>
+            {positionShort(item.positions[0])}
+          </span>
+          <span className="mk-table__who">
+            <span className="truncate" title={item.p.Name}>
+              {item.p.Name}
+            </span>
+            {item.positions.length > 1 && (
+              <small>También {item.positions.slice(1, 3).map(positionShort).join(", ")}</small>
+            )}
+          </span>
+        </span>
+      </td>
+      <td>{item.age}</td>
+      <td>
+        <b>{item.ovr}</b>
+      </td>
+      <td className="sq-table__left">
+        <span className="mk-club">
+          <PlayerClubCrest playerId={item.id} player={item.p} size={18} />
+          <span>{club.isFreeAgent ? "Agente libre" : club.teamName}</span>
+        </span>
+      </td>
+      <td className="sq-table__left">
+        {item.p.Nation ? (
+          <span className="mk-club">
+            <CountryFlag country={item.p.Nation} size="sm" />
+            <span>{item.p.Nation}</span>
+          </span>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td>{foot ? (foot === "Left" ? "Zurdo" : "Diestro") : "—"}</td>
+      <td className="mk-table__actions">
+        <span className="mk-actions">
+          {done ? (
+            <button type="button" className="mk-btn" onClick={onOpen}>
+              <FileText aria-hidden="true" />
+              Ver informe
+            </button>
+          ) : pending && progress ? (
+            <span className="sc-target__progress" title="Informe en preparación">
+              <span>
+                <Hourglass aria-hidden="true" />
+                En ojeo · {plural(progress.daysLeft, "día", "días")}
+              </span>
+              <span className="sc-target__track" aria-hidden="true">
+                <span style={{ width: `${Math.round(progress.ratio * 100)}%` }} />
+              </span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="mk-btn mk-btn--primary"
+              disabled={!canScout}
+              title={canScout ? "Encargar un informe completo a tu ojeador" : lockedReason}
+              onClick={onScout}
+            >
+              <FileSearch aria-hidden="true" />
+              Encargar informe
+            </button>
+          )}
+        </span>
+      </td>
+    </tr>
+  );
+}
+
 export function ScoutResults({
   search,
   results,
@@ -152,6 +253,8 @@ export function ScoutResults({
 }) {
   const [sort, setSort] = useState<SortKey>("ovr");
   const [page, setPage] = useState(1);
+  const [view, setView] = useState<ViewMode>(() => readPref("scouting.resultsView", VIEWS, "table"));
+  useEffect(() => writePref("scouting.resultsView", view), [view]);
   useEffect(() => setPage(1), [search?.id, sort]);
 
   const sorted = useMemo(() => {
@@ -215,6 +318,26 @@ export function ScoutResults({
             <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
             Modificar encargo
           </button>
+          <div className="sq-seg" role="group" aria-label="Vista">
+            <button
+              type="button"
+              aria-pressed={view === "table"}
+              onClick={() => setView("table")}
+              title="Tabla"
+            >
+              <Rows3 aria-hidden="true" />
+              <span>Tabla</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === "cards"}
+              onClick={() => setView("cards")}
+              title="Tarjetas"
+            >
+              <LayoutGrid aria-hidden="true" />
+              <span>Tarjetas</span>
+            </button>
+          </div>
           {sorted.length > 1 && (
             <label className="sq-sort">
               <ArrowDownUp aria-hidden="true" />
@@ -250,6 +373,47 @@ export function ScoutResults({
               Relaja algún criterio (edad, media o atributos mínimos) y vuelve a enviarlo.
             </p>
           </div>
+        </div>
+      ) : view === "table" ? (
+        <div className="sq-table-wrap">
+          <table className="sq-table mk-table">
+            <thead>
+              <tr>
+                <th scope="col" className="sq-table__player">
+                  Jugador
+                </th>
+                <th scope="col">Edad</th>
+                <th scope="col">Media</th>
+                <th scope="col" className="sq-table__left">
+                  Club
+                </th>
+                <th scope="col" className="sq-table__left">
+                  Nación
+                </th>
+                <th scope="col">Pie</th>
+                <th scope="col" className="mk-table__actions">
+                  <span className="sr-only">Acciones</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {pageItems.map((item) => {
+                const entry = entries.get(item.id);
+                return (
+                  <ResultRow
+                    key={item.id}
+                    item={item}
+                    entry={entry}
+                    today={today}
+                    canScout={canScout}
+                    lockedReason={lockedReason}
+                    onScout={() => onScout(item)}
+                    onOpen={() => entry && onOpen(item, entry)}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="sc-targets">

@@ -1,14 +1,12 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   BadgeCheck,
   CircleAlert,
   CircleMinus,
-  EyeOff,
+  FileText,
+  LineChart,
   Footprints,
   Quote,
-  Sparkles,
-  TrendingDown,
-  TrendingUp,
   Trash2,
   X,
 } from "lucide-react";
@@ -22,7 +20,7 @@ import { POS_NAME } from "@/lib/positions";
 import type { ScoutingEntry } from "@/lib/transfers/Scouting";
 import type { ScoutingEstimate } from "@/lib/transfers/ScoutingReport";
 import type { ScoutingReport } from "@/lib/transfers/UserNegotiation";
-import { usePlayersStore, type FcPlayer } from "@/store/playersStore";
+import type { FcPlayer } from "@/store/playersStore";
 import { ScoutPhoto, ScoutStars } from "./ScoutIdentity";
 import {
   buildDossier,
@@ -31,11 +29,11 @@ import {
   positionShort,
   potentialText,
   type Dossier,
-  type Estimate,
   type SquadMate,
   type VerdictTone,
 } from "./dossier";
 import { formatMoney, longDate } from "./scoutingUtils";
+import { ScoutSeasonStats } from "./ScoutSeasonStats";
 
 const VERDICT_ICON: Record<VerdictTone, typeof BadgeCheck> = {
   ok: BadgeCheck,
@@ -125,23 +123,6 @@ function AttributeRadar({ dossier }: { dossier: Dossier }) {
           : "La franja es el margen de error del ojeador; la línea, su mejor estimación."}
       </figcaption>
     </figure>
-  );
-}
-
-function AttributeBar({ estimate }: { estimate: Estimate }) {
-  const mid = estimateMid(estimate);
-  const tone = mid >= 80 ? "high" : mid >= 65 ? "mid" : "low";
-  return (
-    <span className="sc-abar" data-tone={tone} aria-hidden="true">
-      <span
-        className="sc-abar__band"
-        style={{
-          left: `${estimate.min}%`,
-          width: `${Math.max(1.5, estimate.max - estimate.min)}%`,
-        }}
-      />
-      <span className="sc-abar__fill" style={{ width: `${estimate.min}%` }} />
-    </span>
   );
 }
 
@@ -260,40 +241,6 @@ function SquadFitCard({ dossier, player }: { dossier: Dossier; player: FcPlayer 
   );
 }
 
-function SeasonStrip({ player }: { player: FcPlayer }) {
-  const stats = usePlayersStore((s) => s.stats[String(player.ID)]);
-  const d = stats?.dynamicStats;
-  const apps = Math.round(Number(d?.seasonAppearances ?? stats?.appearances ?? 0)) || 0;
-  const items = [
-    { label: "Partidos", value: apps },
-    { label: "Goles", value: Math.round(Number(d?.seasonGoals ?? stats?.goals ?? 0)) || 0 },
-    {
-      label: "Asistencias",
-      value: Math.round(Number(d?.seasonAssists ?? stats?.assists ?? 0)) || 0,
-    },
-    {
-      label: "Nota media",
-      value:
-        d?.seasonAverageRating && apps > 0
-          ? Number(d.seasonAverageRating).toLocaleString("es-ES", {
-              minimumFractionDigits: 1,
-              maximumFractionDigits: 1,
-            })
-          : "—",
-    },
-  ];
-  return (
-    <dl className="sc-season">
-      {items.map((item) => (
-        <div key={item.label}>
-          <dt>{item.label}</dt>
-          <dd>{item.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 /* ---------------- Informe ---------------- */
 
 export function ScoutDossier({
@@ -324,6 +271,7 @@ export function ScoutDossier({
       return null;
     }
   }, [player]);
+  const [tab, setTab] = useState<"report" | "stats">("report");
   const VerdictIcon = VERDICT_ICON[dossier.verdict.tone];
   const name = String(player.Name ?? "Jugador");
 
@@ -412,170 +360,97 @@ export function ScoutDossier({
           <p className="sc-dos__reason" data-tone={dossier.verdict.tone}>
             {dossier.verdict.reason}
           </p>
+          <div className="sc-dos__tabs" role="tablist" aria-label="Secciones del informe">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "report"}
+              onClick={() => setTab("report")}
+            >
+              <FileText aria-hidden="true" />
+              Informe
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "stats"}
+              onClick={() => setTab("stats")}
+            >
+              <LineChart aria-hidden="true" />
+              Estadísticas
+            </button>
+          </div>
         </header>
 
-        <div className="sc-dos__body">
-          <div className="sc-dos__grid">
-            <div className="sc-dos__col">
-              <section className="sc-dos__card">
-                <header className="sc-dos__card-head">
-                  <h3>Perfil</h3>
-                  <span className="sc-dos__muted">
-                    {dossier.isGoalkeeper ? "Atributos de portero" : "Seis atributos principales"}
-                  </span>
-                </header>
-                <AttributeRadar dossier={dossier} />
-              </section>
+        <div className="sc-dos__body" role="tabpanel">
+          {tab === "stats" && <ScoutSeasonStats player={player} />}
+          {tab === "report" && (
+            <>
+              <div className="sc-dos__grid">
+                <div className="sc-dos__col">
+                  <section className="sc-dos__card">
+                    <header className="sc-dos__card-head">
+                      <h3>Perfil</h3>
+                      <span className="sc-dos__muted">
+                        {dossier.isGoalkeeper
+                          ? "Atributos de portero"
+                          : "Seis atributos principales"}
+                      </span>
+                    </header>
+                    <AttributeRadar dossier={dossier} />
+                  </section>
 
-              <section className="sc-dos__card sc-note">
-                <Quote className="sc-note__mark" aria-hidden="true" />
-                <p>{dossier.note}</p>
-                <footer>
-                  <ScoutPhoto name={scoutName} size={36} />
-                  <span>
-                    <b>{scoutName}</b>
-                    <ScoutStars rating={entry.scoutRating} />
-                  </span>
-                </footer>
-              </section>
-            </div>
-
-            <div className="sc-dos__col">
-              <section className="sc-dos__card">
-                <PotentialGauge dossier={dossier} />
-              </section>
-
-              <section className="sc-dos__card sc-traits">
-                <div>
-                  <h3>
-                    <TrendingUp aria-hidden="true" />
-                    Fortalezas
-                  </h3>
-                  {dossier.strengths.length ? (
-                    <ul>
-                      {dossier.strengths.map((trait) => (
-                        <li key={trait.label}>
-                          <span>{trait.label}</span>
-                          <b>{estimateText(trait.estimate)}</b>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="sc-dos__muted">Nada que destaque entre lo observado.</p>
-                  )}
+                  <section className="sc-dos__card sc-note">
+                    <Quote className="sc-note__mark" aria-hidden="true" />
+                    <p>{dossier.note}</p>
+                    <footer>
+                      <ScoutPhoto name={scoutName} size={36} />
+                      <span>
+                        <b>{scoutName}</b>
+                        <ScoutStars rating={entry.scoutRating} />
+                      </span>
+                    </footer>
+                  </section>
                 </div>
-                <div>
-                  <h3 data-tone="bad">
-                    <TrendingDown aria-hidden="true" />A mejorar
-                  </h3>
-                  {dossier.weaknesses.length ? (
-                    <ul>
-                      {dossier.weaknesses.map((trait) => (
-                        <li key={trait.label}>
-                          <span>{trait.label}</span>
-                          <b>{estimateText(trait.estimate)}</b>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="sc-dos__muted">Sin carencias claras para su posición.</p>
-                  )}
+
+                <div className="sc-dos__col">
+                  <section className="sc-dos__card">
+                    <PotentialGauge dossier={dossier} />
+                  </section>
+
+                  <SquadFitCard dossier={dossier} player={player} />
+
+                  <section className="sc-dos__card">
+                    <header className="sc-dos__card-head">
+                      <h3>Valoración económica</h3>
+                      <span className="sc-dos__muted">Estimaciones del ojeador</span>
+                    </header>
+                    <dl className="sc-moneys">
+                      <MoneyRow label="Valor de mercado" {...dossier.money.value} />
+                      <MoneyRow
+                        label="Precio que pide su club"
+                        hint="Lo que su club pediría hoy por el traspaso"
+                        {...dossier.money.asking}
+                      />
+                      <MoneyRow label="Salario actual" suffix="/año" {...dossier.money.salary} />
+                      <MoneyRow
+                        label="Salario que pediría"
+                        suffix="/año"
+                        {...dossier.money.wageDemand}
+                      />
+                    </dl>
+                    <p className="sc-dos__muted">
+                      {dossier.contractYearsLeft !== null &&
+                        `Contrato: ${dossier.contractYearsLeft} ${dossier.contractYearsLeft === 1 ? "temporada" : "temporadas"} más. `}
+                      {dossier.competition > 0
+                        ? `${dossier.competition} ${dossier.competition === 1 ? "club más lo sigue" : "clubes más lo siguen"}.`
+                        : "Ningún otro club lo sigue de cerca."}
+                    </p>
+                  </section>
                 </div>
-                {dossier.playStyles.length > 0 && (
-                  <div className="sc-traits__styles">
-                    <h3>
-                      <Sparkles aria-hidden="true" />
-                      Estilos de juego
-                    </h3>
-                    <ul>
-                      {dossier.playStyles.map((style) => (
-                        <li key={style} data-plus={style.endsWith("+") || undefined}>
-                          {style}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
-
-              <SquadFitCard dossier={dossier} player={player} />
-
-              <section className="sc-dos__card">
-                <header className="sc-dos__card-head">
-                  <h3>Valoración económica</h3>
-                  <span className="sc-dos__muted">Estimaciones del ojeador</span>
-                </header>
-                <dl className="sc-moneys">
-                  <MoneyRow label="Valor de mercado" {...dossier.money.value} />
-                  <MoneyRow
-                    label="Precio que pide su club"
-                    hint="Lo que su club pediría hoy por el traspaso"
-                    {...dossier.money.asking}
-                  />
-                  <MoneyRow label="Salario actual" suffix="/año" {...dossier.money.salary} />
-                  <MoneyRow
-                    label="Salario que pediría"
-                    suffix="/año"
-                    {...dossier.money.wageDemand}
-                  />
-                </dl>
-                <p className="sc-dos__muted">
-                  {dossier.contractYearsLeft !== null &&
-                    `Contrato: ${dossier.contractYearsLeft} ${dossier.contractYearsLeft === 1 ? "temporada" : "temporadas"} más. `}
-                  {dossier.competition > 0
-                    ? `${dossier.competition} ${dossier.competition === 1 ? "club más lo sigue" : "clubes más lo siguen"}.`
-                    : "Ningún otro club lo sigue de cerca."}
-                </p>
-              </section>
-            </div>
-          </div>
-
-          <section className="sc-dos__card">
-            <header className="sc-dos__card-head">
-              <h3>Atributos detallados</h3>
-              <span className="sc-dos__muted">
-                {dossier.observedCount} de {dossier.totalCount} observados
-              </span>
-            </header>
-            {dossier.totalCount === 0 ? (
-              <p className="sc-dos__muted">
-                No hay datos detallados de este jugador; el perfil de arriba es todo lo que se sabe.
-              </p>
-            ) : (
-              <div className="sc-attrs">
-                {dossier.groups.map((group) => (
-                  <div key={group.id} className="sc-attrs__group">
-                    <h4>{group.label}</h4>
-                    <ul>
-                      {group.items.map((item) => (
-                        <li key={item.key} data-hidden={!item.observed || undefined}>
-                          <span className="sc-attrs__label">{item.label}</span>
-                          {item.estimate ? (
-                            <>
-                              <AttributeBar estimate={item.estimate} />
-                              <b>{estimateText(item.estimate)}</b>
-                            </>
-                          ) : (
-                            <span className="sc-attrs__hidden">
-                              <EyeOff aria-hidden="true" />
-                              Sin observar
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
               </div>
-            )}
-          </section>
-
-          <section className="sc-dos__card">
-            <header className="sc-dos__card-head">
-              <h3>Esta temporada</h3>
-            </header>
-            <SeasonStrip player={player} />
-          </section>
+            </>
+          )}
 
           {onDiscard && (
             <div className="sc-dos__foot">

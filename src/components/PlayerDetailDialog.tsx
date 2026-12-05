@@ -255,7 +255,7 @@ function FormPills({ values, max = 10 }: { values: number[]; max?: number }) {
 
 type ChartPoint = { key: string; label: string; fullLabel: string; ovr: number };
 
-function buildEvolution(
+export function buildEvolution(
   monthlyStats: DynamicPlayerStats["monthlyStats"] | undefined,
   baseOvr: number,
 ): ChartPoint[] {
@@ -285,7 +285,7 @@ function buildEvolution(
   return deduped.length && deduped[0].ovr === start.ovr ? deduped : [start, ...deduped];
 }
 
-function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; baseOvr: number }) {
+export function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; baseOvr: number }) {
   const id = useId().replace(/:/g, "");
   const values = points.map((p) => p.ovr);
   const low = Math.min(...values);

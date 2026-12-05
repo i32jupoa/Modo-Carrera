@@ -82,9 +82,9 @@ function energyLevel(energy: number): "ok" | "low" | "critical" {
 }
 
 /**
- * Ficha de un titular: cara rodeada por un anillo de energía (verde, naranja
- * por debajo de 60 y rojo por debajo de 35), media, apellido y, debajo,
- * demarcación del hueco y % de energía. El ánimo, el rol y las otras
+ * Ficha de un titular: cara con la media, apellido, demarcación del hueco y,
+ * debajo, una barra de energía con su % (verde, amarilla por debajo de 60 y
+ * roja por debajo de 35). El ánimo, el rol y las otras
  * posiciones van en el texto al pasar el ratón.
  */
 export function PlayerNode({
@@ -127,11 +127,7 @@ export function PlayerNode({
       aria-pressed={isSelected}
       disabled={isUnavailable}
     >
-      <span
-        className="lu-node__face"
-        data-level={energyLevel(energy)}
-        style={{ ["--e" as string]: Math.max(0, Math.min(100, energy)) }}
-      >
+      <span className="lu-node__face">
         <PlayerFace
           name={player.name}
           image={faceUrl(player.id, player.cardImage)}
@@ -147,15 +143,13 @@ export function PlayerNode({
       </span>
       <span className="lu-node__name">{shortName}</span>
       <span className="lu-node__slot">
-        {player.slotLabel && (
-          <>
-            {slotText(player.slotLabel)}
-            <span aria-hidden="true"> · </span>
-          </>
-        )}
-        <span className="lu-node__pct" data-level={energyLevel(energy)}>
-          {energy}%
+        {player.slotLabel && slotText(player.slotLabel)}
+      </span>
+      <span className="lu-node__energy" data-level={energyLevel(energy)}>
+        <span className="lu-node__bar" aria-hidden="true">
+          <span style={{ width: `${Math.max(4, Math.min(100, energy))}%` }} />
         </span>
+        <span className="lu-node__pct">{energy}%</span>
       </span>
     </button>
   );
