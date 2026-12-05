@@ -1,5 +1,6 @@
 import { addDaysToIso } from "@/lib/transferWindows";
 import { getCurrentSaveId } from "@/lib/savedGames";
+import { scoutFallbackPhoto } from "@/lib/transfers/scoutPhotos";
 
 export type ScoutRating = 0.5 | 1 | 1.5 | 2 | 2.5 | 3 | 3.5 | 4 | 4.5 | 5;
 
@@ -29,6 +30,8 @@ export type ScoutingEntry = {
   status: ScoutingStatus;
   scoutId: string;
   scoutRating: ScoutRating;
+  /** Nombre del ojeador que hizo el encargo (las entradas antiguas no lo tienen). */
+  scoutName?: string;
   /** Campos concretos que este ojeo consiguió detectar. Son aleatorios por asignación. */
   detectedFields: ScoutField[];
   detectedFieldsVersion?: 2;
@@ -232,6 +235,14 @@ function ratingFromIndex(index: number, month: string, saveId: string): ScoutRat
   return 0.5;
 }
 
+/** Horquilla de precio de contratación de un ojeador estándar según su nivel. */
+export function getScoutPriceBand(rating: ScoutRating): readonly [number, number] {
+  return PRICE_BANDS[rating];
+}
+
+/** Todos los niveles posibles, de menor a mayor. */
+export const SCOUT_RATINGS: readonly ScoutRating[] = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+
 export function getScoutCostForSeed(seed: string, rating: ScoutRating): number {
   const [minCost, maxCost] = PRICE_BANDS[rating];
   const rawCost = minCost + Math.round(seededUnit(seed) * (maxCost - minCost));
@@ -259,7 +270,7 @@ function buildCatalog(month: string): ScoutCandidate[] {
       country: person.country,
       rating,
       cost,
-      photoUrl: `/scout-avatars/generated-${(index % 5) + 1}.png`,
+      photoUrl: scoutFallbackPhoto(person.name),
       catalogMonth: month,
     });
   }
@@ -306,12 +317,14 @@ function sanitizeState(raw: unknown): ScoutingState {
         }
 
         const scoutRating = entry.scoutRating;
+        const scoutName = (entry as Partial<StoredScoutingEntry>).scoutName;
         result.push({
           playerId: entry.playerId,
           startedAt: entry.startedAt,
           readyAt: entry.readyAt,
           scoutId: entry.scoutId,
           scoutRating,
+          ...(typeof scoutName === "string" && scoutName ? { scoutName } : {}),
           detectedFields: sanitizeDetectedFields(
             scoutRating,
             (entry as Partial<StoredScoutingEntry>).detectedFields,
@@ -363,11 +376,11 @@ export function ensureScoutingState(currentDate: string): ScoutingState {
   const state = readState();
 
   if (state.catalogMonth === month && state.catalog.length === 5) {
-    // Migración de catálogos creados por versiones anteriores: sustituimos
-    // retratos externos por avatares locales para que el sistema sea estable
-    // y no dependa de una URL remota.
-    const migratedCatalog = state.catalog.map((candidate, index) => {
-      const photoUrl = `/scout-avatars/generated-${(index % 5) + 1}.png`;
+    // Migración de catálogos creados por versiones anteriores: el retrato de
+    // respaldo depende del nombre (no de la posición en el catálogo) para que
+    // un mismo ojeador conserve siempre la misma cara.
+    const migratedCatalog = state.catalog.map((candidate) => {
+      const photoUrl = scoutFallbackPhoto(candidate.name);
       const cost = getScoutCostForSeed(candidate.id, candidate.rating);
       return candidate.photoUrl === photoUrl && candidate.cost === cost
         ? candidate
@@ -519,7 +532,11 @@ export function startScoutingBatch(playerIds: string[], currentDate: string): St
   }
 
   const capacity = getScoutSlots(scout.id, scout.rating);
-  const activeCount = state.assignments.filter((record) => statusOf(record, currentDate) === "pending").length;
+  // Solo cuentan los encargos del ojeador actual: los que dejó a medias un
+  // ojeador despedido terminan igualmente, pero no ocupan huecos del nuevo.
+  const activeCount = state.assignments.filter(
+    (record) => record.scoutId === scout.id && statusOf(record, currentDate) === "pending",
+  ).length;
   const availableSlots = Math.max(0, capacity - activeCount);
   if (requestedIds.length > availableSlots) {
     return {
@@ -543,6 +560,7 @@ export function startScoutingBatch(playerIds: string[], currentDate: string): St
     ),
     scoutId: scout.id,
     scoutRating: scout.rating,
+    scoutName: scout.name,
     detectedFields: detectedFieldsForAssignment(
       scout.rating,
       `${playerId}:${currentDate}:${scout.id}:${Math.random()}`,
@@ -568,8 +586,22 @@ export function removeScouting(playerId: string): void {
   writeState({ ...state, assignments: state.assignments.filter((record) => record.playerId !== playerId) });
 }
 
+/** Encargos en curso que ocupan huecos del ojeador contratado. */
 export function activeScoutingCount(currentDate: string): number {
-  return listScouting(currentDate).filter((entry) => entry.status === "pending").length;
+  const state = ensureScoutingState(currentDate);
+  const scoutId = state.hiredScout?.id;
+  if (!scoutId) return 0;
+  return state.assignments.filter(
+    (record) => record.scoutId === scoutId && statusOf(record, currentDate) === "pending",
+  ).length;
+}
+
+/** Nombre del ojeador que hizo un encargo, aunque ya no esté en el club. */
+export function scoutNameForEntry(entry: Pick<ScoutingEntry, "scoutId" | "scoutName">, currentDate: string): string {
+  if (entry.scoutName) return entry.scoutName;
+  const state = ensureScoutingState(currentDate);
+  if (state.hiredScout?.id === entry.scoutId) return state.hiredScout.name;
+  return state.catalog.find((scout) => scout.id === entry.scoutId)?.name ?? "Ojeador anterior";
 }
 
 

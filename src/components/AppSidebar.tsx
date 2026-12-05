@@ -41,6 +41,7 @@ import { useAcademyStore } from "@/lib/academy/academyStore";
 import { useNotificationsStore } from "@/store/notificationsStore";
 import { usePlayersStore } from "@/store/playersStore";
 import { markScoutingNotificationsSeen, hasScoutingNotifications } from "@/lib/transfers/Scouting";
+import { hasYouthScoutingNotifications, markYouthScoutingNotificationsSeen } from "@/lib/transfers/YouthScouting";
 import { useEffect, useState } from "react";
 
 type Item = { title: string; url: string; icon: React.ComponentType<{ className?: string }> };
@@ -126,7 +127,8 @@ export function AppSidebar() {
   const markChatRead = useNotificationsStore((s) => s.markMailboxRead);
   const [seasonInboxUnreadCount, setSeasonInboxUnreadCount] = useState(0);
   const currentDate = usePlayersStore((s) => s.currentDate);
-  const scoutingHasNotifications = hasScoutingNotifications(currentDate);
+  // Avisa tanto de los informes del ojeador estándar como de los de cantera.
+  const scoutingHasNotifications = hasScoutingNotifications(currentDate) || hasYouthScoutingNotifications(currentDate);
   useEffect(() => {
     const save = loadSave();
     if (!save || pathname === "/") return;
@@ -145,6 +147,7 @@ export function AppSidebar() {
   useEffect(() => {
     if (pathname === "/scouting") {
       markScoutingNotificationsSeen(currentDate);
+      markYouthScoutingNotificationsSeen(currentDate);
     }
     if (pathname === "/chat" && chatNotificationCount > 0) {
       markChatRead();

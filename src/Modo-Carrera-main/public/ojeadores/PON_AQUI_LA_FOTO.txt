@@ -1,0 +1,9 @@
+Guarda aquí la foto de fondo de la pestaña Ojeador con este nombre exacto:
+
+    sala.webp
+
+(ruta final: public/ojeadores/sala.webp)
+
+Mientras no exista, la pestaña se ve con el fondo de estadio de siempre; en cuanto
+la añadas, aparece sola (igual que despacho.webp en Central, sala.webp en Plantilla
+o secretaria.webp en Mercado).

@@ -2,6 +2,7 @@ import { getCurrentSaveId } from "@/lib/savedGames";
 import { addDaysToIso } from "@/lib/transferWindows";
 import { getAllTeams, LEAGUES } from "@/data/teams";
 import { getScoutCostForSeed, type ScoutCandidate, type ScoutRating } from "@/lib/transfers/Scouting";
+import { scoutFallbackPhoto } from "@/lib/transfers/scoutPhotos";
 import { ACADEMY_GROWTH_PROFILES, ACADEMY_SECONDARY_POSITION_COMPATIBILITY } from "@/lib/academy/academyConstants";
 import { academyCountryKey, academyCountryLabel, getAcademyNamePool } from "@/lib/academy/academyNames";
 import type { AcademyGrowthProfile, AcademyTrait } from "@/lib/academy/academyTypes";
@@ -58,10 +59,15 @@ export type YouthScoutingState = {
   catalog: YouthScoutCandidate[];
   hiredScouts: HiredYouthScout[];
   dismissedScoutIds: string[];
+  /** Última búsqueda configurada (compatibilidad con partidas anteriores). */
   country: string;
   positions: PosCode[];
+  /** Búsqueda configurada por cada ojeador contratado. */
+  searches: Record<string, YouthScoutSearch>;
   reports: YouthScoutReport[];
 };
+
+export type YouthScoutSearch = { country: string; positions: PosCode[] };
 
 const EMPTY_STATE: YouthScoutingState = {
   catalogMonth: "",
@@ -70,8 +76,29 @@ const EMPTY_STATE: YouthScoutingState = {
   dismissedScoutIds: [],
   country: "",
   positions: [],
+  searches: {},
   reports: [],
 };
+
+function sanitizePositions(raw: unknown): PosCode[] {
+  return Array.isArray(raw)
+    ? Array.from(new Set(raw.filter((position): position is PosCode => typeof position === "string" && ALL_POS_CODES.includes(position as PosCode)))).slice(0, 3)
+    : [];
+}
+
+function sanitizeSearches(raw: unknown): Record<string, YouthScoutSearch> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, YouthScoutSearch> = {};
+  for (const [scoutId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object") continue;
+    const search = value as Partial<YouthScoutSearch>;
+    result[scoutId] = {
+      country: typeof search.country === "string" ? search.country : "",
+      positions: sanitizePositions(search.positions),
+    };
+  }
+  return result;
+}
 
 function storageKey(): string | null {
   const saveId = getCurrentSaveId();
@@ -121,9 +148,8 @@ function readState(): YouthScoutingState {
         ? raw.dismissedScoutIds.filter((id): id is string => typeof id === "string")
         : [],
       country: typeof raw.country === "string" ? raw.country : "",
-      positions: Array.isArray(raw.positions)
-        ? raw.positions.filter((position): position is PosCode => typeof position === "string" && ALL_POS_CODES.includes(position as PosCode)).slice(0, 3)
-        : [],
+      positions: sanitizePositions(raw.positions),
+      searches: sanitizeSearches(raw.searches),
       reports: Array.isArray(raw.reports)
         ? raw.reports.filter(isYouthReport).map(normalizeStoredReport).slice(-60)
         : [],
@@ -228,7 +254,7 @@ function buildYouthScoutCandidate(
     country: person.country,
     rating,
     cost,
-    photoUrl: `/scout-avatars/scout-avatar-${(index % 5) + 1}.png`,
+    photoUrl: scoutFallbackPhoto(person.name, "youth"),
     catalogMonth: month,
   };
 }
@@ -238,7 +264,7 @@ function buildCatalog(currentDate: string): YouthScoutCandidate[] {
   return Array.from({ length: 3 }, (_, index) => buildYouthScoutCandidate(currentDate, index, usedNames));
 }
 
-function candidateCount(rating: ScoutRating): number {
+export function candidateCount(rating: ScoutRating): number {
   if (rating <= 1.5) return 5;
   if (rating <= 2.5) return 6;
   if (rating <= 3.5) return 7;
@@ -502,8 +528,27 @@ export function dismissYouthScout(scoutId?: string): HiredYouthScout | null {
   const scout = state.hiredScouts.find((item) => item.id === scoutId) ?? (scoutId ? null : state.hiredScouts[0]);
   if (!scout) return null;
   const dismissedScoutIds = state.dismissedScoutIds.includes(scout.id) ? state.dismissedScoutIds : [...state.dismissedScoutIds, scout.id];
-  writeState({ ...state, hiredScouts: state.hiredScouts.filter((item) => item.id !== scout.id), dismissedScoutIds });
+  const searches = { ...state.searches };
+  delete searches[scout.id];
+  writeState({ ...state, hiredScouts: state.hiredScouts.filter((item) => item.id !== scout.id), dismissedScoutIds, searches });
   return scout;
+}
+
+/** Búsqueda guardada de un ojeador concreto (vacía si aún no ha configurado ninguna). */
+export function getYouthScoutSearch(state: YouthScoutingState, scoutId: string | null | undefined): YouthScoutSearch {
+  if (!scoutId) return { country: "", positions: [] };
+  const saved = state.searches[scoutId];
+  if (saved) return { country: saved.country, positions: [...saved.positions] };
+  // Partidas anteriores: la búsqueda era única y la usaba el primer ojeador.
+  if (state.hiredScouts[0]?.id === scoutId && Object.keys(state.searches).length === 0) {
+    return { country: state.country, positions: [...state.positions] };
+  }
+  return { country: "", positions: [] };
+}
+
+/** Búsqueda en curso de un ojeador, si tiene alguna. */
+export function pendingYouthReportFor(state: YouthScoutingState, scoutId: string): YouthScoutReport | null {
+  return state.reports.find((report) => report.scoutId === scoutId && report.status === "pending") ?? null;
 }
 
 export function deleteYouthScoutReport(reportId: string): boolean {
@@ -528,8 +573,59 @@ export function saveYouthScoutingSearch(currentDate: string, country: string, po
   const today = currentDate.slice(0, 10);
   if (state.reports.some((report) => report.scoutId === scout.id && report.status === "pending")) return { ok: false, reason: "Este ojeador ya tiene una búsqueda en curso." };
   const report = generateReport(today, saveId, scout, normalizedCountry, validPositions);
-  writeState({ ...state, reports: [...state.reports, report].slice(-60) });
+  writeState({
+    ...state,
+    country: normalizedCountry,
+    positions: validPositions,
+    searches: { ...state.searches, [scout.id]: { country: normalizedCountry, positions: validPositions } },
+    reports: [...state.reports, report].slice(-60),
+  });
   return { ok: true, generatedReport: true };
+}
+
+/* ---------------- Avisos de informes de cantera ---------------- */
+
+const YOUTH_NOTIFICATIONS_PREFIX = "fcsim:youth-scouting-notifications:v1:";
+
+function youthNotificationsKey(): string | null {
+  const saveId = getCurrentSaveId();
+  return saveId ? `${YOUTH_NOTIFICATIONS_PREFIX}${saveId}` : null;
+}
+
+function readYouthSeen(): string[] | null {
+  if (typeof window === "undefined") return null;
+  const key = youthNotificationsKey();
+  if (!key) return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Hay algún informe de cantera terminado que todavía no se ha visto en Ojeador. */
+export function hasYouthScoutingNotifications(currentDate: string): boolean {
+  const completed = ensureState(currentDate).reports.filter((report) => report.status === "completed");
+  if (completed.length === 0) return false;
+  const seen = readYouthSeen();
+  if (!seen) return true;
+  return completed.some((report) => !seen.includes(report.id));
+}
+
+/** Marca como vistos los informes de cantera terminados hasta hoy. */
+export function markYouthScoutingNotificationsSeen(currentDate: string): void {
+  if (typeof window === "undefined") return;
+  const key = youthNotificationsKey();
+  if (!key) return;
+  const ids = ensureState(currentDate).reports.filter((report) => report.status === "completed").map((report) => report.id);
+  try {
+    window.localStorage.setItem(key, JSON.stringify(ids.slice(-120)));
+  } catch {
+    // Los avisos son informativos; nunca bloquean la partida.
+  }
 }
 
 export function markYouthProspectSigned(prospectId: string, currentDate: string, academyPlayerId: number): boolean {

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "modo-carrera",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "cd /d C:/Users/Alvaro/AppData/Local/Temp/claude/s/342107515020/scratchpad/mc && npx vite dev --port 5173"],
+      "port": 5173
+    }
+  ]
+}

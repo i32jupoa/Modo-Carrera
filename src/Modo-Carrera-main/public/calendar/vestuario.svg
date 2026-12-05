@@ -1,0 +1,334 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 1600" preserveAspectRatio="xMidYMid slice">
+<defs>
+  <linearGradient id="wallL" x1="0" x2="1"><stop offset="0" stop-color="#151a21"/><stop offset="1" stop-color="#262d37"/></linearGradient>
+  <linearGradient id="wallR" x1="1" x2="0"><stop offset="0" stop-color="#151a21"/><stop offset="1" stop-color="#262d37"/></linearGradient>
+  <linearGradient id="wallB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232a33"/><stop offset="1" stop-color="#2c343e"/></linearGradient>
+  <linearGradient id="ceil" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0e12"/><stop offset="1" stop-color="#1b2028"/></linearGradient>
+  <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262b33"/><stop offset="1" stop-color="#11141a"/></linearGradient>
+  <linearGradient id="wood" x1="0" x2="1"><stop offset="0" stop-color="#4a3221"/><stop offset=".5" stop-color="#6b4a30"/><stop offset="1" stop-color="#4a3221"/></linearGradient>
+  <linearGradient id="woodDark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0a08"/><stop offset=".55" stop-color="#20170f"/><stop offset="1" stop-color="#16100b"/></linearGradient>
+  <linearGradient id="bench" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a6240"/><stop offset="1" stop-color="#5a3e27"/></linearGradient>
+  <linearGradient id="shirt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f5f7"/><stop offset="1" stop-color="#c3c8cf"/></linearGradient>
+  <linearGradient id="alu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef1f4"/><stop offset=".5" stop-color="#9aa3ad"/><stop offset="1" stop-color="#cfd5db"/></linearGradient>
+  <radialGradient id="lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6e2" stop-opacity=".9"/><stop offset="1" stop-color="#fff6e2" stop-opacity="0"/></radialGradient>
+  <radialGradient id="pool" cx=".5" cy=".35" r=".6"><stop offset="0" stop-color="#ffe9c4" stop-opacity=".22"/><stop offset="1" stop-color="#ffe9c4" stop-opacity="0"/></radialGradient>
+  <radialGradient id="vig" cx=".5" cy=".45" r=".75"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".75"/></radialGradient>
+  <pattern id="grain" width="14" height="220" patternUnits="userSpaceOnUse"><rect width="14" height="220" fill="none"/><path d="M3 0c2 60-2 120 1 220M9 0c-2 70 3 140 0 220" stroke="#000" stroke-opacity=".12" fill="none" stroke-width="1.4"/></pattern>
+  <pattern id="tiles" width="80" height="80" patternUnits="userSpaceOnUse"><path d="M0 0h80v80" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="2"/></pattern>
+  <marker id="arw" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#14181f"/></marker>
+  <marker id="arwR" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#c62828"/></marker>
+</defs>
+<polygon points="0.0,0.0 2000.0,0.0 1465.1,331.6 534.9,331.6" fill="url(#ceil)"/>
+<polygon points="0.0,1600.0 2000.0,1600.0 1465.1,1075.8 534.9,1075.8" fill="url(#floor)"/>
+<polygon points="0.0,0.0 534.9,331.6 534.9,1075.8 0.0,1600.0" fill="url(#wallL)"/>
+<polygon points="2000.0,0.0 1465.1,331.6 1465.1,1075.8 2000.0,1600.0" fill="url(#wallR)"/>
+<polygon points="534.9,331.6 1465.1,331.6 1465.1,1075.8 534.9,1075.8" fill="url(#wallB)"/>
+<line x1="0" y1="1600" x2="534.8837209302326" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="100" y1="1600" x2="581.3953488372092" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="200" y1="1600" x2="627.9069767441861" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="300" y1="1600" x2="674.4186046511627" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="400" y1="1600" x2="720.9302325581396" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="500" y1="1600" x2="767.4418604651163" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="600" y1="1600" x2="813.953488372093" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="700" y1="1600" x2="860.4651162790698" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="800" y1="1600" x2="906.9767441860465" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="900" y1="1600" x2="953.4883720930233" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1000" y1="1600" x2="1000" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1100" y1="1600" x2="1046.5116279069769" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1200" y1="1600" x2="1093.0232558139535" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1300" y1="1600" x2="1139.5348837209303" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1400" y1="1600" x2="1186.046511627907" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1500" y1="1600" x2="1232.5581395348838" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1600" y1="1600" x2="1279.0697674418604" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1700" y1="1600" x2="1325.5813953488373" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1800" y1="1600" x2="1372.093023255814" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="1900" y1="1600" x2="1418.6046511627908" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="2000" y1="1600" x2="1465.1162790697674" y2="1075.8139534883721" stroke="#000" stroke-opacity=".22" stroke-width="2"/>
+<line x1="74.07407407407413" y1="1527.4074074074074" x2="1925.9259259259259" y2="1527.4074074074074" stroke="#000" stroke-opacity=".2" stroke-width="2"/>
+<line x1="158.2491582491583" y1="1444.915824915825" x2="1841.7508417508416" y2="1444.915824915825" stroke="#000" stroke-opacity=".2" stroke-width="2"/>
+<line x1="234.77196204468942" y1="1369.9234771962042" x2="1765.2280379553106" y2="1369.9234771962042" stroke="#000" stroke-opacity=".2" stroke-width="2"/>
+<line x1="304.33814731335406" y1="1301.748615632913" x2="1695.661852686646" y2="1301.748615632913" stroke="#000" stroke-opacity=".2" stroke-width="2"/>
+<line x1="367.5801339212311" y1="1239.7714687571936" x2="1632.4198660787688" y2="1239.7714687571936" stroke="#000" stroke-opacity=".2" stroke-width="2"/>
+<line x1="425.072849019301" y1="1183.4286079610852" x2="1574.927150980699" y2="1183.4286079610852" stroke="#000" stroke-opacity=".2" stroke-width="2"/>
+<line x1="477.33895365391004" y1="1132.2078254191683" x2="1522.66104634609" y2="1132.2078254191683" stroke="#000" stroke-opacity=".2" stroke-width="2"/>
+<line x1="524.8535942308274" y1="1085.6434776537892" x2="1475.1464057691726" y2="1085.6434776537892" stroke="#000" stroke-opacity=".2" stroke-width="2"/>
+<ellipse cx="1000" cy="1295.8620689655172" rx="262.0689655172414" ry="83.86206896551725" fill="none" stroke="#e9edf2" stroke-opacity=".18" stroke-width="10"/>
+<ellipse cx="1000" cy="1295.8620689655172" rx="188.6896551724138" ry="60.38068965517242" fill="none" stroke="#e9edf2" stroke-opacity=".1" stroke-width="5"/>
+<polygon points="0.0,272.0 534.9,458.1 534.9,480.5 0.0,320.0" fill="#d7dde4" fill-opacity="0.18"/>
+<polygon points="2000.0,272.0 1465.1,458.1 1465.1,480.5 2000.0,320.0" fill="#d7dde4" fill-opacity="0.18"/>
+<polygon points="534.9,458.1 1465.1,458.1 1465.1,480.5 534.9,480.5" fill="#d7dde4" fill-opacity="0.18"/>
+<polygon points="0.0,232.0 534.9,439.5 534.9,447.0 0.0,248.0" fill="#d7dde4" fill-opacity="0.12"/>
+<polygon points="2000.0,232.0 1465.1,439.5 1465.1,447.0 2000.0,248.0" fill="#d7dde4" fill-opacity="0.12"/>
+<polygon points="534.9,439.5 1465.1,439.5 1465.1,447.0 534.9,447.0" fill="#d7dde4" fill-opacity="0.12"/>
+<polygon points="0.0,1552.0 534.9,1053.5 534.9,1075.8 0.0,1600.0" fill="#0a0c10" fill-opacity="0.7"/>
+<polygon points="2000.0,1552.0 1465.1,1053.5 1465.1,1075.8 2000.0,1600.0" fill="#0a0c10" fill-opacity="0.7"/>
+<polygon points="534.9,1053.5 1465.1,1053.5 1465.1,1075.8 534.9,1075.8" fill="#0a0c10" fill-opacity="0.7"/>
+<polygon points="521.7,80.9 782.6,80.9 803.1,131.8 566.9,131.8" fill="#fff4dc" fill-opacity=".9"/>
+<ellipse cx="669.4214876033058" cy="117.60330578512401" rx="226.08695652173915" ry="60.86956521739131" fill="url(#lamp)" opacity=".55"/>
+<polygon points="620.7,192.4 827.6,192.4 840.8,225.1 649.7,225.1" fill="#fff4dc" fill-opacity=".9"/>
+<ellipse cx="735.0993377483444" cy="219.4039735099338" rx="179.31034482758622" ry="48.275862068965516" fill="url(#lamp)" opacity=".55"/>
+<polygon points="685.7,265.7 857.1,265.7 866.3,288.4 705.9,288.4" fill="#fff4dc" fill-opacity=".9"/>
+<ellipse cx="779.0055248618785" cy="287.4585635359116" rx="148.57142857142858" ry="40" fill="url(#lamp)" opacity=".55"/>
+<polygon points="1217.4,80.9 1478.3,80.9 1433.1,131.8 1196.9,131.8" fill="#fff4dc" fill-opacity=".9"/>
+<ellipse cx="1330.5785123966944" cy="117.60330578512401" rx="226.08695652173915" ry="60.86956521739131" fill="url(#lamp)" opacity=".55"/>
+<polygon points="1172.4,192.4 1379.3,192.4 1350.3,225.1 1159.2,225.1" fill="#fff4dc" fill-opacity=".9"/>
+<ellipse cx="1264.9006622516556" cy="219.4039735099338" rx="179.31034482758622" ry="48.275862068965516" fill="url(#lamp)" opacity=".55"/>
+<polygon points="1142.9,265.7 1314.3,265.7 1294.1,288.4 1133.7,288.4" fill="#fff4dc" fill-opacity=".9"/>
+<ellipse cx="1220.9944751381215" cy="287.4585635359116" rx="148.57142857142858" ry="40" fill="url(#lamp)" opacity=".55"/>
+<polygon points="473.7,546.3 534.9,554.9 534.9,1053.5 473.7,1110.5" fill="url(#wood)"/>
+<polygon points="473.7,546.3 534.9,554.9 534.9,1053.5 473.7,1110.5" fill="url(#grain)"/>
+<polygon points="480.5,580.5 529.4,584.2 529.4,1036.0 480.5,1079.2" fill="url(#woodDark)"/>
+<g transform="matrix(24.401 3.416 0.000 28.354 493.7 549.1)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="506.1728395061728" y="567.1604938271605" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14.814814814814815" text-anchor="middle" fill="#1e2530">1</text>
+<polygon points="480.5,647.0 529.4,644.5 562.4,644.5 516.9,647.0" fill="#5c3f28"/>
+<g transform="matrix(40.424 -3.447 0.000 214.323 492.5 663.3)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">1</text></g>
+<polygon points="473.7,908.4 534.9,874.9 600.0,874.9 547.4,908.4" fill="url(#bench)"/>
+<polygon points="547.4,908.4 600.0,874.9 600.0,1053.5 547.4,1110.5" fill="#2a1d13"/>
+<polygon points="547.4,908.4 600.0,874.9 600.0,893.5 547.4,929.5" fill="#6b4a30"/>
+<polygon points="1526.3,546.3 1465.1,554.9 1465.1,1053.5 1526.3,1110.5" fill="url(#wood)"/>
+<polygon points="1526.3,546.3 1465.1,554.9 1465.1,1053.5 1526.3,1110.5" fill="url(#grain)"/>
+<polygon points="1519.5,580.5 1470.6,584.2 1470.6,1036.0 1519.5,1079.2" fill="url(#woodDark)"/>
+<g transform="matrix(-24.401 3.416 0.000 28.354 1506.3 549.1)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="1493.8271604938273" y="567.1604938271605" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="14.814814814814815" text-anchor="middle" fill="#1e2530">4</text>
+<polygon points="1519.5,647.0 1470.6,644.5 1437.6,644.5 1483.1,647.0" fill="#5c3f28"/>
+<g transform="matrix(-40.424 -3.447 0.000 214.323 1507.5 663.3)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">4</text></g>
+<polygon points="1526.3,908.4 1465.1,874.9 1400.0,874.9 1452.6,908.4" fill="url(#bench)"/>
+<polygon points="1452.6,908.4 1400.0,874.9 1400.0,1053.5 1452.6,1110.5" fill="#2a1d13"/>
+<polygon points="1452.6,908.4 1400.0,874.9 1400.0,893.5 1452.6,929.5" fill="#6b4a30"/>
+<polygon points="411.8,537.6 473.7,546.3 473.7,1110.5 411.8,1168.2" fill="url(#wood)"/>
+<polygon points="411.8,537.6 473.7,546.3 473.7,1110.5 411.8,1168.2" fill="url(#grain)"/>
+<polygon points="418.6,575.8 468.1,579.6 468.1,1090.2 418.6,1134.0" fill="url(#woodDark)"/>
+<g transform="matrix(24.704 3.458 0.000 31.818 431.8 540.5)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="444.44444444444434" y="560.5555555555555" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="16.666666666666668" text-anchor="middle" fill="#1e2530">5</text>
+<polygon points="418.6,650.2 468.1,647.7 505.3,647.7 459.3,650.2" fill="#5c3f28"/>
+<g transform="matrix(40.916 -3.489 0.000 240.074 431.6 668.5)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">5</text></g>
+<polygon points="411.8,942.4 473.7,908.4 547.4,908.4 494.1,942.4" fill="url(#bench)"/>
+<polygon points="494.1,942.4 547.4,908.4 547.4,1110.5 494.1,1168.2" fill="#2a1d13"/>
+<polygon points="494.1,942.4 547.4,908.4 547.4,929.5 494.1,965.9" fill="#6b4a30"/>
+<polygon points="1588.2,537.6 1526.3,546.3 1526.3,1110.5 1588.2,1168.2" fill="url(#wood)"/>
+<polygon points="1588.2,537.6 1526.3,546.3 1526.3,1110.5 1588.2,1168.2" fill="url(#grain)"/>
+<polygon points="1581.4,575.8 1531.9,579.6 1531.9,1090.2 1581.4,1134.0" fill="url(#woodDark)"/>
+<g transform="matrix(-24.704 3.458 0.000 31.818 1568.2 540.5)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="1555.5555555555557" y="560.5555555555555" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="16.666666666666668" text-anchor="middle" fill="#1e2530">6</text>
+<polygon points="1581.4,650.2 1531.9,647.7 1494.7,647.7 1540.7,650.2" fill="#5c3f28"/>
+<g transform="matrix(-40.916 -3.489 0.000 240.074 1568.4 668.5)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">6</text></g>
+<polygon points="1588.2,942.4 1526.3,908.4 1452.6,908.4 1505.9,942.4" fill="url(#bench)"/>
+<polygon points="1505.9,942.4 1452.6,908.4 1452.6,1110.5 1505.9,1168.2" fill="#2a1d13"/>
+<polygon points="1505.9,942.4 1452.6,908.4 1452.6,929.5 1505.9,965.9" fill="#6b4a30"/>
+<polygon points="342.1,527.9 411.8,537.6 411.8,1168.2 342.1,1233.2" fill="url(#wood)"/>
+<polygon points="342.1,527.9 411.8,537.6 411.8,1168.2 342.1,1233.2" fill="url(#grain)"/>
+<polygon points="349.8,570.6 405.5,574.8 405.5,1145.6 349.8,1194.8" fill="url(#woodDark)"/>
+<g transform="matrix(27.791 3.891 0.000 35.578 364.7 531.1)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="378.88198757763973" y="553.5403726708074" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="18.633540372670808" text-anchor="middle" fill="#1e2530">8</text>
+<polygon points="349.8,653.8 405.5,650.9 447.1,650.9 395.3,653.8" fill="#5c3f28"/>
+<g transform="matrix(46.030 -3.925 0.000 268.470 364.3 674.2)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">8</text></g>
+<polygon points="342.1,980.5 411.8,942.4 494.1,942.4 434.2,980.5" fill="url(#bench)"/>
+<polygon points="434.2,980.5 494.1,942.4 494.1,1168.2 434.2,1233.2" fill="#2a1d13"/>
+<polygon points="434.2,980.5 494.1,942.4 494.1,965.9 434.2,1006.8" fill="#6b4a30"/>
+<polygon points="264.7,517.1 342.1,527.9 342.1,1233.2 264.7,1305.3" fill="url(#wood)"/>
+<polygon points="264.7,517.1 342.1,527.9 342.1,1233.2 264.7,1305.3" fill="url(#grain)"/>
+<polygon points="273.3,564.8 335.1,569.5 335.1,1207.8 273.3,1262.4" fill="url(#woodDark)"/>
+<g transform="matrix(30.879 4.323 0.000 39.773 289.8 520.6)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="305.55555555555554" y="545.6944444444445" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="20.833333333333332" text-anchor="middle" fill="#1e2530">10</text>
+<polygon points="273.3,657.8 335.1,654.6 381.6,654.6 324.1,657.8" fill="#5c3f28"/>
+<g transform="matrix(51.145 -4.362 0.000 300.092 289.4 680.6)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">10</text></g>
+<polygon points="264.7,1022.9 342.1,980.5 434.2,980.5 367.6,1022.9" fill="url(#bench)"/>
+<polygon points="367.6,1022.9 434.2,980.5 434.2,1233.2 367.6,1305.3" fill="#2a1d13"/>
+<polygon points="367.6,1022.9 434.2,980.5 434.2,1006.8 367.6,1052.4" fill="#6b4a30"/>
+<polygon points="180.3,505.2 264.7,517.1 264.7,1305.3 180.3,1383.9" fill="url(#wood)"/>
+<polygon points="180.3,505.2 264.7,517.1 264.7,1305.3 180.3,1383.9" fill="url(#grain)"/>
+<polygon points="189.6,558.4 257.1,563.5 257.1,1276.8 189.6,1336.4" fill="url(#woodDark)"/>
+<g transform="matrix(33.668 4.713 0.000 44.374 207.6 509.1)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="224.80620155038764" y="537.0542635658915" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="23.25581395348837" text-anchor="middle" fill="#1e2530">11</text>
+<polygon points="189.6,662.1 257.1,658.6 309.1,658.6 246.4,662.1" fill="#5c3f28"/>
+<g transform="matrix(55.761 -4.755 0.000 334.685 207.5 687.6)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">11</text></g>
+<polygon points="180.3,1069.2 264.7,1022.9 367.6,1022.9 295.1,1069.2" fill="url(#bench)"/>
+<polygon points="295.1,1069.2 367.6,1022.9 367.6,1305.3 295.1,1383.9" fill="#2a1d13"/>
+<polygon points="295.1,1069.2 367.6,1022.9 367.6,1052.4 295.1,1102.0" fill="#6b4a30"/>
+<polygon points="90.9,492.7 180.3,505.2 180.3,1383.9 90.9,1467.3" fill="url(#wood)"/>
+<polygon points="90.9,492.7 180.3,505.2 180.3,1383.9 90.9,1467.3" fill="url(#grain)"/>
+<polygon points="100.7,551.7 172.2,557.1 172.2,1351.8 100.7,1415.0" fill="url(#woodDark)"/>
+<g transform="matrix(35.687 4.996 0.000 49.296 119.7 496.8)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="137.93103448275872" y="527.7586206896551" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="25.86206896551724" text-anchor="middle" fill="#1e2530">7</text>
+<polygon points="100.7,666.8 172.2,663.0 230.1,663.0 163.7,666.8" fill="#5c3f28"/>
+<g transform="matrix(59.101 -5.040 0.000 371.535 120.3 695.0)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">7</text></g>
+<polygon points="90.9,1118.2 180.3,1069.2 295.1,1069.2 218.2,1118.2" fill="url(#bench)"/>
+<polygon points="218.2,1118.2 295.1,1069.2 295.1,1383.9 218.2,1467.3" fill="#2a1d13"/>
+<polygon points="218.2,1118.2 295.1,1069.2 295.1,1102.0 218.2,1154.5" fill="#6b4a30"/>
+<polygon points="1909.1,492.7 1819.7,505.2 1819.7,1383.9 1909.1,1467.3" fill="url(#wood)"/>
+<polygon points="1909.1,492.7 1819.7,505.2 1819.7,1383.9 1909.1,1467.3" fill="url(#grain)"/>
+<polygon points="1899.3,551.7 1827.8,557.1 1827.8,1351.8 1899.3,1415.0" fill="url(#woodDark)"/>
+<g transform="matrix(-35.687 4.996 0.000 49.296 1880.3 496.8)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="1862.0689655172414" y="527.7586206896551" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="25.86206896551724" text-anchor="middle" fill="#1e2530">9</text>
+<polygon points="1899.3,666.8 1827.8,663.0 1769.9,663.0 1836.3,666.8" fill="#5c3f28"/>
+<g transform="matrix(-59.101 -5.040 0.000 371.535 1879.7 695.0)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">9</text></g>
+<polygon points="1909.1,1118.2 1819.7,1069.2 1704.9,1069.2 1781.8,1118.2" fill="url(#bench)"/>
+<polygon points="1781.8,1118.2 1704.9,1069.2 1704.9,1383.9 1781.8,1467.3" fill="#2a1d13"/>
+<polygon points="1781.8,1118.2 1704.9,1069.2 1704.9,1102.0 1781.8,1154.5" fill="#6b4a30"/>
+<polygon points="0.0,480.0 90.9,492.7 90.9,1467.3 0.0,1552.0" fill="url(#wood)"/>
+<polygon points="0.0,480.0 90.9,492.7 90.9,1467.3 0.0,1552.0" fill="url(#grain)"/>
+<polygon points="9.9,544.8 82.6,550.3 82.6,1431.0 9.9,1495.2" fill="url(#woodDark)"/>
+<g transform="matrix(36.294 5.081 0.000 54.369 29.1 484.1)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="47.619047619047706" y="518.0952380952381" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="28.57142857142857" text-anchor="middle" fill="#1e2530">14</text>
+<polygon points="9.9,671.5 82.6,667.7 146.8,667.7 79.2,671.5" fill="#5c3f28"/>
+<g transform="matrix(60.100 -5.125 0.000 409.288 30.9 702.6)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">14</text></g>
+<polygon points="0.0,1168.0 90.9,1118.2 218.2,1118.2 140.0,1168.0" fill="url(#bench)"/>
+<polygon points="140.0,1168.0 218.2,1118.2 218.2,1467.3 140.0,1552.0" fill="#2a1d13"/>
+<polygon points="140.0,1168.0 218.2,1118.2 218.2,1154.5 140.0,1208.0" fill="#6b4a30"/>
+<polygon points="2000.0,480.0 1909.1,492.7 1909.1,1467.3 2000.0,1552.0" fill="url(#wood)"/>
+<polygon points="2000.0,480.0 1909.1,492.7 1909.1,1467.3 2000.0,1552.0" fill="url(#grain)"/>
+<polygon points="1990.1,544.8 1917.4,550.3 1917.4,1431.0 1990.1,1495.2" fill="url(#woodDark)"/>
+<g transform="matrix(-36.294 5.081 0.000 54.369 1970.9 484.1)"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>
+<text x="1952.3809523809523" y="518.0952380952381" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="28.57142857142857" text-anchor="middle" fill="#1e2530">3</text>
+<polygon points="1990.1,671.5 1917.4,667.7 1853.2,667.7 1920.8,671.5" fill="#5c3f28"/>
+<g transform="matrix(-60.100 -5.125 0.000 409.288 1969.1 702.6)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">3</text></g>
+<polygon points="2000.0,1168.0 1909.1,1118.2 1781.8,1118.2 1860.0,1168.0" fill="url(#bench)"/>
+<polygon points="1860.0,1168.0 1781.8,1118.2 1781.8,1467.3 1860.0,1552.0" fill="#2a1d13"/>
+<polygon points="1860.0,1168.0 1781.8,1118.2 1781.8,1154.5 1860.0,1208.0" fill="#6b4a30"/>
+<rect x="534.8837209302326" y="554.8837209302326" width="84.56659619450318" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="534.8837209302326" y="554.8837209302326" width="84.56659619450318" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="543.3403805496829" y="584.8000000000001" width="67.65327695560255" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(543.3403805496829 639.646511627907) scale(67.65327695560255 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">2</text></g>
+<rect x="560.2536997885835" y="557.8837209302326" width="33.826638477801275" height="22.437209302325584" fill="#d9dee4"/>
+<text x="577.1670190274842" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">2</text>
+<rect x="532.8837209302326" y="874.8837209302326" width="88.56659619450318" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="532.8837209302326" y="874.8837209302326" width="88.56659619450318" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="619.4503171247358" y="554.8837209302326" width="84.56659619450318" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="619.4503171247358" y="554.8837209302326" width="84.56659619450318" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="627.9069767441861" y="584.8000000000001" width="67.65327695560255" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(627.9069767441861 639.646511627907) scale(67.65327695560255 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">15</text></g>
+<rect x="644.8202959830867" y="557.8837209302326" width="33.826638477801275" height="22.437209302325584" fill="#d9dee4"/>
+<text x="661.7336152219873" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">15</text>
+<rect x="617.4503171247358" y="874.8837209302326" width="88.56659619450318" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="617.4503171247358" y="874.8837209302326" width="88.56659619450318" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="704.0169133192389" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="704.0169133192389" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="712.4735729386892" y="584.8000000000001" width="67.65327695560245" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(712.4735729386892 639.646511627907) scale(67.65327695560245 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">16</text></g>
+<rect x="729.3868921775899" y="557.8837209302326" width="33.826638477801225" height="22.437209302325584" fill="#d9dee4"/>
+<text x="746.3002114164905" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">16</text>
+<rect x="702.0169133192389" y="874.8837209302326" width="88.56659619450306" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="702.0169133192389" y="874.8837209302326" width="88.56659619450306" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="788.583509513742" y="554.8837209302326" width="84.56659619450329" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="788.583509513742" y="554.8837209302326" width="84.56659619450329" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="797.0401691331923" y="584.8000000000001" width="67.65327695560264" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(797.0401691331923 639.646511627907) scale(67.65327695560264 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">17</text></g>
+<rect x="813.953488372093" y="557.8837209302326" width="33.82663847780132" height="22.437209302325584" fill="#d9dee4"/>
+<text x="830.8668076109936" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">17</text>
+<rect x="786.583509513742" y="874.8837209302326" width="88.56659619450329" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="786.583509513742" y="874.8837209302326" width="88.56659619450329" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="873.1501057082453" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="873.1501057082453" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="881.6067653276956" y="584.8000000000001" width="67.65327695560245" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(881.6067653276956 639.646511627907) scale(67.65327695560245 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">18</text></g>
+<rect x="898.5200845665962" y="557.8837209302326" width="33.826638477801225" height="22.437209302325584" fill="#d9dee4"/>
+<text x="915.4334038054968" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">18</text>
+<rect x="871.1501057082453" y="874.8837209302326" width="88.56659619450306" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="871.1501057082453" y="874.8837209302326" width="88.56659619450306" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="957.7167019027484" y="554.8837209302326" width="84.56659619450329" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="957.7167019027484" y="554.8837209302326" width="84.56659619450329" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="966.1733615221987" y="584.8000000000001" width="67.65327695560264" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(966.1733615221987 639.646511627907) scale(67.65327695560264 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">19</text></g>
+<rect x="983.0866807610994" y="557.8837209302326" width="33.82663847780132" height="22.437209302325584" fill="#d9dee4"/>
+<text x="1000" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">19</text>
+<rect x="955.7167019027484" y="874.8837209302326" width="88.56659619450329" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="955.7167019027484" y="874.8837209302326" width="88.56659619450329" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="1042.2832980972516" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="1042.2832980972516" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="1050.739957716702" y="584.8000000000001" width="67.65327695560245" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(1050.739957716702 639.646511627907) scale(67.65327695560245 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">20</text></g>
+<rect x="1067.6532769556025" y="557.8837209302326" width="33.826638477801225" height="22.437209302325584" fill="#d9dee4"/>
+<text x="1084.5665961945033" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">20</text>
+<rect x="1040.2832980972516" y="874.8837209302326" width="88.56659619450306" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="1040.2832980972516" y="874.8837209302326" width="88.56659619450306" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="1126.8498942917547" y="554.8837209302326" width="84.56659619450329" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="1126.8498942917547" y="554.8837209302326" width="84.56659619450329" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="1135.3065539112051" y="584.8000000000001" width="67.65327695560264" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(1135.3065539112051 639.646511627907) scale(67.65327695560264 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">21</text></g>
+<rect x="1152.2198731501057" y="557.8837209302326" width="33.82663847780132" height="22.437209302325584" fill="#d9dee4"/>
+<text x="1169.1331923890064" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">21</text>
+<rect x="1124.8498942917547" y="874.8837209302326" width="88.56659619450329" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="1124.8498942917547" y="874.8837209302326" width="88.56659619450329" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="1211.416490486258" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="1211.416490486258" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="1219.8731501057082" y="584.8000000000001" width="67.65327695560245" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(1219.8731501057082 639.646511627907) scale(67.65327695560245 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">22</text></g>
+<rect x="1236.786469344609" y="557.8837209302326" width="33.826638477801225" height="22.437209302325584" fill="#d9dee4"/>
+<text x="1253.6997885835094" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">22</text>
+<rect x="1209.416490486258" y="874.8837209302326" width="88.56659619450306" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="1209.416490486258" y="874.8837209302326" width="88.56659619450306" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="1295.983086680761" y="554.8837209302326" width="84.56659619450329" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="1295.983086680761" y="554.8837209302326" width="84.56659619450329" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="1304.4397463002115" y="584.8000000000001" width="67.65327695560264" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(1304.4397463002115 639.646511627907) scale(67.65327695560264 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">23</text></g>
+<rect x="1321.353065539112" y="557.8837209302326" width="33.82663847780132" height="22.437209302325584" fill="#d9dee4"/>
+<text x="1338.2663847780127" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">23</text>
+<rect x="1293.983086680761" y="874.8837209302326" width="88.56659619450329" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="1293.983086680761" y="874.8837209302326" width="88.56659619450329" height="22.437209302325584" fill="url(#bench)"/>
+<rect x="1380.5496828752644" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#wood)"/>
+<rect x="1380.5496828752644" y="554.8837209302326" width="84.56659619450306" height="498.6046511627908" fill="url(#grain)"/>
+<rect x="1389.0063424947148" y="584.8000000000001" width="67.65327695560245" height="448.74418604651174" fill="url(#woodDark)"/>
+<g transform="translate(1389.0063424947148 639.646511627907) scale(67.65327695560245 274.23255813953494)"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="M.34 .2 .14 .3 .04 .52l.16 .08 .06-.12v.58h.48V.48l.06 .12 .16-.08-.1-.22-.2-.1c-.03 .07-.09 .11-.16 .11S.37 .27 .34 .2Z" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">24</text></g>
+<rect x="1405.9196617336152" y="557.8837209302326" width="33.826638477801225" height="22.437209302325584" fill="#d9dee4"/>
+<text x="1422.832980972516" y="576.8306976744186" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="17.45116279069768" text-anchor="middle" fill="#1e2530">24</text>
+<rect x="1378.5496828752644" y="874.8837209302326" width="88.56659619450306" height="178.6046511627908" fill="#2a1d13"/>
+<rect x="1378.5496828752644" y="874.8837209302326" width="88.56659619450306" height="22.437209302325584" fill="url(#bench)"/>
+<defs><g id="board">
+  <rect x="0" y="0" width="60" height="380" fill="#376f42"/><rect x="60" y="0" width="60" height="380" fill="#3f7d4a"/><rect x="120" y="0" width="60" height="380" fill="#376f42"/><rect x="180" y="0" width="60" height="380" fill="#3f7d4a"/><rect x="240" y="0" width="60" height="380" fill="#376f42"/><rect x="300" y="0" width="60" height="380" fill="#3f7d4a"/><rect x="360" y="0" width="60" height="380" fill="#376f42"/><rect x="420" y="0" width="60" height="380" fill="#3f7d4a"/><rect x="480" y="0" width="60" height="380" fill="#376f42"/><rect x="540" y="0" width="60" height="380" fill="#3f7d4a"/>
+  <g fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="2.5"><rect x="10" y="10" width="580" height="360"/><line x1="300" y1="10" x2="300" y2="370"/><circle cx="300" cy="190" r="48"/><rect x="10" y="95" width="90" height="190"/><rect x="10" y="145" width="32" height="90"/><path d="M100 160a40 40 0 0 1 0 60"/><rect x="500" y="95" width="90" height="190"/><rect x="558" y="145" width="32" height="90"/><path d="M500 160a40 40 0 0 0 0 60"/></g>
+  <g fill="none" stroke="#14181f" stroke-width="3.6" stroke-linecap="round"><path d="M230 120c40-40 90-50 140-40" marker-end="url(#arw)"/><path d="M345 295c50 10 100-5 140-40" marker-end="url(#arw)"/><path d="M215 190c45 5 95 0 150-5" stroke-dasharray="8 7" marker-end="url(#arw)"/><path d="M130 300c60 40 160 50 240 30" stroke-dasharray="8 7" marker-end="url(#arw)"/></g>
+  <g fill="none" stroke="#c62828" stroke-width="3.6" stroke-linecap="round"><path d="M400 150c-20-30-40-35-60-38" marker-end="url(#arwR)"/><path d="M455 240c-15 25-40 40-80 42" marker-end="url(#arwR)"/><ellipse cx="430" cy="190" rx="52" ry="78" stroke-dasharray="5 6"/></g>
+  <text x="372" y="44" transform="rotate(-4 372 44)" font-family="Arial Black, Arial, sans-serif" font-style="italic" font-size="24" fill="#14181f">PRESIÓN ALTA</text>
+  <text x="120" y="362" transform="rotate(-3 120 362)" font-family="Arial, sans-serif" font-style="italic" font-weight="700" font-size="17" fill="#fff" fill-opacity=".9">salida por banda</text>
+  <circle cx="450" cy="140" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/><circle cx="455" cy="240" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/><circle cx="505" cy="90" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/><circle cx="510" cy="190" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/><circle cx="505" cy="290" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/><circle cx="400" cy="150" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/><circle cx="405" cy="230" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/>
+  <circle cx="40" cy="190" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="40" y="194" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">1</text><circle cx="130" cy="80" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="130" y="84" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">2</text><circle cx="120" cy="160" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="120" y="164" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">3</text><circle cx="120" cy="220" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="120" y="224" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">4</text><circle cx="130" cy="300" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="130" y="304" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">5</text><circle cx="230" cy="120" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="230" y="124" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">6</text><circle cx="215" cy="190" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="215" y="194" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">7</text><circle cx="230" cy="260" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="230" y="264" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">8</text><circle cx="345" cy="85" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="345" y="89" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">9</text><circle cx="370" cy="190" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="370" y="194" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">10</text><circle cx="345" cy="295" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="345" y="299" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">11</text>
+  <circle cx="372" cy="210" r="6" fill="#fff" stroke="#111" stroke-width="2"/>
+</g></defs>
+<polygon points="1603.1,417.8 1792.4,354.4 1792.4,917.3 1603.1,846.3" fill="#000" fill-opacity=".35" transform="translate(-14 18)"/>
+<polygon points="1603.1,417.8 1792.4,354.4 1792.4,917.3 1603.1,846.3" fill="url(#alu)" stroke="#000" stroke-opacity=".45" stroke-width="2"/>
+<clipPath id="bs0"><rect x="-0.60" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.25500 -0.07650 0.00000 1.00851 1598.80 440.36)"><use href="#board" clip-path="url(#bs0)"/></g>
+<clipPath id="bs1"><rect x="36.90" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.26328 -0.07898 0.00000 1.02461 1598.49 440.45)"><use href="#board" clip-path="url(#bs1)"/></g>
+<clipPath id="bs2"><rect x="74.40" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.27197 -0.08159 0.00000 1.04124 1597.84 440.65)"><use href="#board" clip-path="url(#bs2)"/></g>
+<clipPath id="bs3"><rect x="111.90" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.28109 -0.08433 0.00000 1.05842 1596.81 440.96)"><use href="#board" clip-path="url(#bs3)"/></g>
+<clipPath id="bs4"><rect x="149.40" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.29068 -0.08720 0.00000 1.07617 1595.38 441.39)"><use href="#board" clip-path="url(#bs4)"/></g>
+<clipPath id="bs5"><rect x="186.90" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.30077 -0.09023 0.00000 1.09453 1593.48 441.95)"><use href="#board" clip-path="url(#bs5)"/></g>
+<clipPath id="bs6"><rect x="224.40" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.31139 -0.09342 0.00000 1.11353 1591.09 442.67)"><use href="#board" clip-path="url(#bs6)"/></g>
+<clipPath id="bs7"><rect x="261.90" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.32259 -0.09678 0.00000 1.13319 1588.15 443.55)"><use href="#board" clip-path="url(#bs7)"/></g>
+<clipPath id="bs8"><rect x="299.40" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.33440 -0.10032 0.00000 1.15357 1584.61 444.62)"><use href="#board" clip-path="url(#bs8)"/></g>
+<clipPath id="bs9"><rect x="336.90" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.34688 -0.10406 0.00000 1.17469 1580.40 445.88)"><use href="#board" clip-path="url(#bs9)"/></g>
+<clipPath id="bs10"><rect x="374.40" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.36006 -0.10802 0.00000 1.19660 1575.46 447.36)"><use href="#board" clip-path="url(#bs10)"/></g>
+<clipPath id="bs11"><rect x="411.90" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.37401 -0.11220 0.00000 1.21934 1569.70 449.09)"><use href="#board" clip-path="url(#bs11)"/></g>
+<clipPath id="bs12"><rect x="449.40" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.38879 -0.11664 0.00000 1.24296 1563.05 451.08)"><use href="#board" clip-path="url(#bs12)"/></g>
+<clipPath id="bs13"><rect x="486.90" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.40446 -0.12134 0.00000 1.26751 1555.41 453.38)"><use href="#board" clip-path="url(#bs13)"/></g>
+<clipPath id="bs14"><rect x="524.40" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.42110 -0.12633 0.00000 1.29306 1546.68 456.00)"><use href="#board" clip-path="url(#bs14)"/></g>
+<clipPath id="bs15"><rect x="561.90" y="0" width="38.70" height="380"/></clipPath>
+<g transform="matrix(0.43879 -0.13164 0.00000 1.31966 1536.73 458.98)"><use href="#board" clip-path="url(#bs15)"/></g>
+<polygon points="1608.0,848.1 1784.2,914.2 1764.6,914.2 1592.8,848.1" fill="#c3c9cf" stroke="#6f7781" stroke-width="1.5"/>
+<polygon points="1614.4,846.9 1627.5,851.7 1624.4,857.8 1611.3,852.9" fill="#f3f4f6"/>
+<polygon points="1624.2,850.5 1627.5,851.7 1624.4,857.8 1621.1,856.6" fill="#14181f"/>
+<polygon points="1634.3,854.2 1648.2,859.4 1645.0,865.7 1631.1,860.4" fill="#f3f4f6"/>
+<polygon points="1644.7,858.1 1648.2,859.4 1645.0,865.7 1641.4,864.3" fill="#c62828"/>
+<polygon points="1655.5,862.1 1670.4,867.6 1667.0,874.1 1652.1,868.4" fill="#f3f4f6"/>
+<polygon points="1666.6,866.2 1670.4,867.6 1667.0,874.1 1663.2,872.6" fill="#1d4ed8"/>
+<polygon points="1728.4,884.3 1756.4,894.4 1752.6,906.7 1724.7,896.0" fill="#2b3038"/>
+<polygon points="1819.7,1069.2 1588.2,942.4 1505.9,942.4 1704.9,1069.2" fill="url(#bench)"/>
+<polygon points="1704.9,1069.2 1505.9,942.4 1505.9,1168.2 1704.9,1383.9" fill="#2a1d13"/>
+<polygon points="1704.9,1069.2 1505.9,942.4 1505.9,965.9 1704.9,1102.0" fill="#6b4a30"/>
+<ellipse cx="1000" cy="740" rx="900" ry="620" fill="url(#pool)"/>
+<rect width="2000" height="1600" fill="url(#vig)"/>
+</svg>

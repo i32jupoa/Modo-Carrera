@@ -1,0 +1,8 @@
+Guarda aquí la foto de fondo de la pestaña Mercado con este nombre exacto:
+
+    secretaria.webp
+
+(ruta final: public/mercado/secretaria.webp)
+
+Mientras no exista, la pestaña se ve con el fondo de estadio de siempre; en cuanto
+la añadas, aparece sola (igual que despacho.webp en Central o sala.webp en Plantilla).
