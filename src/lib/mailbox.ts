@@ -98,6 +98,18 @@ export type MailboxResponseOption = {
   label: string;
 };
 
+/** Cambio de ánimo inmediato de cada respuesta. La interfaz lo lee para explicarlo. */
+export const MAILBOX_RESPONSE_MORALE: Readonly<Record<MailboxResponse, number>> = {
+  promise: 3,
+  encourage: 2,
+  no: -2,
+  discuss: 0,
+  stay: 2,
+  transfer: -1,
+  recover: 1,
+  praise: 2,
+};
+
 const VARIANTS: Record<MailboxMessageKind, readonly string[]> = {
   opportunity: [
     "Míster, ¿podría tener mi oportunidad contra {opponent}? Creo que esos minutos me vendrían muy bien.",
@@ -625,6 +637,8 @@ export function answerMailboxMessage(
   date: string,
   promisedFixture: Fixture | undefined,
   teamNames: ReadonlyMap<string, string> = new Map(),
+  /** Frase que el entrenador ha visto al elegir; si es válida, es la que se envía. */
+  chosenText?: string,
 ): {
   state: MailboxState;
   responseMessage: MailboxMessage;
@@ -653,17 +667,8 @@ export function answerMailboxMessage(
       break;
     }
   }
-  const moraleByResponse: Record<MailboxResponse, number> = {
-    promise: 3,
-    encourage: 2,
-    no: -2,
-    discuss: 0,
-    stay: 2,
-    transfer: -1,
-    recover: 1,
-    praise: 2,
-  };
-  const moraleDelta = moraleByResponse[response];
+  if (chosenText && labels.includes(chosenText)) text = chosenText;
+  const moraleDelta = MAILBOX_RESPONSE_MORALE[response];
   const promiseCreated: MailboxPromise | null = response === "promise" && promisedFixture
     ? {
         id: `promise-${state.sequence + 1}-${player.id}`,

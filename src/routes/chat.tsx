@@ -1,240 +1,532 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, MessageCircle, Search, Send } from "lucide-react";
-import { loadSave, saveSaveWithRetry } from "@/lib/store";
-import { TEAMS } from "@/data/teams";
+import { useEffect, useMemo, useState } from "react";
+import { MessageCircle, MessagesSquare, Users } from "lucide-react";
+import { loadSave, saveSaveWithRetry, type SaveGame } from "@/lib/store";
+import { initSaveStorage } from "@/lib/saveStorage";
+import { TEAMS, teamById } from "@/data/teams";
 import { usePlayersStore } from "@/store/playersStore";
-import { faceUrl } from "@/lib/playerFaces";
-import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
-import { MoodFace } from "@/components/MoodFace";
-import { RoleBadge } from "@/components/RoleBadge";
+import { useNotificationsStore } from "@/store/notificationsStore";
+import { getCalledUpPlayers } from "@/lib/academy/academyRuntime";
+import { getPlayer } from "@/lib/transfers";
 import {
   answerMailboxMessage,
+  createEmptyMailbox,
   findNextUserFixture,
   getMailboxResponseOptions,
   markMailboxConversationRead,
-  type MailboxMessage,
-  type MailboxResponse,
+  MAILBOX_CONFIG,
+  remainingMessagesBetweenMatches,
+  type MailboxResponseOption,
 } from "@/lib/mailbox";
-import { useNotificationsStore } from "@/store/notificationsStore";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { usePlayersReady } from "@/components/PlayersLoading";
+import { RoomBackdrop } from "@/components/RoomBackdrop";
+import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { buildSquadRow, type SquadRow } from "@/components/squad/squadUtils";
+import { ChatHeader } from "@/components/chat/ChatHeader";
+import { ChatNotices } from "@/components/chat/ChatNotices";
+import { ConversationList } from "@/components/chat/ConversationList";
+import { ConversationThread } from "@/components/chat/ConversationThread";
+import { ReplyBar } from "@/components/chat/ReplyBar";
+import { PlayerPanel } from "@/components/chat/PlayerPanel";
+import { LockerRoomSummary } from "@/components/chat/LockerRoomSummary";
+import {
+  buildChatEntry,
+  CHAT_SORT_LABEL,
+  CHAT_TAB_LABEL,
+  compareEntries,
+  foldText,
+  matchesChatNotice,
+  matchesChatTab,
+  playerQuietUntil,
+  rivalName,
+  type ChatEntry,
+  type ChatNotice,
+  type ChatSort,
+  type ChatTab,
+} from "@/components/chat/chatUtils";
 
 export const Route = createFileRoute("/chat")({ component: ChatPage });
 
-function formatTime(date: string): string {
-  const d = new Date(`${date}T12:00:00Z`);
-  if (!Number.isFinite(d.getTime())) return date;
-  return new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit" }).format(d);
+const CHAT_ROOM_IMAGE = "/chat/vestuario.webp";
+const SORT_KEYS = Object.keys(CHAT_SORT_LABEL) as ChatSort[];
+const TEAM_NAMES = new Map(TEAMS.map((team) => [team.id, team.name]));
+
+/** Copia superficial para que React vea el cambio aunque la partida venga de caché. */
+function readSave(): SaveGame | null {
+  const save = loadSave();
+  return save ? { ...save } : null;
 }
 
-function formatDay(date: string, today: string): string {
-  if (date === today) return "Hoy";
-  const yesterday = new Date(`${today}T12:00:00Z`);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  if (date === yesterday.toISOString().slice(0, 10)) return "Ayer";
-  const d = new Date(`${date}T12:00:00Z`);
-  return new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long", year: "numeric" }).format(d);
+function readSort(): ChatSort {
+  if (typeof window === "undefined") return "recent";
+  const value = window.localStorage.getItem("chat.sort") as ChatSort | null;
+  return value && SORT_KEYS.includes(value) ? value : "recent";
+}
+
+function ChatSkeleton() {
+  return (
+    <div className="ct-page ch-page" aria-busy="true">
+      <div className="ct-shell">
+        <span className="sr-only">Cargando el chat…</span>
+        <div className="ch-skeleton ch-skeleton--head" />
+        <div className="ch-skeleton ch-skeleton--notices" />
+        <div className="ch-skeleton ch-skeleton--desk" />
+      </div>
+    </div>
+  );
 }
 
 function ChatPage() {
-  const [save, setSave] = useState(() => loadSave());
+  const { loading } = usePlayersReady();
+  const [save, setSave] = useState<SaveGame | null | undefined>(undefined);
+  const myTeamId = save?.myTeamId ?? "";
   const currentDate = usePlayersStore((s) => s.currentDate);
   const stats = usePlayersStore((s) => s.stats);
-  const squad = usePlayersStore((s) => s.getSimSquad(save?.myTeamId ?? ""));
+  const rosterIds = usePlayersStore((s) => s.rosterIds);
+  const storeFixtures = usePlayersStore((s) => s.fixtures);
+  const squad = usePlayersStore((s) => s.getSimSquad(myTeamId));
   const markMailboxRead = useNotificationsStore((s) => s.markMailboxRead);
+  const mailboxNotifications = useNotificationsStore((s) => s.counts.mailbox);
+
+  const [view, setView] = useState<"chats" | "room">("chats");
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<ChatTab>("all");
+  const [notice, setNotice] = useState<ChatNotice | null>(null);
+  const [sort, setSort] = useState<ChatSort>(readSort);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [openTick, setOpenTick] = useState(0);
   const [mobileChat, setMobileChat] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [profileId, setProfileId] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // La partida se relee al pasar de día o al llegar un mensaje.
+  // Tras recargar, la partida puede estar aún llegando desde IndexedDB.
+  useEffect(() => {
+    let alive = true;
+    const now = readSave();
+    if (now) setSave(now);
+    else void initSaveStorage().then(() => alive && setSave(readSave()));
+    return () => {
+      alive = false;
+    };
+  }, [currentDate, mailboxNotifications]);
+
+  useEffect(() => {
+    window.localStorage.setItem("chat.sort", sort);
+  }, [sort]);
+
+  const mailbox = save?.mailbox;
+  const promises = useMemo(() => mailbox?.promises ?? [], [mailbox]);
+
+  const suspended = useMemo(
+    () =>
+      new Map(
+        (save?.suspensions?.[myTeamId] ?? [])
+          .filter((s) => (s.matchdaysRemaining ?? 0) > 0)
+          .map((s) => [s.playerId, s.matchdaysRemaining]),
+      ),
+    [save, myTeamId],
+  );
+
+  const rows = useMemo<SquadRow[]>(() => {
+    if (!myTeamId || loading) return [];
+    const ids = new Set(squad.map((p) => p.id));
+    const fcSquad = [
+      ...usePlayersStore.getState().getFcSquadByTeamId(myTeamId),
+      ...getCalledUpPlayers(myTeamId),
+    ];
+    const seen = new Set<string>();
+    const out: SquadRow[] = [];
+    for (const fc of fcSquad) {
+      const id = String(fc.ID);
+      if (!ids.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(
+        buildSquadRow(fc, stats[id], {
+          listed: !!getPlayer(id)?.transferListed,
+          suspendedMatches: suspended.get(id) ?? 0,
+          currentDate,
+        }),
+      );
+    }
+    return out;
+  }, [myTeamId, loading, squad, stats, rosterIds, suspended, currentDate]);
+
   const playerMap = useMemo(() => new Map(squad.map((player) => [player.id, player])), [squad]);
-  const conversations = useMemo(() => (save?.mailbox?.conversations ?? []).filter((conversation) => playerMap.has(conversation.playerId)), [save?.mailbox?.conversations, playerMap]);
-  const filteredConversations = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase("es");
-    if (!q) return conversations;
-    return conversations.filter((conversation) => playerMap.get(conversation.playerId)?.name.toLocaleLowerCase("es").includes(q));
-  }, [conversations, playerMap, query]);
-  const unreadConversationCount = conversations.filter((conversation) => (conversation.unreadCount ?? 0) > 0).length;
-  const unreadMessageCount = conversations.reduce((total, conversation) => total + Math.max(0, conversation.unreadCount ?? 0), 0);
-  const selectedConversation = selectedPlayerId
-    ? conversations.find((conversation) => conversation.playerId === selectedPlayerId) ?? null
-    : null;
-  const selectedPlayer = selectedPlayerId ? playerMap.get(selectedPlayerId) ?? null : null;
+
+  const entries = useMemo<ChatEntry[]>(() => {
+    const rowMap = new Map(rows.map((row) => [row.id, row]));
+    return (mailbox?.conversations ?? []).flatMap((conversation) => {
+      const player = playerMap.get(conversation.playerId);
+      const row = rowMap.get(conversation.playerId);
+      return player && row ? [buildChatEntry(conversation, player, row, promises)] : [];
+    });
+  }, [mailbox, playerMap, rows, promises]);
+
+  const noticeCounts = useMemo(() => {
+    const counts: Record<ChatNotice, number> = {
+      unread: 0,
+      awaiting: 0,
+      wantsOut: 0,
+      minutes: 0,
+      promises: 0,
+      injured: 0,
+      positive: 0,
+    };
+    for (const entry of entries) {
+      for (const key of Object.keys(counts) as ChatNotice[]) {
+        if (matchesChatNotice(entry, key)) counts[key]++;
+      }
+    }
+    return counts;
+  }, [entries]);
+
+  const filtered = useMemo(() => {
+    const q = foldText(query);
+    return entries
+      .filter((e) => !notice || matchesChatNotice(e, notice))
+      .filter((e) => !q || foldText(e.player.name).includes(q))
+      .sort((a, b) => compareEntries(a, b, sort));
+  }, [entries, notice, query, sort]);
+
+  const tabCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        (Object.keys(CHAT_TAB_LABEL) as ChatTab[]).map((key) => [
+          key,
+          filtered.filter((e) => matchesChatTab(e, key)).length,
+        ]),
+      ) as Record<ChatTab, number>,
+    [filtered],
+  );
+
+  // En pantalla (y para ↑ ↓): primero las que esperan respuesta.
+  const shown = useMemo(() => {
+    const inTab = filtered.filter((e) => matchesChatTab(e, tab));
+    return [...inTab.filter((e) => e.awaiting), ...inTab.filter((e) => !e.awaiting)];
+  }, [filtered, tab]);
+
+  const selected = entries.find((e) => e.player.id === selectedPlayerId) ?? null;
 
   useEffect(() => {
-    if (selectedPlayerId || filteredConversations.length === 0) return;
+    if (selectedPlayerId || shown.length === 0) return;
     // No abrimos automáticamente una conversación que tenga mensajes sin leer:
-    // el círculo amarillo debe permanecer visible hasta que el entrenador la abra.
-    const firstReadConversation = filteredConversations.find((conversation) => conversation.unreadCount <= 0);
-    if (firstReadConversation) setSelectedPlayerId(firstReadConversation.playerId);
-  }, [filteredConversations, selectedPlayerId]);
+    // el aviso debe permanecer visible hasta que el entrenador la abra.
+    const firstRead = shown.find((e) => e.unread <= 0);
+    if (firstRead) setSelectedPlayerId(firstRead.player.id);
+  }, [shown, selectedPlayerId]);
 
   useEffect(() => {
-    if (!selectedPlayerId || !save?.mailbox) return;
-    const conversation = save.mailbox.conversations.find((entry) => entry.playerId === selectedPlayerId);
-    if (!conversation || conversation.unreadCount <= 0) return;
-    const next = { ...save, mailbox: markMailboxConversationRead(save.mailbox, selectedPlayerId) };
+    if (!selectedPlayerId) return;
+    const latest = loadSave();
+    const conversation = latest?.mailbox?.conversations.find(
+      (c) => c.playerId === selectedPlayerId,
+    );
+    if (!latest?.mailbox || !conversation || conversation.unreadCount <= 0) return;
+    const next = {
+      ...latest,
+      mailbox: markMailboxConversationRead(latest.mailbox, selectedPlayerId),
+    };
     saveSaveWithRetry(next);
     setSave(next);
     markMailboxRead();
     setTyping(true);
-    const timer = window.setTimeout(() => setTyping(false), 550);
-    return () => window.clearTimeout(timer);
-  }, [selectedPlayerId]);
+  }, [selectedPlayerId, openTick]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [selectedConversation?.messages.length, typing]);
+    if (!typing) return;
+    const timer = window.setTimeout(() => setTyping(false), MAILBOX_CONFIG.typingDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [typing, selectedPlayerId]);
 
-  const teamNames = useMemo(() => new Map(TEAMS.map((team) => [team.id, team.name])), []);
+  // Esc vuelve a la lista (los cuadros de diálogo gestionan su propio Esc).
+  useEffect(() => {
+    if (drawer || profileId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setMobileChat(false);
+      window.requestAnimationFrame(() =>
+        document.querySelector<HTMLButtonElement>('.ch-row[aria-current="true"]')?.focus(),
+      );
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawer, profileId]);
 
+  const allFixtures = useMemo(
+    () =>
+      save
+        ? [
+            ...(save.fixtures?.[save.myLeague] ?? []),
+            ...Object.values(save.cupFixtures ?? {}).flat(),
+            ...(save.uclFixtures ?? []),
+            ...(save.uelFixtures ?? []),
+            ...(save.ueclFixtures ?? []),
+          ]
+        : [],
+    [save],
+  );
+  const fixtureById = useMemo(() => new Map(allFixtures.map((f) => [f.id, f])), [allFixtures]);
+  const nextFixture = useMemo(
+    () => findNextUserFixture(allFixtures, myTeamId, currentDate),
+    [allFixtures, myTeamId, currentDate],
+  );
+
+  const selectedPromises = useMemo(
+    () => promises.filter((p) => p.playerId === selectedPlayerId),
+    [promises, selectedPlayerId],
+  );
+
+  if (save === undefined || loading) return <ChatSkeleton />;
   if (!save) {
-    return <div className="flex min-h-[70vh] items-center justify-center text-muted-foreground">No hay una partida cargada.</div>;
+    return (
+      <div className="ct-page ch-page">
+        <div className="ct-shell">
+          <div className="ct-card ct-card__body ct-empty">
+            <span className="ct-empty__icon" aria-hidden="true">
+              <MessageCircle className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="ct-empty__title">No hay una partida cargada</p>
+              <p className="ct-empty__text">
+                Carga o empieza una carrera para hablar con tu plantilla.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
-  const nextFixture = selectedPlayer ? findNextUserFixture([
-    ...(save.fixtures?.[save.myLeague] ?? []),
-    ...Object.values(save.cupFixtures ?? {}).flat(),
-    ...(save.uclFixtures ?? []),
-    ...(save.uelFixtures ?? []),
-    ...(save.ueclFixtures ?? []),
-  ], save.myTeamId, currentDate) : undefined;
+  const team = teamById(save.myTeamId);
+  const rivalFor = (fixtureId: string) =>
+    rivalName(fixtureById.get(fixtureId), myTeamId, TEAM_NAMES);
+  const nextRival = rivalName(nextFixture, myTeamId, TEAM_NAMES);
+  const pendingPromises = promises.filter(
+    (p) => p.status === "pending" && playerMap.has(p.playerId),
+  );
+  const lastMessage = selected?.last;
+  const options =
+    selected && lastMessage?.sender === "player"
+      ? getMailboxResponseOptions(
+          lastMessage,
+          selected.player,
+          nextFixture,
+          TEAM_NAMES,
+          currentDate,
+        )
+      : [];
 
-  const lastMessage = selectedConversation?.messages.at(-1);
-  const canRespond = lastMessage?.sender === "player";
-  const responseOptions = selectedPlayer && lastMessage?.sender === "player"
-    ? getMailboxResponseOptions(lastMessage, selectedPlayer, nextFixture, teamNames, currentDate)
-    : [];
+  const openConversation = (playerId: string, showThread: boolean) => {
+    if (playerId !== selectedPlayerId) setTyping(false);
+    setSelectedPlayerId(playerId);
+    setOpenTick((n) => n + 1);
+    if (showThread) setMobileChat(true);
+  };
 
-
-
-  const sendResponse = (response: MailboxResponse) => {
-    if (!selectedPlayer || !selectedConversation || !save.mailbox || !canRespond || !lastMessage) return;
-    const next = answerMailboxMessage(save.mailbox, selectedPlayer, lastMessage, response, currentDate, response === "promise" ? nextFixture : undefined, teamNames);
-    if (!next.applied) return;
-    const stat = stats[selectedPlayer.id];
-    const nextStats = stat
-      ? { ...stats, [selectedPlayer.id]: { ...stat, morale: Math.max(0, Math.min(100, Math.round((stat.morale ?? 70) + next.moraleDelta))) } }
-      : stats;
-    usePlayersStore.setState({ stats: nextStats });
-    const nextSave = { ...save, mailbox: next.state };
+  const sendResponse = (option: MailboxResponseOption) => {
+    const latest = loadSave();
+    if (!selected || !lastMessage || lastMessage.sender !== "player" || !latest) return;
+    const { player } = selected;
+    const next = answerMailboxMessage(
+      latest.mailbox ?? createEmptyMailbox(),
+      player,
+      lastMessage,
+      option.id,
+      currentDate,
+      option.id === "promise" ? nextFixture : undefined,
+      TEAM_NAMES,
+      option.label,
+    );
+    if (!next.applied) {
+      setSave({ ...latest });
+      return;
+    }
+    const stat = stats[player.id];
+    if (stat) {
+      const morale = Math.max(0, Math.min(100, Math.round((stat.morale ?? 70) + next.moraleDelta)));
+      usePlayersStore.setState({ stats: { ...stats, [player.id]: { ...stat, morale } } });
+    }
+    const nextSave = { ...latest, mailbox: next.state };
     saveSaveWithRetry(nextSave);
     setSave(nextSave);
   };
 
+  const panel = selected && (
+    <PlayerPanel
+      entry={selected}
+      streaks={{
+        notCalled: Number(stats[selected.player.id]?.satisfactionNotCalledStreak ?? 0),
+        bench: Number(stats[selected.player.id]?.satisfactionBenchStreak ?? 0),
+        missed: Number(stats[selected.player.id]?.satisfactionMissStreak ?? 0),
+      }}
+      nextMatch={
+        nextFixture?.date && nextRival ? { rival: nextRival, date: nextFixture.date } : undefined
+      }
+      promises={selectedPromises}
+      rivalFor={rivalFor}
+      onOpenProfile={() => {
+        setDrawer(false);
+        setProfileId(selected.player.id);
+      }}
+    />
+  );
+
+  const profile = rows.find((r) => r.id === profileId) ?? null;
+  const reasons = Object.fromEntries(rows.map((r) => [r.id, stats[r.id]?.satisfactionLastReason]));
+
   return (
-    <div className="mx-auto flex h-[calc(100vh-2rem)] max-w-7xl min-h-0 flex-col p-4 md:p-6">
-      <header className="mb-4 flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/55 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-        <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><MessageCircle className="h-5 w-5" /></div>
-          <div>
-            <p className="text-[0.6rem] font-black uppercase tracking-[0.22em] text-primary">Vestuario</p>
-            <h1 className="mt-0.5 text-2xl font-black tracking-tight">Chat</h1>
-            <p className="mt-1 text-xs text-muted-foreground">Conversaciones personales con los jugadores de tu plantilla.</p>
+    <div className="ct-page ch-page" data-thread={(mobileChat && view === "chats") || undefined}>
+      <RoomBackdrop image={CHAT_ROOM_IMAGE} />
+      <div className="ct-shell">
+        <div className="ch-top">
+          <ChatHeader
+            team={team}
+            season={save.season}
+            stats={{
+              conversations: entries.length,
+              unread: entries.reduce((sum, e) => sum + e.unread, 0),
+              awaiting: noticeCounts.awaiting,
+              minutes: noticeCounts.minutes,
+              promises: pendingPromises.length,
+              morale: rows.length
+                ? Math.round(rows.reduce((s, r) => s + r.morale, 0) / rows.length)
+                : null,
+            }}
+          />
+          <ChatNotices
+            counts={noticeCounts}
+            nextPromiseDate={pendingPromises.map((p) => p.fixtureDate).sort()[0]}
+            active={notice}
+            onToggle={(key) => {
+              setView("chats");
+              setTab("all");
+              setNotice((current) => (current === key ? null : key));
+            }}
+          />
+          <div className="ch-views" role="group" aria-label="Vista del chat">
+            <button type="button" aria-pressed={view === "chats"} onClick={() => setView("chats")}>
+              <MessagesSquare className="h-4 w-4" aria-hidden="true" /> Conversaciones
+            </button>
+            <button type="button" aria-pressed={view === "room"} onClick={() => setView("room")}>
+              <Users className="h-4 w-4" aria-hidden="true" /> Vestuario
+            </button>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:min-w-[250px]">
-          <div className="rounded-xl border border-border/50 bg-background/55 px-3 py-2"><p className="text-[0.55rem] font-bold uppercase tracking-wider text-muted-foreground">Conversaciones</p><p className="mt-1 scoreline text-lg font-black">{conversations.length}</p></div>
-          <div className={`rounded-xl border px-3 py-2 ${unreadConversationCount > 0 ? "border-amber-400/30 bg-amber-500/10" : "border-border/50 bg-background/55"}`}><p className="text-[0.55rem] font-bold uppercase tracking-wider text-muted-foreground">Sin leer</p><p className={`mt-1 scoreline text-lg font-black ${unreadConversationCount > 0 ? "text-amber-300" : "text-foreground"}`}>{unreadMessageCount}</p><p className="text-[0.55rem] text-muted-foreground">{unreadConversationCount} conversaciones</p></div>
-        </div>
-      </header>
 
+        {view === "room" ? (
+          <LockerRoomSummary
+            rows={rows}
+            reasons={reasons}
+            promises={promises}
+            chatIds={new Set(entries.map((e) => e.player.id))}
+            onOpenChat={(id) => {
+              setView("chats");
+              setNotice(null);
+              setTab("all");
+              setQuery("");
+              openConversation(id, true);
+            }}
+            onOpenProfile={setProfileId}
+          />
+        ) : (
+          <div className="ch-desk ct-card ct-reveal" style={{ ["--i" as string]: 2 }}>
+            <aside className="ch-col ch-col--list" aria-label="Conversaciones">
+              <ConversationList
+                entries={shown}
+                total={entries.length}
+                tabCounts={tabCounts}
+                today={currentDate}
+                selectedId={selectedPlayerId}
+                onOpen={openConversation}
+                query={query}
+                onQuery={setQuery}
+                tab={tab}
+                onTab={setTab}
+                sort={sort}
+                onSort={setSort}
+                notice={notice}
+                onClearNotice={() => setNotice(null)}
+              />
+            </aside>
 
-      <div className="grid min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/60 bg-card/60 shadow-xl lg:grid-cols-[340px_minmax(0,1fr)]">
-        <aside className={`${mobileChat ? "hidden lg:flex" : "flex"} min-h-0 flex-col border-r border-border/60`}>
-          <div className="border-b border-border/60 p-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar jugador..." aria-label="Buscar conversaciones por jugador" className="pl-9" />
-            </div>
-            <div className="mt-2 flex items-center justify-between text-[0.62rem] text-muted-foreground"><span>{filteredConversations.length} resultados</span><span>{filteredConversations.filter((entry) => (entry.unreadCount ?? 0) > 0).length} sin leer</span></div>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {filteredConversations.length === 0 ? (
-              <div className="flex min-h-[300px] flex-col items-center justify-center gap-3 px-8 text-center text-muted-foreground">
-                <div className="grid h-14 w-14 place-items-center rounded-full bg-primary/10"><MessageCircle className="h-6 w-6 text-primary" /></div>
-                <p className="font-bold text-foreground">Todavía no hay conversaciones</p>
-                <p className="text-xs">Los jugadores pueden escribirte en los días sin partido cuando tengan algo que hablar contigo.</p>
-              </div>
-            ) : filteredConversations.map((conversation) => {
-              const player = playerMap.get(conversation.playerId)!;
-              const last = conversation.messages.at(-1);
-              const active = conversation.playerId === selectedPlayerId;
-              return (
-                <button key={conversation.playerId} type="button" onClick={() => { setSelectedPlayerId(player.id); setMobileChat(true); }} className={`flex w-full items-center gap-3 border-b border-border/40 p-3 text-left transition ${active ? "bg-primary/10" : "hover:bg-muted/40"}`}>
-                  <div className="relative">
-                    <PlayerFace name={player.name} image={faceUrl(player.id, player.cardImage)} role={roleFromPosition(player.positions?.[0] ?? "")} size={44} showRing={false} />
-                    {conversation.unreadCount > 0 && (
-                      <span
-                        className="absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-yellow-400 text-[0px] text-black ring-2 ring-background"
-                        title={`${conversation.unreadCount} mensaje${conversation.unreadCount === 1 ? "" : "s"} sin leer`}
-                        aria-label={`${conversation.unreadCount} mensajes sin leer`}
-                      />
-                    )}
+            <section className="ch-col ch-col--thread" aria-label="Hilo de conversación">
+              {selected ? (
+                <ConversationThread
+                  entry={selected}
+                  today={currentDate}
+                  promises={selectedPromises}
+                  rivalFor={rivalFor}
+                  typing={typing}
+                  onBack={() => setMobileChat(false)}
+                  onShowPlayer={() => setDrawer(true)}
+                  footer={
+                    <ReplyBar
+                      key={`${selected.player.id}:${lastMessage?.id ?? ""}`}
+                      options={options}
+                      rival={nextRival}
+                      replacesPromise={!!selected.pendingPromise}
+                      quietUntil={playerQuietUntil(selected.conversation, currentDate)}
+                      remaining={remainingMessagesBetweenMatches(
+                        mailbox ?? createEmptyMailbox(),
+                        allFixtures,
+                        myTeamId,
+                        currentDate,
+                      )}
+                      onSend={sendResponse}
+                    />
+                  }
+                />
+              ) : (
+                <div className="ch-placeholder">
+                  <div className="ct-empty">
+                    <span className="ct-empty__icon" aria-hidden="true">
+                      <MessageCircle className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="ct-empty__title">Selecciona una conversación</p>
+                      <p className="ct-empty__text">
+                        Aquí aparecerá lo que hables con tus jugadores.
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-black">{player.name}</span><MoodFace morale={stats[player.id]?.morale ?? 70} size={16} /></div>
-                    <div className="mt-0.5 flex items-center justify-between gap-2"><span className="truncate text-xs text-muted-foreground">{last?.text ?? "Nueva conversación"}</span><span className="shrink-0 text-[0.55rem] text-muted-foreground">{last ? formatTime(last.date) : ""}</span></div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-
-        <section className={`${mobileChat ? "flex" : "hidden lg:flex"} min-h-0 flex-1 flex-col bg-gradient-to-b from-background/70 to-card/30`}>
-          {!selectedPlayer || !selectedConversation ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-muted-foreground"><MessageCircle className="h-10 w-10 text-primary/50" /><p className="font-black text-foreground">Selecciona una conversación</p><p className="max-w-sm text-xs">Aquí aparecerán las conversaciones del vestuario.</p></div>
-          ) : (
-            <>
-              <header className="flex items-center gap-3 border-b border-border/60 bg-card/70 px-4 py-3 backdrop-blur">
-                <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileChat(false)}><ArrowLeft className="h-4 w-4" /></Button>
-                <PlayerFace name={selectedPlayer.name} image={faceUrl(selectedPlayer.id, selectedPlayer.cardImage)} role={roleFromPosition(selectedPlayer.positions?.[0] ?? "")} size={42} showRing={false} />
-                <div className="min-w-0 flex-1"><div className="truncate font-black">{selectedPlayer.name}</div><div className="mt-1 flex items-center gap-2"><RoleBadge role={stats[selectedPlayer.id]?.squadRole} compact /><MoodFace morale={stats[selectedPlayer.id]?.morale ?? 70} size={15} showLabel /></div></div>
-              </header>
-
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
-                <div className="mx-auto flex max-w-3xl flex-col gap-2">
-                  {selectedConversation.messages.map((message: MailboxMessage, index) => {
-                    const previous = selectedConversation.messages[index - 1];
-                    const showDay = !previous || previous.date !== message.date;
-                    return (
-                      <div key={message.id}>
-                        {showDay && <div className="my-4 text-center"><span className="rounded-full border border-border/60 bg-background/80 px-3 py-1 text-[0.55rem] font-black uppercase tracking-wider text-muted-foreground">{formatDay(message.date, currentDate)}</span></div>}
-                        <div className={`flex ${message.sender === "manager" ? "justify-end" : "justify-start"}`}>
-                          <div className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 shadow-sm ${message.sender === "manager" ? "rounded-br-md bg-msg-sent text-primary-foreground" : "rounded-bl-md border border-border/60 bg-card"}`}>
-                            <p className="text-sm leading-relaxed">{message.text}</p>
-                            <div className={`mt-1 flex items-center justify-end gap-1 text-[0.52rem] ${message.sender === "manager" ? "text-primary-foreground/70" : "text-muted-foreground"}`}><span>{formatTime(message.date)}</span>{message.sender === "manager" && (message.read ? <CheckCheck className="h-3 w-3" /> : <Check className="h-3 w-3" />)}</div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {typing && <div className="flex justify-start"><div className="rounded-2xl rounded-bl-md border border-border/60 bg-card px-3 py-2 text-xs text-muted-foreground">escribiendo…</div></div>}
-                  <div ref={bottomRef} />
                 </div>
-              </div>
+              )}
+            </section>
 
-              <div className="border-t border-border/60 bg-card/70 p-3 backdrop-blur">
-                <div className="mx-auto mb-2 max-w-3xl text-[0.58rem] font-black uppercase tracking-wider text-muted-foreground">Responder</div>
-                {canRespond ? (
-                  <div className="mx-auto flex max-w-3xl flex-wrap gap-2">
-                    {responseOptions.map((option, index) => (
-                      <Button key={`${option.id}-${index}`} variant="secondary" size="sm" onClick={() => sendResponse(option.id)}>
-                        {option.id === "promise" && <Send className="mr-1.5 h-3 w-3" />}
-                        {option.label}
-                      </Button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="mx-auto max-w-3xl rounded-xl border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">Ya has respondido a este mensaje. Podrás contestar de nuevo cuando el jugador vuelva a escribir.</div>
-                )}
-              </div>
-            </>
-          )}
-        </section>
+            <aside className="ch-col ch-col--panel" aria-label="Ficha del jugador">
+              {panel ?? (
+                <p className="ch-muted ch-placeholder">La situación del jugador aparecerá aquí.</p>
+              )}
+            </aside>
+          </div>
+        )}
       </div>
+
+      <Sheet open={drawer && !!selected} onOpenChange={setDrawer}>
+        <SheetContent className="w-[min(22rem,92vw)] overflow-y-auto p-0">
+          <SheetTitle className="sr-only">Ficha de {selected?.player.name}</SheetTitle>
+          <SheetDescription className="sr-only">
+            Situación del jugador, promesas y accesos.
+          </SheetDescription>
+          <div className="ct-page ch-drawer">{panel}</div>
+        </SheetContent>
+      </Sheet>
+
+      <PlayerDetailDialog
+        open={!!profile}
+        onClose={() => setProfileId(null)}
+        player={profile?.p ?? null}
+        team={team}
+        stats={profile ? stats[profile.id] : undefined}
+        privateMode
+        fixtures={storeFixtures}
+        myTeamId={myTeamId}
+        isListed={profile?.listed ?? false}
+        suspendedMatches={profile?.suspendedMatches ?? 0}
+      />
     </div>
   );
 }

@@ -3,11 +3,11 @@
  * Reutiliza el sistema de Plantilla (sq-) y de Central (ct-); aquí
  * solo lo propio de la cantera.
  * =================================================================== */
-.cn-page .ct-room__view { background-position: center 45%; }
+.cn-page .ct-room__view { background-position: center 40%; }
 .cn-page .ct-room__shade {
   background:
-    linear-gradient(180deg, rgb(7 8 11 / 0.35), rgb(7 8 11 / 0.08) 30%, rgb(7 8 11 / 0.5)),
-    radial-gradient(ellipse 85% 75% at 50% 40%, transparent 55%, rgb(5 6 9 / 0.5));
+    linear-gradient(180deg, rgb(7 8 11 / 0.3), rgb(7 8 11 / 0.2) 35%, rgb(7 8 11 / 0.68)),
+    radial-gradient(ellipse 85% 75% at 50% 35%, transparent 50%, rgb(5 6 9 / 0.55));
 }
 
 /* Cabecera */
@@ -69,12 +69,6 @@
 .cn-fit small { font-size: 0.65rem; font-weight: 700; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 
 /* Lateral: no es sticky (tiene muchas tarjetas) */
-.cn-side { position: static; }
-@media (min-width: 1024px) {
-  .cn-grid.sq-grid.ct-grid { grid-template-columns: minmax(0, 1fr) minmax(19rem, 23rem); }
-  .sq-grid.cn-grid[data-view="table"] .cn-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); align-items: start; gap: 1.25rem; }
-}
-@media (min-width: 1024px) { .sq-grid.cn-grid[data-view="table"].ct-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Texto auxiliar de las tarjetas */
 .cn-empty { font-size: 0.8rem; color: var(--muted-foreground); }
@@ -120,21 +114,6 @@
 .cn-link:hover { color: var(--foreground); }
 
 /* Ventana de mercado */
-.cn-window {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.7rem;
-  padding: 0.45rem 0.6rem;
-  border-radius: 0.65rem;
-  font-size: 0.75rem;
-  color: var(--muted-foreground);
-  background: color-mix(in oklab, white 4.5%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ct-line-soft);
-}
-.cn-window svg { width: 0.95rem; height: 0.95rem; flex-shrink: 0; }
-.cn-window[data-open] { color: var(--foreground); }
-.cn-window[data-open] svg { color: var(--ct-win); }
 
 /* Listas */
 .cn-list { display: flex; flex-direction: column; gap: 0.3rem; }
@@ -173,68 +152,12 @@
 .cn-needs__none { font-size: 0.72rem; color: var(--muted-foreground); }
 
 /* Comparador */
-.cn-compare { display: flex; flex-direction: column; gap: 0.9rem; }
-.cn-compare__pick { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.4rem; font-size: 0.7rem; color: var(--muted-foreground); }
-.cn-compare select, .cn-assign select {
-  width: 100%;
-  min-width: 0;
-  height: 2.1rem;
-  padding: 0 0.5rem;
-  border-radius: 0.6rem;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--foreground);
-  background: color-mix(in oklab, white 6%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ct-line);
-}
-.cn-compare select option, .cn-assign select option { background: var(--card); color: var(--foreground); }
-.cn-compare select:focus-visible, .cn-assign select:focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 1px; }
-.cn-compare__names { display: flex; justify-content: space-between; gap: 0.5rem; }
-.cn-compare__names button { display: flex; align-items: center; gap: 0.4rem; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78rem; font-weight: 800; }
-.cn-compare__names button::before { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 0.15rem; flex-shrink: 0; }
-.cn-compare__names button[data-series="a"]::before { background: var(--ct-accent); }
-.cn-compare__names button[data-series="b"]::before { background: color-mix(in oklab, var(--foreground) 55%, transparent); }
-.cn-bars { display: flex; flex-direction: column; gap: 0.5rem; }
-.cn-bars li { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 2rem; grid-template-areas: "a t b" ". l ."; align-items: center; gap: 0.1rem 0.5rem; }
-.cn-bars__val { font-size: 0.78rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.cn-bars li > .cn-bars__val:first-child { grid-area: a; text-align: right; }
-.cn-bars li > .cn-bars__val:last-child { grid-area: b; }
-.cn-bars__val[data-win] { color: var(--foreground); }
-.cn-bars__track { grid-area: t; display: flex; flex-direction: column; gap: 2px; }
-.cn-bars__track > span { display: block; height: 0.28rem; border-radius: 999px; }
-.cn-bars__track > [data-series="a"] { background: var(--ct-accent); }
-.cn-bars__track > [data-series="b"] { background: color-mix(in oklab, var(--foreground) 55%, transparent); }
-.cn-bars__label { grid-area: l; text-align: center; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-foreground); }
-.cn-spark { display: block; width: 100%; height: 4rem; margin-top: 0.3rem; overflow: visible; }
-.cn-spark line { stroke: var(--ct-line); stroke-width: 1; }
-.cn-spark path { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.cn-spark path[data-series="a"] { stroke: var(--ct-accent); }
-.cn-spark path[data-series="b"] { stroke: color-mix(in oklab, var(--foreground) 50%, transparent); stroke-dasharray: 4 3; }
-.cn-spark__note { margin-top: 0.3rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; font-size: 0.72rem; color: var(--muted-foreground); }
 
 /* Mentores */
 .cn-assign { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0.4rem; }
 @media (max-width: 420px) { .cn-assign { grid-template-columns: minmax(0, 1fr); } }
 
 /* Once ideal */
-.cn-xi {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  padding: 0.7rem 0.5rem;
-  border-radius: 0.9rem;
-  background:
-    repeating-linear-gradient(180deg, color-mix(in oklab, white 3.5%, transparent) 0 2.2rem, transparent 2.2rem 4.4rem),
-    color-mix(in oklab, black 22%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ct-line-soft);
-}
-.cn-xi__row { display: flex; justify-content: space-around; gap: 0.3rem; }
-.cn-xi__slot { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; flex: 1; min-width: 0; max-width: 5.2rem; padding: 0.25rem 0.1rem; border-radius: 0.55rem; text-align: center; transition: background-color 0.15s; }
-button.cn-xi__slot:hover { background: color-mix(in oklab, white 8%, transparent); }
-button.cn-xi__slot:focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 1px; }
-.cn-xi__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.68rem; font-weight: 800; }
-.cn-xi__meta { font-size: 0.62rem; font-weight: 700; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.cn-xi__slot--empty { opacity: 0.45; border: 1px dashed var(--ct-line); padding: 0.55rem 0.1rem; }
 
 /* Hornada */
 .cn-intake { display: flex; flex-direction: column; gap: 0.7rem; }
@@ -268,10 +191,21 @@ button.cn-xi__slot:focus-visible { outline: 2px solid var(--ct-accent); outline-
 .cn-tabs__bar::-webkit-scrollbar { display: none; }
 .cn-tabs__bar button { flex: 1 0 auto; justify-content: center; white-space: nowrap; }
 .cn-tabs__panel { display: flex; flex-direction: column; gap: 1rem; min-width: 0; animation: ct-rise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
-.cn-tabs__pair { display: flex; flex-direction: column; gap: 1rem; }
 @media (prefers-reduced-motion: reduce) { .cn-tabs__panel { animation: none; } }
-/* En vista tabla el panel ocupa todo el ancho: la hornada y los hijos van lado a lado. */
-@media (min-width: 1024px) {
-  .sq-grid.cn-grid[data-view="table"] .cn-side { display: flex; }
-  .sq-grid.cn-grid[data-view="table"] .cn-tabs__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-}
+
+/* Once ideal: campo de Dirección de equipo + lista */
+.cn-tabs__pair { display: flex; flex-direction: column; gap: 1rem; }
+@media (min-width: 900px) { .cn-tabs__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.cn-xi-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (min-width: 900px) { .cn-xi-board { grid-template-columns: minmax(0, 33rem) minmax(0, 1fr); } }
+.cn-xi-board .lu-pitch { width: 100%; }
+.cn-xi-board .lu-node__energy { display: none; }
+.cn-xi-board .lu-node { cursor: pointer; }
+.cn-xi-side { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.cn-xi-formation { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.8rem; }
+.cn-xi-formation select { width: 100%; height: 2.1rem; padding: 0 0.5rem; border-radius: 0.6rem; font-size: 0.75rem; font-weight: 700; color: var(--foreground); background: color-mix(in oklab, white 6%, transparent); box-shadow: inset 0 0 0 1px var(--ct-line); }
+.cn-xi-formation select option { background: var(--card); color: var(--foreground); }
+.cn-xi-formation select:focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 1px; }
+.cn-assign select { width: 100%; min-width: 0; height: 2.1rem; padding: 0 0.5rem; border-radius: 0.6rem; font-size: 0.75rem; font-weight: 700; color: var(--foreground); background: color-mix(in oklab, white 6%, transparent); box-shadow: inset 0 0 0 1px var(--ct-line); }
+.cn-assign select option { background: var(--card); color: var(--foreground); }
+.cn-assign select:focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 1px; }

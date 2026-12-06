@@ -28,7 +28,7 @@ import {
   AcademyPlayerCard,
   AcademyTable,
 } from "@/components/academy/AcademyList";
-import { AcademyTabs } from "@/components/academy/AcademyTabs";
+import { AcademyTabs, type AcademyTab } from "@/components/academy/AcademyTabs";
 import { IntakeDialog, ReleaseDialog, UpgradeDialog } from "@/components/academy/AcademyDialogs";
 import {
   buildAcademyRow,
@@ -104,6 +104,7 @@ function AcademyPage() {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [notice, setNotice] = useState<NoticeFilter | null>(null);
   const [sort, setSort] = useState<SortKey>(() => readPref("cantera.sort", SORT_KEYS, "position"));
+  const [tab, setTab] = useState<AcademyTab>("roster");
   const [view, setView] = useState<AcademyView>(() => readPref("cantera.view", VIEWS, "table"));
 
   useEffect(() => {
@@ -423,7 +424,10 @@ function AcademyPage() {
           <AcademyNotices
             counts={noticeCounts}
             active={notice}
-            onToggle={(key) => setNotice((cur) => (cur === key ? null : key))}
+            onToggle={(key) => {
+              setNotice((cur) => (cur === key ? null : key));
+              setTab("roster");
+            }}
           />
         )}
 
@@ -451,94 +455,88 @@ function AcademyPage() {
             </div>
           </div>
         ) : (
-          <div className="ct-grid sq-grid cn-grid" data-view={view}>
-            <div className="ct-col">
-              <section
-                className="ct-slot ct-reveal"
-                style={{ order: 1, ["--i" as string]: 2 }}
-                aria-label="Canteranos"
-              >
-                <AcademyToolbar
-                  query={query}
-                  onQuery={setQuery}
-                  line={line}
-                  onLine={setLine}
-                  lineCounts={lineCounts}
-                  total={rows.length}
-                  sort={sort}
-                  onSort={setSort}
-                  view={view}
-                  onView={setView}
-                  status={status}
-                  onStatus={setStatus}
-                  notice={notice}
-                  onClearNotice={() => setNotice(null)}
-                  shown={shownRows.length}
-                />
+          <section className="ct-reveal" style={{ ["--i" as string]: 2 }} aria-label="Cantera">
+            <AcademyTabs
+              tab={tab}
+              onTab={setTab}
+              rows={rows}
+              academy={academy}
+              squad={userSquad}
+              report={needsReport}
+              facilityLevel={facilityLevel}
+              coachLevel={coachLevel}
+              coachSpecialty={coachSpecialty}
+              onOpen={setSelectedId}
+              onUpgrade={setUpgradeType}
+              onAssignMentor={handleAssignMentor}
+              roster={
+                <>
+                  <AcademyToolbar
+                    query={query}
+                    onQuery={setQuery}
+                    line={line}
+                    onLine={setLine}
+                    lineCounts={lineCounts}
+                    total={rows.length}
+                    sort={sort}
+                    onSort={setSort}
+                    view={view}
+                    onView={setView}
+                    status={status}
+                    onStatus={setStatus}
+                    notice={notice}
+                    onClearNotice={() => setNotice(null)}
+                    shown={shownRows.length}
+                  />
 
-                {shownRows.length === 0 ? (
-                  <div className="ct-card ct-card__body ct-empty">
-                    <span className="ct-empty__icon" aria-hidden="true">
-                      <SearchX className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <p className="ct-empty__title">Ningún canterano coincide</p>
-                      <p className="ct-empty__text">Prueba con otro nombre o quita los filtros.</p>
+                  {shownRows.length === 0 ? (
+                    <div className="ct-card ct-card__body ct-empty">
+                      <span className="ct-empty__icon" aria-hidden="true">
+                        <SearchX className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <p className="ct-empty__title">Ningún canterano coincide</p>
+                        <p className="ct-empty__text">
+                          Prueba con otro nombre o quita los filtros.
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                ) : view === "table" ? (
-                  <AcademyTable rows={shownRows} onOpen={setSelectedId} />
-                ) : grouped ? (
-                  LINE_ORDER.map((l) => {
-                    const lineRows = shownRows.filter((r) => r.line === l);
-                    if (!lineRows.length) return null;
-                    return (
-                      <section key={l} className="sq-group">
-                        <AcademyLineHeader line={l} rows={lineRows} />
-                        <div className="sq-cards">
-                          {lineRows.map((row) => (
-                            <AcademyPlayerCard
-                              key={row.id}
-                              row={row}
-                              onOpen={() => setSelectedId(row.id)}
-                            />
-                          ))}
-                        </div>
-                      </section>
-                    );
-                  })
-                ) : (
-                  <div className="sq-cards">
-                    {shownRows.map((row) => (
-                      <AcademyPlayerCard
-                        key={row.id}
-                        row={row}
-                        onOpen={() => setSelectedId(row.id)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
-
-            <aside className="ct-col">
-              <div className="ct-slot cn-side" style={{ order: 2 }}>
-                <AcademyTabs
-                  rows={rows}
-                  academy={academy}
-                  squad={userSquad}
-                  report={needsReport}
-                  isMarketOpen={isMarketOpen}
-                  facilityLevel={facilityLevel}
-                  coachLevel={coachLevel}
-                  coachSpecialty={coachSpecialty}
-                  onOpen={setSelectedId}
-                  onUpgrade={setUpgradeType}
-                  onAssignMentor={handleAssignMentor}
-                />
-              </div>
-            </aside>
-          </div>
+                  ) : view === "table" ? (
+                    <AcademyTable rows={shownRows} onOpen={setSelectedId} />
+                  ) : grouped ? (
+                    LINE_ORDER.map((l) => {
+                      const lineRows = shownRows.filter((r) => r.line === l);
+                      if (!lineRows.length) return null;
+                      return (
+                        <section key={l} className="sq-group">
+                          <AcademyLineHeader line={l} rows={lineRows} />
+                          <div className="sq-cards">
+                            {lineRows.map((row) => (
+                              <AcademyPlayerCard
+                                key={row.id}
+                                row={row}
+                                onOpen={() => setSelectedId(row.id)}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      );
+                    })
+                  ) : (
+                    <div className="sq-cards">
+                      {shownRows.map((row) => (
+                        <AcademyPlayerCard
+                          key={row.id}
+                          row={row}
+                          onOpen={() => setSelectedId(row.id)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </>
+              }
+            />
+          </section>
         )}
       </div>
 

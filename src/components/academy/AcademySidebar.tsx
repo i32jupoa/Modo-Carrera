@@ -1,21 +1,27 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Award,
   BarChart3,
-  Calendar,
-  GitCompareArrows,
   GraduationCap,
   LayoutGrid,
   Star,
   Target,
-  TrendingUp,
   UserCheck,
   Users,
   Wrench,
 } from "lucide-react";
 import { CentralCard } from "@/components/central/CentralCard";
 import { formatShortDate } from "@/components/central/centralUtils";
-import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { FootballPitch, PlayerNode, slotText } from "@/components/FootballPitch";
+import { formationShort } from "@/components/lineup/LineupHeader";
+import {
+  ALL_FORMATIONS,
+  FORMATION_COORDINATES,
+  getFormationPositions,
+  slotPosCode,
+  type FormationName,
+} from "@/lib/formations";
+import { positionGroupFromCode } from "@/lib/positions";
 import type { FcPlayer } from "@/store/playersStore";
 import { ACADEMY_FACILITIES, ACADEMY_LIMITS } from "@/lib/academy/academyConstants";
 import type { ClubAcademyState } from "@/lib/academy/academyTypes";
@@ -26,7 +32,6 @@ import {
   marketGroupOf,
   plural,
   PRIORITY_LABEL,
-  promotionScore,
   type AcademyRow,
 } from "./academyUtils";
 import { PotRange, Trend } from "./AcademyList";
@@ -146,70 +151,6 @@ export function StaffCard({
 }
 
 /* ------------------------------------------------------------------ */
-/* Candidatos a subir + ventana                                        */
-/* ------------------------------------------------------------------ */
-
-export function CandidatesCard({
-  rows,
-  isMarketOpen,
-  onOpen,
-}: {
-  rows: AcademyRow[];
-  isMarketOpen: boolean;
-  onOpen: Open;
-}) {
-  const top = useMemo(
-    () =>
-      rows
-        .filter((r) => r.ready && (r.status === "academy" || r.status === "called-up"))
-        .sort((a, b) => promotionScore(b) - promotionScore(a))
-        .slice(0, 5),
-    [rows],
-  );
-  return (
-    <CentralCard
-      icon={TrendingUp}
-      title="Candidatos a subir"
-      subtitle="Los más cerca del primer equipo"
-      className="ct-reveal"
-    >
-      <p className="cn-window" data-open={isMarketOpen || undefined}>
-        <Calendar aria-hidden="true" />
-        {isMarketOpen
-          ? "Ventana abierta: buen momento para renovar, ceder o traspasar."
-          : "Mercado cerrado: cesiones y ventas esperan a la próxima ventana."}
-      </p>
-      {top.length === 0 ? (
-        <p className="cn-empty">Nadie reúne aún los 18 años y la media 55 necesarios.</p>
-      ) : (
-        <ul className="cn-list">
-          {top.map((r) => (
-            <li key={r.id}>
-              <button type="button" onClick={() => onOpen(r.id)}>
-                <PlayerFace
-                  name={r.p.name}
-                  role={roleFromPosition(r.p.positions[0] ?? "MC")}
-                  size={30}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="cn-list__name">{r.p.name}</span>
-                  <span className="cn-list__sub">
-                    {r.code} · {plural(r.age, "año", "años")} · POT <PotRange row={r} />
-                  </span>
-                </span>
-                <span className="sq-ovr" data-size="sm">
-                  {r.ovr}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </CentralCard>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Necesidades del primer equipo                                       */
 /* ------------------------------------------------------------------ */
 
@@ -287,165 +228,6 @@ export function NeedsCard({
           ))}
         </ul>
       )}
-    </CentralCard>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Comparador + evolución                                              */
-/* ------------------------------------------------------------------ */
-
-function evolutionOf(row: AcademyRow): number[] {
-  const points: number[] = [];
-  for (const season of row.p.academyCareerSeasons ?? []) points.push(season.finalOVR);
-  const s = row.p.academyStats;
-  if (s?.startingOvr != null) points.push(s.startingOvr);
-  for (const m of s?.monthlyStats ?? []) if (m.ovr != null) points.push(m.ovr);
-  points.push(Number(row.p.internalOvr ?? row.p.ovr));
-  return points;
-}
-
-function Sparkline({ a, b }: { a: number[]; b?: number[] }) {
-  const all = [...a, ...(b ?? [])];
-  const lo = Math.floor(Math.min(...all)) - 1;
-  const hi = Math.ceil(Math.max(...all)) + 1;
-  const w = 260,
-    h = 64,
-    pad = 6;
-  const path = (values: number[]) =>
-    values
-      .map((v, i) => {
-        const x = pad + (values.length === 1 ? 0 : (i * (w - pad * 2)) / (values.length - 1));
-        const y = h - pad - ((v - lo) / Math.max(1, hi - lo)) * (h - pad * 2);
-        return `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
-      })
-      .join(" ");
-  return (
-    <svg
-      className="cn-spark"
-      viewBox={`0 0 ${w} ${h}`}
-      role="img"
-      aria-label="Evolución de la media"
-    >
-      <line x1="0" x2={w} y1={h - pad} y2={h - pad} />
-      {b && b.length > 1 && <path d={path(b)} data-series="b" />}
-      {a.length > 1 && <path d={path(a)} data-series="a" />}
-    </svg>
-  );
-}
-
-export function CompareCard({ rows, onOpen }: { rows: AcademyRow[]; onOpen: Open }) {
-  const ranked = useMemo(
-    () => [...rows].sort((a, b) => promotionScore(b) - promotionScore(a)),
-    [rows],
-  );
-  const [aId, setAId] = useState<number | null>(null);
-  const [bId, setBId] = useState<number | null>(null);
-  const a = ranked.find((r) => r.id === aId) ?? ranked[0];
-  const b = ranked.find((r) => r.id === bId) ?? ranked.find((r) => r.id !== a?.id) ?? null;
-  if (!a) return null;
-
-  const metrics: {
-    label: string;
-    va: number;
-    vb: number | null;
-    fmt?: (v: number) => string;
-    lowerIsBetter?: boolean;
-  }[] = [
-    { label: "Media", va: a.ovr, vb: b?.ovr ?? null },
-    { label: "Pot. máx.", va: a.potMax, vb: b?.potMax ?? null },
-    { label: "Edad", va: a.age, vb: b?.age ?? null, lowerIsBetter: true },
-    { label: "Partidos", va: a.apps, vb: b?.apps ?? null },
-    { label: "Nota", va: a.rating, vb: b?.rating ?? null, fmt: (v) => (v ? v.toFixed(1) : "—") },
-  ];
-
-  return (
-    <CentralCard
-      icon={GitCompareArrows}
-      title="Comparador y evolución"
-      subtitle="Dos promesas frente a frente"
-      className="ct-reveal"
-    >
-      <div className="cn-compare">
-        <div className="cn-compare__pick">
-          <select
-            aria-label="Primera promesa"
-            value={a.id}
-            onChange={(e) => setAId(Number(e.target.value))}
-          >
-            {ranked.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.p.name} · {r.ovr}
-              </option>
-            ))}
-          </select>
-          <span aria-hidden="true">vs</span>
-          <select
-            aria-label="Segunda promesa"
-            value={b?.id ?? ""}
-            onChange={(e) => setBId(Number(e.target.value))}
-          >
-            {ranked
-              .filter((r) => r.id !== a.id)
-              .map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.p.name} · {r.ovr}
-                </option>
-              ))}
-          </select>
-        </div>
-
-        <div className="cn-compare__names">
-          <button type="button" onClick={() => onOpen(a.id)} data-series="a">
-            {a.p.name}
-          </button>
-          {b && (
-            <button type="button" onClick={() => onOpen(b.id)} data-series="b">
-              {b.p.name}
-            </button>
-          )}
-        </div>
-
-        <ul className="cn-bars">
-          {metrics.map((m) => {
-            const fmt = m.fmt ?? ((v: number) => String(Math.round(v)));
-            const max = Math.max(m.va, m.vb ?? 0, 1);
-            const aWins = m.vb !== null && (m.lowerIsBetter ? m.va < m.vb : m.va > m.vb);
-            const bWins = m.vb !== null && (m.lowerIsBetter ? m.vb < m.va : m.vb > m.va);
-            return (
-              <li key={m.label}>
-                <span className="cn-bars__val" data-win={aWins || undefined}>
-                  {fmt(m.va)}
-                </span>
-                <span className="cn-bars__track">
-                  <span data-series="a" style={{ width: `${(m.va / max) * 100}%` }} />
-                  {m.vb !== null && (
-                    <span data-series="b" style={{ width: `${(m.vb / max) * 100}%` }} />
-                  )}
-                </span>
-                <span className="cn-bars__label">{m.label}</span>
-                <span className="cn-bars__val" data-win={bWins || undefined}>
-                  {m.vb !== null ? fmt(m.vb) : "—"}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div>
-          <p className="ct-label">Evolución de la media</p>
-          <Sparkline a={evolutionOf(a)} b={b ? evolutionOf(b) : undefined} />
-          <p className="cn-spark__note">
-            {a.p.name.split(" ").slice(-1)[0]} <Trend delta={a.delta} />
-            {b && (
-              <>
-                {" "}
-                · {b.p.name.split(" ").slice(-1)[0]} <Trend delta={b.delta} />
-              </>
-            )}
-          </p>
-        </div>
-      </div>
     </CentralCard>
   );
 }
@@ -585,77 +367,152 @@ export function MentorsCard({
 }
 
 /* ------------------------------------------------------------------ */
-/* Once ideal                                                          */
+/* Once ideal: el mismo campo y las mismas fichas que Dirección de equipo */
 /* ------------------------------------------------------------------ */
 
-const XI_ROWS: { line: "FWD" | "MID" | "DEF" | "GK"; slots: string[] }[] = [
-  { line: "FWD", slots: ["EI", "DC", "ED"] },
-  { line: "MID", slots: ["MC", "MCO", "MC"] },
-  { line: "DEF", slots: ["LI", "DFC", "DFC", "LD"] },
-  { line: "GK", slots: ["GK"] },
-];
+const FORMATION_KEY = "cantera.formation";
+const DEFAULT_FORMATION: FormationName = "Táctica 4-3-3";
+
+function readFormation(): FormationName {
+  if (typeof window === "undefined") return DEFAULT_FORMATION;
+  const value = window.localStorage.getItem(FORMATION_KEY) as FormationName | null;
+  return value && ALL_FORMATIONS.includes(value) ? value : DEFAULT_FORMATION;
+}
 
 export function IdealXICard({ rows, onOpen }: { rows: AcademyRow[]; onOpen: Open }) {
-  const xi = useMemo(() => {
+  const [formation, setFormation] = useState<FormationName>(readFormation);
+  useEffect(() => {
+    window.localStorage.setItem(FORMATION_KEY, formation);
+  }, [formation]);
+
+  const { slots } = useMemo(() => {
+    const keys = getFormationPositions(formation);
+    const pool = [...rows]
+      .filter((r) => r.status !== "listed")
+      .sort((a, b) => b.ovr - a.ovr || b.potMax - a.potMax);
     const used = new Set<number>();
-    const pool = [...rows].sort((a, b) => b.ovr - a.ovr || b.potMax - a.potMax);
-    return XI_ROWS.map(({ line, slots }) => ({
-      line,
-      players: slots.map((slot) => {
-        const pick =
-          pool.find((r) => !used.has(r.id) && r.positions.includes(slot as never)) ??
-          pool.find((r) => !used.has(r.id) && r.line === line);
-        if (pick) used.add(pick.id);
-        return { slot, row: pick ?? null };
-      }),
-    }));
-  }, [rows]);
-  const picked = xi.flatMap((l) => l.players).filter((s) => s.row);
-  const avg = picked.length
-    ? Math.round(picked.reduce((s, x) => s + (x.row?.ovr ?? 0), 0) / picked.length)
+    const picks = new Map<string, AcademyRow>();
+    // 1.º quien juega de verdad en esa demarcación; 2.º cualquiera de su línea.
+    for (const key of keys) {
+      const code = slotPosCode(key);
+      const pick = pool.find((r) => !used.has(r.id) && r.positions.includes(code));
+      if (pick) {
+        used.add(pick.id);
+        picks.set(key, pick);
+      }
+    }
+    for (const key of keys) {
+      if (picks.has(key)) continue;
+      const line = positionGroupFromCode(slotPosCode(key));
+      const pick = pool.find((r) => !used.has(r.id) && r.line === line);
+      if (pick) {
+        used.add(pick.id);
+        picks.set(key, pick);
+      }
+    }
+    return {
+      slots: keys.map((key) => ({ key, code: slotPosCode(key), row: picks.get(key) ?? null })),
+    };
+  }, [rows, formation]);
+
+  const filled = slots.filter((s) => s.row);
+  const avg = filled.length
+    ? Math.round(filled.reduce((sum, s) => sum + (s.row?.ovr ?? 0), 0) / filled.length)
     : 0;
+  const coordinates = FORMATION_COORDINATES[formation];
 
   return (
-    <CentralCard
-      icon={LayoutGrid}
-      title="Once ideal de la cantera"
-      subtitle={picked.length ? `4-3-3 · media ${avg}` : "4-3-3"}
-      className="ct-reveal"
-    >
-      <div className="cn-xi" role="group" aria-label="Once ideal">
-        {xi.map(({ line, players }) => (
-          <div key={line} className="cn-xi__row" data-line={line}>
-            {players.map(({ slot, row }, i) =>
-              row ? (
-                <button
-                  key={`${slot}-${i}`}
-                  type="button"
-                  className="cn-xi__slot"
-                  data-line={row.line}
-                  onClick={() => onOpen(row.id)}
-                  title={`${row.p.name} · ${row.ovr}`}
+    <div className="cn-xi-board ct-reveal">
+      <section className="lu-pitch-card" aria-label="Once ideal de la cantera">
+        <header className="lu-pitch-card__head">
+          <h2>Once ideal</h2>
+          <span>
+            {formationShort(formation)} · {filled.length}/{slots.length} · media {avg}
+          </span>
+        </header>
+        <FootballPitch>
+          {slots.map(({ key, code, row }) => {
+            const coords = coordinates[key];
+            if (!coords) return null;
+            if (!row) {
+              return (
+                <span
+                  key={key}
+                  className="lu-slot"
+                  data-kind="empty"
+                  style={{ top: `${coords.top}%`, left: `${coords.left}%` }}
+                  title={`Sin canterano para ${slotText(code)}`}
                 >
-                  <PlayerFace
-                    name={row.p.name}
-                    role={roleFromPosition(row.p.positions[0] ?? "MC")}
-                    size={30}
-                  />
-                  <span className="cn-xi__name">{row.p.name.split(" ").slice(-1)[0]}</span>
-                  <span className="cn-xi__meta">
-                    {slot === "GK" ? "POR" : slot} · {row.ovr}
-                  </span>
-                </button>
-              ) : (
-                <span key={`${slot}-${i}`} className="cn-xi__slot cn-xi__slot--empty">
-                  <span className="cn-xi__name">Vacante</span>
-                  <span className="cn-xi__meta">{slot === "GK" ? "POR" : slot}</span>
+                  <span className="lu-slot__ring" />
+                  <span className="lu-slot__code">{slotText(code)}</span>
                 </span>
-              ),
+              );
+            }
+            return (
+              <PlayerNode
+                key={key}
+                player={{
+                  id: String(row.id),
+                  name: row.p.name,
+                  rating: row.ovr,
+                  position: row.code,
+                  slotLabel: code,
+                  otherPositions: row.positions.filter((c) => c !== code),
+                }}
+                coordinates={coords}
+                isSelected={false}
+                onClick={() => onOpen(row.id)}
+              />
+            );
+          })}
+        </FootballPitch>
+      </section>
+
+      <div className="cn-xi-side">
+        <CentralCard
+          icon={LayoutGrid}
+          title="Alineación"
+          subtitle="Los mejores de la cantera en cada puesto"
+        >
+          <label className="cn-xi-formation">
+            <span className="ct-label">Formación</span>
+            <select
+              value={formation}
+              onChange={(e) => setFormation(e.target.value as FormationName)}
+              aria-label="Formación"
+            >
+              {ALL_FORMATIONS.map((f) => (
+                <option key={f} value={f}>
+                  {formationShort(f)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ul className="cn-list">
+            {filled.map(({ key, code, row }) =>
+              row ? (
+                <li key={key}>
+                  <button type="button" onClick={() => onOpen(row.id)}>
+                    <span className="sq-pos" data-line={row.line}>
+                      {slotText(code)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="cn-list__name">{row.p.name}</span>
+                      <span className="cn-list__sub">
+                        {plural(row.age, "año", "años")} · POT <PotRange row={row} />
+                      </span>
+                    </span>
+                    <span className="sq-ovr" data-size="sm">
+                      {row.ovr}
+                    </span>
+                  </button>
+                </li>
+              ) : null,
             )}
-          </div>
-        ))}
+          </ul>
+        </CentralCard>
       </div>
-    </CentralCard>
+    </div>
   );
 }
 

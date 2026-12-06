@@ -14,11 +14,11 @@ promociones **no se ha tocado**: se han conservado los handlers tal cual.
   - `AcademyNotices.tsx` — 7 avisos que filtran la lista.
   - `AcademyToolbar.tsx` — buscador, orden, vista, línea y estado.
   - `AcademyList.tsx` — tarjetas, tabla, cabeceras de línea, tendencia, barra de nivel.
-  - `AcademyTabs.tsx` — las herramientas en pestañas (una tarjeta cada vez, la pestaña se recuerda en `cantera.tab`).
+  - `AcademyTabs.tsx` — pestañas arriba, en la misma zona que la lista: Canteranos, Academia, Necesidades, Mentores, Once ideal, Hornada y Cesiones (si hay cedidos).
   - `AcademySidebar.tsx` — las tarjetas que muestran las pestañas.
   - `AcademyDialogs.tsx` — liberar, mejorar y nueva promoción, en estilo sobrio.
 - `src/styles.css` — bloque `Cantera · academia` al final.
-- `public/cantera/PON_AQUI_LA_FOTO.txt` — la foto va en `public/cantera/sala.webp`.
+- `public/cantera/sala.webp` — fondo de toda la cantera (campo de entrenamiento al amanecer).
 
 ## Novedades
 
@@ -27,11 +27,7 @@ promociones **no se ha tocado**: se han conservado los handlers tal cual.
 - Tarjeta: OVR, rango POT, rasgo, tendencia de la media en el curso y barra de
   nivel frente a la media de su línea en el primer equipo.
 - Ficha con Anterior / Siguiente siguiendo el orden de pantalla.
-- Pestañas (Candidatos, Academia, Necesidades, Comparador, Mentores, Once ideal, Hornada y Cesiones si hay cedidos): Candidatos a subir (+ ventana de mercado), Academia y cuerpo técnico
-  (ahora **sí** se pueden mejorar las instalaciones), Necesidades del primer equipo,
-  Comparador y evolución, Informes de cesiones, Mentores (asignar / quitar),
-  Once ideal 4-3-3, Última hornada, Hijos de la cantera.
+- Pestañas superiores integradas con la lista (sin columna lateral): Canteranos, Academia, Necesidades, Mentores, Once ideal, Hornada y Cesiones.
+- Once ideal con el mismo campo y fichas que Dirección de equipo, con selector de formación.
+- Eliminados Candidatos y Comparador.
 
-## Sin foto todavía
-
-Mientras no exista `public/cantera/sala.webp` se ve el fondo de estadio de siempre.

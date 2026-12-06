@@ -34,14 +34,12 @@ export function CountUp({ value }: { value: number }) {
       const eased = 1 - Math.pow(1 - t, 3);
       const next = Math.round(from + (value - from) * eased);
       setShown(next);
+      // Siempre lo que se ve: si el efecto se corta, la siguiente subida parte de ahí.
+      fromRef.current = next;
       if (t < 1) frame = requestAnimationFrame(tick);
-      else fromRef.current = value;
     };
     frame = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(frame);
-      fromRef.current = value;
-    };
+    return () => cancelAnimationFrame(frame);
   }, [value]);
   return <>{shown}</>;
 }
