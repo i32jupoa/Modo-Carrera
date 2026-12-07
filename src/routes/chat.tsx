@@ -11,12 +11,13 @@ import { getPlayer } from "@/lib/transfers";
 import {
   answerMailboxMessage,
   createEmptyMailbox,
+  ensureMailboxConversation,
   findNextUserFixture,
   getMailboxResponseOptions,
   markMailboxConversationRead,
   MAILBOX_CONFIG,
-  remainingMessagesBetweenMatches,
   type MailboxResponseOption,
+  sendFreeformMailboxMessage,
 } from "@/lib/mailbox";
 import { usePlayersReady } from "@/components/PlayersLoading";
 import { RoomBackdrop } from "@/components/RoomBackdrop";
@@ -38,7 +39,6 @@ import {
   foldText,
   matchesChatNotice,
   matchesChatTab,
-  playerQuietUntil,
   rivalName,
   type ChatEntry,
   type ChatNotice,
@@ -309,7 +309,7 @@ function ChatPage() {
   );
   const lastMessage = selected?.last;
   const options =
-    selected && lastMessage?.sender === "player"
+    selected && lastMessage?.sender === "player" && lastMessage.requiresResponse !== false
       ? getMailboxResponseOptions(
           lastMessage,
           selected.player,
@@ -320,6 +320,26 @@ function ChatPage() {
       : [];
 
   const openConversation = (playerId: string, showThread: boolean) => {
+    const latest = loadSave() ?? save;
+    const hadConversation = latest?.mailbox?.conversations.some((conversation) => conversation.playerId === playerId) ?? false;
+    if (latest) {
+      const mailboxState = ensureMailboxConversation(
+        latest.mailbox ?? createEmptyMailbox(),
+        playerId,
+        currentDate,
+      );
+      if (mailboxState !== latest.mailbox) {
+        const nextSave = { ...latest, mailbox: mailboxState };
+        saveSaveWithRetry(nextSave);
+        setSave(nextSave);
+      }
+    }
+    if (!hadConversation) {
+      setView("chats");
+      setNotice(null);
+      setTab("all");
+      setQuery("");
+    }
     if (playerId !== selectedPlayerId) setTyping(false);
     setSelectedPlayerId(playerId);
     setOpenTick((n) => n + 1);
@@ -352,6 +372,32 @@ function ChatPage() {
     const nextSave = { ...latest, mailbox: next.state };
     saveSaveWithRetry(nextSave);
     setSave(nextSave);
+  };
+
+  const sendCustomMessage = (text: string) => {
+    if (!selected) return;
+    const latest = loadSave() ?? save;
+    if (!latest) return;
+    const currentStats = usePlayersStore.getState().stats;
+    const stat = currentStats[selected.player.id];
+    const result = sendFreeformMailboxMessage(
+      latest.mailbox ?? createEmptyMailbox(),
+      selected.player,
+      text,
+      currentDate,
+      stat?.morale ?? selected.row.morale,
+    );
+    if (!result.applied) return;
+    if (stat) {
+      const morale = Math.max(0, Math.min(100, Math.round((stat.morale ?? 70) + result.moraleDelta)));
+      usePlayersStore.setState({
+        stats: { ...currentStats, [selected.player.id]: { ...stat, morale } },
+      });
+    }
+    const nextSave = { ...latest, mailbox: result.state };
+    saveSaveWithRetry(nextSave);
+    setSave(nextSave);
+    setTyping(false);
   };
 
   const panel = selected && (
@@ -436,6 +482,7 @@ function ChatPage() {
             <aside className="ch-col ch-col--list" aria-label="Conversaciones">
               <ConversationList
                 entries={shown}
+                players={squad}
                 total={entries.length}
                 tabCounts={tabCounts}
                 today={currentDate}
@@ -468,14 +515,8 @@ function ChatPage() {
                       options={options}
                       rival={nextRival}
                       replacesPromise={!!selected.pendingPromise}
-                      quietUntil={playerQuietUntil(selected.conversation, currentDate)}
-                      remaining={remainingMessagesBetweenMatches(
-                        mailbox ?? createEmptyMailbox(),
-                        allFixtures,
-                        myTeamId,
-                        currentDate,
-                      )}
                       onSend={sendResponse}
+                      onSendCustom={sendCustomMessage}
                     />
                   }
                 />

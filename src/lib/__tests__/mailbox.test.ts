@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Player } from "@/data/players";
-import { answerMailboxMessage, createEmptyMailbox, opportunityCountFromRoll, opportunityTargetCount, remainingMessagesBetweenMatches, releasePendingMailboxResolutions, resolveMailboxPromises } from "../mailbox";
+import { answerMailboxMessage, classifyFreeformMessage, createEmptyMailbox, ensureMailboxConversation, opportunityCountFromRoll, opportunityTargetCount, remainingMessagesBetweenMatches, releasePendingMailboxResolutions, resolveMailboxPromises, sendFreeformMailboxMessage } from "../mailbox";
 import { SATISFACTION_CONFIG } from "../satisfaction";
 
 function player(id: string): Player {
@@ -8,6 +8,87 @@ function player(id: string): Player {
 }
 
 const fixture = { id: "fixture-1", date: "2026-10-08", competition: "league", league: "ESP1", matchday: 5, homeId: "T", awayId: "OPP" } as never;
+
+describe("freeform manager messages", () => {
+  it("opens a conversation before the player has sent the first message", () => {
+    const opened = ensureMailboxConversation(createEmptyMailbox(), "p", "2026-10-01");
+    expect(opened.conversations).toEqual([
+      { playerId: "p", updatedAt: "2026-10-01", unreadCount: 0, messages: [] },
+    ]);
+  });
+
+  it("responds to praise with a relevant reply and a morale boost", () => {
+    const p = player("p");
+    const result = sendFreeformMailboxMessage(
+      createEmptyMailbox(),
+      p,
+      "Estoy muy contento con tu rendimiento, sigue así.",
+      "2026-10-01",
+      35,
+    );
+    expect(result.applied).toBe(true);
+    expect(result.intent).toBe("praise");
+    expect(result.moraleDelta).toBe(3);
+    expect(result.managerMessage?.text).toContain("Estoy muy contento");
+    expect(result.playerMessage?.text).toContain("tu rendimiento");
+    expect(result.playerMessage?.requiresResponse).toBe(false);
+    expect(result.state.conversations[0]?.unreadCount).toBe(0);
+  });
+
+  it("makes critical messages reduce morale and produces a related response", () => {
+    const result = sendFreeformMailboxMessage(
+      createEmptyMailbox(),
+      player("p"),
+      "No estoy contento con tu rendimiento; debes mejorar.",
+      "2026-10-01",
+    );
+    expect(result.intent).toBe("criticism");
+    expect(result.moraleDelta).toBe(-4);
+    expect(result.playerMessage?.text).toContain("no te haya gustado");
+    expect(classifyFreeformMessage("Quiero que te quedes, cuento contigo")).toBe("trust");
+    expect(classifyFreeformMessage("No quiero que salgas del equipo")).toBe("trust");
+    expect(classifyFreeformMessage("Quiero que salgas del equipo")).toBe("transfer");
+    expect(classifyFreeformMessage("Hablemos de una posible cesión")).toBe("transfer");
+  });
+
+
+  it("understands encouragement about the next match instead of treating it as a minutes request", () => {
+    const result = sendFreeformMailboxMessage(
+      createEmptyMailbox(),
+      player("p"),
+      "Hola Vini, espero que juegues bien el siguiente partido, te necesitamos",
+      "2026-10-01",
+    );
+    expect(result.intent).toBe("encouragement");
+    expect(result.moraleDelta).toBe(3);
+    expect(result.playerMessage?.text).toContain("próximo partido");
+  });
+
+  it("recognizes direct insults and responds with displeasure", () => {
+    const result = sendFreeformMailboxMessage(
+      createEmptyMailbox(),
+      player("p"),
+      "Gilipollas",
+      "2026-10-01",
+    );
+    expect(result.intent).toBe("insult");
+    expect(result.moraleDelta).toBe(-8);
+    expect(result.playerMessage?.text).toContain("no me ha gustado nada");
+  });
+
+  it("only classifies explicit requests for playing time as playing-time messages", () => {
+    expect(classifyFreeformMessage("Quiero hablar de tus minutos")).toBe("playing_time");
+    expect(classifyFreeformMessage("Espero que juegues bien mañana")).toBe("encouragement");
+  });
+
+  it("allows repeated user messages without the incoming-message cooldown", () => {
+    const p = player("p");
+    const first = sendFreeformMailboxMessage(createEmptyMailbox(), p, "Buen trabajo.", "2026-10-01");
+    const second = sendFreeformMailboxMessage(first.state, p, "Quiero hablar de tus minutos.", "2026-10-01");
+    expect(second.applied).toBe(true);
+    expect(second.state.conversations[0]?.messages).toHaveLength(4);
+  });
+});
 
 describe("mailbox promises", () => {
   it("creates a pending promise from the quick reply", () => {
@@ -63,6 +144,32 @@ describe("mailbox promises", () => {
     expect(result.applied).toBe(false);
     expect(result.state.conversations[0]?.messages).toHaveLength(2);
     expect(result.moraleDelta).toBe(0);
+  });
+
+  it("does not count the player's automatic reaction to a freeform manager message against the mailbox cap", () => {
+    const base = {
+      ...createEmptyMailbox(),
+      conversations: [{
+        playerId: "p",
+        updatedAt: "2026-10-04",
+        unreadCount: 0,
+        messages: [{
+          id: "reaction",
+          playerId: "p",
+          sender: "player" as const,
+          kind: "custom" as const,
+          text: "Gracias por decírmelo.",
+          date: "2026-10-04",
+          read: true,
+          requiresResponse: false,
+        }],
+      }],
+    };
+    const matches = [
+      { id: "m1", date: "2026-10-01", competition: "league", league: "ESP1", matchday: 4, homeId: "T", awayId: "OPP1" },
+      { id: "m2", date: "2026-10-08", competition: "league", league: "ESP1", matchday: 5, homeId: "OPP2", awayId: "T" },
+    ] as never;
+    expect(remainingMessagesBetweenMatches(base, matches, "T", "2026-10-07")).toBe(2);
   });
 
   it("limits incoming player messages to two between two user matches", () => {

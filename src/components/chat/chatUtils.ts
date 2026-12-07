@@ -15,6 +15,8 @@ import { daysBetween, formatDayMonth, formatLongDate } from "@/components/centra
 import type { SquadRow } from "@/components/squad/squadUtils";
 
 /** Una conversación con todo lo que la interfaz necesita saber de ella. */
+export type KindTone = "bad" | "warn" | "ok" | "neutral";
+
 export type ChatEntry = {
   conversation: MailboxConversation;
   player: Player;
@@ -28,28 +30,6 @@ export type ChatEntry = {
   pendingPromise: MailboxPromise | undefined;
 };
 
-export const KIND_LABEL: Record<MailboxMessageKind, string> = {
-  opportunity: "Pide minutos",
-  complaint: "Queja",
-  wants_out: "Quiere salir",
-  positive: "Positivo",
-  promise_success: "Promesa cumplida",
-  promise_failure: "Promesa incumplida",
-  injury_update: "Lesión",
-};
-
-export type KindTone = "bad" | "warn" | "ok" | "neutral";
-
-export const KIND_TONE: Record<MailboxMessageKind, KindTone> = {
-  opportunity: "neutral",
-  complaint: "warn",
-  wants_out: "bad",
-  positive: "ok",
-  promise_success: "ok",
-  promise_failure: "bad",
-  injury_update: "neutral",
-};
-
 const URGENT_KINDS: readonly MailboxMessageKind[] = ["wants_out", "promise_failure", "complaint"];
 const POSITIVE_KINDS: readonly MailboxMessageKind[] = ["positive", "promise_success"];
 
@@ -60,7 +40,7 @@ export function buildChatEntry(
   promises: readonly MailboxPromise[],
 ): ChatEntry {
   const last = conversation.messages.at(-1);
-  const awaiting = last?.sender === "player";
+  const awaiting = last?.sender === "player" && last.requiresResponse !== false;
   const kind =
     [...conversation.messages].reverse().find((m) => m.sender === "player")?.kind ??
     conversation.lastKind;
@@ -190,7 +170,9 @@ export function playerQuietUntil(
   conversation: MailboxConversation,
   today: string,
 ): string | undefined {
-  const last = [...conversation.messages].reverse().find((m) => m.sender === "player");
+  const last = [...conversation.messages].reverse().find(
+    (message) => message.sender === "player" && message.requiresResponse !== false,
+  );
   if (!last) return undefined;
   const until = addDays(last.date, MAILBOX_CONFIG.playerCooldownDays);
   return until > today.slice(0, 10) ? until : undefined;

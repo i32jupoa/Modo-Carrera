@@ -1,5 +1,7 @@
-import { useRef } from "react";
-import { ArrowUpDown, MessageCircle, Search, SearchX, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ArrowUpDown, MessageCircle, MessageSquarePlus, Search, SearchX, X } from "lucide-react";
+import type { Player } from "@/data/players";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
 import { MoodFace } from "@/components/MoodFace";
 import { faceUrl } from "@/lib/playerFaces";
@@ -8,9 +10,8 @@ import {
   CHAT_NOTICE_LABEL,
   CHAT_SORT_LABEL,
   CHAT_TAB_LABEL,
-  KIND_LABEL,
-  KIND_TONE,
   relativeDay,
+  foldText,
   type ChatEntry,
   type ChatNotice,
   type ChatSort,
@@ -19,6 +20,7 @@ import {
 
 export function ConversationList({
   entries,
+  players,
   total,
   tabCounts,
   today,
@@ -35,6 +37,7 @@ export function ConversationList({
 }: {
   /** Ya filtradas y ordenadas: primero las que esperan respuesta. */
   entries: ChatEntry[];
+  players: Player[];
   total: number;
   tabCounts: Record<ChatTab, number>;
   today: string;
@@ -50,6 +53,52 @@ export function ConversationList({
   onClearNotice: () => void;
 }) {
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newChatQuery, setNewChatQuery] = useState("");
+  const selectableGroups = useMemo(() => {
+    const query = foldText(newChatQuery);
+    const positionOrder: Record<string, number> = {
+      GK: 0,
+      DFC: 10,
+      LD: 11,
+      LI: 12,
+      MCD: 20,
+      MC: 21,
+      MCO: 22,
+      MD: 23,
+      MI: 24,
+      ED: 30,
+      EI: 31,
+      DC: 32,
+    };
+    const groups = [
+      { key: "GK", label: "Porteros", players: [] as Player[] },
+      { key: "DEF", label: "Defensas", players: [] as Player[] },
+      { key: "MID", label: "Centrocampistas", players: [] as Player[] },
+      { key: "ATT", label: "Delanteros", players: [] as Player[] },
+    ];
+
+    for (const player of players) {
+      if (query && !foldText(player.name).includes(query)) continue;
+      const role = roleFromPosition(player.positions?.[0] ?? "");
+      const group = groups.find((candidate) => candidate.key === role) ?? groups[3];
+      group.players.push(player);
+    }
+
+    return groups
+      .map((group) => ({
+        ...group,
+        players: group.players.sort((a, b) => {
+          const aPosition = a.positions?.[0] ?? "";
+          const bPosition = b.positions?.[0] ?? "";
+          return (
+            (positionOrder[aPosition] ?? 99) - (positionOrder[bPosition] ?? 99) ||
+            a.name.localeCompare(b.name, "es")
+          );
+        }),
+      }))
+      .filter((group) => group.players.length > 0);
+  }, [players, newChatQuery]);
   const awaiting = entries.filter((e) => e.awaiting);
   const rest = entries.filter((e) => !e.awaiting);
 
@@ -66,7 +115,7 @@ export function ConversationList({
   };
 
   const renderRow = (entry: ChatEntry) => {
-    const { player, row, last, kind, unread } = entry;
+    const { player, row, last, unread } = entry;
     const position = row.positions[0] ? posShort(row.positions[0]) : "";
     return (
       <li key={player.id}>
@@ -101,11 +150,6 @@ export function ConversationList({
               <span className="ch-pos" data-line={row.line}>
                 {position}
               </span>
-              {kind && (
-                <span className="ch-chip" data-tone={KIND_TONE[kind]}>
-                  {KIND_LABEL[kind]}
-                </span>
-              )}
               <span className="ch-row__right">
                 <MoodFace morale={row.morale} size={15} />
                 {unread > 0 && (
@@ -124,6 +168,9 @@ export function ConversationList({
   return (
     <div className="ch-list">
       <div className="ch-list__tools">
+        <button type="button" className="ct-btn ct-btn--primary ch-new-chat" onClick={() => setNewChatOpen(true)}>
+          <MessageSquarePlus className="h-4 w-4" aria-hidden="true" /> Nueva conversación
+        </button>
         <div className="sq-toolbar__row">
           <label className="sq-search">
             <Search aria-hidden="true" />
@@ -171,6 +218,65 @@ export function ConversationList({
         )}
       </div>
 
+      <Dialog open={newChatOpen} onOpenChange={setNewChatOpen}>
+        <DialogContent className="ch-new-dialog max-w-md">
+          <DialogHeader>
+            <DialogTitle>Nueva conversación</DialogTitle>
+            <DialogDescription>Elige a cualquier jugador de tu plantilla para abrir una conversación.</DialogDescription>
+          </DialogHeader>
+          <label className="sq-search ch-new-dialog__search">
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              value={newChatQuery}
+              onChange={(event) => setNewChatQuery(event.target.value)}
+              placeholder="Buscar jugador…"
+              aria-label="Buscar jugador para iniciar un chat"
+              autoFocus
+            />
+          </label>
+          <div className="ch-new-dialog__players">
+            {selectableGroups.length ? selectableGroups.map((group) => (
+              <section key={group.key} aria-label={group.label}>
+                <h3 className="ch-section">{group.label}</h3>
+                {group.players.map((player) => {
+                  const primaryPosition = player.positions?.[0] ?? "";
+                  return (
+                    <button
+                      key={player.id}
+                      type="button"
+                      className="ch-new-player"
+                      onClick={() => {
+                        onOpen(player.id, true);
+                        setNewChatOpen(false);
+                        setNewChatQuery("");
+                      }}
+                    >
+                      <PlayerFace
+                        name={player.name}
+                        image={faceUrl(player.id, player.cardImage)}
+                        role={roleFromPosition(primaryPosition)}
+                        size={42}
+                        showRing={false}
+                      />
+                      <span className="min-w-0 flex flex-col gap-0.5">
+                        <span className="truncate">{player.name}</span>
+                        <span className="text-[0.7rem] font-medium text-muted-foreground">
+                          {primaryPosition ? posShort(primaryPosition) : "Sin posición"}
+                        </span>
+                      </span>
+                      <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </section>
+            )) : (
+              <p className="ch-new-dialog__empty">No hay jugadores que coincidan con la búsqueda.</p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <div className="ch-list__scroll" onKeyDown={onKeyDown}>
         {entries.length === 0 ? (
           <div className="ct-empty ch-empty">
@@ -187,7 +293,7 @@ export function ConversationList({
               </p>
               <p className="ct-empty__text">
                 {total === 0
-                  ? "Los jugadores pueden escribirte en los días sin partido cuando tengan algo que hablar contigo."
+                  ? "Pulsa «Nueva conversación» para escribir a cualquier jugador de tu plantilla, aunque todavía no exista una conversación."
                   : "Prueba con otro nombre o quita los filtros."}
               </p>
             </div>

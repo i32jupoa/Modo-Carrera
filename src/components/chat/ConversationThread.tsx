@@ -9,8 +9,6 @@ import { formatShortDate } from "@/components/central/centralUtils";
 import {
   buildTimeline,
   dayLabel,
-  KIND_LABEL,
-  KIND_TONE,
   PROMISE_STATUS,
   type ChatEntry,
 } from "./chatUtils";
@@ -132,11 +130,6 @@ export function ConversationThread({
                 <div key={item.key} className="ch-msg" data-from={message.sender}>
                   <div className="ch-bubble">
                     <span className="sr-only">{mine ? "Tú: " : `${player.name}: `}</span>
-                    {!mine && (
-                      <span className="ch-chip" data-tone={KIND_TONE[message.kind]}>
-                        {KIND_LABEL[message.kind]}
-                      </span>
-                    )}
                     <p>{message.text}</p>
                   </div>
                 </div>

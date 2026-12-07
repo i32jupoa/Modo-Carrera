@@ -7314,6 +7314,15 @@ button.cn-xi__slot:focus-visible { outline: 2px solid var(--ct-accent); outline-
 /* ---- Lista ---- */
 .ch-list { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .ch-list__tools { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.7rem; border-bottom: 1px solid var(--ct-line-soft); }
+.ch-new-chat { width: 100%; justify-content: center; gap: 0.45rem; }
+.ch-new-dialog { max-height: min(80vh, 42rem); overflow: hidden; }
+.ch-new-dialog__search { width: 100%; }
+.ch-new-dialog__players { display: flex; flex-direction: column; max-height: min(52vh, 28rem); overflow-y: auto; margin: 0 -0.25rem; padding: 0 0.25rem; }
+.ch-new-player { display: flex; align-items: center; gap: 0.7rem; width: 100%; padding: 0.65rem; border-bottom: 1px solid var(--ct-line-soft); border-radius: 0.65rem; text-align: left; font-size: 0.86rem; font-weight: 700; }
+.ch-new-player:hover { background: color-mix(in oklab, var(--ct-accent) 10%, transparent); }
+.ch-new-player > svg { margin-left: auto; color: var(--ct-accent); }
+.ch-new-player__avatar { display: grid; width: 2rem; height: 2rem; flex-shrink: 0; place-items: center; border-radius: 999px; background: color-mix(in oklab, var(--ct-accent) 18%, transparent); color: var(--ct-accent); font-weight: 900; }
+.ch-new-dialog__empty { padding: 1rem 0.5rem; text-align: center; color: var(--muted-foreground); font-size: 0.8rem; }
 .ch-list__tools .sq-search { flex-basis: 8rem; }
 .ch-seg { display: grid; grid-template-columns: repeat(4, auto); gap: 0.2rem; padding: 0.2rem; border-radius: 0.7rem; background: color-mix(in oklab, black 22%, transparent); }
 .ch-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; padding: 0.35rem 0.25rem; border-radius: 0.5rem; font-size: 0.72rem; font-weight: 700; color: var(--muted-foreground); }
@@ -7372,6 +7381,14 @@ button.cn-xi__slot:focus-visible { outline: 2px solid var(--ct-accent); outline-
 /* ---- Respuestas ---- */
 .ch-reply { padding: 0.7rem 0.9rem 0.85rem; border-top: 1px solid var(--ct-line-soft); max-height: 55%; overflow-y: auto; flex-shrink: 0; }
 .ch-reply__note { margin-top: 0.35rem; font-size: 0.7rem; color: var(--muted-foreground); }
+.ch-freeform { display: flex; flex-direction: column; gap: 0.4rem; }
+.ch-freeform__row { display: flex; align-items: stretch; gap: 0.5rem; }
+.ch-freeform__row textarea { flex: 1; min-width: 0; min-height: 3.2rem; max-height: 7rem; resize: vertical; padding: 0.65rem 0.75rem; border: 1px solid var(--ct-line); border-radius: 0.75rem; background: color-mix(in oklab, white 4%, transparent); color: var(--foreground); font: inherit; font-size: 0.82rem; line-height: 1.4; }
+.ch-freeform__row textarea:focus { outline: 2px solid color-mix(in oklab, var(--ct-accent) 55%, transparent); outline-offset: 1px; }
+.ch-freeform__row button { align-self: stretch; flex-shrink: 0; gap: 0.35rem; }
+.ch-quick-replies { margin-top: 0.8rem; padding-top: 0.65rem; border-top: 1px solid var(--ct-line-soft); }
+.ch-confirm { flex-wrap: wrap; margin-top: 0.75rem; padding: 0.6rem; border: 1px solid var(--ct-line); border-radius: 0.75rem; background: color-mix(in oklab, var(--ct-warn) 6%, transparent); }
+.ch-confirm__actions { margin-left: auto; }
 .ch-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.5rem; margin-top: 0.45rem; }
 .ch-option { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.55rem 0.75rem; text-align: left; border-radius: 0.8rem; border: 1px solid var(--ct-line); background: color-mix(in oklab, white 3.5%, transparent); transition: border-color 0.15s, background-color 0.15s; }
 .ch-option:hover { border-color: color-mix(in oklab, var(--ct-accent) 55%, transparent); background: color-mix(in oklab, var(--ct-accent) 9%, transparent); }
