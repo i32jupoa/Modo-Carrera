@@ -2,6 +2,9 @@ import type { Player } from "@/data/players";
 import type { Fixture } from "@/lib/season";
 import type { SquadRole } from "@/lib/transfers/types";
 import { clampMorale, SATISFACTION_CONFIG } from "./satisfaction";
+import { classifyFreeformMessage, generateLocalPlayerReply, type FreeformMessageIntent, type PlayerChatSeasonContext } from "./playerChatLocal";
+export { classifyFreeformMessage } from "./playerChatLocal";
+export type { FreeformMessageIntent } from "./playerChatLocal";
 
 export const MAILBOX_CONFIG = {
   maxConversations: 40,
@@ -208,151 +211,6 @@ export function ensureMailboxConversation(
   };
 }
 
-export type FreeformMessageIntent =
-  | "praise"
-  | "encouragement"
-  | "trust"
-  | "playing_time"
-  | "criticism"
-  | "insult"
-  | "transfer"
-  | "injury"
-  | "training"
-  | "wellbeing"
-  | "neutral";
-
-function normalizeManagerText(text: string): string {
-  return text.toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
-}
-
-/**
- * Clasifica el sentido del mensaje, no solo palabras sueltas.
- * En particular, mencionar que el jugador "juegue bien" no significa pedir minutos.
- */
-export function classifyFreeformMessage(text: string): FreeformMessageIntent {
-  const value = normalizeManagerText(text);
-
-  // Un insulto directo debe prevalecer sobre cualquier otra palabra del mensaje.
-  if (/\b(gilipollas|idiota|imbecil(?:es)?|inutil(?:es)?|payaso(?:s)?|subnormal(?:es)?|tarado(?:s)?|capullo(?:s)?|cabron(?:es)?|hijo de puta|hdp|mierda|basura)\b/.test(value) ||
-      /\b(eres|vaya|menudo|menuda) (?:un |una )?(?:paquete|desastre|inutil|impresentable)\b/.test(value)) {
-    return "insult";
-  }
-
-  if (/\b(lesion|lesionado|lesionada|recuperacion|rehabilitacion|fisio|molestias fisicas)\b/.test(value)) {
-    return "injury";
-  }
-
-  // Mantener a un jugador en el club expresa confianza, no una petición de salida.
-  if (/\b(no quiero que salgas|quiero que te quedes)\b/.test(value)) {
-    return "trust";
-  }
-
-  // Mensajes que comunican rechazo o una posible salida.
-  if (/\b(traspas|cesion|ceder|marchar|salir|quiero que salgas|quiero que te marches|busques otro club|fuera del club|buscar una salida|salida del club|nuevo equipo|no cuento contigo|no tienes sitio|ponerte en venta)\w*/.test(value)) {
-    return "transfer";
-  }
-
-  // La negación tiene prioridad: "no confío en ti" no puede convertirse en elogio.
-  if (/\b(no confio en ti|no te necesito|no eres importante|no estoy contento|no estoy satisfecho|no me ha gustado|me has fallado|debes mejorar|tienes que mejorar|has estado mal|mal rendimiento|no has estado|no vas a jugar|no quiero que juegues|no tendras minutos|no contaras|eres un desastre|has jugado fatal|jugaste fatal|decepcion)\w*/.test(value)) {
-    return "criticism";
-  }
-
-  // Mensajes de ánimo para el próximo encuentro, sin pedir ni prometer minutos.
-  if (/\b(espero que|ojala(?: que)?|quiero que)\b.{0,55}\b(juegues bien|hagas un buen partido|te salga bien|tengas un buen partido|juega bien)\b/.test(value) ||
-      /\b(te necesitamos|necesitamos de ti|a por todas|mucha suerte|buena suerte|animo|lo vas a hacer bien|dale con todo|confio en que)\b/.test(value)) {
-    return "encouragement";
-  }
-
-  if (/\b(cuento contigo|cuentas conmigo|confio en ti|confio|confianza|te necesito|eres importante|tendras (?:minutos|una oportunidad)|te dare (?:minutos|una oportunidad)|te prometo (?:minutos|una oportunidad)|vas a ser titular|seras titular|apuesto por ti|quiero que juegues)\b/.test(value)) {
-    return "trust";
-  }
-
-  if (/\b(orgulloso|contento|satisfecho|encantado|felicidades|buen trabajo|gran trabajo|buen jugador|muy bien|buen partido|gran partido|buen rendimiento|te felicito|me alegro|has estado genial|partidazo)\w*/.test(value)) {
-    return "praise";
-  }
-
-  // Solo cuenta como petición de minutos cuando el mensaje lo plantea explícitamente.
-  if (/\b(dame|quiero|necesito|mere[z]?co|me gustaria tener|puedo tener|necesito tener|quiero tener|quiero mas|necesito mas|hablar de|hablar sobre)\b.{0,55}\b(minutos?|titular(?:idad)?|oportunidad(?:es)?|jugar mas|jugar de inicio)\b/.test(value) ||
-      /\b(minutos?|titularidad|oportunidades?)\b.{0,40}\b(quiero|necesito|mere[z]?co|mas|tener|pedir|solicitar)\b/.test(value) ||
-      /\bquiero jugar mas\b/.test(value)) {
-    return "playing_time";
-  }
-
-  if (/\b(entrena|entrenamiento|trabaja|esfuerzo|mejorar|mejora|disciplina|actitud|concentracion)\w*/.test(value)) {
-    return "training";
-  }
-
-  if (/\b(que tal|como estas|como te encuentras|todo bien|como va todo)\b/.test(value)) {
-    return "wellbeing";
-  }
-
-  return "neutral";
-}
-
-function freeformPlayerReply(
-  text: string,
-  intent: FreeformMessageIntent,
-  morale: number,
-): string {
-  const value = normalizeManagerText(text);
-  const focus = freeformFocus(text, intent);
-
-  switch (intent) {
-    case "praise":
-      return morale < 40
-        ? `Gracias, míster. Me hacía falta escuchar algo así sobre ${focus}. Últimamente no estaba del todo cómodo, pero esto me da confianza para seguir.`
-        : `Gracias, míster. Me alegra que valores ${focus}. Voy a seguir trabajando para mantener este nivel y ayudar al equipo.`;
-    case "encouragement":
-      return /\b(partido|encuentro|rival|proximo|siguiente)\b/.test(value)
-        ? "Gracias, míster. Me motiva saber que cuentas conmigo para el próximo partido. Voy a darlo todo y espero poder ayudar al equipo."
-        : "Gracias, míster. Se agradece que me animes y que cuentes conmigo. Voy a dar lo mejor de mí para ayudar al equipo.";
-    case "trust":
-      return "Gracias por la confianza, míster. Saber que cuentas conmigo es importante. Voy a seguir trabajando para responderte en el campo.";
-    case "playing_time":
-      return "Entiendo que quieras hablar de mis minutos y de mi papel en el equipo. Estoy dispuesto a trabajar para ganarme más oportunidades. ¿Qué necesitas ver de mí para contar más conmigo?";
-    case "criticism":
-      return `Entiendo que no te haya gustado ${focus}. No es fácil escucharlo, pero voy a revisar lo que puedo hacer mejor y demostrarte que puedo reaccionar.`;
-    case "insult":
-      return "Míster, no me ha gustado nada que me hables así. Estoy dispuesto a aceptar críticas y a trabajar para mejorar, pero también espero que nos tratemos con respeto.";
-    case "transfer":
-      return `Me preocupa lo que planteas sobre ${focus}, míster. Prefiero que hablemos con claridad de mi situación y de qué esperas de mí a partir de ahora.`;
-    case "injury":
-      return `Gracias por preocuparte por ${focus}, míster. Quiero volver cuanto antes, pero también hacerlo en buenas condiciones y sin precipitarme.`;
-    case "training":
-      return `Entendido, míster. Voy a centrarme en ${focus} y a demostrarte que puedo dar un paso adelante.`;
-    case "wellbeing":
-      return "Todo bien, míster, gracias por preguntar. Estoy centrado en entrenar, encontrar buenas sensaciones y ayudar al equipo.";
-    default:
-      return "Te escucho, míster. Gracias por escribirme. Dime qué querías comentar y lo hablamos con tranquilidad.";
-  }
-}
-
-function freeformFocus(text: string, intent: FreeformMessageIntent): string {
-  const value = normalizeManagerText(text);
-  if (/\b(lesion|lesionado|recuperacion|rehabilitacion|fisio)\b/.test(value)) return "la recuperación";
-  if (/\b(traspas|cesion|ceder|marchar|salida del club|futuro)\w*/.test(value)) return "tu futuro en el club";
-  if (/\b(contrato|renovacion|renovar|salario)\w*/.test(value)) return "tu contrato";
-  if (/\b(minutos|titularidad|oportunidad(?:es)?)\b/.test(value)) return "tu papel en el equipo";
-  if (/\b(entrena|entrenamiento|trabaja|esfuerzo|disciplina|actitud)\w*/.test(value)) return "el trabajo diario y los entrenamientos";
-  if (/\b(rendimiento|partido|goles|asistencias|actuacion)\w*/.test(value)) return "tu rendimiento";
-  if (/\b(confio|confianza|cuento contigo|cuentas conmigo)\b/.test(value)) return "la confianza que me transmites";
-
-  const fallback: Record<FreeformMessageIntent, string> = {
-    praise: "tu trabajo",
-    encouragement: "el apoyo que me das",
-    trust: "la confianza que me transmites",
-    playing_time: "tu papel en el equipo",
-    criticism: "lo que ha pasado en el campo",
-    insult: "la forma en que me has hablado",
-    transfer: "tu futuro en el club",
-    injury: "la recuperación",
-    training: "el trabajo diario",
-    wellbeing: "cómo estoy",
-    neutral: "lo que querías comentar",
-  };
-  return fallback[intent];
-}
-
 /** Envía un mensaje libre y genera una reacción del jugador acorde con su contenido. */
 export function sendFreeformMailboxMessage(
   state: MailboxState,
@@ -360,6 +218,7 @@ export function sendFreeformMailboxMessage(
   rawText: string,
   date: string,
   currentMorale = 70,
+  playerStats?: PlayerChatSeasonContext,
 ): {
   state: MailboxState;
   managerMessage: MailboxMessage | null;
@@ -369,6 +228,9 @@ export function sendFreeformMailboxMessage(
   applied: boolean;
 } {
   const text = rawText.trim();
+  const previousMessages = getConversation(state, player.id)?.messages ?? [];
+  const previousManagerText = [...previousMessages].reverse().find((message) => message.sender === "manager")?.text;
+  const previousPlayerText = [...previousMessages].reverse().find((message) => message.sender === "player")?.text;
   const intent = classifyFreeformMessage(text);
   if (!text || text.length > 500) {
     return { state, managerMessage: null, playerMessage: null, moraleDelta: 0, intent, applied: false };
@@ -386,6 +248,8 @@ export function sendFreeformMailboxMessage(
   });
 
   const moraleDeltaByIntent: Record<FreeformMessageIntent, number> = {
+    greeting: 0,
+    compliment: 2,
     praise: 3,
     encouragement: 3,
     trust: 4,
@@ -393,9 +257,18 @@ export function sendFreeformMailboxMessage(
     criticism: -4,
     insult: -8,
     transfer: -6,
+    contract: 0,
     injury: 2,
     training: 0,
+    tactics: 1,
     wellbeing: 1,
+    gratitude: 1,
+    apology: 1,
+    farewell: 0,
+    question: 0,
+    personal: 1,
+    conversation: 0,
+    unintelligible: 0,
     neutral: 0,
   };
   const moraleDelta = moraleDeltaByIntent[intent];
@@ -403,7 +276,17 @@ export function sendFreeformMailboxMessage(
     playerId: player.id,
     sender: "player",
     kind: "custom",
-    text: freeformPlayerReply(text, intent, currentMorale),
+    text: generateLocalPlayerReply({
+      player,
+      text,
+      intent,
+      morale: currentMorale,
+      variationSeed: `${player.id}:${date}:${state.sequence}:${text}`,
+      date,
+      previousManagerText,
+      previousPlayerText,
+      playerStats,
+    }),
     date,
     read: true,
     requiresResponse: false,

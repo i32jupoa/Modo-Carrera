@@ -52,6 +52,75 @@ const CHAT_ROOM_IMAGE = "/chat/vestuario.webp";
 const SORT_KEYS = Object.keys(CHAT_SORT_LABEL) as ChatSort[];
 const TEAM_NAMES = new Map(TEAMS.map((team) => [team.id, team.name]));
 
+type ChatRecentMatchContext = NonNullable<import("@/lib/playerChatLocal").PlayerChatSeasonContext["recentMatch"]>;
+
+/** Busca el último partido en el que el jugador aparece en el acta guardada. */
+function findRecentPlayerMatchContext(
+  save: SaveGame,
+  playerId: string,
+  teamId: string,
+  currentDate: string,
+): ChatRecentMatchContext | undefined {
+  const fixtures: any[] = [];
+  const addLists = (value: unknown) => {
+    if (Array.isArray(value)) fixtures.push(...value);
+    else if (value && typeof value === "object") {
+      for (const list of Object.values(value as Record<string, unknown>)) {
+        if (Array.isArray(list)) fixtures.push(...list);
+      }
+    }
+  };
+  addLists(save.fixtures);
+  addLists(save.cupFixtures);
+  addLists(save.uclFixtures);
+  addLists(save.uelFixtures);
+  addLists(save.ueclFixtures);
+  addLists((save.ucl as any)?.fixtures);
+
+  const unique = new Map<string, any>();
+  for (const fixture of fixtures) {
+    if (!fixture?.result || !fixture?.date || String(fixture.date) > currentDate) continue;
+    if (fixture.homeId !== teamId && fixture.awayId !== teamId) continue;
+    unique.set(String(fixture.id ?? `${fixture.date}:${fixture.homeId}:${fixture.awayId}`), fixture);
+  }
+  const ordered = [...unique.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+  for (const fixture of ordered) {
+    const result = fixture.result as any;
+    const playerIdIn = (entry: any) => String(entry?.id ?? entry?.playerId ?? entry ?? "") === playerId;
+    const lineups = [
+      result.homeStartingLineup, result.awayStartingLineup,
+      result.homeLineup, result.awayLineup,
+      result.homeFinalLineup, result.awayFinalLineup,
+      result.ratings,
+    ].flatMap((list: any) => Array.isArray(list) ? list : []);
+    const substitutions = Array.isArray(result.substitutions) ? result.substitutions : [];
+    const cards = Array.isArray(result.cards) ? result.cards : [];
+    const appeared = lineups.some(playerIdIn)
+      || substitutions.some((item: any) => String(item?.playerOutId ?? "") === playerId || String(item?.playerInId ?? "") === playerId)
+      || cards.some((card: any) => String(card?.playerId ?? "") === playerId);
+    if (!appeared) continue;
+
+    const sentOff = cards.find((card: any) =>
+      String(card?.playerId ?? "") === playerId && (card?.cardType === "red" || card?.isSecondYellow === true),
+    );
+    const opponentId = fixture.homeId === teamId ? fixture.awayId : fixture.homeId;
+    return {
+      date: String(fixture.date),
+      opponent: TEAM_NAMES.get(String(opponentId)),
+      played: true,
+      ...(sentOff ? {
+        redCard: {
+          minute: Number.isFinite(Number(sentOff.minute)) ? Number(sentOff.minute) : undefined,
+          reason: typeof sentOff.reason === "string" ? sentOff.reason : undefined,
+          secondYellow: sentOff.isSecondYellow === true,
+        },
+      } : {}),
+    };
+  }
+  return undefined;
+}
+
 /** Copia superficial para que React vea el cambio aunque la partida venga de caché. */
 function readSave(): SaveGame | null {
   const save = loadSave();
@@ -375,29 +444,40 @@ function ChatPage() {
   };
 
   const sendCustomMessage = (text: string) => {
-    if (!selected) return;
+    if (!selected || !text.trim()) return;
+    const selectedPlayer = selected.player;
     const latest = loadSave() ?? save;
     if (!latest) return;
     const currentStats = usePlayersStore.getState().stats;
-    const stat = currentStats[selected.player.id];
+    const stat = currentStats[selectedPlayer.id];
+    const mailbox = latest.mailbox ?? createEmptyMailbox();
+
+    // El chat se genera íntegramente en local: no usa API, claves ni servicios externos.
     const result = sendFreeformMailboxMessage(
-      latest.mailbox ?? createEmptyMailbox(),
-      selected.player,
+      mailbox,
+      selectedPlayer,
       text,
       currentDate,
       stat?.morale ?? selected.row.morale,
+      {
+        goals: stat?.goals,
+        assists: stat?.assists,
+        appearances: stat?.appearances,
+        redCards: stat?.redCards,
+        yellowCards: stat?.yellowCards,
+        recentMatch: findRecentPlayerMatchContext(latest, selectedPlayer.id, selectedPlayer.teamId, currentDate),
+      },
     );
     if (!result.applied) return;
     if (stat) {
       const morale = Math.max(0, Math.min(100, Math.round((stat.morale ?? 70) + result.moraleDelta)));
       usePlayersStore.setState({
-        stats: { ...currentStats, [selected.player.id]: { ...stat, morale } },
+        stats: { ...currentStats, [selectedPlayer.id]: { ...stat, morale } },
       });
     }
     const nextSave = { ...latest, mailbox: result.state };
     saveSaveWithRetry(nextSave);
     setSave(nextSave);
-    setTyping(false);
   };
 
   const panel = selected && (
