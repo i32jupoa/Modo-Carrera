@@ -1223,7 +1223,7 @@ html[data-comp="bundesliga"] { --comp-accent: oklch(0.63 0.23 27); }
 html[data-comp="ligue1"] { --comp-accent: oklch(0.78 0.13 210); }
 html[data-comp="nordic"] { --comp-accent: oklch(0.8 0.1 200); }
 html[data-comp="league"] { --comp-accent: var(--club); }
-html[data-comp="rankings"] { --comp-accent: oklch(0.7 0.17 295); }
+html[data-comp="rankings"] { --comp-accent: var(--club); }
 
 @theme inline {
   --color-sidebar: var(--sidebar);
@@ -7474,3 +7474,236 @@ button.cn-xi__slot:focus-visible { outline: 2px solid var(--ct-accent); outline-
   .ch-skeleton, .ch-typing i { animation: none; }
   .ch-option, .ch-meter > span { transition: none; }
 }
+
+
+/* ===================================================================
+ * Rankings: identidad del club, medallas y filas compactas interactivas.
+ * El alto de cada fila sigue siendo 76px y el contenedor conserva max-w-3xl.
+ * =================================================================== */
+.sc-rankings-page {
+  --rank-gold: #d7b34b;
+  --rank-silver: #c1c9d3;
+  --rank-bronze: #bd8050;
+}
+
+.sc-ranking-tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 0.2rem;
+  overflow-x: auto;
+  padding: 0.25rem;
+  border: 1px solid color-mix(in oklab, var(--club) 22%, var(--border));
+  border-radius: 0.85rem;
+  background: color-mix(in oklab, var(--card) 84%, transparent);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.sc-ranking-tabs::-webkit-scrollbar { display: none; }
+.sc-ranking-tab {
+  display: inline-flex;
+  min-height: 2.25rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  padding: 0 0.78rem;
+  border: 1px solid transparent;
+  border-radius: 0.58rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
+}
+.sc-ranking-tab svg { width: 0.9rem; height: 0.9rem; flex: 0 0 auto; opacity: 0.82; }
+.sc-ranking-tab:hover { color: var(--foreground); background: color-mix(in oklab, var(--club) 7%, transparent); }
+.sc-ranking-tab[aria-selected="true"] {
+  border-color: color-mix(in oklab, var(--club) 34%, transparent);
+  background: color-mix(in oklab, var(--club) 17%, var(--card));
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--club) 10%, transparent);
+}
+.sc-ranking-tab[aria-selected="true"] svg { color: var(--club); opacity: 1; }
+.sc-ranking-tab:focus-visible { outline: 2px solid var(--club); outline-offset: -2px; }
+
+.sc-ranking-list {
+  scroll-margin-top: 1.25rem;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--club) 19%, var(--border));
+  border-radius: 1rem;
+  background: color-mix(in oklab, var(--card) 88%, transparent);
+  box-shadow: 0 14px 36px -30px color-mix(in oklab, var(--club) 42%, transparent), inset 0 1px 0 color-mix(in oklab, white 3%, transparent);
+}
+.sc-ranking-row {
+  display: grid;
+  width: 100%;
+  min-height: 76px;
+  grid-template-columns: 1.75rem 2.75rem 1.75rem minmax(0, 1fr) auto 2.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  color: var(--foreground);
+  text-align: left;
+  transition: background 150ms ease, box-shadow 150ms ease;
+}
+.sc-ranking-row + .sc-ranking-row { border-top: 1px solid color-mix(in oklab, var(--border) 62%, transparent); }
+.sc-ranking-row:hover { background: color-mix(in oklab, var(--club) 7%, transparent); }
+.sc-ranking-row:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--club);
+  outline-offset: -2px;
+  background: color-mix(in oklab, var(--club) 10%, transparent);
+}
+.sc-ranking-row[data-place="1"] { background: linear-gradient(90deg, color-mix(in oklab, var(--rank-gold) 9%, transparent), transparent 78%); }
+.sc-ranking-row[data-place="2"] { background: linear-gradient(90deg, color-mix(in oklab, var(--rank-silver) 8%, transparent), transparent 78%); }
+.sc-ranking-row[data-place="3"] { background: linear-gradient(90deg, color-mix(in oklab, var(--rank-bronze) 8%, transparent), transparent 78%); }
+.sc-ranking-row[data-place="1"]:hover,
+.sc-ranking-row[data-place="2"]:hover,
+.sc-ranking-row[data-place="3"]:hover { background-color: color-mix(in oklab, var(--club) 7%, transparent); }
+
+.sc-rank-face {
+  display: grid;
+  width: 44px;
+  height: 52px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid color-mix(in oklab, var(--border) 80%, white 5%);
+  border-radius: 0.62rem;
+  background: linear-gradient(150deg, color-mix(in oklab, var(--club) 17%, var(--secondary)), var(--secondary));
+  color: color-mix(in oklab, var(--club) 78%, white);
+  font-size: 1.15rem;
+  font-weight: 900;
+}
+.sc-rank-face img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.sc-ranking-position {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  border-radius: 0.58rem;
+  background: color-mix(in oklab, var(--muted) 65%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.sc-ranking-position[data-place="1"] { background: color-mix(in oklab, var(--rank-gold) 19%, transparent); color: var(--rank-gold); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rank-gold) 30%, transparent); }
+.sc-ranking-position[data-place="2"] { background: color-mix(in oklab, var(--rank-silver) 18%, transparent); color: var(--rank-silver); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rank-silver) 28%, transparent); }
+.sc-ranking-position[data-place="3"] { background: color-mix(in oklab, var(--rank-bronze) 18%, transparent); color: var(--rank-bronze); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rank-bronze) 30%, transparent); }
+.sc-ranking-player { display: flex; min-width: 0; flex-direction: column; gap: 0.18rem; }
+.sc-ranking-name { overflow: hidden; color: var(--foreground); font-size: 0.88rem; font-weight: 850; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.sc-ranking-club { overflow: hidden; color: var(--muted-foreground); font-size: 0.68rem; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.sc-ranking-appearances { color: var(--muted-foreground); font-size: 0.68rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sc-ranking-value {
+  width: 2.5rem;
+  color: var(--comp-accent, var(--club));
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 950;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+}
+.sc-ranking-value[data-place="1"] { color: var(--rank-gold); }
+.sc-ranking-value[data-place="2"] { color: var(--rank-silver); }
+.sc-ranking-value[data-place="3"] { color: var(--rank-bronze); }
+.sc-ranking-list[data-category="assisters"] .sc-ranking-value { color: #68c7e8; }
+.sc-ranking-list[data-category="cleansheets"] .sc-ranking-value { color: #55c99a; }
+.sc-ranking-list[data-category="motm"] .sc-ranking-value { color: #e5bb58; }
+.sc-ranking-list[data-category="yellows"] .sc-ranking-value { color: #e8bd4c; }
+.sc-ranking-list[data-category="reds"] .sc-ranking-value { color: #ed7373; }
+.sc-ranking-list .sc-ranking-value[data-place="1"] { color: var(--rank-gold); }
+.sc-ranking-list .sc-ranking-value[data-place="2"] { color: var(--rank-silver); }
+.sc-ranking-list .sc-ranking-value[data-place="3"] { color: var(--rank-bronze); }
+/* Desde el cuarto puesto, posición y cifra principal usan siempre blanco neutro,
+   independientemente de la categoría (goles, asistencias, tarjetas, etc.). */
+.sc-ranking-list .sc-ranking-position[data-place="other"],
+.sc-ranking-list .sc-ranking-value[data-place="other"] { color: var(--foreground); }
+.sc-ranking-empty {
+  display: grid;
+  min-height: 11rem;
+  place-items: center;
+  padding: 2rem 1rem;
+  border: 1px dashed color-mix(in oklab, var(--club) 26%, var(--border));
+  border-radius: 1rem;
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.sc-ranking-pagination {
+  display: grid;
+  min-height: 3.65rem;
+  grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem;
+  align-items: center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem 1rem;
+  border-top: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+  background: color-mix(in oklab, var(--club) 4%, transparent);
+}
+.sc-ranking-page-arrow {
+  display: grid;
+  width: 2.1rem;
+  height: 2.1rem;
+  place-items: center;
+  border: 1px solid color-mix(in oklab, var(--club) 26%, var(--border));
+  border-radius: 0.65rem;
+  background: color-mix(in oklab, var(--club) 9%, var(--card));
+  color: var(--foreground);
+  transition: background 150ms ease, border-color 150ms ease, opacity 150ms ease, transform 150ms ease;
+}
+.sc-ranking-page-arrow svg { width: 1.05rem; height: 1.05rem; }
+.sc-ranking-page-arrow:not(:disabled):hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in oklab, var(--club) 55%, var(--border));
+  background: color-mix(in oklab, var(--club) 17%, var(--card));
+}
+.sc-ranking-page-arrow:focus-visible { outline: 2px solid var(--club); outline-offset: 2px; }
+.sc-ranking-page-arrow:disabled { cursor: not-allowed; opacity: 0.3; }
+.sc-ranking-page-status {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.12rem;
+  color: var(--muted-foreground);
+  font-size: 0.65rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.sc-ranking-page-status strong { color: var(--foreground); font-size: 0.72rem; font-weight: 850; }
+
+@media (max-width: 520px) {
+  .sc-ranking-tab { padding-inline: 0.62rem; font-size: 0.7rem; }
+  .sc-ranking-row { grid-template-columns: 1.65rem 2.75rem 1.65rem minmax(0, 1fr) auto 2.25rem; gap: 0.5rem; padding-inline: 0.65rem; }
+  .sc-ranking-position { width: 1.65rem; height: 1.65rem; }
+  .sc-ranking-value { width: 2.25rem; font-size: 1.32rem; }
+  .sc-ranking-name { font-size: 0.82rem; }
+  .sc-ranking-club { font-size: 0.64rem; }
+  .sc-ranking-appearances { font-size: 0.62rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-ranking-tab, .sc-ranking-row, .sc-ranking-page-arrow { transition: none; }
+}
+
+.pd-ranking-context {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.55rem;
+  margin-top: 0.55rem;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid color-mix(in oklab, var(--pd-club, var(--club)) 28%, transparent);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--pd-club, var(--club)) 9%, transparent);
+  font-size: 0.66rem;
+}
+.pd-ranking-context span { color: var(--muted-foreground); }
+.pd-ranking-context strong { color: var(--ct-accent, var(--pd-club, var(--club))); font-weight: 900; }
+

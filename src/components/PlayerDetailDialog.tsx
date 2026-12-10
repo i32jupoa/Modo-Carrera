@@ -362,6 +362,10 @@ export function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; base
 export interface PlayerDetailDialogProps {
   player: FcPlayer | null;
   team: Team | null;
+  /** Nombre del club actual, incluso si el jugador es agente libre o el club no está indexado. */
+  clubLabel?: string;
+  /** Contexto de la clasificación desde la que se abrió esta ficha. */
+  rankingContext?: { label: string; value: string };
   stats?: PlayerStats;
   open: boolean;
   onClose: () => void;
@@ -403,6 +407,8 @@ type TabKey = "summary" | "stats" | "evolution" | "contract";
 export function PlayerDetailDialog({
   player: selected,
   team,
+  clubLabel,
+  rankingContext,
   stats: selectedStats,
   open,
   onClose,
@@ -459,7 +465,7 @@ export function PlayerDetailDialog({
     [academyView, academyStats, selectedStats, baseForChart],
   );
 
-  if (!selected || !team) return null;
+  if (!selected) return null;
 
   const id = String(selected.ID);
   const line = mapEaPosition(selected.Position);
@@ -609,16 +615,16 @@ export function PlayerDetailDialog({
         className="pd-dialog max-w-3xl gap-0 overflow-hidden border-0 p-0 [&>button:last-child]:hidden"
         onKeyDown={onKeyDown}
         style={{
-          ["--pd-club" as string]: team.color || "var(--primary)",
-          ["--pd-club2" as string]: team.secondaryColor || team.color || "var(--primary)",
+          ["--pd-club" as string]: team?.color || "var(--club, var(--primary))",
+          ["--pd-club2" as string]: team?.secondaryColor || team?.color || "var(--club-2, var(--primary))",
         }}
       >
         {/* ---- Cabecera ---- */}
         <header className="pd-hero" data-line={line}>
           <div className="pd-hero__bar">
             <span className="pd-hero__club">
-              <TeamLogo teamName={team.name} leagueName={leagueNameOf(team.league)} size={22} />
-              <span className="truncate">{team.name}</span>
+              {team && <TeamLogo teamName={team.name} leagueName={leagueNameOf(team.league)} size={22} />}
+              <span className="truncate">{clubLabel || team?.name || "Agente libre"}</span>
             </span>
             <div className="pd-hero__nav">
               {(onPrev || onNext) && (
@@ -697,6 +703,12 @@ export function PlayerDetailDialog({
                 {privateMode && <RoleTag role={role} />}
               </div>
               <DialogDescription className="pd-meta">{meta}</DialogDescription>
+              {rankingContext && (
+                <div className="pd-ranking-context">
+                  <span>{rankingContext.label}</span>
+                  <strong>{rankingContext.value}</strong>
+                </div>
+              )}
               {badges.length > 0 && (
                 <ul className="pd-badges">
                   {badges.map(({ key, icon: Icon, label, tone }) => (

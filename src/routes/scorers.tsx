@@ -1,13 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ALL_LEAGUES, loadSave, type SaveGame } from "@/lib/store";
-import { LEAGUES, LEAGUES_BY_COUNTRY, LeagueId, teamById } from "@/data/teams";
-import { TeamLogo } from "@/components/TeamLogo";
+import { LEAGUES, LEAGUES_BY_COUNTRY, LeagueId } from "@/data/teams";
 import { PlayerClubCrest } from "@/components/PlayerClubCrest";
 import { resolveCurrentPlayerClub } from "@/lib/playerClub";
 import { LeagueLogo } from "@/components/LeagueLogo";
-import { gameStartDateForSeason } from "@/lib/transferWindows";
-import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { CountryFlag } from "@/components/CountryFlag";
 import {
   Select,
@@ -17,9 +14,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
-import { GraduationCap, Sparkles } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Footprints,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldX,
+  Target,
+  Trophy,
+  type LucideIcon,
+} from "lucide-react";
+import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
 import { faceUrl } from "@/lib/playerFaces";
-import { getAcademyClubRanking, getAcademyProspectRanking, type AcademyClubRankingEntry, type AcademyProspectRankingEntry } from "@/lib/academy/academyAnalytics";
 import {
   usePlayersStore,
   selectTopScorers,
@@ -30,6 +37,8 @@ import {
   selectTopMotm,
   rebuildEuropeanRankingStats,
   rebuildCupRankingStats,
+  type FcPlayer,
+  type PlayerStats,
 } from "@/store/playersStore";
 
 /** Miniatura de la carta del jugador, mismo recorte que en el Mercado
@@ -38,74 +47,30 @@ import {
 function RankFace({ id, cardImage, name }: { id: string; cardImage?: string; name: string }) {
   const src = faceUrl(id, cardImage);
   return (
-    <div className="w-11 h-13 shrink-0 rounded overflow-hidden bg-secondary/60 grid place-items-center">
+    <div className="sc-rank-face">
       {src ? (
-        <img
-          src={src}
-          alt={name}
-          className="w-full h-full object-cover object-top"
-          loading="lazy"
-        />
+        <img src={src} alt={name} loading="lazy" />
       ) : (
-        <div className="w-3 h-3 rounded-full bg-white/10" aria-hidden />
+        <span aria-hidden>{name.trim().charAt(0).toUpperCase() || "?"}</span>
       )}
     </div>
   );
 }
 
-function getLeagueName(leagueId: string): string {
-  return LEAGUES[leagueId as LeagueId]?.name || leagueId;
-}
-
 const PRIORITY_COUNTRIES = ["España", "Inglaterra", "Italia", "Alemania", "Francia"];
+const RANKING_PAGE_SIZE = 25;
+const RANKING_MAX_PLAYERS = 100;
 
-type Tab = "scorers" | "assisters" | "cleansheets" | "motm" | "yellows" | "reds" | "academy";
+type Tab = "scorers" | "assisters" | "cleansheets" | "motm" | "yellows" | "reds";
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "scorers", label: "Goleadores", icon: "" },
-  { id: "assisters", label: "Asistentes", icon: "" },
-  { id: "cleansheets", label: "Porterías 0", icon: "" },
-  { id: "motm", label: "MVP", icon: "" },
-  { id: "yellows", label: "Amarillas", icon: "" },
-  { id: "reds", label: "Rojas", icon: "" },
-  { id: "academy", label: "Canteras", icon: "" },
+const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
+  { id: "scorers", label: "Goleadores", icon: Target },
+  { id: "assisters", label: "Asistentes", icon: Footprints },
+  { id: "cleansheets", label: "Porterías 0", icon: ShieldCheck },
+  { id: "motm", label: "MVP", icon: Trophy },
+  { id: "yellows", label: "Amarillas", icon: ShieldAlert },
+  { id: "reds", label: "Rojas", icon: ShieldX },
 ];
-
-function AcademyRankingsView({ date }: { date: string }) {
-  const clubs = useMemo<AcademyClubRankingEntry[]>(() => getAcademyClubRanking(date, 20), [date]);
-  const prospects = useMemo<AcademyProspectRankingEntry[]>(() => getAcademyProspectRanking(date, 30), [date]);
-  return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
-        <div className="flex items-center gap-2 font-black"><GraduationCap className="h-5 w-5 text-primary" /> Ranking mundial de canteras</div>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">El ranking combina enfoque de cantera, instalaciones, profundidad y calidad de las mejores promesas. El potencial se muestra de forma estimada.</p>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="panel divide-y divide-border/40">
-          <div className="p-4 font-black">Mejores clubes formadores</div>
-          {clubs.map((entry, index) => (
-            <div key={entry.teamId} className="grid grid-cols-[28px_auto_1fr_auto] items-center gap-3 px-4 py-3">
-              <span className={`text-sm font-black ${index < 3 ? "text-primary" : "text-muted-foreground"}`}>{index + 1}</span>
-              <TeamLogo teamName={entry.teamName} leagueName={entry.leagueName} size={30} />
-              <div className="min-w-0"><div className="truncate font-bold">{entry.teamName}</div><div className="text-[0.65rem] text-muted-foreground">{entry.leagueName} · {entry.prospectCount} promesas destacadas · Instalaciones {entry.facilityLevel}/5</div></div>
-              <div className="text-right"><div className="scoreline text-xl font-black">{entry.academyScore}</div><div className="text-[0.58rem] text-muted-foreground">Índice</div></div>
-            </div>
-          ))}
-        </div>
-        <div className="panel divide-y divide-border/40">
-          <div className="p-4 font-black">Mejores promesas</div>
-          {prospects.map((entry, index) => (
-            <div key={entry.player.id} className="grid grid-cols-[28px_1fr_auto] items-center gap-3 px-4 py-3">
-              <span className={`text-sm font-black ${index < 3 ? "text-primary" : "text-muted-foreground"}`}>{index + 1}</span>
-              <div className="min-w-0"><div className="flex items-center gap-2"><span className="truncate font-bold">{entry.player.name}</span>{entry.player.traits.includes("diamond") && <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />}</div><div className="text-[0.65rem] text-muted-foreground">{entry.teamName} · {entry.player.positions.join("/")} · {entry.player.age} años</div></div>
-              <div className="text-right"><div className="font-black">{Math.round(entry.player.ovr)}</div><div className="text-[0.58rem] text-primary">POT {entry.player.potentialEstimate.min}–{entry.player.potentialEstimate.max}</div></div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export const Route = createFileRoute("/scorers")({ component: ScorersPage });
 
@@ -114,12 +79,14 @@ function ScorersPage() {
   const { loading, ready } = usePlayersReady();
   const [save, setSave] = useState<SaveGame | null>(null);
   const [tab, setTab] = useState<Tab>("scorers");
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [rankingPage, setRankingPage] = useState(0);
+  const selectedPlayerStats = usePlayersStore((state) =>
+    selectedPlayerId ? state.stats[selectedPlayerId] : undefined,
+  );
   const [competition, setCompetition] = useState<"all" | "league" | "cup" | "ucl" | "uel" | "uecl">("all");
   const [league, setLeague] = useState<LeagueId | "all" | "big5">("big5");
   const [cupCountry, setCupCountry] = useState<string>("all");
-  const currentDate = usePlayersStore((state) => state.currentDate) || save?.currentDate || gameStartDateForSeason(getSeasonStartYear(save?.season));
-
-  const isCardTab = tab === "yellows" || tab === "reds";
 
   useEffect(() => {
     const s = loadSave();
@@ -148,37 +115,94 @@ function ScorersPage() {
   const cupCountryArg = competition === "cup" && cupCountry !== "all" ? cupCountry : undefined;
 
   const scorers = useMemo(
-    () => (save && ready ? selectTopScorers(leagueArg, 30, competition, cupCountryArg) : []),
+    () => (save && ready ? selectTopScorers(leagueArg, RANKING_MAX_PLAYERS, competition, cupCountryArg) : []),
     [save, ready, competition, leagueArg, cupCountryArg],
   );
   const assisters = useMemo(
-    () => (save && ready ? selectTopAssisters(leagueArg, 30, competition, cupCountryArg) : []),
+    () => (save && ready ? selectTopAssisters(leagueArg, RANKING_MAX_PLAYERS, competition, cupCountryArg) : []),
     [save, ready, competition, leagueArg, cupCountryArg],
   );
   const cleansheets = useMemo(
-    () => (save && ready ? selectTopCleanSheets(leagueArg, 30, competition) : []),
+    () => (save && ready ? selectTopCleanSheets(leagueArg, RANKING_MAX_PLAYERS, competition) : []),
     [save, ready, competition, leagueArg],
   );
   const motm = useMemo(
-    () => (save && ready ? selectTopMotm(leagueArg, 30, competition) : []),
+    () => (save && ready ? selectTopMotm(leagueArg, RANKING_MAX_PLAYERS, competition) : []),
     [save, ready, competition, leagueArg],
   );
   const yellows = useMemo(
     () =>
       save && ready
-        ? selectTopYellowCards((competition === "all" || competition === "league" || competition === "cup") && league !== "all" ? (league as LeagueId | "big5") : undefined, 30, competition)
+        ? selectTopYellowCards((competition === "all" || competition === "league" || competition === "cup") && league !== "all" ? (league as LeagueId | "big5") : undefined, RANKING_MAX_PLAYERS, competition)
         : [],
     [save, ready, league, competition],
   );
   const reds = useMemo(
     () =>
       save && ready
-        ? selectTopRedCards((competition === "all" || competition === "league" || competition === "cup") && league !== "all" ? (league as LeagueId | "big5") : undefined, 30, competition)
+        ? selectTopRedCards((competition === "all" || competition === "league" || competition === "cup") && league !== "all" ? (league as LeagueId | "big5") : undefined, RANKING_MAX_PLAYERS, competition)
         : [],
     [save, ready, league, competition],
   );
 
   const currentTab = TABS.find((t) => t.id === tab)!;
+  const activeRankingPlayers =
+    tab === "scorers" ? scorers
+      : tab === "assisters" ? assisters
+        : tab === "cleansheets" ? cleansheets
+          : tab === "motm" ? motm
+            : tab === "yellows" ? yellows
+              : reds;
+  const rankingConfig = tab === "scorers"
+    ? { valueKey: "goals", valueLabel: "goles", secondaryKey: "assists", secondaryLabel: "asist.", emptyMsg: "Aún no hay goles registrados." }
+    : tab === "assisters"
+      ? { valueKey: "assists", valueLabel: "asistencias", secondaryKey: "goals", secondaryLabel: "goles", emptyMsg: "Aún no hay asistencias registradas." }
+      : tab === "cleansheets"
+        ? { valueKey: "cleanSheets", valueLabel: "porterías a 0", secondaryKey: "", secondaryLabel: "", emptyMsg: "Aún no hay porterías a 0 registradas." }
+        : tab === "motm"
+          ? { valueKey: "motm", valueLabel: "MVP", secondaryKey: "", secondaryLabel: "", emptyMsg: "Aún no hay MVPs registrados." }
+          : tab === "yellows"
+            ? { valueKey: "yellowCards", valueLabel: "amarillas", secondaryKey: "redCards", secondaryLabel: "rojas", emptyMsg: "Aún no hay tarjetas amarillas registradas." }
+            : tab === "reds"
+              ? { valueKey: "redCards", valueLabel: "rojas", secondaryKey: "yellowCards", secondaryLabel: "amarillas", emptyMsg: "Aún no hay tarjetas rojas registradas." }
+              : null;
+  const selectedRankIndex = selectedPlayerId
+    ? activeRankingPlayers.findIndex((player) => String(player.id) === selectedPlayerId)
+    : -1;
+  const selectedRankingPlayer = selectedRankIndex >= 0 ? activeRankingPlayers[selectedRankIndex] : null;
+  const competitionLabel = {
+    all: "Todas las competiciones",
+    league: "Liga",
+    cup: "Copa nacional",
+    ucl: "Champions League",
+    uel: "Europa League",
+    uecl: "Conference League",
+  }[competition];
+  const scopeLabel = competition === "cup"
+    ? (cupCountry === "all" ? "Todos los países" : cupCountry)
+    : league === "big5" ? "5 grandes ligas" : league === "all" ? "Todas las ligas" : LEAGUES[league]?.name ?? "Todas las ligas";
+  const selectedMetricValue = selectedRankingPlayer
+    ? (selectedRankingPlayer as unknown as Record<string, unknown>)[rankingConfig?.valueKey ?? ""]
+    : 0;
+  const rankingContext = rankingConfig && selectedRankingPlayer
+    ? {
+        label: `${competitionLabel} · ${scopeLabel}`,
+        value: `${selectedMetricValue ?? 0} ${rankingConfig.valueLabel}`,
+      }
+    : undefined;
+  const selectedDialogPlayer = useMemo<FcPlayer | null>(() => {
+    if (!selectedPlayerId) return null;
+    return usePlayersStore.getState().getRawPlayers().find((player) => String(player.ID) === selectedPlayerId) ?? null;
+  }, [selectedPlayerId, selectedPlayerStats]);
+  const selectedPlayerClub = selectedPlayerId ? resolveCurrentPlayerClub(selectedPlayerId) : null;
+  const moveInRanking = (delta: number) => {
+    const nextIndex = selectedRankIndex + delta;
+    const next = activeRankingPlayers[nextIndex];
+    if (next) {
+      setSelectedPlayerId(String(next.id));
+      setRankingPage(Math.floor(nextIndex / RANKING_PAGE_SIZE));
+    }
+  };
 
   if (!save) return null;
   if (loading) {
@@ -190,27 +214,36 @@ function ScorersPage() {
   }
 
   return (
-    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-5">
-      {/* Header */}
+    <div className="sc-rankings-page p-4 md:p-6 max-w-3xl mx-auto space-y-5">
+      {/* Header: mantiene la altura y el ancho del apartado original. */}
       <h1 className="text-2xl font-black">Rankings — {currentTab.label}</h1>
 
-      {/* Tab bar */}
-      <div className="flex rounded-lg overflow-hidden border border-border text-sm font-semibold w-fit">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`px-4 py-2 transition ${tab === t.id ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-muted"}`}
-          >
-            <span className="mr-1.5">{t.icon}</span>
-            {t.label}
-          </button>
-        ))}
+      {/* Las pestañas se desplazan en móvil sin cambiar el tamaño del panel. */}
+      <div className="sc-ranking-tabs" role="tablist" aria-label="Categorías de rankings">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => {
+                setTab(t.id);
+                setRankingPage(0);
+                setSelectedPlayerId(null);
+              }}
+              className="sc-ranking-tab"
+            >
+              <Icon aria-hidden="true" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {tab !== "academy" && (<>
       {/* Filters row */}
-      <div className="flex flex-wrap gap-3">
+      <div className="sc-ranking-filters flex flex-wrap gap-3">
         {/* Competition filter */}
         {(
           <Select
@@ -218,6 +251,8 @@ function ScorersPage() {
             onValueChange={(v) => {
               setCompetition(v as "all" | "league" | "cup" | "ucl" | "uel" | "uecl");
               setCupCountry("all");
+              setSelectedPlayerId(null);
+              setRankingPage(0);
             }}
           >
             <SelectTrigger className="w-[200px]">
@@ -236,7 +271,7 @@ function ScorersPage() {
 
         {/* League filter — available for every ranking except national-cup views, which use country */}
         {competition !== "cup" && (
-          <Select value={league} onValueChange={(v) => setLeague(v as LeagueId | "all" | "big5")}>
+          <Select value={league} onValueChange={(v) => { setLeague(v as LeagueId | "all" | "big5"); setSelectedPlayerId(null); setRankingPage(0); }}>
             <SelectTrigger className="w-[210px]">
               <SelectValue placeholder="Todas las ligas" />
             </SelectTrigger>
@@ -257,7 +292,7 @@ function ScorersPage() {
 
         {/* Country filter — only for cup competition */}
         {competition === "cup" && (
-          <Select value={cupCountry} onValueChange={setCupCountry}>
+          <Select value={cupCountry} onValueChange={(value) => { setCupCountry(value); setSelectedPlayerId(null); setRankingPage(0); }}>
             <SelectTrigger className="w-[210px]">
               <SelectValue placeholder="Todos los países" />
             </SelectTrigger>
@@ -276,228 +311,143 @@ function ScorersPage() {
         )}
       </div>
 
-      {/* Lists */}
-      {tab === "scorers" && (
-        <ScorerList players={scorers} emptyMsg="Aún no hay goles registrados." />
-      )}
-      {tab === "assisters" && (
-        <AssisterList players={assisters} emptyMsg="Aún no hay asistencias registradas." />
-      )}
-      {tab === "cleansheets" && (
-        <SimpleList
-          players={cleansheets}
-          valueKey="cleanSheets"
-          label="porterías a 0"
-          color="text-emerald-400"
-          emptyMsg="Aún no hay porterías a 0 registradas."
+      {/* Una sola plantilla de fila mantiene iguales todas las categorías. */}
+      {rankingConfig && (
+        <RankingsList
+          players={activeRankingPlayers}
+          valueKey={rankingConfig.valueKey}
+          secondaryKey={rankingConfig.secondaryKey}
+          secondaryLabel={rankingConfig.secondaryLabel}
+          emptyMsg={rankingConfig.emptyMsg}
+          category={tab}
+          page={rankingPage}
+          onPageChange={setRankingPage}
+          onSelect={(playerId) => setSelectedPlayerId(playerId)}
         />
       )}
-      {tab === "motm" && (
-        <SimpleList
-          players={motm}
-          valueKey="motm"
-          label="MVP"
-          color="text-primary"
-          emptyMsg="Aún no hay MVPs registrados."
-        />
-      )}
-      {tab === "yellows" && (
-        <CardList
-          players={yellows}
-          mainKey="yellowCards"
-          secondaryKey="redCards"
-          mainLabel="Amarillas"
-          secondaryLabel="Rojas"
-          color="text-yellow-400"
-          emptyMsg="Aún no hay tarjetas amarillas registradas."
-        />
-      )}
-      {tab === "reds" && (
-        <CardList
-          players={reds}
-          mainKey="redCards"
-          secondaryKey="yellowCards"
-          mainLabel="Rojas"
-          secondaryLabel="Amarillas"
-          color="text-red-500"
-          emptyMsg="Aún no hay tarjetas rojas registradas."
-        />
-      )}
-      </>)}
-
-      {tab === "academy" && <AcademyRankingsView date={currentDate} />}
+      <PlayerDetailDialog
+        open={!!selectedPlayerId && !!selectedDialogPlayer}
+        onClose={() => setSelectedPlayerId(null)}
+        player={selectedDialogPlayer}
+        team={selectedPlayerClub?.team ?? null}
+        clubLabel={selectedPlayerClub?.teamName}
+        rankingContext={rankingContext}
+        stats={selectedPlayerStats as PlayerStats | undefined}
+        privateMode={false}
+        fixtures={[]}
+        myTeamId={save.myTeamId}
+        showMorale={false}
+        onPrev={selectedRankIndex > 0 ? () => moveInRanking(-1) : undefined}
+        onNext={selectedRankIndex >= 0 && selectedRankIndex < activeRankingPlayers.length - 1 ? () => moveInRanking(1) : undefined}
+        navLabel={selectedRankIndex >= 0 ? `${selectedRankIndex + 1} de ${activeRankingPlayers.length}` : undefined}
+      />
     </div>
   );
 }
 
-function ScorerList({ players, emptyMsg }: { players: any[]; emptyMsg: string }) {
-  if (players.length === 0)
-    return <p className="text-sm text-muted-foreground text-center py-12">{emptyMsg}</p>;
-  return (
-    <div className="panel divide-y divide-border/40">
-      {players.map((p, i) => {
-        const currentClub = resolveCurrentPlayerClub(String(p.id));
-        return (
-          <div
-            key={p.id}
-            className="grid grid-cols-[28px_auto_auto_1fr_auto_auto] items-center gap-3 px-4 py-3"
-          >
-            <span
-              className={`text-sm font-black ${i < 3 ? "text-primary" : "text-muted-foreground"}`}
-            >
-              {i + 1}
-            </span>
-            <RankFace id={p.id} cardImage={p.cardImage} name={p.name} />
-            <PlayerClubCrest playerId={p.id} size={28} />
-            <div className="min-w-0">
-              <div className="font-bold truncate">{p.name}</div>
-              <div className="text-xs text-muted-foreground">
-                {currentClub.teamName} · {p.assists} asist.
-              </div>
-            </div>
-            <div className="text-xs text-muted-foreground">{p.appearances} PJ</div>
-            <div className="text-2xl font-black scoreline text-primary w-10 text-right">
-              {p.goals}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function AssisterList({ players, emptyMsg }: { players: any[]; emptyMsg: string }) {
-  if (players.length === 0)
-    return <p className="text-sm text-muted-foreground text-center py-12">{emptyMsg}</p>;
-  return (
-    <div className="panel divide-y divide-border/40">
-      {players.map((p, i) => {
-        const currentClub = resolveCurrentPlayerClub(String(p.id));
-        return (
-          <div
-            key={p.id}
-            className="grid grid-cols-[28px_auto_auto_1fr_auto_auto] items-center gap-3 px-4 py-3"
-          >
-            <span
-              className={`text-sm font-black ${i < 3 ? "text-primary" : "text-muted-foreground"}`}
-            >
-              {i + 1}
-            </span>
-            <RankFace id={p.id} cardImage={p.cardImage} name={p.name} />
-            <PlayerClubCrest playerId={p.id} size={28} />
-            <div className="min-w-0">
-              <div className="font-bold truncate">{p.name}</div>
-              <div className="text-xs text-muted-foreground">
-                {currentClub.teamName} · {p.goals} goles
-              </div>
-            </div>
-            <div className="text-xs text-muted-foreground">{p.appearances} PJ</div>
-            <div className="text-2xl font-black scoreline text-primary w-10 text-right">
-              {p.assists}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function CardList({
-  players,
-  mainKey,
-  secondaryKey,
-  mainLabel,
-  secondaryLabel,
-  color,
-  emptyMsg,
-}: {
-  players: any[];
-  mainKey: string;
-  secondaryKey: string;
-  mainLabel: string;
-  secondaryLabel: string;
-  color: string;
-  emptyMsg: string;
-}) {
-  if (players.length === 0)
-    return <p className="text-sm text-muted-foreground text-center py-12">{emptyMsg}</p>;
-  return (
-    <div className="panel divide-y divide-border/40">
-      {players.map((p, i) => {
-        const currentClub = resolveCurrentPlayerClub(String(p.id));
-        return (
-          <div
-            key={p.id}
-            className="grid grid-cols-[28px_auto_auto_1fr_auto_auto] items-center gap-3 px-4 py-3"
-          >
-            <span
-              className={`text-sm font-black ${i < 3 ? "text-primary" : "text-muted-foreground"}`}
-            >
-              {i + 1}
-            </span>
-            <RankFace id={p.id} cardImage={p.cardImage} name={p.name} />
-            <PlayerClubCrest playerId={p.id} size={28} />
-            <div className="min-w-0">
-              <div className="font-bold truncate">{p.name}</div>
-              <div className="text-xs text-muted-foreground">
-                {currentClub.teamName} · {p[secondaryKey]} {secondaryLabel}
-              </div>
-            </div>
-            <div className="text-xs text-muted-foreground">{p.appearances} PJ</div>
-            <div className={`text-2xl font-black scoreline ${color} w-10 text-right`}>
-              {p[mainKey]}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function SimpleList({
-  players,
-  valueKey,
-  label,
-  color,
-  emptyMsg,
-}: {
+type RankingsListProps = {
   players: any[];
   valueKey: string;
-  label: string;
-  color: string;
+  secondaryKey: string;
+  secondaryLabel: string;
   emptyMsg: string;
-}) {
-  if (players.length === 0)
-    return <p className="text-sm text-muted-foreground text-center py-12">{emptyMsg}</p>;
+  category: Tab;
+  page: number;
+  onPageChange: (page: number) => void;
+  onSelect: (playerId: string) => void;
+};
+
+function RankingsList({
+  players,
+  valueKey,
+  secondaryKey,
+  secondaryLabel,
+  emptyMsg,
+  category,
+  page,
+  onPageChange,
+  onSelect,
+}: RankingsListProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const previousPageRef = useRef<number | null>(null);
+  const totalPlayers = Math.min(players.length, RANKING_MAX_PLAYERS);
+  const totalPages = Math.max(1, Math.ceil(totalPlayers / RANKING_PAGE_SIZE));
+  const currentPage = Math.min(Math.max(0, page), totalPages - 1);
+  const startIndex = currentPage * RANKING_PAGE_SIZE;
+  const visiblePlayers = players.slice(startIndex, startIndex + RANKING_PAGE_SIZE);
+  const endIndex = startIndex + visiblePlayers.length;
+
+  useEffect(() => {
+    if (previousPageRef.current !== null && previousPageRef.current !== currentPage) {
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    previousPageRef.current = currentPage;
+  }, [currentPage]);
+
+  if (players.length === 0) {
+    return <p className="sc-ranking-empty">{emptyMsg}</p>;
+  }
+
   return (
-    <div className="panel divide-y divide-border/40">
-      {players.map((p, i) => {
-        const currentClub = resolveCurrentPlayerClub(String(p.id));
+    <div ref={listRef} className="sc-ranking-list" data-category={category}>
+      {visiblePlayers.map((player, index) => {
+        const playerId = String(player.id);
+        const currentClub = resolveCurrentPlayerClub(playerId);
+        const absoluteIndex = startIndex + index;
+        const place = absoluteIndex < 3 ? String(absoluteIndex + 1) : "other";
+        const secondaryValue = secondaryKey ? player[secondaryKey] : null;
+
         return (
-          <div
-            key={p.id}
-            className="grid grid-cols-[28px_auto_auto_1fr_auto_auto] items-center gap-3 px-4 py-3"
+          <button
+            key={playerId}
+            type="button"
+            className="sc-ranking-row"
+            data-place={place}
+            onClick={() => onSelect(playerId)}
+            aria-label={`Ver ficha de ${player.name}, puesto ${absoluteIndex + 1}`}
+            title={`Ver ficha de ${player.name}`}
           >
-            <span
-              className={`text-sm font-black ${i < 3 ? "text-primary" : "text-muted-foreground"}`}
-            >
-              {i + 1}
+            <span className="sc-ranking-position" data-place={place}>{absoluteIndex + 1}</span>
+            <RankFace id={playerId} cardImage={player.cardImage} name={player.name} />
+            <PlayerClubCrest playerId={playerId} size={28} />
+            <span className="sc-ranking-player">
+              <span className="sc-ranking-name">{player.name}</span>
+              <span className="sc-ranking-club">
+                {currentClub.teamName}
+                {secondaryValue != null && <> · {secondaryValue} {secondaryLabel}</>}
+              </span>
             </span>
-            <RankFace id={p.id} cardImage={p.cardImage} name={p.name} />
-            <PlayerClubCrest playerId={p.id} size={28} />
-            <div className="min-w-0">
-              <div className="font-bold truncate">{p.name}</div>
-              <div className="text-xs text-muted-foreground">
-                {currentClub.teamName} · {label}
-              </div>
-            </div>
-            <div className="text-xs text-muted-foreground">{p.appearances} PJ</div>
-            <div className={`text-2xl font-black scoreline ${color} w-10 text-right`}>
-              {p[valueKey]}
-            </div>
-          </div>
+            <span className="sc-ranking-appearances">{player.appearances} PJ</span>
+            <span className="sc-ranking-value" data-place={place}>{player[valueKey] ?? 0}</span>
+          </button>
         );
       })}
+      <div className="sc-ranking-pagination" aria-label="Paginación del ranking">
+        <button
+          type="button"
+          className="sc-ranking-page-arrow"
+          onClick={() => onPageChange(currentPage - 1)}
+          disabled={currentPage === 0}
+          aria-label="Página anterior"
+          title="Página anterior"
+        >
+          <ChevronLeft aria-hidden="true" />
+        </button>
+        <span className="sc-ranking-page-status" aria-live="polite">
+          <strong>{`Puestos ${startIndex + 1}–${endIndex} de ${totalPlayers}`}</strong>
+          <span>Página {currentPage + 1} de {totalPages}</span>
+        </span>
+        <button
+          type="button"
+          className="sc-ranking-page-arrow"
+          onClick={() => onPageChange(currentPage + 1)}
+          disabled={currentPage >= totalPages - 1}
+          aria-label="Página siguiente"
+          title="Página siguiente"
+        >
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
