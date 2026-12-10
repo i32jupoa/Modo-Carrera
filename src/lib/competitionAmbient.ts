@@ -9,6 +9,7 @@ import bundesliga from "@/assets/bg-bundesliga.jpg";
 import ligue1 from "@/assets/bg-ligue1.jpg";
 import nordic from "@/assets/bg-nordic.jpg";
 import league from "@/assets/bg-league.jpg";
+import rankings from "@/assets/bg-rankings.jpg";
 
 export type AmbientKey =
   | "ucl"
@@ -21,7 +22,8 @@ export type AmbientKey =
   | "bundesliga"
   | "ligue1"
   | "nordic"
-  | "league";
+  | "league"
+  | "rankings";
 
 /** family = valor de data-comp en <html>, que fija --comp-accent en styles.css */
 export const COMPETITION_AMBIENT: Record<AmbientKey, { image: string; family: string }> = {
@@ -36,6 +38,7 @@ export const COMPETITION_AMBIENT: Record<AmbientKey, { image: string; family: st
   ligue1: { image: ligue1, family: "ligue1" },
   nordic: { image: nordic, family: "nordic" },
   league: { image: league, family: "league" },
+  rankings: { image: rankings, family: "rankings" },
 };
 
 export function themeForLeagueCountry(country: string): AmbientKey {
@@ -81,6 +84,7 @@ export function routeCompetition(pathname: string): AmbientKey | "next" {
   if (pathname.startsWith("/europa-league")) return "uel";
   if (pathname.startsWith("/conference-league")) return "uecl";
   if (pathname.startsWith("/cup")) return "cup";
+  if (pathname.startsWith("/scorers") || pathname.startsWith("/assists")) return "rankings";
   if (pathname.startsWith("/season") || pathname.startsWith("/match") || pathname.startsWith("/calendar"))
     return "next";
   return "league";

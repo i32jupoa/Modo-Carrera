@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useRouterState } from "@tanstack/react-router";
+import { useSidebar } from "@/components/ui/sidebar";
 import { loadSave, getMyNextFixtureAny } from "@/lib/store";
 import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
 import {
@@ -89,6 +90,7 @@ export function GameAmbient() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const locationState = useRouterState({ select: (r) => r.location.state as any });
   const [key, setKey] = useState<AmbientKey>("league");
+  const { state: sidebarState, isMobile } = useSidebar();
 
   useEffect(() => {
     const root = document.documentElement;
@@ -144,9 +146,21 @@ export function GameAmbient() {
 
   if (pathname === "/") return null;
   const ambient = COMPETITION_AMBIENT[key];
+  // Con el menú lateral fijo a la izquierda, el fondo de Rankings empieza donde
+  // acaba el menú para que la imagen se vea completa con él abierto o cerrado.
+  const ambientLeft = isMobile
+    ? "0px"
+    : sidebarState === "collapsed"
+      ? "var(--sidebar-width-icon, 3rem)"
+      : "var(--sidebar-width, 16rem)";
 
   return (
-    <div aria-hidden className="game-ambient" data-ambient={key}>
+    <div
+      aria-hidden
+      className="game-ambient"
+      data-ambient={key}
+      style={{ "--ambient-left": ambientLeft } as CSSProperties}
+    >
       <img src={ambient.image} alt="" className="game-ambient-img" />
       <div className="game-ambient-shade" />
       <div className="game-ambient-club" />

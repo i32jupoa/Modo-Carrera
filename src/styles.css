@@ -1223,6 +1223,7 @@ html[data-comp="bundesliga"] { --comp-accent: oklch(0.63 0.23 27); }
 html[data-comp="ligue1"] { --comp-accent: oklch(0.78 0.13 210); }
 html[data-comp="nordic"] { --comp-accent: oklch(0.8 0.1 200); }
 html[data-comp="league"] { --comp-accent: var(--club); }
+html[data-comp="rankings"] { --comp-accent: oklch(0.7 0.17 295); }
 
 @theme inline {
   --color-sidebar: var(--sidebar);
@@ -1260,6 +1261,28 @@ html[data-comp="league"] { --comp-accent: var(--club); }
   mask-image: linear-gradient(180deg, #000 0%, #000 35%, transparent 100%);
 }
 .game-ambient[data-ambient="ucl"] .game-ambient-img { opacity: 0.62; object-position: 70% 50%; }
+/* Rankings: la imagen se muestra ENTERA en el área libre a la derecha del menú
+ * lateral (abierto o cerrado) y bajo la barra superior. --ambient-left lo fija
+ * GameAmbient según el estado del menú. */
+.game-ambient[data-ambient="rankings"] {
+  top: 3.25rem;
+  left: var(--ambient-left, 0px);
+  background: #15112a;
+  transition: left 200ms linear;
+}
+.game-ambient[data-ambient="rankings"] .game-ambient-img {
+  height: 100%;
+  opacity: 1;
+  object-fit: contain;
+  object-position: center center;
+  mask-image: none;
+}
+.game-ambient[data-ambient="rankings"] .game-ambient-shade,
+.game-ambient[data-ambient="rankings"] .game-ambient-club { display: none; }
+.game-ambient-shade {
+  background: radial-gradient(ellipse 45% 70% at 50% 55%, color-mix(in oklab, var(--background) 45%, transparent), transparent 100%);
+}
+.game-ambient[data-ambient="rankings"] .game-ambient-club { display: none; }
 .game-ambient-shade {
   position: absolute;
   inset: 0;
