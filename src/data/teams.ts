@@ -1,4 +1,5 @@
 import playersData from "./playersData";
+import { getClubBrandColors } from "./clubBrandColors";
 
 export type LeagueId = "laliga" | "premier" | "seriea" | "bundesliga" | "ligue1" | string;
 
@@ -575,6 +576,8 @@ export const TEAMS: Team[] = [
     name: "Málaga CF",
     short: "MLG",
     city: "Málaga",
+    // Málaga debe figurar en Primera en el catálogo de selección.
+    // Los datos de jugadores conservan su liga de origen y no reasignan el club.
     league: "laliga",
     att: 63,
     mid: 64,
@@ -1648,6 +1651,17 @@ export const TEAMS: Team[] = [
   },
 ];
 
+// Normalizar la identidad cromática también en el catálogo estático para que
+// cualquier pantalla que use TEAMS/teamById (mercado, centro, tácticas, etc.)
+// reciba los colores del escudo y no una paleta heredada arbitraria.
+for (const team of TEAMS) {
+  const brand = getClubBrandColors(team.name);
+  if (brand.known) {
+    team.color = brand.primary;
+    team.secondaryColor = brand.secondary;
+  }
+}
+
 // Algunos participantes europeos proceden de ligas que no se cargan en el menú
 // doméstico (por ejemplo la liga checa). Se incorporan SOLO si forman parte de
 // Europa League / Conference League para que tengan plantilla real, sin crear
@@ -1699,22 +1713,8 @@ function generateDynamicTeams(): Team[] {
   }
   const playableTeams = validTeams.filter(([_, data]) => (leagueCounts.get(data.league) || 0) >= 2);
 
-  const COLORS = [
-    "#1a1a2e",
-    "#16213e",
-    "#0f3460",
-    "#533483",
-    "#e94560",
-    "#2c3e50",
-    "#8e44ad",
-    "#2980b9",
-    "#27ae60",
-    "#e67e22",
-    "#c0392b",
-    "#16a085",
-  ];
-
-  return playableTeams.map(([key, data], i) => {
+  return playableTeams.map(([key, data]) => {
+    const brand = getClubBrandColors(data.name);
     const sorted = data.players.slice().sort((a, b) => (b.OVR || 70) - (a.OVR || 70));
     const top3 = sorted.slice(0, 3).map((p: any) => p.Name || "?");
     const avgOvr =
@@ -1749,7 +1749,8 @@ function generateDynamicTeams(): Team[] {
       mid: Math.max(50, mid || avgOvr),
       def: Math.max(50, def || avgOvr),
       stars: top3,
-      color: COLORS[i % COLORS.length],
+      color: brand.primary,
+      secondaryColor: brand.secondary,
     };
   });
 }
@@ -1771,6 +1772,15 @@ function getDynamicTeams(): Team[] {
 let _allTeamsMap: Map<string, Team> | null = null;
 export function getAllTeams(context?: TeamLeagueContext): Team[] {
   const teams = [...TEAMS, ...getDynamicTeams()];
+  // Reconciliar colores heredados de catálogos antiguos con la identidad
+  // cromática del club. Los nombres no reconocidos mantienen su color base.
+  for (const team of teams) {
+    const brand = getClubBrandColors(team.name);
+    if (brand.known) {
+      team.color = brand.primary;
+      team.secondaryColor = brand.secondary;
+    }
+  }
   const overrides = resolveTeamLeagueContext(context)?.teamLeagueOverrides;
   if (!overrides || Object.keys(overrides).length === 0) return teams;
   return teams.map((team) => withEffectiveLeague(team, { teamLeagueOverrides: overrides }));

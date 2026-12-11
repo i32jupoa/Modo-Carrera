@@ -13,9 +13,10 @@ interface Props {
   eleven: ElevenSlot[];
   formation: string;
   className?: string;
+  showClubCrests?: boolean;
 }
 
-export function TypicalElevenPitch({ eleven, formation, className = "" }: Props) {
+export function TypicalElevenPitch({ eleven, formation, className = "", showClubCrests = true }: Props) {
   const coords =
     FORMATION_COORDINATES[formation as FormationName] ?? FORMATION_COORDINATES[FALLBACK];
   const layout = Object.keys(coords).map((k) => coords[k]);
@@ -41,7 +42,7 @@ export function TypicalElevenPitch({ eleven, formation, className = "" }: Props)
           const surname = name.split(" ").slice(-1)[0];
           let crest: ReactNode = null;
           let clubTitle = "Club actual del jugador";
-          if (slot.player) {
+          if (showClubCrests && slot.player) {
             if (slot.teamId) {
               try {
                 const club = teamById(slot.teamId);
@@ -55,7 +56,6 @@ export function TypicalElevenPitch({ eleven, formation, className = "" }: Props)
               crest = <PlayerClubCrest playerId={slot.player.ID} player={slot.player} size={18} />;
             }
           }
-
           return (
             <div
               key={`${slot.label}-${i}`}
@@ -79,7 +79,7 @@ export function TypicalElevenPitch({ eleven, formation, className = "" }: Props)
                     {slot.matchRating !== undefined ? slot.matchRating.toFixed(1) : slot.player.OVR}
                   </span>
                 )}
-                {slot.player && crest && (
+                {showClubCrests && slot.player && crest && (
                   <div className="absolute -bottom-1 -left-1 rounded-full border border-white/70 bg-background p-0.5 shadow" title={clubTitle}>
                     {crest}
                   </div>

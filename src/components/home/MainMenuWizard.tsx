@@ -1,13 +1,46 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { LEAGUES_BY_COUNTRY, LEAGUES, teamsByLeague, overall, LeagueId } from "@/data/teams";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  LEAGUES_BY_COUNTRY,
+  LEAGUES,
+  getAllTeams,
+  getLeagueTier,
+  teamsByLeague,
+  overall,
+  type LeagueId,
+  type Team,
+} from "@/data/teams";
+import { CountryFlag } from "@/components/CountryFlag";
 import { LeagueLogo } from "@/components/LeagueLogo";
-import WorldMap from "./WorldMap";
-import ClubCardPremium from "./ClubCardPremium";
+import { TeamLogo } from "@/components/TeamLogo";
+import { getTeamLocationName } from "@/lib/teamGeography";
 import RandomPickModal from "./RandomPickModal";
+import ClubSelectionGlobe from "./ClubSelectionGlobe";
+import { getTeamCategory, getTeamDifficulty, CATEGORY_COLORS, DIFFICULTY_COLORS } from "@/lib/utils";
 import { COMPETITION_AMBIENT, themeForLeagueCountry } from "@/lib/competitionAmbient";
-import { ArrowLeft, Dice5, Globe2, Trophy, Sparkles, ChevronRight } from "lucide-react";
+import {
+  ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Dice5,
+  MapPin, Trophy,
+} from "lucide-react";
+import "./club-selection.css";
 
-type Step = "intro" | "country" | "league" | "team";
+type RailDirection = -1 | 1;
+const CLUB_NAME_COLLATOR = new Intl.Collator("es", { sensitivity: "base", numeric: true });
+const COUNTRY_COLLATOR = new Intl.Collator("es", { sensitivity: "base", numeric: true });
+
+function leaguesForCountry(country: string | null) {
+  if (!country) return [];
+  return [...(LEAGUES_BY_COUNTRY[country] ?? [])].sort((a, b) =>
+    getLeagueTier(a.id) - getLeagueTier(b.id) || COUNTRY_COLLATOR.compare(a.name, b.name),
+  );
+}
+
+function bestLeagueForCountry(country: string | null): LeagueId | null {
+  return (leaguesForCountry(country)[0]?.id as LeagueId | undefined) ?? null;
+}
+
+function sortTeamsAlphabetically(list: Team[]): Team[] {
+  return list.slice().sort((a, b) => CLUB_NAME_COLLATOR.compare(a.name, b.name));
+}
 
 export default function MainMenuWizard({
   onPickTeam,
@@ -16,261 +49,312 @@ export default function MainMenuWizard({
   onPickTeam: (id: string) => void;
   loading: boolean;
 }) {
-  const [step, setStep] = useState<Step>("intro");
-  const [country, setCountry] = useState<string | null>(null);
-  const [league, setLeague] = useState<LeagueId | null>(null);
+  const teamTouchStart = useRef<number | null>(null);
+  const [savedRoute] = useState(readSavedWizard);
+  const [country, setCountry] = useState<string | null>(savedRoute.country);
+  const [league, setLeague] = useState<LeagueId | null>(
+    () => savedRoute.league ?? bestLeagueForCountry(savedRoute.country),
+  );
   const [randomOpen, setRandomOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
 
-  // Persistencia de progreso
+  const countries = useMemo(
+    () => Object.keys(LEAGUES_BY_COUNTRY).sort((a, b) => COUNTRY_COLLATOR.compare(a, b)),
+    [],
+  );
+  const countryLeagues = useMemo(() => leaguesForCountry(country), [country]);
+  const activeLeagueEntry = countryLeagues.find((entry) => entry.id === league) ?? countryLeagues[0] ?? null;
+  const activeLeague = (activeLeagueEntry?.id as LeagueId | undefined) ?? null;
+
+  // Al cambiar de país se activa automáticamente su competición de mayor nivel.
+  // También sanea la preferencia guardada si ya no existe en el catálogo actual.
+  useEffect(() => {
+    if (activeLeague && activeLeague !== league) setLeague(activeLeague);
+  }, [activeLeague, league]);
+
   useEffect(() => {
     try {
-      const raw = localStorage.getItem("dynasty:wizard");
-      if (raw) {
-        const v = JSON.parse(raw);
-        const validSteps: Step[] = ["intro", "country", "league", "team"];
-        if (typeof v.country === "string" && LEAGUES_BY_COUNTRY[v.country]) setCountry(v.country);
-        if (typeof v.league === "string" && LEAGUES[v.league as LeagueId]) setLeague(v.league as LeagueId);
-        if (validSteps.includes(v.step)) setStep(v.step);
-      }
-    } catch {}
-  }, []);
-  useEffect(() => {
-    localStorage.setItem("dynasty:wizard", JSON.stringify({ step, country, league }));
-  }, [step, country, league]);
+      localStorage.setItem("dynasty:wizard", JSON.stringify({ country, league: activeLeague }));
+    } catch {
+      // Storage is optional; the selector works without persistence.
+    }
+  }, [country, activeLeague]);
 
-  const leagues = country ? LEAGUES_BY_COUNTRY[country] || [] : [];
   const teams = useMemo(
-    () =>
-      league
-        ? teamsByLeague(league, { teamLeagueOverrides: {} })
-            .slice()
-            .sort((a, b) => overall(b) - overall(a))
-        : [],
-    [league],
+    () => activeLeague ? sortTeamsAlphabetically(teamsByLeague(activeLeague, { teamLeagueOverrides: {} })) : [],
+    [activeLeague],
   );
 
-  const stepIndex = { intro: 0, country: 1, league: 2, team: 3 }[step];
-  const steps = ["Inicio", "País", "Liga", "Equipo"];
+  const activeTeam = teams[activeIndex] ?? null;
+  const previousTeam = teams.length ? teams[(activeIndex - 1 + teams.length) % teams.length] : undefined;
+  const nextTeam = teams.length ? teams[(activeIndex + 1) % teams.length] : undefined;
+  const ambient = country ? COMPETITION_AMBIENT[themeForLeagueCountry(country)] : null;
 
-  function goBack() {
-    if (step === "country") setStep("intro");
-    else if (step === "league") setStep("country");
-    else if (step === "team") setStep("league");
+  function chooseCountry(nextCountry: string) {
+    if (!nextCountry || !LEAGUES_BY_COUNTRY[nextCountry]) return;
+    setCountry(nextCountry);
+    setLeague(bestLeagueForCountry(nextCountry));
+    setActiveIndex(0);
+  }
+
+  function moveCountry(direction: RailDirection) {
+    if (!countries.length) return;
+    const index = Math.max(0, countries.indexOf(country ?? ""));
+    const next = (index + direction + countries.length) % countries.length;
+    chooseCountry(countries[next]);
+  }
+
+  function moveLeague(direction: RailDirection) {
+    if (!countryLeagues.length) return;
+    const index = Math.max(0, countryLeagues.findIndex((entry) => entry.id === activeLeagueEntry?.id));
+    const next = (index + direction + countryLeagues.length) % countryLeagues.length;
+    setLeague(countryLeagues[next].id as LeagueId);
+    setActiveIndex(0);
+  }
+
+  function handlePickTeam(teamId: string) {
+    const selected = getAllTeams({ teamLeagueOverrides: {} }).find((team) => team.id === teamId);
+    if (selected) {
+      const selectedLeague = selected.league as LeagueId;
+      const selectedCountry = LEAGUES[String(selectedLeague)]?.country;
+      const selectedLeagueTeams = sortTeamsAlphabetically(
+        teamsByLeague(selectedLeague, { teamLeagueOverrides: {} }),
+      );
+      const selectedIndex = selectedLeagueTeams.findIndex((team) => team.id === teamId);
+      if (selectedCountry) setCountry(selectedCountry);
+      setLeague(selectedLeague);
+      setActiveIndex(Math.max(0, selectedIndex));
+    }
+    onPickTeam(teamId);
+  }
+
+  function moveTeam(direction: RailDirection) {
+    if (teams.length < 1) return;
+    setActiveIndex((index) => (index + direction + teams.length) % teams.length);
   }
 
   return (
-    <div className="relative">
-      {country && (step === "league" || step === "team") && (
-        <div aria-hidden className="game-ambient wizard-ambient" key={country}>
-          <img src={COMPETITION_AMBIENT[themeForLeagueCountry(country)].image} alt="" className="game-ambient-img" />
-          <div className="game-ambient-shade" />
+    <main className="club-selection-shell">
+      {ambient && (
+        <div aria-hidden className="club-selection-ambient">
+          <img src={ambient.image} alt="" />
         </div>
       )}
-      {/* Stepper */}
-      <div className="sticky top-0 z-30 backdrop-blur-xl bg-black/40 border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-6 py-3 flex items-center gap-3">
-          <button
-            onClick={goBack}
-            disabled={step === "intro"}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-white/80 border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Atrás
-          </button>
-          <div className="flex-1 flex items-center justify-center gap-2">
-            {steps.map((label, i) => (
-              <React.Fragment key={label}>
-                <div
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider transition ${
-                    i === stepIndex
-                      ? "bg-primary/20 text-primary border border-primary/40"
-                      : i < stepIndex
-                        ? "bg-white/10 text-white/80"
-                        : "bg-white/[0.03] text-white/40"
-                  }`}
-                >
-                  <span
-                    className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${i === stepIndex ? "bg-primary text-primary-foreground" : i < stepIndex ? "bg-white/20 text-white" : "bg-white/10 text-white/50"}`}
-                  >
-                    {i < stepIndex ? "✓" : i + 1}
-                  </span>
-                  <span className="hidden sm:inline">{label}</span>
-                </div>
-                {i < steps.length - 1 && (
-                  <div
-                    className={`h-px w-4 sm:w-8 ${i < stepIndex ? "bg-primary/60" : "bg-white/10"}`}
-                  />
-                )}
-              </React.Fragment>
-            ))}
+      <div className="club-selection-content">
+        <header className="club-selection-header">
+          <div>
+            <div className="club-selection-kicker"><span /> NUEVA CARRERA · SELECCIÓN DE CLUB</div>
+            <h1>Tu próxima historia <em>empieza aquí.</em></h1>
+            <p>Recorre el mundo del fútbol y descubre el proyecto que quieres liderar.</p>
           </div>
           <button
+            type="button"
+            className="club-selection-random"
             onClick={() => setRandomOpen(true)}
             disabled={loading}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider text-white bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110 transition shadow-lg shadow-orange-500/30"
-            title="Escoge una dificultad y deja que el destino elija tu club"
           >
-            <Dice5 className="h-3.5 w-3.5" /> Elección aleatoria
+            <Dice5 size={17} />
+            <span>Selección automática</span>
           </button>
+        </header>
+
+        <div className="club-selection-choice-grid">
+          <section className="club-selection-section club-selection-choice" aria-labelledby="country-heading">
+            <div className="club-selection-section__heading">
+              <div>
+                <h2 id="country-heading">País</h2>
+              </div>
+            </div>
+            {country ? (
+              <div className="club-selection-wheel" aria-label="Selector de país">
+                <button type="button" className="club-selection-wheel__arrow" aria-label="País anterior" onClick={() => moveCountry(-1)}>
+                  <ChevronLeft size={20} />
+                </button>
+                <div className="club-selection-wheel__current">
+                  <CountryFlag country={country} />
+                  <strong>{country}</strong>
+                </div>
+                <button type="button" className="club-selection-wheel__arrow" aria-label="País siguiente" onClick={() => moveCountry(1)}>
+                  <ChevronRight size={20} />
+                </button>
+              </div>
+            ) : (
+              <div className="club-selection-hint">No hay países disponibles.</div>
+            )}
+          </section>
+
+          <section className="club-selection-section club-selection-choice" aria-labelledby="league-heading">
+            <div className="club-selection-section__heading">
+              <div>
+                <h2 id="league-heading">Liga</h2>
+              </div>
+            </div>
+            {activeLeagueEntry ? (
+              <div className="club-selection-wheel club-selection-wheel--league" aria-label="Selector de liga">
+                <button
+                  type="button"
+                  className="club-selection-wheel__arrow"
+                  aria-label="Liga anterior"
+                  onClick={() => moveLeague(-1)}
+                  disabled={countryLeagues.length < 2}
+                ><ChevronLeft size={20} /></button>
+                <div className="club-selection-wheel__current">
+                  <span className="club-selection-wheel__league-logo"><LeagueLogo league={activeLeagueEntry.name} size="md" /></span>
+                  <span className="club-selection-wheel__league-copy">
+                    <strong>{activeLeagueEntry.name}</strong>
+                    <small>{teamsByLeague(activeLeagueEntry.id as LeagueId, { teamLeagueOverrides: {} }).length} clubes · {getLeagueTier(activeLeagueEntry.id) === 1 ? "Máxima categoría" : `${getLeagueTier(activeLeagueEntry.id)}º nivel`}</small>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="club-selection-wheel__arrow"
+                  aria-label="Liga siguiente"
+                  onClick={() => moveLeague(1)}
+                  disabled={countryLeagues.length < 2}
+                ><ChevronRight size={20} /></button>
+              </div>
+            ) : (
+              <div className="club-selection-hint">No hay ligas disponibles en este país.</div>
+            )}
+          </section>
         </div>
-      </div>
 
-      <div className="relative z-10 max-w-7xl mx-auto px-6 py-8 min-h-[60vh]">
-        {step === "intro" && (
-          <div key="intro" className="animate-fade-in">
-            <IntroStep
-              onStart={() => setStep("country")}
-              onRandom={() => setRandomOpen(true)}
-              loading={loading}
-            />
-          </div>
-        )}
-
-        {step === "country" && (
-          <div key="country" className="animate-slide-in">
-            <SectionHeader
-              icon={<Globe2 className="h-5 w-5" />}
-              title="Elige un país"
-              subtitle="Selecciona la nación donde quieres iniciar tu carrera"
-            />
-            <WorldMap
-              selectedCountry={country}
-              onPickCountry={(c) => {
-                setCountry(c);
-                setLeague(null);
-                setStep("league");
-              }}
-            />
-
-          </div>
-        )}
-
-        {step === "league" && country && (
-          <div key="league" className="animate-slide-in">
-            <SectionHeader
-              icon={<Trophy className="h-5 w-5" />}
-              title={`Ligas de ${country}`}
-              subtitle="Elige la competición donde competirás"
-            />
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {leagues.map((lg) => {
-                const lgTeams = teamsByLeague(lg.id as LeagueId, { teamLeagueOverrides: {} });
-                const isSel = league === lg.id;
-                return (
-                  <button
-                    key={lg.id}
-                    onClick={() => {
-                      setLeague(lg.id as LeagueId);
-                      setStep("team");
-                    }}
-                    className={`group flex items-center gap-3 p-4 rounded-xl border text-left transition ${
-                      isSel
-                        ? "border-primary bg-primary/15 shadow-lg shadow-primary/30"
-                        : "border-white/10 bg-white/[0.04] hover:border-white/30"
-                    }`}
-                  >
-                    <LeagueLogo league={lg.name} size="md" />
-                    <div className="flex-1 min-w-0">
-                      <div className="font-bold text-white truncate">{lg.name}</div>
-                      <div className="text-xs text-white/50">{lgTeams.length} equipos</div>
-                    </div>
-                    <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${isSel ? "text-primary translate-x-0.5" : "text-white/25 group-hover:translate-x-0.5"}`} />
-                  </button>
-                );
-              })}
-            </div>
-
-          </div>
-        )}
-
-        {step === "team" && league && (
-          <div key="team" className="animate-slide-in">
-            <SectionHeader
-              icon={<Sparkles className="h-5 w-5" />}
-              title={LEAGUES[league]?.name ?? "Equipos"}
-              subtitle={`${teams.length} clubes · haz clic en uno para ver su proyecto`}
-            />
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-              {teams.map((t) => {
-                const topPlayer = t.stars && t.stars.length > 0 ? t.stars[0] : undefined;
-                const topRating = Math.max(t.att || 0, t.mid || 0, t.def || 0);
-                return (
-                  <ClubCardPremium
-                    key={t.id}
-                    team={{ ...t, topPlayer, topRating }}
-                    onPreview={(id: string) => onPickTeam(id)}
-                    disabled={loading}
-                  />
-                );
-              })}
+        <section className={`club-selection-section club-selection-clubs${activeTeam ? " is-visible" : ""}`} aria-labelledby="team-heading">
+          <div className="club-selection-section__heading">
+            <div>
+              <h2 id="team-heading">Club</h2>
             </div>
           </div>
-        )}
+
+          {activeTeam ? (
+            <div className="club-selection-showcase">
+              <div
+                className="club-selection-carousel"
+                aria-label="Selector circular de clubes"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowLeft") { event.preventDefault(); moveTeam(-1); }
+                  if (event.key === "ArrowRight") { event.preventDefault(); moveTeam(1); }
+                }}
+                onTouchStart={(event) => { teamTouchStart.current = event.touches[0]?.clientX ?? null; }}
+                onTouchEnd={(event) => {
+                  const start = teamTouchStart.current;
+                  const end = event.changedTouches[0]?.clientX;
+                  if (start !== null && end !== undefined && Math.abs(end - start) > 42) moveTeam(end < start ? 1 : -1);
+                  teamTouchStart.current = null;
+                }}
+              >
+                <button type="button" className="club-carousel-arrow club-carousel-arrow--left" aria-label="Club anterior" onClick={() => moveTeam(-1)} disabled={loading}>
+                  <ArrowLeft size={18} />
+                </button>
+                {previousTeam && <ClubSidePreview team={previousTeam} direction="previous" onClick={() => moveTeam(-1)} />}
+                <ClubMainPreview team={activeTeam} onPick={() => handlePickTeam(activeTeam.id)} disabled={loading} />
+                {nextTeam && <ClubSidePreview team={nextTeam} direction="next" onClick={() => moveTeam(1)} />}
+                <button type="button" className="club-carousel-arrow club-carousel-arrow--right" aria-label="Club siguiente" onClick={() => moveTeam(1)} disabled={loading}>
+                  <ArrowRight size={18} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="club-selection-empty">
+              <div className="club-selection-empty__crest"><Trophy size={27} /></div>
+              <div><strong>Tu próximo escudo te espera</strong><span>Prueba otra liga o país para descubrir sus clubes.</span></div>
+            </div>
+          )}
+        </section>
+
+        {/* Globo geográfico: se conserva la visualización animada, sin el panel explicativo lateral. */}
+        <div className="club-selection-location club-selection-location--globe-only">
+          <ClubSelectionGlobe team={activeTeam} />
+        </div>
+
+        <footer className="club-selection-footer">
+          <span>SELECCIÓN MANUAL</span>
+          <span>·</span>
+          <span>DATOS DEL CLUB ANTES DE INICIAR</span>
+        </footer>
       </div>
 
-      <RandomPickModal open={randomOpen} onOpenChange={setRandomOpen} onPickTeam={onPickTeam} />
+      <RandomPickModal open={randomOpen} onOpenChange={setRandomOpen} onPickTeam={handlePickTeam} />
+    </main>
+  );
+}
+
+function ClubMainPreview({ team, onPick, disabled }: { team: Team; onPick: () => void; disabled: boolean }) {
+  const rating = overall(team);
+  const category = getTeamCategory(team);
+  const difficulty = getTeamDifficulty(rating);
+  const categoryColor = CATEGORY_COLORS[category];
+  const difficultyColor = DIFFICULTY_COLORS[difficulty];
+  const color = team.color || "#7dd3fc";
+  const secondary = team.secondaryColor || color;
+  const leagueName = LEAGUES[String(team.league)]?.name ?? String(team.league);
+
+  return (
+    <article className="club-main-preview" style={{ "--club-accent": color, "--club-secondary": secondary } as React.CSSProperties}>
+      <div className="club-main-preview__topline"><span>CLUB SELECCIONADO</span><span>{team.short || team.name.slice(0, 3).toUpperCase()}</span></div>
+      <div className="club-main-preview__crest-wrap">
+        <div className="club-main-preview__crest-glow" />
+        <TeamLogo teamName={team.name} leagueName={leagueName} size={122} className="club-main-preview__crest" />
+      </div>
+      <div className="club-main-preview__identity">
+        <div className="club-main-preview__city"><MapPin size={12} /> {getTeamLocationName(team) ?? (LEAGUES[String(team.league)]?.country ?? "Ubicación no disponible")}</div>
+        <h3>{team.name}</h3>
+        <div className="club-main-preview__league"><LeagueLogo league={leagueName} size="sm" /> {leagueName}</div>
+      </div>
+      <div className="club-main-preview__rating"><strong>{rating}</strong><span>OVR</span></div>
+      <div className="club-main-preview__stats">
+        <StatMeter label="ATA" value={team.att} color={color} />
+        <StatMeter label="MED" value={team.mid} color={secondary} />
+        <StatMeter label="DEF" value={team.def} color={color} />
+      </div>
+      <div className="club-main-preview__classification">
+        <span className={`${categoryColor.bg} ${categoryColor.text}`}>{category}</span>
+        <span className={`${difficultyColor.bg} ${difficultyColor.text}`}>Reto {difficulty}</span>
+      </div>
+      <button type="button" className="club-main-preview__action" onClick={onPick} disabled={disabled}>
+        Ver proyecto del club <ChevronRight size={17} />
+      </button>
+    </article>
+  );
+}
+
+function ClubSidePreview({ team, direction, onClick }: { team?: Team; direction: "previous" | "next"; onClick: () => void }) {
+  if (!team) return <div className={`club-side-preview is-empty club-side-preview--${direction}`} aria-hidden="true" />;
+  const leagueName = LEAGUES[String(team.league)]?.name ?? String(team.league);
+  return (
+    <button type="button" onClick={onClick} className={`club-side-preview club-side-preview--${direction}`} aria-label={`Seleccionar ${team.name}`}>
+      <div className="club-side-preview__crest"><TeamLogo teamName={team.name} leagueName={leagueName} size={76} /></div>
+      <strong>{team.name}</strong>
+      <span>{getTeamLocationName(team) ?? (LEAGUES[String(team.league)]?.country ?? "Ubicación no disponible")}</span>
+    </button>
+  );
+}
+
+function StatMeter({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div className="club-stat-meter">
+      <div><span>{label}</span><strong>{value}</strong></div>
+      <div className="club-stat-meter__track"><i style={{ width: `${Math.min(100, Math.max(0, value))}%`, background: color }} /></div>
     </div>
   );
 }
 
-function SectionHeader({
-  icon,
-  title,
-  subtitle,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-}) {
-  return (
-    <div className="mb-6">
-      <div className="flex items-center gap-2 text-primary text-xs uppercase tracking-[0.25em] font-bold mb-2">
-        {icon}
-        <span>Paso</span>
-      </div>
-      <h2 className="text-3xl md:text-4xl font-black text-white">{title}</h2>
-      <p className="text-sm text-white/60 mt-1">{subtitle}</p>
-    </div>
-  );
-}
-
-function IntroStep({
-  onStart,
-  onRandom,
-  loading,
-}: {
-  onStart: () => void;
-  onRandom: () => void;
-  loading: boolean;
-}) {
-  return (
-    <div className="text-center py-12">
-      <div className="inline-block mb-6 px-4 py-1.5 rounded-full border border-white/10 bg-white/5 text-xs uppercase tracking-[0.3em] text-white/70 font-bold animate-fade-in">
-        Nueva carrera
-      </div>
-      <h2 className="text-4xl md:text-6xl font-black text-white mb-4 leading-tight">
-        ¿Por dónde
-        <br />
-        quieres empezar?
-      </h2>
-      <p className="text-white/60 max-w-xl mx-auto mb-10">
-        Construye tu dinastía desde cero. Elige cuidadosamente tu club o deja que el destino lo
-        decida con Elección aleatoria.
-      </p>
-      <div className="flex items-center justify-center gap-3 flex-wrap">
-        <button
-          onClick={onStart}
-          className="flex items-center gap-2 px-7 py-3.5 rounded-xl bg-primary text-primary-foreground font-black hover:brightness-125 transition shadow-lg shadow-primary/40"
-        >
-          <Globe2 className="h-5 w-5" /> Empezar guiado
-        </button>
-        <button
-          onClick={onRandom}
-          disabled={loading}
-          className="flex items-center gap-2 px-7 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-white font-black hover:brightness-110 transition shadow-lg shadow-orange-500/40 disabled:opacity-60"
-        >
-          <Dice5 className="h-5 w-5" /> Elección aleatoria
-        </button>
-      </div>
-    </div>
-  );
+function readSavedWizard(): { country: string | null; league: LeagueId | null } {
+  if (typeof window === "undefined") return { country: "España", league: bestLeagueForCountry("España") };
+  try {
+    const raw = localStorage.getItem("dynasty:wizard");
+    if (!raw) return { country: "España", league: bestLeagueForCountry("España") };
+    const saved = JSON.parse(raw);
+    const nextCountry = typeof saved.country === "string" && LEAGUES_BY_COUNTRY[saved.country]
+      ? saved.country
+      : "España";
+    const countryLeagueIds = new Set(leaguesForCountry(nextCountry).map((entry) => entry.id));
+    const nextLeague = typeof saved.league === "string" && countryLeagueIds.has(saved.league)
+      ? saved.league as LeagueId
+      : bestLeagueForCountry(nextCountry);
+    return { country: nextCountry, league: nextLeague };
+  } catch {
+    return { country: "España", league: bestLeagueForCountry("España") };
+  }
 }

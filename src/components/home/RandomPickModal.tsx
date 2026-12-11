@@ -1,138 +1,42 @@
 import React, { useMemo, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { getAllTeams, overall, LEAGUES } from "@/data/teams";
+import { getAllTeams, overall, LEAGUES, type Team } from "@/data/teams";
 import { TeamLogo } from "@/components/TeamLogo";
+import { getTeamLocationName } from "@/lib/teamGeography";
 import { LeagueLogo } from "@/components/LeagueLogo";
-import { Dice5, Sparkles, Crown, Flame, Skull, Ghost, ArrowLeft } from "lucide-react";
+import { buildBalancedChallengePools, type ClubChallengeLevel } from "@/lib/clubDifficultyPools";
+import { ArrowLeft, Dice5 } from "lucide-react";
 
-type Difficulty = "easy" | "medium" | "hard" | "ultimate" | "legend";
+type Difficulty = ClubChallengeLevel | "random";
+type ChallengeLevel = ClubChallengeLevel;
 
-const DIFFICULTIES: {
-  id: Difficulty;
+const CHALLENGE_LEVELS: {
+  id: ChallengeLevel;
   title: string;
   subtitle: string;
-  range: string;
-  icon: React.ReactNode;
-  color: string;
-  gradient: string;
+  accent: string;
 }[] = [
-  {
-    id: "easy",
-    title: "Fácil",
-    subtitle: "Equipo top mundial",
-    range: "OVR ≥ 85",
-    icon: <Crown className="h-5 w-5" />,
-    color: "text-emerald-300",
-    gradient: "from-emerald-500/20 to-emerald-700/10 border-emerald-500/40",
-  },
-  {
-    id: "medium",
-    title: "Media",
-    subtitle: "Equipo de media tabla",
-    range: "OVR 78–84",
-    icon: <Sparkles className="h-5 w-5" />,
-    color: "text-sky-300",
-    gradient: "from-sky-500/20 to-sky-700/10 border-sky-500/40",
-  },
-  {
-    id: "hard",
-    title: "Difícil",
-    subtitle: "Equipo pequeño de primera",
-    range: "OVR 70–77",
-    icon: <Flame className="h-5 w-5" />,
-    color: "text-orange-300",
-    gradient: "from-orange-500/20 to-orange-700/10 border-orange-500/40",
-  },
-  {
-    id: "ultimate",
-    title: "Desafío definitivo",
-    subtitle: "Equipo de segunda/tercera",
-    range: "OVR < 70",
-    icon: <Skull className="h-5 w-5" />,
-    color: "text-red-300",
-    gradient: "from-red-500/20 to-red-700/10 border-red-500/40",
-  },
-  {
-    id: "legend",
-    title: "Leyenda",
-    subtitle: "Histórico caído en categorías bajas",
-    range: "Histórico · OVR < 72",
-    icon: <Ghost className="h-5 w-5" />,
-    color: "text-fuchsia-300",
-    gradient: "from-fuchsia-500/20 to-fuchsia-700/10 border-fuchsia-500/40",
-  },
+  { id: "easy", title: "Fácil", subtitle: "Los 15 clubes con mayor nivel deportivo del catálogo.", accent: "#58b889" },
+  { id: "medium", title: "Intermedio", subtitle: "Los siguientes 75 clubes, considerando también su posición en el fútbol nacional.", accent: "#66a8d4" },
+  { id: "hard", title: "Competitivo", subtitle: "Proyectos modestos de primera división y equipos de nivel medio en categorías inferiores.", accent: "#d2a24f" },
+  { id: "veryHard", title: "Difícil", subtitle: "Clubes de divisiones inferiores o con una posición deportiva delicada.", accent: "#df824d" },
+  { id: "ultimate", title: "Desafío máximo", subtitle: "Los equipos más débiles de las divisiones inferiores y los últimos niveles nacionales.", accent: "#c96a79" },
 ];
 
-const LEGEND_NAMES = new Set([
-  "hamburger sv",
-  "hsv",
-  "schalke 04",
-  "fc schalke 04",
-  "sampdoria",
-  "uc sampdoria",
-  "parma",
-  "calcio padova",
-  "saint-etienne",
-  "as saint-étienne",
-  "fc nantes",
-  "deportivo",
-  "rc deportivo",
-  "real zaragoza",
-  "real oviedo",
-  "r. oviedo",
-  "real valladolid",
-  "r. valladolid",
-  "valencia cf",
-  "sevilla fc",
-  "leeds united",
-  "sheffield wednesday",
-  "nottingham forest",
-  "nott'm forest",
-  "sunderland",
-  "burnley",
-  "anderlecht",
-  "feyenoord",
-]);
-
-function norm(s: string) {
-  return s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim();
+function pickThree(teams: Team[]): Team[] {
+  const unique = Array.from(new Map(teams.map((team) => [team.id, team])).values());
+  const pool = unique.slice();
+  for (let index = pool.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [pool[index], pool[swapIndex]] = [pool[swapIndex], pool[index]];
+  }
+  return pool.slice(0, 3);
 }
 
-function poolForDifficulty(d: Difficulty) {
-  const all = getAllTeams({ teamLeagueOverrides: {} });
-  switch (d) {
-    case "easy":
-      return all.filter((t) => overall(t) >= 85);
-    case "medium":
-      return all.filter((t) => overall(t) >= 78 && overall(t) <= 84);
-    case "hard":
-      return all.filter((t) => overall(t) >= 70 && overall(t) <= 77);
-    case "ultimate":
-      return all.filter((t) => overall(t) < 70);
-    case "legend": {
-      return all.filter((t) => {
-        const n = norm(t.name);
-        return LEGEND_NAMES.has(n) || Array.from(LEGEND_NAMES).some((k) => n.includes(k));
-      });
-    }
-  }
-}
-
-function pickThree<T>(arr: T[]): T[] {
-  if (arr.length <= 3) return arr.slice();
-  const out: T[] = [];
-  const used = new Set<number>();
-  while (out.length < 3) {
-    const i = Math.floor(Math.random() * arr.length);
-    if (used.has(i)) continue;
-    used.add(i);
-    out.push(arr[i]);
-  }
-  return out;
+function overallRange(teams: Team[]): string {
+  if (!teams.length) return "Sin clubes";
+  const ratings = teams.map(overall);
+  return `OVR ${Math.min(...ratings)}–${Math.max(...ratings)}`;
 }
 
 export default function RandomPickModal({
@@ -144,134 +48,156 @@ export default function RandomPickModal({
   onOpenChange: (v: boolean) => void;
   onPickTeam: (id: string) => void;
 }) {
-  const [diff, setDiff] = useState<Difficulty | null>(null);
-  const pool = useMemo(() => (diff ? poolForDifficulty(diff) : []), [diff]);
+  const [difficulty, setDifficulty] = useState<Difficulty | null>(null);
   const [rollSeed, setRollSeed] = useState(0);
-  const candidates = useMemo(() => pickThree(pool), [pool, rollSeed]);
-  const [showCandidates, setShowCandidates] = useState(false);
+  const [excludedIds, setExcludedIds] = useState<string[]>([]);
+  const allTeams = useMemo(() => getAllTeams({ teamLeagueOverrides: {} }), []);
+  const pools = useMemo(() => buildBalancedChallengePools(allTeams), [allTeams]);
+  const selectedPool = difficulty === "random"
+    ? allTeams
+    : difficulty
+      ? pools[difficulty]
+      : [];
+  const remainingPool = useMemo(() => selectedPool.filter((team) => !excludedIds.includes(team.id)), [selectedPool, excludedIds]);
+  const drawPool = remainingPool.length >= 3 ? remainingPool : selectedPool;
+  const candidates = useMemo(() => pickThree(drawPool), [drawPool, rollSeed]);
 
   function close() {
     onOpenChange(false);
-    setTimeout(() => {
-      setDiff(null);
-      setShowCandidates(false);
-    }, 300);
+    setDifficulty(null);
+    setExcludedIds([]);
+  }
+
+  function chooseLevel(level: Difficulty) {
+    setExcludedIds([]);
+    setDifficulty(level);
+    setRollSeed((seed) => seed + 1);
+  }
+
+  function selectTeam(teamId: string) {
+    onOpenChange(false);
+    setDifficulty(null);
+    setExcludedIds([]);
+    window.setTimeout(() => onPickTeam(teamId), 80);
+  }
+
+  function reroll() {
+    setExcludedIds((previous) => Array.from(new Set([...previous, ...candidates.map((team) => team.id)])));
+    setRollSeed((seed) => seed + 1);
   }
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(v) => {
-        if (!v) close();
-        else onOpenChange(v);
+      onOpenChange={(value) => {
+        if (!value) close();
+        else onOpenChange(value);
       }}
     >
-      <DialogContent className="max-w-3xl w-full p-0 overflow-hidden border-white/10 bg-gradient-to-br from-slate-950 via-black to-slate-950">
-        <div className="p-6 md:p-8">
-          <div className="flex items-center gap-3 mb-1">
-            <Dice5 className="h-6 w-6 text-amber-400" />
-            <div className="text-[11px] font-bold uppercase tracking-[0.3em] text-amber-300">
-              Elección aleatoria
-            </div>
-          </div>
-          <h2 className="text-2xl md:text-3xl font-black text-white">
-            {showCandidates ? "Tus 3 candidatos" : "Escoge un nivel de dificultad"}
-          </h2>
-          <p className="text-sm text-white/55 mt-1">
-            {showCandidates
-              ? "Elige uno para previsualizar el club, o tira de nuevo el dado."
-              : "Cuanto mayor sea la dificultad, más pequeño será tu club."}
-          </p>
+      <DialogContent className="club-random-dialog club-random-dialog--professional max-w-4xl w-full p-0 overflow-hidden">
+        <div className="club-random-dialog__inner">
+          <header className="club-random-header">
+            <div className="club-random-header__eyebrow">NUEVA CARRERA <span>/</span> SELECCIÓN AUTOMÁTICA</div>
+            <h2>{difficulty ? "Clubes propuestos" : "Selecciona el nivel del proyecto"}</h2>
+            <p>
+              {difficulty
+                ? difficulty === "random"
+                  ? "Tres clubes elegidos al azar entre todas las competiciones disponibles."
+                  : "Tres alternativas dentro del nivel deportivo elegido, según la plantilla y el contexto competitivo."
+                : "La dificultad combina nivel de plantilla, división nacional y posición relativa dentro de la liga."}
+            </p>
+          </header>
 
-          {!showCandidates ? (
-            <div key="diffs" className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-3 animate-fade-in">
-              {DIFFICULTIES.map((d) => {
-                const count = poolForDifficulty(d.id).length;
+          {!difficulty ? (
+            <div className="club-random-levels" aria-label="Niveles de dificultad">
+              {CHALLENGE_LEVELS.map((level) => {
+                const pool = pools[level.id];
                 return (
                   <button
-                    key={d.id}
-                    disabled={count === 0}
-                    onClick={() => {
-                      setDiff(d.id);
-                      setRollSeed((x) => x + 1);
-                      setShowCandidates(true);
-                    }}
-                    className={`text-left p-4 rounded-xl border bg-gradient-to-br ${d.gradient} hover:brightness-125 transition disabled:opacity-40 disabled:cursor-not-allowed`}
+                    key={level.id}
+                    type="button"
+                    className={`club-random-level club-random-level--${level.id}`}
+                    style={{ "--challenge-accent": level.accent } as React.CSSProperties}
+                    disabled={!pool.length}
+                    onClick={() => chooseLevel(level.id)}
                   >
-                    <div className="flex items-center gap-3 mb-2">
-                      <span className={d.color}>{d.icon}</span>
-                      <span className="text-lg font-black text-white">{d.title}</span>
-                    </div>
-                    <div className="text-xs text-white/70">{d.subtitle}</div>
-                    <div className="mt-2 flex items-center justify-between text-[11px]">
-                      <span className={`font-mono ${d.color}`}>{d.range}</span>
-                      <span className="text-white/50">{count} equipos</span>
-                    </div>
+                    <span className="club-random-level__title">
+                      <i className="club-random-level__swatch" aria-hidden="true" />
+                      {level.title}
+                    </span>
+                    <span className="club-random-level__description">{level.subtitle}</span>
+                    <span className="club-random-level__meta">
+                      <span>{pool.length} clubes</span>
+                      <span>{overallRange(pool)}</span>
+                    </span>
                   </button>
                 );
               })}
+              <button
+                type="button"
+                className="club-random-level club-random-level--random"
+                disabled={allTeams.length === 0}
+                onClick={() => chooseLevel("random")}
+              >
+                <span className="club-random-level__title"><Dice5 size={16} /> Aleatorio</span>
+                <span className="club-random-level__description">Sin filtros de nivel, país ni competición.</span>
+                <span className="club-random-level__meta">
+                  <span>{allTeams.length} clubes disponibles</span>
+                  <span>3 propuestas</span>
+                </span>
+              </button>
             </div>
           ) : (
-            <div key="picks" className="mt-6 animate-fade-in">
-              {candidates.length === 0 ? (
-                <div className="rounded-xl p-6 border border-white/10 bg-white/[0.03] text-center text-white/70">
-                  No hay equipos para esta dificultad.
+            <section className="club-random-results" aria-label="Clubes propuestos">
+              <div className="club-random-results__heading">
+                <div>
+                  <span>PROPUESTAS</span>
+                  <strong
+                    className={difficulty !== "random" ? "club-random-results__level" : undefined}
+                    style={difficulty !== "random" ? { color: CHALLENGE_LEVELS.find((level) => level.id === difficulty)?.accent } : undefined}
+                  >
+                    {difficulty === "random" ? "Selección aleatoria" : CHALLENGE_LEVELS.find((level) => level.id === difficulty)?.title}
+                  </strong>
+                </div>
+                <span>{candidates.length} de 3 clubes</span>
+              </div>
+              {candidates.length ? (
+                <div className="club-random-candidates">
+                  {candidates.map((team) => {
+                    const leagueName = LEAGUES[team.league]?.name ?? team.league;
+                    return (
+                      <button
+                        key={team.id}
+                        type="button"
+                        className="club-random-candidate club-random-candidate--professional"
+                        style={{ "--club-accent": team.color || "#94a3b8" } as React.CSSProperties}
+                        onClick={() => selectTeam(team.id)}
+                      >
+                        <span className="club-random-candidate__crest">
+                          <TeamLogo teamName={team.name} leagueName={leagueName} size={52} />
+                        </span>
+                        <span className="club-random-candidate__copy">
+                          <strong>{team.name}</strong>
+                          <small>{getTeamLocationName(team) ?? LEAGUES[team.league]?.country ?? "Ubicación no disponible"}</small>
+                          <span><LeagueLogo league={leagueName} size="sm" /> {leagueName}</span>
+                        </span>
+                        <span className="club-random-candidate__rating"><strong>{overall(team)}</strong><small>OVR</small></span>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {candidates.map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        onOpenChange(false);
-                        setTimeout(() => onPickTeam(t.id), 80);
-                      }}
-                      className="p-4 rounded-xl border border-white/10 bg-white/[0.04] hover:border-primary/50 text-left transition hover:scale-105 active:scale-95"
-                      style={{
-                        background: `linear-gradient(135deg, ${t.color}22, transparent 60%)`,
-                        borderColor: `${t.color}55`,
-                      }}
-                    >
-                      <div className="w-16 h-16 rounded-xl bg-black/40 border border-white/10 flex items-center justify-center mb-3 p-2">
-                        <TeamLogo
-                          teamName={t.name}
-                          leagueName={LEAGUES[t.league]?.name ?? t.league}
-                          size={56}
-                        />
-                      </div>
-                      <div className="text-sm font-black text-white truncate">{t.name}</div>
-                      <div className="text-[11px] text-white/55 mb-2 truncate">{t.city}</div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <div className="flex items-center gap-1.5 text-white/70">
-                          <LeagueLogo league={LEAGUES[t.league]?.name ?? t.league} size="sm" />
-                          <span className="truncate max-w-[120px]">
-                            {LEAGUES[t.league]?.name ?? t.league}
-                          </span>
-                        </div>
-                        <span className="font-black text-base" style={{ color: t.color || "#fff" }}>
-                          {overall(t)}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
+                <div className="club-random-empty">No hay clubes disponibles para esta selección.</div>
               )}
-
-              <div className="mt-6 flex items-center justify-between gap-2 flex-wrap">
-                <button
-                  onClick={() => setShowCandidates(false)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm border border-white/15 text-white/75 hover:bg-white/10 transition"
-                >
-                  <ArrowLeft className="h-4 w-4" /> Cambiar dificultad
+              <div className="club-random-actions">
+                <button type="button" className="club-random-back" onClick={() => setDifficulty(null)}>
+                  <ArrowLeft size={15} /> Cambiar nivel
                 </button>
-                <button
-                  onClick={() => setRollSeed((x) => x + 1)}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-black text-white bg-gradient-to-r from-amber-500 to-orange-600 shadow-lg shadow-orange-500/30 hover:brightness-110 transition"
-                >
-                  <Dice5 className="h-4 w-4" /> Tirar de nuevo
+                <button type="button" className="club-random-refresh" onClick={reroll}>
+                  <Dice5 size={15} /> Otras propuestas
                 </button>
               </div>
-            </div>
+            </section>
           )}
         </div>
       </DialogContent>

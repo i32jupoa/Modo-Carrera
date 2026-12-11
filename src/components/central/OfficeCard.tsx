@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Briefcase, ChevronRight, Target } from "lucide-react";
-import { overall, type Team } from "@/data/teams";
-import { getTeamCategory, getTeamObjectives } from "@/lib/utils";
+import { type Team } from "@/data/teams";
+import { getRealisticTeamObjectives } from "@/lib/teamObjectives";
 import { usePlayersStore } from "@/store/playersStore";
 import { CentralCard } from "./CentralCard";
 import { formatMoney } from "./centralUtils";
@@ -15,7 +15,7 @@ export function OfficeCard({ team }: { team: Team }) {
   const wageBudget = usePlayersStore((s) => s.wageBudget);
   const squad = usePlayersStore((s) => s.getSimSquad)(team.id);
 
-  const objectives = getTeamObjectives(overall(team), getTeamCategory(team));
+  const objectives = getRealisticTeamObjectives(team);
   const avg = squad.length
     ? Math.round(squad.reduce((sum, p) => sum + (p.rating || 0), 0) / squad.length)
     : 0;

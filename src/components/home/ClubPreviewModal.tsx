@@ -2,12 +2,13 @@ import React from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getAllTeams, getLeagueTier, overall, LEAGUES } from "@/data/teams";
+import { getClubBrandColors } from "@/data/clubBrandColors";
+import { getTeamLocationName } from "@/lib/teamGeography";
 import { TeamLogo } from "@/components/TeamLogo";
 import { LeagueLogo } from "@/components/LeagueLogo";
 import {
   getTeamCategory,
   getTeamDifficulty,
-  getTeamObjectives,
   CATEGORY_COLORS,
   DIFFICULTY_COLORS,
 } from "@/lib/utils";
@@ -15,11 +16,17 @@ import { getRivals } from "@/data/teamExtras";
 import { realRecentTrophies } from "@/data/leagueWinners";
 import { getClubExtra } from "@/data/clubExtras";
 import { squadForTeam, marketValueEuros } from "@/store/playersStore";
+import { computeTeamRatingFromSquad, finalizeTeamRating } from "@/lib/teamRating";
+import { bestFormationForSquad, estimateTactics, estimatedEleven, elevenAverage, getTeamStyle, levelLabel, styleLabel } from "@/lib/teamProfile";
+import { TypicalElevenPitch } from "@/components/TypicalElevenPitch";
+import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { faceUrl } from "@/lib/playerFaces";
 import { getClubProfile } from "@/lib/transfers/ClubStrategy";
+import { getRealisticTeamObjectives } from "@/lib/teamObjectives";
 import { initialBudget } from "@/lib/transfers/BudgetManager";
 import { getClubWageBill } from "@/lib/transfers/PlayerIndex";
-import { buildPositions, formatPositionLabel, formatShortPositions } from "@/lib/positions";
-import { Trophy, Users, Building2, Target, Wallet, Swords, History, Sparkles } from "lucide-react";
+import { buildPositions, formatPositionLabel } from "@/lib/positions";
+import { Activity, Trophy, Users, Building2, Target, Wallet, Swords, History, Sparkles } from "lucide-react";
 
 export default function ClubPreviewModal({
   teamId,
@@ -34,18 +41,32 @@ export default function ClubPreviewModal({
 }) {
   const team = teamId ? getAllTeams({ teamLeagueOverrides: {} }).find((t) => t.id === teamId) || null : null;
 
-  // Build full squad from players JSON, deterministic order by OVR
+  // Plantilla completa desde el dataset de jugadores y el registro de traspasos.
   const squad = React.useMemo(() => {
     if (!teamId) return [];
-    return squadForTeam(teamId).slice().sort((a, b) => (b.OVR || 0) - (a.OVR || 0)).slice(0, 50);
+    return squadForTeam(teamId).slice().sort((a, b) => (b.OVR || 0) - (a.OVR || 0));
   }, [teamId]);
+
+  const calculatedRatings = React.useMemo(() => {
+    if (!team || squad.length === 0) return team ? { att: team.att, mid: team.mid, def: team.def } : null;
+    const rated = squad.map((player) => {
+      const line = posLine(player.Position);
+      return {
+        rating: Number(player.OVR) || 0,
+        position: line === "—" ? "MID" : line,
+        age: Number(player.Age) || undefined,
+      };
+    });
+    return finalizeTeamRating(computeTeamRatingFromSquad(rated, { att: team.att, mid: team.mid, def: team.def }), getLeagueTier(team.league));
+  }, [team, squad]);
 
   if (!team) return null;
 
-  const ov = overall(team);
-  const category = getTeamCategory(team);
+  const profileTeam = { ...team, ...(calculatedRatings ?? {}) };
+  const ov = overall(profileTeam);
+  const category = getTeamCategory(profileTeam);
   const difficulty = getTeamDifficulty(ov);
-  const objectives = getTeamObjectives(ov, category);
+  const objectives = getRealisticTeamObjectives(team, { teamLeagueOverrides: {} });
   const clubProfile = getClubProfile(team.id);
   const startBudget = initialBudget(clubProfile);
   const wageBill = getClubWageBill(team.id);
@@ -63,7 +84,34 @@ export default function ClubPreviewModal({
   const recentTrophies = realRecentTrophies(team.name, team.league);
   const topPlayers = squad.slice(0, 5);
   const leagueTier = getLeagueTier(team.league);
-  const teamColor = team.color || "#1a1a2e";
+  const ageValues = squad.map((player) => Number(player.Age)).filter((age) => Number.isFinite(age) && age > 14);
+  const averageAge = ageValues.length > 0
+    ? ageValues.reduce((sum, age) => sum + age, 0) / ageValues.length
+    : null;
+  const lineMetrics = ([
+    { key: "GK", label: "Porteros" },
+    { key: "DEF", label: "Defensas" },
+    { key: "MID", label: "Centrocampistas" },
+    { key: "FWD", label: "Delanteros" },
+  ] as const).map((line) => {
+    const players = squad.filter((player) => posLine(player.Position) === line.key);
+    const average = players.length > 0
+      ? players.reduce((sum, player) => sum + (Number(player.OVR) || 0), 0) / players.length
+      : 0;
+    return { ...line, count: players.length, average };
+  });
+  const attributeProfile = [
+    { label: "Ataque", value: profileTeam.att },
+    { label: "Medio", value: profileTeam.mid },
+    { label: "Defensa", value: profileTeam.def },
+  ].sort((a, b) => b.value - a.value);
+  const brand = getClubBrandColors(team.name, team.color || "#64748b", team.secondaryColor || "#e2e8f0");
+  const teamColor = brand.primary;
+  const teamSecondaryColor = brand.secondary;
+  const tacticalStyle = getTeamStyle(profileTeam);
+  const starFormation = squad.length ? bestFormationForSquad(squad, profileTeam) : estimateTactics(profileTeam).formation;
+  const starEleven = squad.length ? estimatedEleven(starFormation, squad) : [];
+  const starElevenAverage = elevenAverage(starEleven);
   const extra = getClubExtra(team.name);
   const catCol = CATEGORY_COLORS[category];
   const difCol = DIFFICULTY_COLORS[difficulty];
@@ -71,144 +119,121 @@ export default function ClubPreviewModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-5xl w-full p-0 overflow-hidden max-h-[92vh] overflow-y-auto border-white/10"
-        style={{
-          background: `linear-gradient(180deg, ${teamColor}25 0%, rgba(8,8,15,0.98) 50%)`,
-        }}
+        className="club-preview-modal max-w-6xl w-full"
+        style={{ "--club-accent": teamColor, "--club-secondary": teamSecondaryColor } as React.CSSProperties}
       >
-        <div className="animate-fade-in">
-          {/* HEADER cinemático */}
-          <div
-            className="relative h-44 overflow-hidden border-b border-white/10"
-            style={{
-              background: `radial-gradient(circle at 30% 50%, ${teamColor}aa, transparent 60%), linear-gradient(135deg, ${teamColor}55, #0a0a14)`,
-            }}
-          >
-            <div className="absolute inset-0 opacity-30">
-              {[...Array(6)].map((_, i) => (
-                <div
-                  key={i}
-                  className="absolute h-full w-1"
-                  style={{
-                    left: `${15 + i * 15}%`,
-                    background: `linear-gradient(180deg, transparent, ${teamColor}aa, transparent)`,
-                    filter: "blur(8px)",
-                  }}
-                />
-              ))}
+        <div className="club-preview-modal__inner animate-fade-in">
+          {/* CABECERA DEL CLUB */}
+          <header className="club-preview-hero">
+            <div className="club-preview-hero__crest">
+              <TeamLogo
+                teamName={team.name}
+                leagueName={LEAGUES[team.league]?.name ?? team.league}
+                size={94}
+              />
             </div>
-            <div className="relative z-10 h-full flex items-center gap-6 px-6 md:px-8">
-              <div className="w-24 h-24 md:w-32 md:h-32 rounded-2xl bg-black/40 backdrop-blur-xl border border-white/15 flex items-center justify-center p-3 flex-shrink-0 shadow-2xl">
-                <TeamLogo
-                  teamName={team.name}
-                  leagueName={LEAGUES[team.league]?.name ?? team.league}
-                  size={96}
-                />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div
-                  className="text-3xl md:text-4xl font-black leading-tight text-white truncate"
-                  style={{ textShadow: "0 2px 20px rgba(0,0,0,0.6)" }}
-                >
-                  {team.name}
-                </div>
-                <div className="text-sm text-white/70 mt-1">{team.city}</div>
-                <div className="mt-3 flex items-center gap-3 flex-wrap">
-                  <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/40 border border-white/10">
-                    <LeagueLogo league={LEAGUES[team.league]?.name ?? team.league} size="sm" />
-                    <span className="text-xs text-white/80">
-                      {LEAGUES[team.league]?.name ?? team.league}
-                    </span>
-                  </div>
-                  <span
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${catCol.bg} ${catCol.text} ${catCol.border}`}
-                  >
-                    {category}
-                  </span>
-                  <span
-                    className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${difCol.bg} ${difCol.text} ${difCol.border}`}
-                  >
-                    Dificultad: {difficulty}
-                  </span>
-                </div>
-              </div>
-              <div className="hidden md:flex flex-col items-end">
-                <div className="text-[10px] uppercase tracking-[0.25em] text-white/50">Overall</div>
-                <div
-                  className="text-6xl font-black text-white leading-none"
-                  style={{ color: teamColor, textShadow: `0 0 30px ${teamColor}` }}
-                >
-                  {ov}
-                </div>
+            <div className="club-preview-hero__copy">
+              <div className="club-preview-hero__eyebrow">INFORME DE CLUB · NUEVA CARRERA</div>
+              <h2>{team.name}</h2>
+              <div className="club-preview-hero__city">{getTeamLocationName(team) ?? "Ubicación no registrada"} · {LEAGUES[team.league]?.country ?? extra?.country ?? "—"}</div>
+              <div className="club-preview-hero__tags">
+                <span className="club-preview-hero__tag">
+                  <LeagueLogo league={LEAGUES[team.league]?.name ?? team.league} size="sm" />
+                  {LEAGUES[team.league]?.name ?? team.league}
+                </span>
+                <span className={`club-preview-hero__tag ${catCol.bg} ${catCol.text}`}>{category}</span>
+                <span className={`club-preview-hero__tag ${difCol.bg} ${difCol.text}`}>Reto {difficulty}</span>
               </div>
             </div>
-          </div>
+            <div className="club-preview-hero__rating">
+              <strong>{ov}</strong>
+              <span>VALORACIÓN</span>
+            </div>
+          </header>
 
-          {/* DATOS REALES DE ARRANQUE */}
-          <div className="px-4 md:px-6 pt-4">
-            <div className="rounded-2xl border border-white/10 bg-white/[0.035] backdrop-blur-xl p-4 shadow-xl">
-              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                <div>
-                  <div className="text-[10px] uppercase tracking-[0.25em] text-primary font-black">Datos de la partida</div>
-                  <div className="text-sm font-semibold text-white mt-1">
-                    Estos valores se calculan con las mismas fuentes que usa la nueva partida.
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 min-w-0">
-                  <Mini label="Presupuesto" value={formatCompactMoney(startBudget)} />
-                  <Mini label="Bolsa salarial" value={formatCompactMoney(initialWageBudget)} />
-                  <Mini label="Masa salarial" value={formatCompactMoney(wageBill)} />
-                  <Mini label="Valor plantilla" value={formatCompactMoney(squadValue * 1_000_000)} />
-                </div>
-              </div>
-            </div>
+          {/* MÉTRICAS DE ARRANQUE — las mismas cifras utilizadas al crear la partida */}
+          <div className="club-preview-launch-metrics">
+            <div className="club-preview-launch-metric"><span>Presupuesto inicial</span><strong>{formatCompactMoney(startBudget)}</strong></div>
+            <div className="club-preview-launch-metric"><span>Bolsa salarial prevista</span><strong>{formatCompactMoney(initialWageBudget)}</strong></div>
+            <div className="club-preview-launch-metric"><span>Masa salarial</span><strong>{formatCompactMoney(wageBill)}</strong></div>
+            <div className="club-preview-launch-metric"><span>Valor de mercado estimado</span><strong>{formatCompactMoney(squadValue * 1_000_000)}</strong></div>
           </div>
 
           {/* TABS */}
-          <Tabs defaultValue="resumen" className="p-4 md:p-6">
-            <TabsList className="bg-white/[0.04] border border-white/10 h-auto flex-wrap gap-1">
-              <TabsTrigger value="resumen" className="gap-1.5">
+          <Tabs defaultValue="resumen" className="club-preview-tabs">
+            <TabsList className="club-preview-tabs-list">
+              <TabsTrigger value="resumen" className="club-preview-tab">
                 <Sparkles className="h-3.5 w-3.5" />
                 Resumen
               </TabsTrigger>
-              <TabsTrigger value="plantilla" className="gap-1.5">
+              <TabsTrigger value="plantilla" className="club-preview-tab">
                 <Users className="h-3.5 w-3.5" />
                 Plantilla
               </TabsTrigger>
-              <TabsTrigger value="estadio" className="gap-1.5">
+              <TabsTrigger value="identidad" className="club-preview-tab">
+                <Activity className="h-3.5 w-3.5" />
+                Estilo y XI
+              </TabsTrigger>
+              <TabsTrigger value="estadio" className="club-preview-tab">
                 <Building2 className="h-3.5 w-3.5" />
                 Estadio
               </TabsTrigger>
-              <TabsTrigger value="objetivos" className="gap-1.5">
+              <TabsTrigger value="objetivos" className="club-preview-tab">
                 <Target className="h-3.5 w-3.5" />
                 Objetivos
               </TabsTrigger>
-              <TabsTrigger value="finanzas" className="gap-1.5">
+              <TabsTrigger value="finanzas" className="club-preview-tab">
                 <Wallet className="h-3.5 w-3.5" />
                 Finanzas
               </TabsTrigger>
-              <TabsTrigger value="rivales" className="gap-1.5">
+              <TabsTrigger value="rivales" className="club-preview-tab">
                 <Swords className="h-3.5 w-3.5" />
                 Rivales
               </TabsTrigger>
-              <TabsTrigger value="historial" className="gap-1.5">
+              <TabsTrigger value="historial" className="club-preview-tab">
                 <History className="h-3.5 w-3.5" />
                 Palmarés
               </TabsTrigger>
             </TabsList>
 
             {/* RESUMEN */}
-            <TabsContent value="resumen" className="mt-5 space-y-4">
+            <TabsContent value="resumen" className="club-preview-modal__content mt-4 space-y-4">
               <div className="grid grid-cols-3 gap-3">
-                <StatBlock label="Ataque" value={team.att} color={teamColor} />
-                <StatBlock label="Medio" value={team.mid} color={teamColor} />
-                <StatBlock label="Defensa" value={team.def} color={teamColor} />
+                <StatBlock label="Ataque" value={profileTeam.att} color={teamColor} />
+                <StatBlock label="Medio" value={profileTeam.mid} color={teamSecondaryColor} />
+                <StatBlock label="Defensa" value={profileTeam.def} color={teamColor} />
               </div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <Mini label="Nivel de liga" value={leagueTier === 1 ? "1ª división" : `${leagueTier}º nivel`} />
                 <Mini label="Plantilla" value={`${squad.length} jugadores`} />
                 <Mini label="Media plantilla" value={`${Math.round(squadAverage)} OVR`} />
-                <Mini label="Potencia financiera" value={`${Math.round(clubProfile.financialPower * 100)}/100`} />
+                <Mini label="Edad media" value={averageAge === null ? "Sin datos" : `${averageAge.toFixed(1).replace(".", ",")} años`} />
+              </div>
+              <div className="club-preview-analysis">
+                <div className="club-preview-analysis__heading">
+                  <span>LECTURA DE PLANTILLA</span>
+                  <span>Potencia financiera estimada <b>{Math.round(clubProfile.financialPower * 100)}/100</b></span>
+                </div>
+                <div className="club-preview-analysis__attributes">
+                  <div>
+                    <small>PUNTO FUERTE</small>
+                    <strong>{attributeProfile[0].label}</strong>
+                    <b>{attributeProfile[0].value}</b>
+                  </div>
+                  <div>
+                    <small>MAYOR MARGEN DE MEJORA</small>
+                    <strong>{attributeProfile[2].label}</strong>
+                    <b>{attributeProfile[2].value}</b>
+                  </div>
+                </div>
+                <div className="club-preview-analysis__lines">
+                  {lineMetrics.map((line) => (
+                    <div className="club-preview-analysis__line" key={line.key}>
+                      <div><span>{line.label}</span><b>{line.count} · {line.count > 0 ? `${Math.round(line.average)} OVR` : "—"}</b></div>
+                      <div className="club-preview-analysis__track"><i style={{ width: `${Math.min(100, line.count / Math.max(1, ...lineMetrics.map((item) => item.count)) * 100)}%`, background: teamColor }} /></div>
+                    </div>
+                  ))}
+                </div>
               </div>
               <div className="rounded-xl p-4 border border-white/10 bg-white/[0.03]">
                 <div className="text-xs uppercase tracking-wider text-white/50 mb-2">
@@ -227,11 +252,12 @@ export default function ClubPreviewModal({
               <div className="rounded-xl p-4 border border-white/10 bg-white/[0.03]">
                 <div className="flex items-center justify-between mb-3">
                   <div className="text-xs uppercase tracking-wider text-white/50">Jugadores clave</div>
-                  <div className="text-[10px] text-white/40">Datos de la plantilla inicial</div>
+                  <div className="text-[10px] text-white/40">Media y retratos de la base de jugadores</div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {topPlayers.slice(0, 4).map((player, i) => (
                     <div key={String(player.ID ?? i)} className="flex items-center gap-3 rounded-lg bg-white/[0.035] border border-white/8 p-2.5">
+                      <PlayerFace name={player.Name} image={player.card} role={roleFromPosition(player.Position)} size={38} />
                       <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-black text-white" style={{ background: teamColor }}>
                         {player.OVR}
                       </div>
@@ -246,13 +272,70 @@ export default function ClubPreviewModal({
             </TabsContent>
 
             {/* PLANTILLA */}
-            <TabsContent value="plantilla" className="mt-5">
-              <SquadView squad={squad} teamColor={teamColor} fallbackStars={team.stars || []} />
+            <TabsContent value="plantilla" className="club-preview-modal__content mt-4">
+              <SquadView squad={squad} teamColor={teamColor} />
+            </TabsContent>
+
+            {/* IDENTIDAD DEPORTIVA Y ONCE IDEAL */}
+            <TabsContent value="identidad" className="club-preview-modal__content mt-4 space-y-4">
+              <div className="club-preview-style-grid">
+                <div className="club-preview-style-card club-preview-style-card--featured">
+                  <span>ESTILO DE JUEGO</span>
+                  <strong>{styleLabel(tacticalStyle.style)}</strong>
+                  <small>Perfil táctico del equipo</small>
+                </div>
+                <div className="club-preview-style-card">
+                  <span>PRESIÓN</span>
+                  <strong>{levelLabel(tacticalStyle.pressure)}</strong>
+                  <small>Intensidad sin balón</small>
+                </div>
+                <div className="club-preview-style-card">
+                  <span>LÍNEA DEFENSIVA</span>
+                  <strong>{levelLabel(tacticalStyle.defenseLine)}</strong>
+                  <small>Altura del bloque</small>
+                </div>
+                <div className="club-preview-style-card">
+                  <span>FORMACIÓN</span>
+                  <strong>{starFormation.replace("Táctica ", "")}</strong>
+                  <small>Mejor encaje por posiciones</small>
+                </div>
+              </div>
+              <div className="club-preview-xi-panel">
+                <div className="club-preview-xi-panel__heading">
+                  <div>
+                    <span>ONCE ESTRELLA</span>
+                    <h3>El mejor once de {team.name}</h3>
+                    <p>Seleccionado según la media y la compatibilidad posicional de cada futbolista.</p>
+                  </div>
+                  <div className="club-preview-xi-panel__rating"><strong>{starEleven.length ? starElevenAverage : "—"}</strong><small>MEDIA XI</small></div>
+                </div>
+                {starEleven.length ? (
+                  <div className="club-preview-xi-layout">
+                    <TypicalElevenPitch eleven={starEleven} formation={starFormation} className="mx-auto w-full max-w-[350px]" showClubCrests={false} />
+                    <div className="club-preview-xi-list">
+                      {starEleven.map((slot, index) => (
+                        <div className="club-preview-xi-player" key={`${slot.label}-${index}`}>
+                          <PlayerFace name={slot.player?.Name ?? "Vacante"} image={slot.player?.card} role={roleFromPosition(slot.label)} size={34} />
+                          <span className="club-preview-xi-player__position">{slot.label}</span>
+                          <span className="club-preview-xi-player__name">{slot.player?.Name ?? "Sin jugador"}</span>
+                          <strong>{slot.player?.OVR ?? "—"}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="club-preview-xi-empty">No hay suficientes registros de jugadores para calcular un once ideal.</div>
+                )}
+              </div>
+              <p className="club-preview-data-note">Las medias, posiciones, edades y retratos proceden de la base de jugadores del juego. El estilo y el once se calculan con el modelo táctico interno; no se presentan como estadísticas de partidos reales.</p>
             </TabsContent>
 
             {/* ESTADIO */}
-            <TabsContent value="estadio" className="mt-5">
-              <div className="rounded-xl p-6 border border-white/10 bg-gradient-to-br from-emerald-900/30 to-black/50 text-center">
+            <TabsContent value="estadio" className="club-preview-modal__content mt-4">
+              <div
+                className="rounded-xl p-6 border border-white/10 text-center"
+                style={{ background: `radial-gradient(circle at 50% 0%, ${teamColor}25, transparent 62%), linear-gradient(145deg, #101923, #070b11)` }}
+              >
                 <Building2 className="h-12 w-12 mx-auto mb-3 text-white/60" />
                 <div className="text-lg font-black text-white">
                   {extra?.stadium ?? "Datos no disponibles"}
@@ -267,15 +350,15 @@ export default function ClubPreviewModal({
                   />
                   <Mini label="Año constr." value={extra?.year ? `${extra.year}` : "—"} />
                   <Mini
-                    label="Ambiente"
-                    value={ov > 80 ? "Caldera" : ov > 70 ? "Vibrante" : "Familiar"}
+                    label="Competición"
+                    value={extra?.league ?? LEAGUES[team.league]?.name ?? "—"}
                   />
                 </div>
               </div>
             </TabsContent>
 
             {/* OBJETIVOS */}
-            <TabsContent value="objetivos" className="mt-5">
+            <TabsContent value="objetivos" className="club-preview-modal__content mt-4">
               <div className="text-xs uppercase tracking-wider text-white/50 mb-3">
                 Objetivos de temporada
               </div>
@@ -323,7 +406,7 @@ export default function ClubPreviewModal({
             </TabsContent>
 
             {/* FINANZAS */}
-            <TabsContent value="finanzas" className="mt-5 space-y-4">
+            <TabsContent value="finanzas" className="club-preview-modal__content mt-4 space-y-4">
               <div className="rounded-2xl border border-primary/20 bg-primary/[0.06] p-4">
                 <div className="flex items-start gap-3">
                   <Wallet className="h-5 w-5 text-primary mt-0.5" />
@@ -337,9 +420,9 @@ export default function ClubPreviewModal({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <FinBlock label="Presupuesto inicial" value={formatCompactMoney(startBudget)} color={teamColor} />
-                <FinBlock label="Bolsa salarial inicial" value={formatCompactMoney(initialWageBudget)} color="#f97316" />
-                <FinBlock label="Masa salarial actual" value={formatCompactMoney(wageBill)} color="#3b82f6" />
-                <FinBlock label="Valor de plantilla" value={formatCompactMoney(squadValue * 1_000_000)} color="#22c55e" />
+                <FinBlock label="Bolsa salarial inicial" value={formatCompactMoney(initialWageBudget)} color={teamSecondaryColor} />
+                <FinBlock label="Masa salarial actual" value={formatCompactMoney(wageBill)} color={teamColor} />
+                <FinBlock label="Valor estimado de plantilla" value={formatCompactMoney(squadValue * 1_000_000)} color={teamSecondaryColor} />
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <Mini label="Poder financiero del club" value={`${Math.round(clubProfile.financialPower * 100)}/100`} />
@@ -348,7 +431,7 @@ export default function ClubPreviewModal({
             </TabsContent>
 
             {/* RIVALES */}
-            <TabsContent value="rivales" className="mt-5">
+            <TabsContent value="rivales" className="club-preview-modal__content mt-4">
               <div className="text-xs uppercase tracking-wider text-white/50 mb-3">
                 Rivales clásicos
               </div>
@@ -382,7 +465,7 @@ export default function ClubPreviewModal({
             </TabsContent>
 
             {/* PALMARÉS */}
-            <TabsContent value="historial" className="mt-5">
+            <TabsContent value="historial" className="club-preview-modal__content mt-4">
               <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 mb-4">
                 <div className="text-sm font-black text-white">Palmarés reciente registrado</div>
                 <div className="text-xs text-white/50 mt-1">Solo se muestran títulos que están documentados en la base histórica del juego; no se generan posiciones ni goleadores ficticios.</div>
@@ -406,28 +489,22 @@ export default function ClubPreviewModal({
             </TabsContent>
           </Tabs>
 
-          {/* CTA */}
-          <div className="flex items-center gap-3 justify-end p-5 border-t border-white/10 bg-black/40 sticky bottom-0">
-            <button
-              onClick={() => onOpenChange(false)}
-              className="px-5 py-2.5 rounded-lg text-sm font-semibold border border-white/15 text-white/80 hover:bg-white/10 transition"
-            >
-              Volver
-            </button>
-            <button
-              onClick={() => {
-                onOpenChange(false);
-                onStart(team.id);
-              }}
-              className="px-6 py-2.5 text-sm font-black rounded-lg text-white shadow-lg transition hover:brightness-125"
-              style={{
-                background: `linear-gradient(135deg, ${teamColor}, ${teamColor}cc)`,
-                boxShadow: `0 8px 24px ${teamColor}66`,
-              }}
-            >
-              ¡Iniciar carrera!
-            </button>
-          </div>
+          {/* ACCIONES */}
+          <footer className="club-preview-cta">
+            <span className="club-preview-cta__hint">Podrás ajustar tu plantilla y estrategia al comenzar la carrera.</span>
+            <div className="club-preview-cta__buttons">
+              <button onClick={() => onOpenChange(false)} className="club-preview-cta__back">Volver al selector</button>
+              <button
+                onClick={() => {
+                  onOpenChange(false);
+                  onStart(team.id);
+                }}
+                className="club-preview-cta__start"
+              >
+                Comenzar carrera <Sparkles className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </footer>
         </div>
       </DialogContent>
     </Dialog>
@@ -436,9 +513,9 @@ export default function ClubPreviewModal({
 
 function StatBlock({ label, value, color }: { label: string; value: number; color: string }) {
   return (
-    <div className="rounded-xl p-4 border border-white/10 bg-white/[0.03] text-center">
+    <div className="club-preview-stat rounded-xl p-4 border border-white/10 bg-white/[0.03] text-center">
       <div className="text-[10px] uppercase tracking-wider text-white/50 mb-2">{label}</div>
-      <div className="text-3xl font-black" style={{ color }}>
+      <div className="club-preview-stat__number text-3xl font-black" style={{ color }}>
         {value}
       </div>
       <div className="mt-2 w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
@@ -449,7 +526,7 @@ function StatBlock({ label, value, color }: { label: string; value: number; colo
 }
 function Mini({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg p-3 bg-white/[0.05] border border-white/8">
+    <div className="club-preview-modal__panel rounded-lg p-3 bg-white/[0.05] border border-white/8">
       <div className="text-[10px] uppercase tracking-wider text-white/50">{label}</div>
       <div className="text-sm font-bold text-white mt-1">{value}</div>
     </div>
@@ -477,135 +554,100 @@ function FinBlock({ label, value, color }: { label: string; value: string; color
 // Group player positions into lines (GK / DEF / MID / FWD)
 function posLine(pos: string | undefined): "GK" | "DEF" | "MID" | "FWD" | "—" {
   if (!pos) return "—";
-  if (pos === "GK") return "GK";
-  if (["CB", "LB", "RB", "LWB", "RWB"].includes(pos)) return "DEF";
-  if (["CM", "CDM", "CAM", "LM", "RM"].includes(pos)) return "MID";
-  if (["ST", "CF", "LW", "RW", "LF", "RF"].includes(pos)) return "FWD";
-  return "MID";
+  const primary = buildPositions(pos, undefined)[0];
+  if (!primary) return "—";
+  if (primary === "GK") return "GK";
+  if (["DFC", "LD", "LI"].includes(primary)) return "DEF";
+  if (["MCD", "MC", "MCO", "MD", "MI"].includes(primary)) return "MID";
+  if (["ED", "EI", "DC"].includes(primary)) return "FWD";
+  return "—";
 }
 
 function SquadView({
   squad,
   teamColor,
-  fallbackStars,
 }: {
   squad: any[];
   teamColor: string;
-  fallbackStars: string[];
 }) {
-  if (!squad || squad.length === 0) {
+  const positionOrder = ["GK", "DFC", "LI", "LD", "MCD", "MC", "MCO", "MI", "MD", "EI", "ED", "DC"];
+  const sections: { key: "GK" | "DEF" | "MID" | "FWD"; label: string }[] = [
+    { key: "GK", label: "PORTEROS" },
+    { key: "DEF", label: "DEFENSAS" },
+    { key: "MID", label: "CENTROCAMPISTAS" },
+    { key: "FWD", label: "DELANTEROS" },
+  ];
+  const sortedPlayers = (squad ?? []).slice().sort((a, b) => {
+    const aPositions = buildPositions(a.Position, a["Alternative positions"]);
+    const bPositions = buildPositions(b.Position, b["Alternative positions"]);
+    const aPrimary = aPositions[0] ?? String(a.Position ?? "").toUpperCase();
+    const bPrimary = bPositions[0] ?? String(b.Position ?? "").toUpperCase();
+    const aIndex = positionOrder.indexOf(aPrimary);
+    const bIndex = positionOrder.indexOf(bPrimary);
+    return (aIndex < 0 ? 99 : aIndex) - (bIndex < 0 ? 99 : bIndex)
+      || String(a.Name ?? "").localeCompare(String(b.Name ?? ""), "es", { sensitivity: "base" });
+  });
+
+  if (!sortedPlayers.length) {
     return (
-      <div>
-        <div className="text-xs uppercase tracking-wider text-white/50 mb-3">Jugadores clave</div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          {fallbackStars.length > 0 ? (
-            fallbackStars.slice(0, 10).map((s, i) => (
-              <div
-                key={i}
-                className="flex items-center gap-3 p-3 rounded-lg bg-white/[0.04] border border-white/10"
-              >
-                <span
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white"
-                  style={{ background: teamColor }}
-                >
-                  {i + 1}
-                </span>
-                <span className="text-sm font-semibold text-white/90">{s}</span>
-              </div>
-            ))
-          ) : (
-            <div className="text-xs text-white/50">Sin datos de plantilla</div>
-          )}
-        </div>
+      <div className="club-preview-squad-empty">
+        <strong>Plantilla no disponible</strong>
+        <span>No hay jugadores registrados para este club en la base de datos local.</span>
       </div>
     );
   }
 
-  const groups: Record<"GK" | "DEF" | "MID" | "FWD", any[]> = { GK: [], DEF: [], MID: [], FWD: [] };
-  for (const p of squad) {
-    const ln = posLine(p.Position);
-    if (ln === "—") continue;
-    groups[ln].push(p);
-  }
-  const order: { key: "GK" | "DEF" | "MID" | "FWD"; label: string }[] = [
-    { key: "GK", label: "Porteros" },
-    { key: "DEF", label: "Defensas" },
-    { key: "MID", label: "Centrocampistas" },
-    { key: "FWD", label: "Delanteros" },
-  ];
-
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <div className="text-xs uppercase tracking-wider text-white/50">Plantilla completa</div>
-        <div className="text-[11px] text-white/60">
-          {squad.length} jugadores · OVR medio{" "}
-          <span className="font-bold text-white">
-            {Math.round(squad.reduce((s, p) => s + (p.OVR || 70), 0) / squad.length)}
-          </span>
-        </div>
+    <div className="club-preview-squad club-preview-squad--table" style={{ "--club-accent": teamColor } as React.CSSProperties}>
+      <div className="club-preview-squad__table-wrap">
+        <table className="club-preview-squad__table">
+          <thead>
+            <tr>
+              <th scope="col">JUGADOR</th>
+              <th scope="col">MEDIA</th>
+              <th scope="col">NACIONALIDAD</th>
+              <th scope="col">EDAD</th>
+            </tr>
+          </thead>
+          {sections.map((section) => {
+            const players = sortedPlayers.filter((player) => posLine(player.Position) === section.key);
+            if (!players.length) return null;
+            return (
+              <tbody key={section.key}>
+                <tr className="club-preview-squad__group-row">
+                  <th colSpan={4} scope="colgroup">{section.label}</th>
+                </tr>
+                {players.map((player, index) => {
+                  const positions = buildPositions(player.Position, player["Alternative positions"]);
+                  const age = Number(player.Age);
+                  const playerKey = player.ID ?? `${player.Name}-${section.key}-${index}`;
+                  return (
+                    <tr key={playerKey}>
+                      <td>
+                        <div className="club-preview-squad__player-cell">
+                          <PlayerFace
+                            name={player.Name ?? "Jugador sin nombre"}
+                            image={faceUrl(player.ID, player.card)}
+                            role={roleFromPosition(player.Position)}
+                            size={38}
+                          />
+                          <div className="club-preview-squad__player-copy">
+                            <span className="club-preview-squad__player-name">{player.Name ?? "Jugador sin nombre"}</span>
+                            <span className="club-preview-squad__positions">{positions.length ? positions.join(" · ") : formatPositionLabel(player.Position)}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="club-preview-squad__ovr">{Number.isFinite(Number(player.OVR)) && Number(player.OVR) > 0 ? Math.round(Number(player.OVR)) : "—"}</td>
+                      <td className="club-preview-squad__nation">{player.Nation || "—"}</td>
+                      <td className="club-preview-squad__age">{Number.isFinite(age) && age > 0 ? `${age} años` : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            );
+          })}
+        </table>
       </div>
-      {order.map(({ key, label }) =>
-        groups[key].length === 0 ? null : (
-          <div key={key}>
-            <div className="flex items-center gap-2 mb-2">
-              <span
-                className="text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider text-white"
-                style={{ background: teamColor }}
-              >
-                {key}
-              </span>
-              <span className="text-xs text-white/60">
-                {label} ({groups[key].length})
-              </span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-              {groups[key].map((p, i) => {
-                const ovr = p.OVR ?? 70;
-                const ovrTone =
-                  ovr >= 85
-                    ? "from-amber-400 to-amber-600 text-black"
-                    : ovr >= 80
-                      ? "from-emerald-400 to-emerald-600 text-black"
-                      : ovr >= 75
-                        ? "from-sky-400 to-sky-600 text-black"
-                        : "from-zinc-500 to-zinc-700 text-white";
-                return (
-                  <div
-                    key={`${p.Name}-${i}`}
-                    className="animate-slide-in flex items-center gap-3 p-2.5 rounded-lg bg-white/[0.04] border border-white/10 hover:border-white/25 transition"
-                    style={{ animationDelay: `${i * 0.015}s` }}
-                  >
-                    <div
-                      className={`w-10 h-10 rounded-lg bg-gradient-to-br ${ovrTone} flex items-center justify-center font-black text-sm flex-shrink-0 shadow`}
-                    >
-                      {ovr}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-bold text-white truncate">{p.Name ?? "—"}</div>
-                      <div className="text-[11px] text-white/55 flex items-center gap-2">
-                        {(() => {
-                          const positions = buildPositions(p.Position, p["Alternative positions"]);
-                          const primary = positions[0] ? formatShortPositions([positions[0]]) : formatPositionLabel(p.Position);
-                          const secondary = positions.length > 1 ? formatShortPositions(positions.slice(1)) : "";
-                          return (
-                            <span className="flex items-baseline gap-1.5 whitespace-nowrap">
-                              <span className="font-mono font-black text-white/90">{primary}</span>
-                              {secondary && <span className="font-mono text-[9px] text-white/40">{secondary}</span>}
-                            </span>
-                          );
-                        })()}
-                        {p.Nation && <span className="truncate">· {p.Nation}</span>}
-                        {typeof p.Age === "number" && <span>· {p.Age}a</span>}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ),
-      )}
     </div>
   );
 }
