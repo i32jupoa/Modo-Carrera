@@ -2,6 +2,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Trophy } from "lucide-react";
+import { CompetitionLogo } from "@/components/CompetitionLogo";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { loadSave, saveSave, SaveGame, simulatePendingUCLThroughDay } from "@/lib/store";
 import { uclDayOffset } from "@/data/ucl";
@@ -1625,9 +1626,7 @@ function UCLPage() {
       {/* Header */}
       <div className="comp-hero px-4 md:px-6">
         <div className="flex items-center gap-3">
-          <div className="text-3xl">
-            <Trophy className="h-8 w-8 text-white/90" />
-          </div>
+          <CompetitionLogo competition="ucl" className="h-14 w-14" />
           <div>
             <h1 className="text-xl font-bold text-white">UEFA Champions League</h1>
             <p className="text-blue-300 text-sm">

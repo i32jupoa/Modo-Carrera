@@ -88,6 +88,8 @@ function PublicLeagueLogo({
       width={size}
       height={size}
       className={`shrink-0 object-contain ${className}`}
+      // Sin caja blanca: halo suave como LeagueLogo.
+      style={{ filter: "drop-shadow(0 0 1.5px rgba(255,255,255,0.45))" }}
       onError={() => setCandidate((value) => value + 1)}
     />
   );

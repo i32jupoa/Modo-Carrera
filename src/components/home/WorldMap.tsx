@@ -33,6 +33,20 @@ const COUNTRY_COORDS: Record<string, [number, number]> = {
   Japón: [138.3, 36.2],
   "Corea del Sur": [127.8, 35.9],
   Australia: [134.5, -25.3],
+  Grecia: [21.8, 39.1],
+  Chequia: [15.5, 49.8],
+  Ucrania: [31.2, 48.4],
+  Croacia: [16.4, 45.3],
+  Chipre: [33.0, 35.1],
+  Hungría: [19.5, 47.2],
+  Irlanda: [-8.2, 53.4],
+  Colombia: [-74.3, 4.6],
+  Chile: [-71.5, -33.4],
+  Ecuador: [-78.6, -1.8],
+  Uruguay: [-55.8, -32.5],
+  Paraguay: [-58.4, -23.4],
+  China: [104.2, 35.9],
+  India: [78.9, 21.1],
 };
 
 type Region = "all" | "europe" | "northam" | "southam" | "asia" | "oceania";

@@ -1,5 +1,6 @@
 import { Ban, DoorOpen, FileClock, Handshake, HeartPulse, Tag } from "lucide-react";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { MoodFace } from "@/components/MoodFace";
 import { SQUAD_ROLE_LABELS } from "@/lib/squadRoles";
 import { formatDayMonth } from "@/components/central/centralUtils";
@@ -130,8 +131,18 @@ export function SquadPlayerCard({ row, onOpen }: { row: SquadRow; onOpen: () => 
       </span>
 
       <span className="sq-card__main">
-        <span className="sq-card__name-row">
+        {/* Nombre en columna fija + bandera justo después: la bandera queda
+            en la misma x en todas las tarjetas (el nombre se trunca). */}
+        <span
+          className="sq-card__name-row"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 9rem) 1.25rem auto",
+            alignItems: "center",
+          }}
+        >
           <span className="sq-card__name">{p.Name}</span>
+          <CountryFlag country={p.Nation} size="sm" />
           <StatusIcons row={row} />
         </span>
         <span className="sq-card__tags">
@@ -249,9 +260,17 @@ export function SquadTable({ rows, onOpen }: { rows: SquadRow[]; onOpen: (id: st
             return (
               <tr key={row.id} data-line={row.line} onClick={() => onOpen(row.id)}>
                 <td className="sq-table__player">
+                  {/* Nombre en columna fija (9rem, truncado) + bandera en
+                      columna fija justo después: misma x en todas las filas. */}
                   <button
                     type="button"
                     className="sq-table__name"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "auto auto minmax(0, 9rem) 1.25rem",
+                      alignItems: "center",
+                      maxWidth: "none",
+                    }}
                     onClick={(e) => (e.stopPropagation(), onOpen(row.id))}
                   >
                     <PlayerFace
@@ -264,6 +283,7 @@ export function SquadTable({ rows, onOpen }: { rows: SquadRow[]; onOpen: (id: st
                       {primary}
                     </span>
                     <span className="truncate">{row.p.Name}</span>
+                    <CountryFlag country={row.p.Nation} size="sm" />
                   </button>
                 </td>
                 <td className="sq-table__left">

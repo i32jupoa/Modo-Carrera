@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AfcRouteImport } from './routes/afc'
 import { Route as AssistsRouteImport } from './routes/assists'
 import { Route as AwardsRouteImport } from './routes/awards'
 import { Route as CalendarRouteImport } from './routes/calendar'
@@ -21,6 +22,7 @@ import { Route as EuropaLeagueRouteImport } from './routes/europa-league'
 import { Route as FixturesRouteImport } from './routes/fixtures'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as InjuriesRouteImport } from './routes/injuries'
+import { Route as LibertadoresRouteImport } from './routes/libertadores'
 import { Route as LineupRouteImport } from './routes/lineup'
 import { Route as MailboxRouteImport } from './routes/mailbox'
 import { Route as MatchRouteImport } from './routes/match'
@@ -29,6 +31,7 @@ import { Route as ScoutingRouteImport } from './routes/scouting'
 import { Route as SeasonRouteImport } from './routes/season'
 import { Route as SquadRouteImport } from './routes/squad'
 import { Route as StandingsRouteImport } from './routes/standings'
+import { Route as SudamericanaRouteImport } from './routes/sudamericana'
 import { Route as TeamStatsRouteImport } from './routes/team-stats'
 import { Route as TeamsRouteImport } from './routes/teams'
 import { Route as TransfersRouteImport } from './routes/transfers'
@@ -37,6 +40,11 @@ import { Route as UclRouteImport } from './routes/ucl'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AfcRoute = AfcRouteImport.update({
+  id: '/afc',
+  path: '/afc',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistsRoute = AssistsRouteImport.update({
@@ -94,6 +102,11 @@ const InjuriesRoute = InjuriesRouteImport.update({
   path: '/injuries',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LibertadoresRoute = LibertadoresRouteImport.update({
+  id: '/libertadores',
+  path: '/libertadores',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LineupRoute = LineupRouteImport.update({
   id: '/lineup',
   path: '/lineup',
@@ -134,6 +147,11 @@ const StandingsRoute = StandingsRouteImport.update({
   path: '/standings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SudamericanaRoute = SudamericanaRouteImport.update({
+  id: '/sudamericana',
+  path: '/sudamericana',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TeamStatsRoute = TeamStatsRouteImport.update({
   id: '/team-stats',
   path: '/team-stats',
@@ -157,6 +175,7 @@ const UclRoute = UclRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/afc': typeof AfcRoute
   '/assists': typeof AssistsRoute
   '/awards': typeof AwardsRoute
   '/calendar': typeof CalendarRoute
@@ -168,6 +187,7 @@ export interface FileRoutesByFullPath {
   '/fixtures': typeof FixturesRoute
   '/history': typeof HistoryRoute
   '/injuries': typeof InjuriesRoute
+  '/libertadores': typeof LibertadoresRoute
   '/lineup': typeof LineupRoute
   '/mailbox': typeof MailboxRoute
   '/match': typeof MatchRoute
@@ -176,6 +196,7 @@ export interface FileRoutesByFullPath {
   '/season': typeof SeasonRoute
   '/squad': typeof SquadRoute
   '/standings': typeof StandingsRoute
+  '/sudamericana': typeof SudamericanaRoute
   '/team-stats': typeof TeamStatsRoute
   '/teams': typeof TeamsRoute
   '/transfers': typeof TransfersRoute
@@ -183,6 +204,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/afc': typeof AfcRoute
   '/assists': typeof AssistsRoute
   '/awards': typeof AwardsRoute
   '/calendar': typeof CalendarRoute
@@ -194,6 +216,7 @@ export interface FileRoutesByTo {
   '/fixtures': typeof FixturesRoute
   '/history': typeof HistoryRoute
   '/injuries': typeof InjuriesRoute
+  '/libertadores': typeof LibertadoresRoute
   '/lineup': typeof LineupRoute
   '/mailbox': typeof MailboxRoute
   '/match': typeof MatchRoute
@@ -202,6 +225,7 @@ export interface FileRoutesByTo {
   '/season': typeof SeasonRoute
   '/squad': typeof SquadRoute
   '/standings': typeof StandingsRoute
+  '/sudamericana': typeof SudamericanaRoute
   '/team-stats': typeof TeamStatsRoute
   '/teams': typeof TeamsRoute
   '/transfers': typeof TransfersRoute
@@ -210,6 +234,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/afc': typeof AfcRoute
   '/assists': typeof AssistsRoute
   '/awards': typeof AwardsRoute
   '/calendar': typeof CalendarRoute
@@ -221,6 +246,7 @@ export interface FileRoutesById {
   '/fixtures': typeof FixturesRoute
   '/history': typeof HistoryRoute
   '/injuries': typeof InjuriesRoute
+  '/libertadores': typeof LibertadoresRoute
   '/lineup': typeof LineupRoute
   '/mailbox': typeof MailboxRoute
   '/match': typeof MatchRoute
@@ -229,6 +255,7 @@ export interface FileRoutesById {
   '/season': typeof SeasonRoute
   '/squad': typeof SquadRoute
   '/standings': typeof StandingsRoute
+  '/sudamericana': typeof SudamericanaRoute
   '/team-stats': typeof TeamStatsRoute
   '/teams': typeof TeamsRoute
   '/transfers': typeof TransfersRoute
@@ -238,6 +265,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/afc'
     | '/assists'
     | '/awards'
     | '/calendar'
@@ -249,6 +277,7 @@ export interface FileRouteTypes {
     | '/fixtures'
     | '/history'
     | '/injuries'
+    | '/libertadores'
     | '/lineup'
     | '/mailbox'
     | '/match'
@@ -257,6 +286,7 @@ export interface FileRouteTypes {
     | '/season'
     | '/squad'
     | '/standings'
+    | '/sudamericana'
     | '/team-stats'
     | '/teams'
     | '/transfers'
@@ -264,6 +294,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/afc'
     | '/assists'
     | '/awards'
     | '/calendar'
@@ -275,6 +306,7 @@ export interface FileRouteTypes {
     | '/fixtures'
     | '/history'
     | '/injuries'
+    | '/libertadores'
     | '/lineup'
     | '/mailbox'
     | '/match'
@@ -283,6 +315,7 @@ export interface FileRouteTypes {
     | '/season'
     | '/squad'
     | '/standings'
+    | '/sudamericana'
     | '/team-stats'
     | '/teams'
     | '/transfers'
@@ -290,6 +323,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/afc'
     | '/assists'
     | '/awards'
     | '/calendar'
@@ -301,6 +335,7 @@ export interface FileRouteTypes {
     | '/fixtures'
     | '/history'
     | '/injuries'
+    | '/libertadores'
     | '/lineup'
     | '/mailbox'
     | '/match'
@@ -309,6 +344,7 @@ export interface FileRouteTypes {
     | '/season'
     | '/squad'
     | '/standings'
+    | '/sudamericana'
     | '/team-stats'
     | '/teams'
     | '/transfers'
@@ -317,6 +353,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AfcRoute: typeof AfcRoute
   AssistsRoute: typeof AssistsRoute
   AwardsRoute: typeof AwardsRoute
   CalendarRoute: typeof CalendarRoute
@@ -328,6 +365,7 @@ export interface RootRouteChildren {
   FixturesRoute: typeof FixturesRoute
   HistoryRoute: typeof HistoryRoute
   InjuriesRoute: typeof InjuriesRoute
+  LibertadoresRoute: typeof LibertadoresRoute
   LineupRoute: typeof LineupRoute
   MailboxRoute: typeof MailboxRoute
   MatchRoute: typeof MatchRoute
@@ -336,6 +374,7 @@ export interface RootRouteChildren {
   SeasonRoute: typeof SeasonRoute
   SquadRoute: typeof SquadRoute
   StandingsRoute: typeof StandingsRoute
+  SudamericanaRoute: typeof SudamericanaRoute
   TeamStatsRoute: typeof TeamStatsRoute
   TeamsRoute: typeof TeamsRoute
   TransfersRoute: typeof TransfersRoute
@@ -349,6 +388,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/afc': {
+      id: '/afc'
+      path: '/afc'
+      fullPath: '/afc'
+      preLoaderRoute: typeof AfcRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assists': {
@@ -428,6 +474,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InjuriesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/libertadores': {
+      id: '/libertadores'
+      path: '/libertadores'
+      fullPath: '/libertadores'
+      preLoaderRoute: typeof LibertadoresRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lineup': {
       id: '/lineup'
       path: '/lineup'
@@ -484,6 +537,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StandingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sudamericana': {
+      id: '/sudamericana'
+      path: '/sudamericana'
+      fullPath: '/sudamericana'
+      preLoaderRoute: typeof SudamericanaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/team-stats': {
       id: '/team-stats'
       path: '/team-stats'
@@ -517,6 +577,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AfcRoute: AfcRoute,
   AssistsRoute: AssistsRoute,
   AwardsRoute: AwardsRoute,
   CalendarRoute: CalendarRoute,
@@ -528,6 +589,7 @@ const rootRouteChildren: RootRouteChildren = {
   FixturesRoute: FixturesRoute,
   HistoryRoute: HistoryRoute,
   InjuriesRoute: InjuriesRoute,
+  LibertadoresRoute: LibertadoresRoute,
   LineupRoute: LineupRoute,
   MailboxRoute: MailboxRoute,
   MatchRoute: MatchRoute,
@@ -536,6 +598,7 @@ const rootRouteChildren: RootRouteChildren = {
   SeasonRoute: SeasonRoute,
   SquadRoute: SquadRoute,
   StandingsRoute: StandingsRoute,
+  SudamericanaRoute: SudamericanaRoute,
   TeamStatsRoute: TeamStatsRoute,
   TeamsRoute: TeamsRoute,
   TransfersRoute: TransfersRoute,

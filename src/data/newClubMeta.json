@@ -1,0 +1,1898 @@
+{
+ "hellasliga|olympiacos": {
+  "city": "El Pireo",
+  "short": "OLY",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "hellasliga|panathinaikos": {
+  "city": "Atenas",
+  "short": "PAN",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "hellasliga|aekatenas": {
+  "city": "Atenas",
+  "short": "AEK",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "hellasliga|paok": {
+  "city": "Salónica",
+  "short": "PAO",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "hellasliga|arissalnica": {
+  "city": "Salónica",
+  "short": "ARI",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "hellasliga|asterastripolis": {
+  "city": "Trípoli",
+  "short": "AST",
+  "color": "#0057A8",
+  "secondaryColor": "#FFD200"
+ },
+ "hellasliga|oficreta": {
+  "city": "Heraclión",
+  "short": "OFI",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "hellasliga|atromitos": {
+  "city": "Atenas",
+  "short": "ATR",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "hellasliga|levadiakos": {
+  "city": "Livadia",
+  "short": "LEV",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "hellasliga|panetolikos": {
+  "city": "Agrinio",
+  "short": "PNT",
+  "color": "#FFD200",
+  "secondaryColor": "#0057A8"
+ },
+ "hellasliga|volos": {
+  "city": "Volos",
+  "short": "VOL",
+  "color": "#0057A8",
+  "secondaryColor": "#E2001A"
+ },
+ "hellasliga|aellarissa": {
+  "city": "Larisa",
+  "short": "AEL",
+  "color": "#7A1F2B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "hellasliga|kifisia": {
+  "city": "Atenas",
+  "short": "KIF",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "hellasliga|panserraikos": {
+  "city": "Serres",
+  "short": "PSR",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|slaviapraga": {
+  "city": "Praga",
+  "short": "SLA",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|spartapraga": {
+  "city": "Praga",
+  "short": "SPA",
+  "color": "#7A1F2B",
+  "secondaryColor": "#FFD200"
+ },
+ "ceskaliga|viktoriaplze": {
+  "city": "Plzeň",
+  "short": "PLZ",
+  "color": "#0057A8",
+  "secondaryColor": "#E2001A"
+ },
+ "ceskaliga|bankostrava": {
+  "city": "Ostrava",
+  "short": "BAN",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|sigmaolomouc": {
+  "city": "Olomouc",
+  "short": "SIG",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|jablonec": {
+  "city": "Jablonec nad Nisou",
+  "short": "JAB",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|slovanliberec": {
+  "city": "Liberec",
+  "short": "LIB",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|hradeckrlov": {
+  "city": "Hradec Králové",
+  "short": "HRA",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|mladboleslav": {
+  "city": "Mladá Boleslav",
+  "short": "MLB",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|karvin": {
+  "city": "Karviná",
+  "short": "KAR",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|bohemians1905": {
+  "city": "Praga",
+  "short": "BHM",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|teplice": {
+  "city": "Teplice",
+  "short": "TEP",
+  "color": "#FFD200",
+  "secondaryColor": "#0057A8"
+ },
+ "ceskaliga|slovcko": {
+  "city": "Uherské Hradiště",
+  "short": "SLO",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|duklapraga": {
+  "city": "Praga",
+  "short": "DUK",
+  "color": "#E2001A",
+  "secondaryColor": "#FFD200"
+ },
+ "ceskaliga|pardubice": {
+  "city": "Pardubice",
+  "short": "PAR",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ceskaliga|zln": {
+  "city": "Zlín",
+  "short": "ZLN",
+  "color": "#FFD200",
+  "secondaryColor": "#0057A8"
+ },
+ "ukrayinaliha|shakhtardonetsk": {
+  "city": "Donetsk",
+  "short": "SHA",
+  "color": "#F26522",
+  "secondaryColor": "#000000"
+ },
+ "ukrayinaliha|dinamokiev": {
+  "city": "Kiev",
+  "short": "DYN",
+  "color": "#FFFFFF",
+  "secondaryColor": "#176FC1"
+ },
+ "ukrayinaliha|polissyazhytomyr": {
+  "city": "Zhytomyr",
+  "short": "POL",
+  "color": "#FFD200",
+  "secondaryColor": "#007A33"
+ },
+ "ukrayinaliha|oleksandriya": {
+  "city": "Oleksandriya",
+  "short": "OLK",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "ukrayinaliha|metalist1925": {
+  "city": "Járkov",
+  "short": "M25",
+  "color": "#FFD200",
+  "secondaryColor": "#0057A8"
+ },
+ "ukrayinaliha|karpatylviv": {
+  "city": "Lviv",
+  "short": "KRP",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ukrayinaliha|kryvbas": {
+  "city": "Kryvyi Rih",
+  "short": "KRY",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ukrayinaliha|zoryaluhansk": {
+  "city": "Luhansk",
+  "short": "ZOR",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ukrayinaliha|lnzcherkasy": {
+  "city": "Cherkasy",
+  "short": "LNZ",
+  "color": "#6C2BD9",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ukrayinaliha|koloskovalivka": {
+  "city": "Kovalivka",
+  "short": "KOL",
+  "color": "#FFFFFF",
+  "secondaryColor": "#000000"
+ },
+ "ukrayinaliha|rukhlviv": {
+  "city": "Lviv",
+  "short": "RUK",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "ukrayinaliha|veresrivne": {
+  "city": "Rivne",
+  "short": "VER",
+  "color": "#E2001A",
+  "secondaryColor": "#000000"
+ },
+ "ukrayinaliha|obolonkiev": {
+  "city": "Kiev",
+  "short": "OBO",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ukrayinaliha|epitsentr": {
+  "city": "Kamianets-Podilskyi",
+  "short": "EPI",
+  "color": "#0057A8",
+  "secondaryColor": "#FFD200"
+ },
+ "ukrayinaliha|kudrivka": {
+  "city": "Kudrivka",
+  "short": "KUD",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ukrayinaliha|poltava": {
+  "city": "Poltava",
+  "short": "PLT",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligahrvatska|dinamozagreb": {
+  "city": "Zagreb",
+  "short": "DIN",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligahrvatska|hajduksplit": {
+  "city": "Split",
+  "short": "HAJ",
+  "color": "#FFFFFF",
+  "secondaryColor": "#0057A8"
+ },
+ "ligahrvatska|rijeka": {
+  "city": "Rijeka",
+  "short": "RIJ",
+  "color": "#FFFFFF",
+  "secondaryColor": "#0057A8"
+ },
+ "ligahrvatska|osijek": {
+  "city": "Osijek",
+  "short": "OSI",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligahrvatska|varadin": {
+  "city": "Varaždin",
+  "short": "VAR",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligahrvatska|slavenbelupo": {
+  "city": "Koprivnica",
+  "short": "SLB",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligahrvatska|istra1961": {
+  "city": "Pula",
+  "short": "IST",
+  "color": "#007A33",
+  "secondaryColor": "#FFD200"
+ },
+ "ligahrvatska|lokomotivazagreb": {
+  "city": "Zagreb",
+  "short": "LOK",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligahrvatska|gorica": {
+  "city": "Velika Gorica",
+  "short": "GOR",
+  "color": "#E2001A",
+  "secondaryColor": "#000000"
+ },
+ "ligahrvatska|vukovar1991": {
+  "city": "Vukovar",
+  "short": "VUK",
+  "color": "#0057A8",
+  "secondaryColor": "#FFD200"
+ },
+ "ligacyprus|pafos": {
+  "city": "Pafos",
+  "short": "PAF",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligacyprus|apoel": {
+  "city": "Nicosia",
+  "short": "APO",
+  "color": "#FFD200",
+  "secondaryColor": "#0057A8"
+ },
+ "ligacyprus|omonianicosia": {
+  "city": "Nicosia",
+  "short": "OMO",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligacyprus|aeklarnaca": {
+  "city": "Lárnaca",
+  "short": "AKL",
+  "color": "#007A33",
+  "secondaryColor": "#FFD200"
+ },
+ "ligacyprus|arislimasol": {
+  "city": "Limasol",
+  "short": "ARL",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligacyprus|apollonlimasol": {
+  "city": "Limasol",
+  "short": "APL",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligacyprus|anorthosis": {
+  "city": "Lárnaca",
+  "short": "ANO",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligacyprus|aellimasol": {
+  "city": "Limasol",
+  "short": "ALM",
+  "color": "#FFD200",
+  "secondaryColor": "#0057A8"
+ },
+ "ligacyprus|ethnikosachna": {
+  "city": "Achna",
+  "short": "ETH",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligacyprus|olympiakosnicosia": {
+  "city": "Nicosia",
+  "short": "OLN",
+  "color": "#000000",
+  "secondaryColor": "#007A33"
+ },
+ "ligacyprus|enosisneonparalimni": {
+  "city": "Paralimni",
+  "short": "ENP",
+  "color": "#7A1F2B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligacyprus|omoniaaradippou": {
+  "city": "Aradippou",
+  "short": "OMA",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligacyprus|akritaschlorakas": {
+  "city": "Chloraka",
+  "short": "AKR",
+  "color": "#007A33",
+  "secondaryColor": "#FFD200"
+ },
+ "ligacyprus|krasavaypsonas": {
+  "city": "Ypsonas",
+  "short": "KRA",
+  "color": "#007A33",
+  "secondaryColor": "#FFD200"
+ },
+ "magyarliga|ferencvros": {
+  "city": "Budapest",
+  "short": "FER",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|pusksakadmia": {
+  "city": "Felcsút",
+  "short": "PUS",
+  "color": "#0057A8",
+  "secondaryColor": "#FFD200"
+ },
+ "magyarliga|paks": {
+  "city": "Paks",
+  "short": "PAK",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|gyrieto": {
+  "city": "Győr",
+  "short": "GYO",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|mtkbudapest": {
+  "city": "Budapest",
+  "short": "MTK",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|jpest": {
+  "city": "Budapest",
+  "short": "UJP",
+  "color": "#6C2BD9",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|debrecen": {
+  "city": "Debrecen",
+  "short": "DEB",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|zalaegerszeg": {
+  "city": "Zalaegerszeg",
+  "short": "ZTE",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|disgyr": {
+  "city": "Miskolc",
+  "short": "DVT",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|nyregyhza": {
+  "city": "Nyíregyháza",
+  "short": "NYI",
+  "color": "#E2001A",
+  "secondaryColor": "#0057A8"
+ },
+ "magyarliga|kisvrda": {
+  "city": "Kisvárda",
+  "short": "KIS",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "magyarliga|kazincbarcika": {
+  "city": "Kazincbarcika",
+  "short": "KAZ",
+  "color": "#FFD200",
+  "secondaryColor": "#0057A8"
+ },
+ "sseairtricitypd|shamrockrovers": {
+  "city": "Dublín",
+  "short": "SHR",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "sseairtricitypd|shelbourne": {
+  "city": "Dublín",
+  "short": "SHE",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "sseairtricitypd|derrycity": {
+  "city": "Derry",
+  "short": "DER",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "sseairtricitypd|stpatricksathletic": {
+  "city": "Dublín",
+  "short": "STP",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "sseairtricitypd|bohemians": {
+  "city": "Dublín",
+  "short": "BOH",
+  "color": "#E2001A",
+  "secondaryColor": "#000000"
+ },
+ "sseairtricitypd|droghedaunited": {
+  "city": "Drogheda",
+  "short": "DRO",
+  "color": "#7A1F2B",
+  "secondaryColor": "#0057A8"
+ },
+ "sseairtricitypd|galwayunited": {
+  "city": "Galway",
+  "short": "GAL",
+  "color": "#7A1F2B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "sseairtricitypd|waterford": {
+  "city": "Waterford",
+  "short": "WAT",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "sseairtricitypd|sligorovers": {
+  "city": "Sligo",
+  "short": "SLI",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "sseairtricitypd|corkcity": {
+  "city": "Cork",
+  "short": "COR",
+  "color": "#007A33",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|athleticoparanaense": {
+  "city": "Curitiba",
+  "short": "CAP",
+  "color": "#E30613",
+  "secondaryColor": "#000000"
+ },
+ "brasileirao|atlticomineiro": {
+  "city": "Belo Horizonte",
+  "short": "CAM",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|bahia": {
+  "city": "Salvador",
+  "short": "BAH",
+  "color": "#006CB5",
+  "secondaryColor": "#E30613"
+ },
+ "brasileirao|botafogo": {
+  "city": "Río de Janeiro",
+  "short": "BOT",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|chapecoense": {
+  "city": "Chapecó",
+  "short": "CHA",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|corinthians": {
+  "city": "São Paulo",
+  "short": "COR",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|coritiba": {
+  "city": "Curitiba",
+  "short": "CFC",
+  "color": "#005C3B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|cruzeiro": {
+  "city": "Belo Horizonte",
+  "short": "CRU",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|flamengo": {
+  "city": "Río de Janeiro",
+  "short": "FLA",
+  "color": "#E2001A",
+  "secondaryColor": "#000000"
+ },
+ "brasileirao|fluminense": {
+  "city": "Río de Janeiro",
+  "short": "FLU",
+  "color": "#7A1226",
+  "secondaryColor": "#00613C"
+ },
+ "brasileirao|grmio": {
+  "city": "Porto Alegre",
+  "short": "GRE",
+  "color": "#0D80BF",
+  "secondaryColor": "#000000"
+ },
+ "brasileirao|internacional": {
+  "city": "Porto Alegre",
+  "short": "INT",
+  "color": "#E5050F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|mirassol": {
+  "city": "Mirassol",
+  "short": "MIR",
+  "color": "#FFD200",
+  "secondaryColor": "#00923F"
+ },
+ "brasileirao|palmeiras": {
+  "city": "São Paulo",
+  "short": "PAL",
+  "color": "#006437",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|redbullbragantino": {
+  "city": "Bragança Paulista",
+  "short": "RBB",
+  "color": "#FFFFFF",
+  "secondaryColor": "#E30613"
+ },
+ "brasileirao|remo": {
+  "city": "Belém",
+  "short": "REM",
+  "color": "#003DA5",
+  "secondaryColor": "#87CEEB"
+ },
+ "brasileirao|santos": {
+  "city": "Santos",
+  "short": "SAN",
+  "color": "#FFFFFF",
+  "secondaryColor": "#000000"
+ },
+ "brasileirao|sopaulo": {
+  "city": "São Paulo",
+  "short": "SAO",
+  "color": "#FE0000",
+  "secondaryColor": "#000000"
+ },
+ "brasileirao|vascodagama": {
+  "city": "Río de Janeiro",
+  "short": "VAS",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "brasileirao|vitria": {
+  "city": "Salvador",
+  "short": "VIT",
+  "color": "#E30613",
+  "secondaryColor": "#000000"
+ },
+ "ligabetplay|guilasdoradas": {
+  "city": "Medellín",
+  "short": "AGD",
+  "color": "#FFD200",
+  "secondaryColor": "#003DA5"
+ },
+ "ligabetplay|alianzavalledupar": {
+  "city": "Valledupar",
+  "short": "ALV",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|amricadecali": {
+  "city": "Cali",
+  "short": "AMC",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|atlticobucaramanga": {
+  "city": "Bucaramanga",
+  "short": "ATB",
+  "color": "#FFD200",
+  "secondaryColor": "#00923F"
+ },
+ "ligabetplay|atlticonacional": {
+  "city": "Medellín",
+  "short": "ANM",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|boyacchic": {
+  "city": "Tunja",
+  "short": "BOC",
+  "color": "#FFFFFF",
+  "secondaryColor": "#000000"
+ },
+ "ligabetplay|ccutadeportivo": {
+  "city": "Cúcuta",
+  "short": "CUD",
+  "color": "#E30613",
+  "secondaryColor": "#000000"
+ },
+ "ligabetplay|deportestolima": {
+  "city": "Ibagué",
+  "short": "DET",
+  "color": "#7A1226",
+  "secondaryColor": "#FFD200"
+ },
+ "ligabetplay|deportivocali": {
+  "city": "Palmira",
+  "short": "CAL",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|deportivopasto": {
+  "city": "Pasto",
+  "short": "DPA",
+  "color": "#E30613",
+  "secondaryColor": "#003DA5"
+ },
+ "ligabetplay|deportivopereira": {
+  "city": "Pereira",
+  "short": "DPE",
+  "color": "#FFD200",
+  "secondaryColor": "#E30613"
+ },
+ "ligabetplay|fortaleza": {
+  "city": "Bogotá",
+  "short": "FOR",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|independientemedelln": {
+  "city": "Medellín",
+  "short": "INM",
+  "color": "#E30613",
+  "secondaryColor": "#003DA5"
+ },
+ "ligabetplay|internacionaldebogot": {
+  "city": "Bogotá",
+  "short": "INB",
+  "color": "#000000",
+  "secondaryColor": "#FFD200"
+ },
+ "ligabetplay|jaguaresdecrdoba": {
+  "city": "Montería",
+  "short": "JAC",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|atlticojunior": {
+  "city": "Barranquilla",
+  "short": "ATJ",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|llaneros": {
+  "city": "Villavicencio",
+  "short": "LLA",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|millonarios": {
+  "city": "Bogotá",
+  "short": "MIL",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabetplay|oncecaldas": {
+  "city": "Manizales",
+  "short": "ONC",
+  "color": "#FFFFFF",
+  "secondaryColor": "#00923F"
+ },
+ "ligabetplay|independientesantafe": {
+  "city": "Bogotá",
+  "short": "ISF",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "chileprimera|audaxitaliano": {
+  "city": "Santiago",
+  "short": "AUI",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "chileprimera|cobresal": {
+  "city": "El Salvador",
+  "short": "COB",
+  "color": "#F26522",
+  "secondaryColor": "#FFFFFF"
+ },
+ "chileprimera|colocolo": {
+  "city": "Santiago",
+  "short": "COL",
+  "color": "#FFFFFF",
+  "secondaryColor": "#000000"
+ },
+ "chileprimera|coquimbounido": {
+  "city": "Coquimbo",
+  "short": "COU",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "chileprimera|deportesconcepcin": {
+  "city": "Concepción",
+  "short": "DEC",
+  "color": "#5B2D90",
+  "secondaryColor": "#FFFFFF"
+ },
+ "chileprimera|deporteslaserena": {
+  "city": "La Serena",
+  "short": "DES",
+  "color": "#7A1226",
+  "secondaryColor": "#FFFFFF"
+ },
+ "chileprimera|deporteslimache": {
+  "city": "Quillota",
+  "short": "DEL",
+  "color": "#E30613",
+  "secondaryColor": "#000000"
+ },
+ "chileprimera|evertonviadelmar": {
+  "city": "Viña del Mar",
+  "short": "EVM",
+  "color": "#FFD200",
+  "secondaryColor": "#003DA5"
+ },
+ "chileprimera|huachipato": {
+  "city": "Talcahuano",
+  "short": "HUA",
+  "color": "#003DA5",
+  "secondaryColor": "#000000"
+ },
+ "chileprimera|ublense": {
+  "city": "Chillán",
+  "short": "NUB",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "chileprimera|ohiggins": {
+  "city": "Rancagua",
+  "short": "OHI",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "chileprimera|palestino": {
+  "city": "Santiago",
+  "short": "PST",
+  "color": "#00923F",
+  "secondaryColor": "#E30613"
+ },
+ "chileprimera|uninlacalera": {
+  "city": "La Calera",
+  "short": "UNC",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "chileprimera|universidadcatlica": {
+  "city": "Santiago",
+  "short": "UCA",
+  "color": "#FFFFFF",
+  "secondaryColor": "#003DA5"
+ },
+ "chileprimera|universidaddechile": {
+  "city": "Santiago",
+  "short": "UCH",
+  "color": "#003DA5",
+  "secondaryColor": "#E30613"
+ },
+ "chileprimera|universidaddeconcepcin": {
+  "city": "Concepción",
+  "short": "UCO",
+  "color": "#FFD200",
+  "secondaryColor": "#003DA5"
+ },
+ "ligaproecuador|aucas": {
+  "city": "Quito",
+  "short": "AUC",
+  "color": "#FFD200",
+  "secondaryColor": "#E30613"
+ },
+ "ligaproecuador|barcelonasc": {
+  "city": "Guayaquil",
+  "short": "BSC",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "ligaproecuador|delfn": {
+  "city": "Manta",
+  "short": "DE2",
+  "color": "#FFD200",
+  "secondaryColor": "#003DA5"
+ },
+ "ligaproecuador|deportivocuenca": {
+  "city": "Cuenca",
+  "short": "DCU",
+  "color": "#E30613",
+  "secondaryColor": "#000000"
+ },
+ "ligaproecuador|emelec": {
+  "city": "Guayaquil",
+  "short": "EME",
+  "color": "#003DA5",
+  "secondaryColor": "#87CEEB"
+ },
+ "ligaproecuador|guayaquilcity": {
+  "city": "Guayaquil",
+  "short": "GUC",
+  "color": "#87CEEB",
+  "secondaryColor": "#003DA5"
+ },
+ "ligaproecuador|independientedelvalle": {
+  "city": "Quito",
+  "short": "IDV",
+  "color": "#000000",
+  "secondaryColor": "#003DA5"
+ },
+ "ligaproecuador|lduquito": {
+  "city": "Quito",
+  "short": "LDU",
+  "color": "#FFFFFF",
+  "secondaryColor": "#E30613"
+ },
+ "ligaproecuador|leonesfc": {
+  "city": "Atuntaqui",
+  "short": "LEF",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaproecuador|libertadecuador": {
+  "city": "Loja",
+  "short": "LIE",
+  "color": "#003DA5",
+  "secondaryColor": "#FFD200"
+ },
+ "ligaproecuador|macar": {
+  "city": "Ambato",
+  "short": "MAC",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaproecuador|manta": {
+  "city": "Manta",
+  "short": "MAN",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaproecuador|mushucruna": {
+  "city": "Ambato",
+  "short": "MUR",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaproecuador|orense": {
+  "city": "Machala",
+  "short": "ORE",
+  "color": "#00923F",
+  "secondaryColor": "#FFD200"
+ },
+ "ligaproecuador|tcnicouniversitario": {
+  "city": "Ambato",
+  "short": "TEU",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaproecuador|universidadcatlicaecuador": {
+  "city": "Quito",
+  "short": "UCE",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "uruguayprimera|albion": {
+  "city": "Montevideo",
+  "short": "ALB",
+  "color": "#003DA5",
+  "secondaryColor": "#E30613"
+ },
+ "uruguayprimera|bostonriver": {
+  "city": "Florida",
+  "short": "BOR",
+  "color": "#E30613",
+  "secondaryColor": "#00923F"
+ },
+ "uruguayprimera|centralespaol": {
+  "city": "Montevideo",
+  "short": "CEE",
+  "color": "#E30613",
+  "secondaryColor": "#003DA5"
+ },
+ "uruguayprimera|cerro": {
+  "city": "Montevideo",
+  "short": "CER",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "uruguayprimera|cerrolargo": {
+  "city": "Melo",
+  "short": "CEL",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "uruguayprimera|danubio": {
+  "city": "Montevideo",
+  "short": "DAN",
+  "color": "#FFFFFF",
+  "secondaryColor": "#000000"
+ },
+ "uruguayprimera|defensorsporting": {
+  "city": "Montevideo",
+  "short": "DFS",
+  "color": "#5B2D90",
+  "secondaryColor": "#FFFFFF"
+ },
+ "uruguayprimera|deportivomaldonado": {
+  "city": "Maldonado",
+  "short": "DML",
+  "color": "#00923F",
+  "secondaryColor": "#E30613"
+ },
+ "uruguayprimera|juventudlaspiedras": {
+  "city": "Las Piedras",
+  "short": "JLP",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "uruguayprimera|liverpoolmontevideo": {
+  "city": "Montevideo",
+  "short": "LIM",
+  "color": "#003DA5",
+  "secondaryColor": "#000000"
+ },
+ "uruguayprimera|montevideocitytorque": {
+  "city": "Montevideo",
+  "short": "MCT",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "uruguayprimera|montevideowanderers": {
+  "city": "Montevideo",
+  "short": "MOW",
+  "color": "#FFFFFF",
+  "secondaryColor": "#000000"
+ },
+ "uruguayprimera|nacionalmontevideo": {
+  "city": "Montevideo",
+  "short": "NAC",
+  "color": "#FFFFFF",
+  "secondaryColor": "#003DA5"
+ },
+ "uruguayprimera|pearol": {
+  "city": "Montevideo",
+  "short": "PEN",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "uruguayprimera|progreso": {
+  "city": "Montevideo",
+  "short": "PRO",
+  "color": "#FFD200",
+  "secondaryColor": "#E30613"
+ },
+ "uruguayprimera|racingmontevideo": {
+  "city": "Montevideo",
+  "short": "RAM",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "paraguayprimera|2demayo": {
+  "city": "Pedro Juan Caballero",
+  "short": "2MA",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "paraguayprimera|cerroporteo": {
+  "city": "Asunción",
+  "short": "CCP",
+  "color": "#003DA5",
+  "secondaryColor": "#E30613"
+ },
+ "paraguayprimera|guaran": {
+  "city": "Asunción",
+  "short": "GUA",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "paraguayprimera|libertad": {
+  "city": "Asunción",
+  "short": "LIB",
+  "color": "#FFFFFF",
+  "secondaryColor": "#000000"
+ },
+ "paraguayprimera|nacionalasuncin": {
+  "city": "Asunción",
+  "short": "NAA",
+  "color": "#FFFFFF",
+  "secondaryColor": "#E30613"
+ },
+ "paraguayprimera|olimpia": {
+  "city": "Capiatá",
+  "short": "OLI",
+  "color": "#FFFFFF",
+  "secondaryColor": "#000000"
+ },
+ "paraguayprimera|recoleta": {
+  "city": "Asunción",
+  "short": "REC",
+  "color": "#000000",
+  "secondaryColor": "#FFD200"
+ },
+ "paraguayprimera|rubiou": {
+  "city": "Asunción",
+  "short": "RUN",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "paraguayprimera|sportivosanlorenzo": {
+  "city": "San Lorenzo",
+  "short": "SSL",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "paraguayprimera|sportivoameliano": {
+  "city": "Villeta",
+  "short": "SPA",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "paraguayprimera|sportivoluqueo": {
+  "city": "Capiatá",
+  "short": "SPL",
+  "color": "#FFD200",
+  "secondaryColor": "#003DA5"
+ },
+ "paraguayprimera|sportivotrinidense": {
+  "city": "Asunción",
+  "short": "SPT",
+  "color": "#FFD200",
+  "secondaryColor": "#003DA5"
+ },
+ "ligabbvamx|clubamrica": {
+  "city": "Ciudad de México",
+  "short": "AME",
+  "color": "#FFF200",
+  "secondaryColor": "#002D62"
+ },
+ "ligabbvamx|atlante": {
+  "city": "Ciudad de México",
+  "short": "ATL",
+  "color": "#003DA5",
+  "secondaryColor": "#E30613"
+ },
+ "ligabbvamx|atlas": {
+  "city": "Guadalajara",
+  "short": "ATS",
+  "color": "#E30613",
+  "secondaryColor": "#000000"
+ },
+ "ligabbvamx|atlticosanluis": {
+  "city": "San Luis Potosí",
+  "short": "ASL",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabbvamx|cruzazul": {
+  "city": "Ciudad de México",
+  "short": "CAZ",
+  "color": "#005EB8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabbvamx|guadalajara": {
+  "city": "Zapopan",
+  "short": "GDL",
+  "color": "#E30613",
+  "secondaryColor": "#002D62"
+ },
+ "ligabbvamx|fcjurez": {
+  "city": "Ciudad Juárez",
+  "short": "JUA",
+  "color": "#00923F",
+  "secondaryColor": "#E30613"
+ },
+ "ligabbvamx|clublen": {
+  "city": "León",
+  "short": "LEO",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabbvamx|monterrey": {
+  "city": "Guadalupe",
+  "short": "MTY",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabbvamx|necaxa": {
+  "city": "Aguascalientes",
+  "short": "NEC",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabbvamx|pachuca": {
+  "city": "Pachuca",
+  "short": "PAC",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabbvamx|puebla": {
+  "city": "Puebla",
+  "short": "PUE",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabbvamx|pumasunam": {
+  "city": "Ciudad de México",
+  "short": "PUM",
+  "color": "#002D62",
+  "secondaryColor": "#C5A880"
+ },
+ "ligabbvamx|quertaro": {
+  "city": "Querétaro",
+  "short": "QUE",
+  "color": "#003DA5",
+  "secondaryColor": "#000000"
+ },
+ "ligabbvamx|santoslaguna": {
+  "city": "Torreón",
+  "short": "SLA",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabbvamx|tigresuanl": {
+  "city": "San Nicolás de los Garza",
+  "short": "TIG",
+  "color": "#FFD200",
+  "secondaryColor": "#003DA5"
+ },
+ "ligabbvamx|clubtijuana": {
+  "city": "Tijuana",
+  "short": "TIJ",
+  "color": "#E30613",
+  "secondaryColor": "#000000"
+ },
+ "ligabbvamx|toluca": {
+  "city": "Toluca",
+  "short": "TOL",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "liga1peru|universitario": {
+  "city": "Lima",
+  "short": "UNI",
+  "color": "#FFF8E7",
+  "secondaryColor": "#7A1226"
+ },
+ "liga1peru|alianzalima": {
+  "city": "Lima",
+  "short": "ALI",
+  "color": "#003DA5",
+  "secondaryColor": "#FFFFFF"
+ },
+ "liga1peru|sportingcristal": {
+  "city": "Lima",
+  "short": "CRI",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "liga1peru|melgar": {
+  "city": "Arequipa",
+  "short": "MEL",
+  "color": "#E30613",
+  "secondaryColor": "#000000"
+ },
+ "liga1peru|cuscofc": {
+  "city": "Cusco",
+  "short": "CUS",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "divisionprofesionalbolivia|alwaysready": {
+  "city": "El Alto",
+  "short": "ALR",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "divisionprofesionalbolivia|bolvar": {
+  "city": "La Paz",
+  "short": "BOL",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "divisionprofesionalbolivia|thestrongest": {
+  "city": "La Paz",
+  "short": "STR",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "divisionprofesionalbolivia|orientepetrolero": {
+  "city": "Santa Cruz de la Sierra",
+  "short": "ORP",
+  "color": "#00923F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "divisionprofesionalbolivia|blooming": {
+  "city": "Santa Cruz de la Sierra",
+  "short": "BLO",
+  "color": "#87CEEB",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligafutve|caracas": {
+  "city": "Caracas",
+  "short": "CAR",
+  "color": "#E30613",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligafutve|deportivotchira": {
+  "city": "San Cristóbal",
+  "short": "TAC",
+  "color": "#FFD200",
+  "secondaryColor": "#000000"
+ },
+ "ligafutve|academiapuertocabello": {
+  "city": "Puerto Cabello",
+  "short": "APC",
+  "color": "#003DA5",
+  "secondaryColor": "#FFD200"
+ },
+ "ligafutve|carabobo": {
+  "city": "Valencia",
+  "short": "CAB",
+  "color": "#7A1226",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligafutve|deportivolaguaira": {
+  "city": "Caracas",
+  "short": "DLG",
+  "color": "#F26522",
+  "secondaryColor": "#003DA5"
+ },
+ "j1league|kashimaantlers": {
+  "city": "Kashima",
+  "short": "KAS",
+  "color": "#B8193F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|visselkobe": {
+  "city": "Kobe",
+  "short": "VIS",
+  "color": "#A6192E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|machidazelvia": {
+  "city": "Machida",
+  "short": "MAC",
+  "color": "#005BAC",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|kyotosanga": {
+  "city": "Kioto",
+  "short": "KYO",
+  "color": "#6A2C91",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|kashiwareysol": {
+  "city": "Kashiwa",
+  "short": "REY",
+  "color": "#FFD400",
+  "secondaryColor": "#000000"
+ },
+ "j1league|sanfreccehiroshima": {
+  "city": "Hiroshima",
+  "short": "SAN",
+  "color": "#5B2C83",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|kawasakifrontale": {
+  "city": "Kawasaki",
+  "short": "KAW",
+  "color": "#00A0E9",
+  "secondaryColor": "#000000"
+ },
+ "j1league|urawareddiamonds": {
+  "city": "Saitama",
+  "short": "URA",
+  "color": "#E60012",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|gambaosaka": {
+  "city": "Suita",
+  "short": "GAM",
+  "color": "#00418E",
+  "secondaryColor": "#000000"
+ },
+ "j1league|cerezoosaka": {
+  "city": "Osaka",
+  "short": "CER",
+  "color": "#E85298",
+  "secondaryColor": "#002060"
+ },
+ "j1league|fctokyo": {
+  "city": "Tokio",
+  "short": "FCT",
+  "color": "#00418E",
+  "secondaryColor": "#E60012"
+ },
+ "j1league|nagoyagrampus": {
+  "city": "Nagoya",
+  "short": "NAG",
+  "color": "#F39800",
+  "secondaryColor": "#E60012"
+ },
+ "j1league|yokohamafmarinos": {
+  "city": "Yokohama",
+  "short": "YFM",
+  "color": "#003087",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|tokyoverdy": {
+  "city": "Tokio",
+  "short": "VER",
+  "color": "#009944",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|avispafukuoka": {
+  "city": "Fukuoka",
+  "short": "AVI",
+  "color": "#002060",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|shimizuspulse": {
+  "city": "Shizuoka",
+  "short": "SHI",
+  "color": "#F39800",
+  "secondaryColor": "#002060"
+ },
+ "j1league|fagianookayama": {
+  "city": "Okayama",
+  "short": "FAG",
+  "color": "#B8193F",
+  "secondaryColor": "#002060"
+ },
+ "j1league|vvarennagasaki": {
+  "city": "Nagasaki",
+  "short": "VVN",
+  "color": "#F39800",
+  "secondaryColor": "#002060"
+ },
+ "j1league|mitohollyhock": {
+  "city": "Mito",
+  "short": "MIT",
+  "color": "#005BAC",
+  "secondaryColor": "#FFFFFF"
+ },
+ "j1league|jefunitedchiba": {
+  "city": "Chiba",
+  "short": "JEF",
+  "color": "#FFD400",
+  "secondaryColor": "#009944"
+ },
+ "kleague1|fcseoul": {
+  "city": "Seúl",
+  "short": "SEO",
+  "color": "#C70A1C",
+  "secondaryColor": "#000000"
+ },
+ "kleague1|jeonbukhyundaimotors": {
+  "city": "Jeonju",
+  "short": "JEO",
+  "color": "#009444",
+  "secondaryColor": "#FFFFFF"
+ },
+ "kleague1|ulsanhd": {
+  "city": "Ulsan",
+  "short": "ULS",
+  "color": "#004B9B",
+  "secondaryColor": "#FFD400"
+ },
+ "kleague1|gangwonfc": {
+  "city": "Chuncheon",
+  "short": "GAN",
+  "color": "#F26522",
+  "secondaryColor": "#000000"
+ },
+ "kleague1|pohangsteelers": {
+  "city": "Pohang",
+  "short": "POH",
+  "color": "#C8102E",
+  "secondaryColor": "#000000"
+ },
+ "kleague1|daejeonhanacitizen": {
+  "city": "Daejeon",
+  "short": "DAE",
+  "color": "#009444",
+  "secondaryColor": "#FFFFFF"
+ },
+ "kleague1|gwangjufc": {
+  "city": "Gwangju",
+  "short": "GWA",
+  "color": "#FFD400",
+  "secondaryColor": "#C8102E"
+ },
+ "kleague1|incheonunited": {
+  "city": "Incheon",
+  "short": "INC",
+  "color": "#004B9B",
+  "secondaryColor": "#000000"
+ },
+ "kleague1|jejusk": {
+  "city": "Jeju",
+  "short": "JEJ",
+  "color": "#F26522",
+  "secondaryColor": "#000000"
+ },
+ "kleague1|gimcheonsangmu": {
+  "city": "Gimcheon",
+  "short": "GIM",
+  "color": "#C8102E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "kleague1|fcanyang": {
+  "city": "Anyang",
+  "short": "ANY",
+  "color": "#6A2C91",
+  "secondaryColor": "#FFFFFF"
+ },
+ "kleague1|bucheonfc1995": {
+  "city": "Bucheon",
+  "short": "BUC",
+  "color": "#C8102E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|shanghaiport": {
+  "city": "Shanghái",
+  "short": "SHP",
+  "color": "#DD0000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|shanghaishenhua": {
+  "city": "Shanghái",
+  "short": "SHS",
+  "color": "#004B9B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|chengdurongcheng": {
+  "city": "Chengdu",
+  "short": "CDR",
+  "color": "#C8102E",
+  "secondaryColor": "#FFD400"
+ },
+ "csl|beijingguoan": {
+  "city": "Pekín",
+  "short": "BEI",
+  "color": "#009444",
+  "secondaryColor": "#FFD400"
+ },
+ "csl|shandongtaishan": {
+  "city": "Jinan",
+  "short": "SHA",
+  "color": "#F26522",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|zhejiangfc": {
+  "city": "Hangzhou",
+  "short": "ZHE",
+  "color": "#009444",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|tianjinjinmentiger": {
+  "city": "Tianjin",
+  "short": "TIA",
+  "color": "#004B9B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|yunnanyukun": {
+  "city": "Yuxi",
+  "short": "YUN",
+  "color": "#C8102E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|qingdaowestcoast": {
+  "city": "Qingdao",
+  "short": "QWC",
+  "color": "#004B9B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|henanfc": {
+  "city": "Zhengzhou",
+  "short": "HEN",
+  "color": "#C8102E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|dalianyingbo": {
+  "city": "Dalian",
+  "short": "DAL",
+  "color": "#004B9B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|shenzhenpengcity": {
+  "city": "Shenzhen",
+  "short": "SHE",
+  "color": "#F26522",
+  "secondaryColor": "#000000"
+ },
+ "csl|wuhanthreetowns": {
+  "city": "Wuhan",
+  "short": "WUH",
+  "color": "#00A0E9",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|qingdaohainiu": {
+  "city": "Qingdao",
+  "short": "QHA",
+  "color": "#F26522",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|liaoningtieren": {
+  "city": "Shenyang",
+  "short": "LIA",
+  "color": "#C8102E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "csl|chongqingtonglianglong": {
+  "city": "Chongqing",
+  "short": "CHO",
+  "color": "#C8102E",
+  "secondaryColor": "#FFD400"
+ },
+ "aleague|aucklandfc": {
+  "city": "Auckland",
+  "short": "AUK",
+  "color": "#002060",
+  "secondaryColor": "#00A0E9"
+ },
+ "aleague|melbournecity": {
+  "city": "Melbourne",
+  "short": "MCY",
+  "color": "#6CACE4",
+  "secondaryColor": "#FFFFFF"
+ },
+ "aleague|sydneyfc": {
+  "city": "Sídney",
+  "short": "SYD",
+  "color": "#6CACE4",
+  "secondaryColor": "#002060"
+ },
+ "aleague|melbournevictory": {
+  "city": "Melbourne",
+  "short": "MVC",
+  "color": "#002060",
+  "secondaryColor": "#FFFFFF"
+ },
+ "aleague|adelaideunited": {
+  "city": "Adelaida",
+  "short": "ADE",
+  "color": "#C8102E",
+  "secondaryColor": "#FFD400"
+ },
+ "aleague|westernsydneywanderers": {
+  "city": "Sídney",
+  "short": "WSW",
+  "color": "#C8102E",
+  "secondaryColor": "#000000"
+ },
+ "aleague|brisbaneroar": {
+  "city": "Brisbane",
+  "short": "BRI",
+  "color": "#F26522",
+  "secondaryColor": "#002060"
+ },
+ "aleague|macarthurfc": {
+  "city": "Sídney",
+  "short": "MFC",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "aleague|wellingtonphoenix": {
+  "city": "Wellington",
+  "short": "WEL",
+  "color": "#FFD400",
+  "secondaryColor": "#000000"
+ },
+ "aleague|centralcoastmariners": {
+  "city": "Gosford",
+  "short": "CCM",
+  "color": "#FFD400",
+  "secondaryColor": "#002060"
+ },
+ "aleague|newcastlejets": {
+  "city": "Newcastle",
+  "short": "NEW",
+  "color": "#C8102E",
+  "secondaryColor": "#004B9B"
+ },
+ "aleague|perthglory": {
+  "city": "Perth",
+  "short": "PER",
+  "color": "#6A2C91",
+  "secondaryColor": "#FFFFFF"
+ },
+ "isl|mohunbagansg": {
+  "city": "Calcuta",
+  "short": "MBS",
+  "color": "#1A5026",
+  "secondaryColor": "#7A1024"
+ },
+ "isl|bengalurufc": {
+  "city": "Bengaluru",
+  "short": "BEN",
+  "color": "#004B9B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "isl|fcgoa": {
+  "city": "Margao",
+  "short": "GOA",
+  "color": "#F26522",
+  "secondaryColor": "#002060"
+ },
+ "isl|eastbengal": {
+  "city": "Calcuta",
+  "short": "EBF",
+  "color": "#C8102E",
+  "secondaryColor": "#FFD400"
+ },
+ "isl|mumbaicity": {
+  "city": "Bombay",
+  "short": "MUM",
+  "color": "#00A0E9",
+  "secondaryColor": "#FFFFFF"
+ },
+ "isl|northeastunited": {
+  "city": "Guwahati",
+  "short": "NEU",
+  "color": "#C8102E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "isl|keralablasters": {
+  "city": "Kochi",
+  "short": "KER",
+  "color": "#FFD400",
+  "secondaryColor": "#004B9B"
+ },
+ "isl|chennaiyinfc": {
+  "city": "Chennai",
+  "short": "CHE",
+  "color": "#004B9B",
+  "secondaryColor": "#FFFFFF"
+ },
+ "isl|odishafc": {
+  "city": "Bhubaneswar",
+  "short": "ODI",
+  "color": "#6A2C91",
+  "secondaryColor": "#FFFFFF"
+ },
+ "isl|punjabfc": {
+  "city": "Mohali",
+  "short": "PUN",
+  "color": "#F26522",
+  "secondaryColor": "#002060"
+ },
+ "isl|scdelhi": {
+  "city": "Nueva Delhi",
+  "short": "DEL",
+  "color": "#C8102E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "isl|interkashi": {
+  "city": "Varanasi",
+  "short": "INT",
+  "color": "#F26522",
+  "secondaryColor": "#000000"
+ },
+ "isl|churchillbrothers": {
+  "city": "Margao",
+  "short": "CHU",
+  "color": "#C8102E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaazerbaiyan|sabah": {
+  "city": "Masazır",
+  "short": "SAB",
+  "color": "#000000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaeslovaquia|slovanbratislava": {
+  "city": "Bratislava",
+  "short": "SLO",
+  "color": "#6CACE4",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaportugal2|torreense": {
+  "city": "Torres Vedras",
+  "short": "TOR",
+  "color": "#AA0000",
+  "secondaryColor": "#003B6F"
+ },
+ "ligaisraeli|hapoelbeersheva": {
+  "city": "Beerseba",
+  "short": "HAP",
+  "color": "#FF0000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaeslovenia|celje": {
+  "city": "Celje",
+  "short": "CEL",
+  "color": "#0080FF",
+  "secondaryColor": "#FFD200"
+ },
+ "ligabulgaria|levskisofia": {
+  "city": "Sofía",
+  "short": "LEV",
+  "color": "#0000DD",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaarmenia|araratarmenia": {
+  "city": "Ereván",
+  "short": "ARA",
+  "color": "#5B2D8E",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaserbia|redstarbelgrade": {
+  "city": "Belgrado",
+  "short": "RED",
+  "color": "#FF0000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabulgaria|cskasofia": {
+  "city": "Sofía",
+  "short": "CSK",
+  "color": "#DD0000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligakazajistan|kairat": {
+  "city": "Almatý",
+  "short": "KAI",
+  "color": "#FFDD00",
+  "secondaryColor": "#000000"
+ },
+ "ligalituania|kaunozalgiris": {
+  "city": "Kaunas",
+  "short": "KAU",
+  "color": "#00924F",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaalbania|egnatia": {
+  "city": "Rrogozhinë",
+  "short": "EGN",
+  "color": "#00792B",
+  "secondaryColor": "#000000"
+ },
+ "ligageorgia|iberia1999": {
+  "city": "Tiflis",
+  "short": "IBE",
+  "color": "#E2001A",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligabosnia|boracbanjaluka": {
+  "city": "Banja Luka",
+  "short": "BOR",
+  "color": "#FF0000",
+  "secondaryColor": "#0057A8"
+ },
+ "ligaletonia|riga": {
+  "city": "Riga",
+  "short": "RIG",
+  "color": "#0057A8",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligafinlandia|kups": {
+  "city": "Kuopio",
+  "short": "KUP",
+  "color": "#FFDD00",
+  "secondaryColor": "#000000"
+ },
+ "ligagibraltar|lincolnredimps": {
+  "city": "Gibraltar",
+  "short": "LIN",
+  "color": "#FF0000",
+  "secondaryColor": "#FFFFFF"
+ },
+ "ligaandorra|interclubdescaldes": {
+  "city": "Escaldes-Engordany",
+  "short": "INT",
+  "color": "#0033FF",
+  "secondaryColor": "#000000"
+ }
+}

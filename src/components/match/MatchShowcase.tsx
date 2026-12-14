@@ -5,6 +5,7 @@ import { Activity, CalendarDays, ChevronDown, CircleDot, Crown, Flag, Shield, Sp
 import type { MatchPreviewAnalysis } from "@/lib/matchPreviewAnalysis";
 import { TeamLogo } from "@/components/TeamLogo";
 import { getLeagueLogoUrl } from "@/components/LeagueLogo";
+import { getCompetitionLogo } from "@/lib/competitionLogos";
 import { PlayerFace } from "@/components/PlayerFace";
 import { faceUrl } from "@/lib/playerFaces";
 import { MatchMomentumChart } from "@/components/match/MatchMomentumChart";
@@ -38,16 +39,25 @@ function getShowcaseCompetitionTheme(competition: string, domesticLeague = ""): 
   const name = normalizeShowcaseLabel(competition);
   const league = normalizeShowcaseLabel(domesticLeague);
   if (name.includes("champions") || name.includes("ucl") || name.includes("liga de campeones")) {
-    return { accent: "#4268F5", secondary: "#BFD0FF", logoUrl: "/logos/competitions/champions-league.svg", label: "Champions League" };
+    return { accent: "#4268F5", secondary: "#BFD0FF", logoUrl: getCompetitionLogo("ucl")!.logo, label: "Champions League" };
   }
   if (name.includes("conference league") || name.includes("conference") || name.includes("uecl")) {
-    return { accent: "#35A879", secondary: "#B8F2D5", logoUrl: "/logos/competitions/conference-league.svg", label: "Conference League" };
+    return { accent: "#35A879", secondary: "#B8F2D5", logoUrl: getCompetitionLogo("uecl")!.logo, label: "Conference League" };
   }
   if (name.includes("europa league") || name.includes("europa") || name.includes("uel")) {
-    return { accent: "#F49A28", secondary: "#FFDBA5", logoUrl: "/logos/competitions/europa-league.svg", label: "Europa League" };
+    return { accent: "#F49A28", secondary: "#FFDBA5", logoUrl: getCompetitionLogo("uel")!.logo, label: "Europa League" };
+  }
+  if (name.includes("libertadores")) {
+    return { accent: "#D9B65E", secondary: "#F7E6B3", logoUrl: getCompetitionLogo("libertadores")!.logo, label: "Copa Libertadores" };
+  }
+  if (name.includes("sudamericana")) {
+    return { accent: "#3AAACD", secondary: "#DBF7FF", logoUrl: getCompetitionLogo("sudamericana")!.logo, label: "Copa Sudamericana" };
+  }
+  if (name.includes("afc") || name.includes("asia")) {
+    return { accent: "#8B5CF6", secondary: "#E9E2FF", logoUrl: getCompetitionLogo("afc")!.logo, label: "AFC Champions League Elite" };
   }
   if (name.includes("copa") || name.includes("cup") || name.includes("supercopa") || name.includes("playoff")) {
-    return { accent: "#D9B65E", secondary: "#F7E6B3", logoUrl: "/logos/competitions/national-cup.svg", label: "Copa" };
+    return { accent: "#D9B65E", secondary: "#F7E6B3", logoUrl: getCompetitionLogo("cup")!.logo, label: "Copa" };
   }
 
   const leagueKey = league || name;

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220">
+<path d="M100 8 L182 34 V112 C182 164 146 196 100 212 C54 196 18 164 18 112 V34 Z" fill="#0B6B2F" stroke="#FFFFFF" stroke-width="8"/>
+<path d="M100 30 L162 50 V110 C162 148 136 174 100 188 C64 174 38 148 38 110 V50 Z" fill="none" stroke="#FFFFFF" stroke-width="3" opacity="0.7"/>
+<path d="M70 52 L100 108 L130 52" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="100" y="150" font-family="Arial, sans-serif" font-size="34" font-weight="bold" fill="#FFFFFF" text-anchor="middle">VSK</text>
+<text x="100" y="178" font-family="Arial, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">1904</text>
+</svg>

@@ -5,6 +5,7 @@ import { LEAGUES, LEAGUES_BY_COUNTRY, LeagueId } from "@/data/teams";
 import { PlayerClubCrest } from "@/components/PlayerClubCrest";
 import { resolveCurrentPlayerClub } from "@/lib/playerClub";
 import { LeagueLogo } from "@/components/LeagueLogo";
+import { CompetitionLogo } from "@/components/CompetitionLogo";
 import { CountryFlag } from "@/components/CountryFlag";
 import {
   Select,
@@ -28,6 +29,7 @@ import {
 import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
 import { faceUrl } from "@/lib/playerFaces";
 import {
+  fcPlayerById,
   usePlayersStore,
   selectTopScorers,
   selectTopAssisters,
@@ -84,7 +86,7 @@ function ScorersPage() {
   const selectedPlayerStats = usePlayersStore((state) =>
     selectedPlayerId ? state.stats[selectedPlayerId] : undefined,
   );
-  const [competition, setCompetition] = useState<"all" | "league" | "cup" | "ucl" | "uel" | "uecl">("all");
+  const [competition, setCompetition] = useState<"all" | "league" | "cup" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc">("all");
   const [league, setLeague] = useState<LeagueId | "all" | "big5">("big5");
   const [cupCountry, setCupCountry] = useState<string>("all");
 
@@ -111,7 +113,7 @@ function ScorersPage() {
   // El ranking global evita mezclar ligas de 20 jornadas con las grandes ligas por defecto.
   // El usuario puede cambiar a «Todas las ligas» o elegir una liga concreta.
   const leagueArg =
-    competition !== "cup" && league !== "all" ? (league as LeagueId | "big5") : undefined;
+    competition !== "cup" && !["libertadores","sudamericana","afc"].includes(competition) && league !== "all" ? (league as LeagueId | "big5") : undefined;
   const cupCountryArg = competition === "cup" && cupCountry !== "all" ? cupCountry : undefined;
 
   const scorers = useMemo(
@@ -177,6 +179,9 @@ function ScorersPage() {
     ucl: "Champions League",
     uel: "Europa League",
     uecl: "Conference League",
+    libertadores: "Copa Libertadores",
+    sudamericana: "Copa Sudamericana",
+    afc: "AFC Champions League Elite",
   }[competition];
   const scopeLabel = competition === "cup"
     ? (cupCountry === "all" ? "Todos los países" : cupCountry)
@@ -216,7 +221,16 @@ function ScorersPage() {
   return (
     <div className="sc-rankings-page p-4 md:p-6 max-w-3xl mx-auto space-y-5">
       {/* Header: mantiene la altura y el ancho del apartado original. */}
-      <h1 className="text-2xl font-black">Rankings — {currentTab.label}</h1>
+      <div className="flex items-center gap-3">
+        {competition !== "all" && competition !== "league" && (
+          <CompetitionLogo
+            competition={competition}
+            country={competition === "cup" && cupCountry !== "all" ? cupCountry : undefined}
+            className="h-10 w-10"
+          />
+        )}
+        <h1 className="text-2xl font-black">Rankings — {currentTab.label}</h1>
+      </div>
 
       {/* Las pestañas se desplazan en móvil sin cambiar el tamaño del panel. */}
       <div className="sc-ranking-tabs" role="tablist" aria-label="Categorías de rankings">
@@ -249,7 +263,7 @@ function ScorersPage() {
           <Select
             value={competition}
             onValueChange={(v) => {
-              setCompetition(v as "all" | "league" | "cup" | "ucl" | "uel" | "uecl");
+              setCompetition(v as "all" | "league" | "cup" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc");
               setCupCountry("all");
               setSelectedPlayerId(null);
               setRankingPage(0);
@@ -261,10 +275,13 @@ function ScorersPage() {
             <SelectContent>
               <SelectItem value="all">Todas las competiciones</SelectItem>
               <SelectItem value="league">Liga</SelectItem>
-              <SelectItem value="cup">Copa nacional</SelectItem>
-              <SelectItem value="ucl">Champions League</SelectItem>
-              <SelectItem value="uel">Europa League</SelectItem>
-              <SelectItem value="uecl">Conference League</SelectItem>
+              <SelectItem value="cup"><span className="flex items-center gap-2"><CompetitionLogo competition="cup" className="h-5 w-5" />Copa nacional</span></SelectItem>
+              <SelectItem value="ucl"><span className="flex items-center gap-2"><CompetitionLogo competition="ucl" className="h-5 w-5" />Champions League</span></SelectItem>
+              <SelectItem value="uel"><span className="flex items-center gap-2"><CompetitionLogo competition="uel" className="h-5 w-5" />Europa League</span></SelectItem>
+              <SelectItem value="uecl"><span className="flex items-center gap-2"><CompetitionLogo competition="uecl" className="h-5 w-5" />Conference League</span></SelectItem>
+              <SelectItem value="libertadores"><span className="flex items-center gap-2"><CompetitionLogo competition="libertadores" className="h-5 w-5" />Copa Libertadores</span></SelectItem>
+              <SelectItem value="sudamericana"><span className="flex items-center gap-2"><CompetitionLogo competition="sudamericana" className="h-5 w-5" />Copa Sudamericana</span></SelectItem>
+              <SelectItem value="afc"><span className="flex items-center gap-2"><CompetitionLogo competition="afc" className="h-5 w-5" />AFC Champions League Elite</span></SelectItem>
             </SelectContent>
           </Select>
         )}
@@ -301,6 +318,7 @@ function ScorersPage() {
               {allCountries.map((country) => (
                 <SelectItem key={country} value={country}>
                   <div className="flex items-center gap-2">
+                    <CompetitionLogo country={country} className="h-5 w-5" />
                     <CountryFlag country={country} size="sm" />
                     <span>{country}</span>
                   </div>
@@ -411,7 +429,10 @@ function RankingsList({
             <RankFace id={playerId} cardImage={player.cardImage} name={player.name} />
             <PlayerClubCrest playerId={playerId} size={28} />
             <span className="sc-ranking-player">
-              <span className="sc-ranking-name">{player.name}</span>
+              <span className="sc-ranking-name flex items-center gap-1.5">
+                <CountryFlag country={fcPlayerById(playerId)?.Nation} size="sm" />
+                <span className="truncate">{player.name}</span>
+              </span>
               <span className="sc-ranking-club">
                 {currentClub.teamName}
                 {secondaryValue != null && <> · {secondaryValue} {secondaryLabel}</>}

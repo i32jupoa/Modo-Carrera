@@ -11,6 +11,8 @@ export { isSeasonRolloverDue };
 import { selectSeasonRetirements, type RetiredPlayerRecord } from "./retirements";
 import { beginSeasonRollover, endSeasonRollover, waitForMarketBackgroundTasks } from "./seasonRolloverLock";
 import { buildSeasonArchive, getSeasonArchive, persistSeasonArchive, type PlayerSeasonArchiveRecord, type SeasonArchive } from "./seasonHistory";
+import { selectSouthAmericanParticipants } from "@/lib/southAmerica";
+import { selectAfcParticipants } from "../afc";
 
 const BACKUP_PREFIX = "fcsim:season-transition-backup:v1:";
 const JOURNAL_PREFIX = "fcsim:season-transition-journal:v1:";
@@ -204,10 +206,17 @@ export function canAdvanceToNextSeason(save: SaveGame): { ok: boolean; reason?: 
     ...(save.uelFixtures ?? []).map((fixture: any) => ({ ...fixture, __competition: "uel" })),
     ...(save.ueclFixtures ?? []).map((fixture: any) => ({ ...fixture, __competition: "uecl" })),
   ];
+  const southAmerican = [
+    ...((save as any).libertadoresFixtures ?? []),
+    ...((save as any).sudamericanaFixtures ?? []),
+  ];
   const all = [
     ...domestic.map((fixture: any) => ({ fixture, kind: "league" as const })),
     ...cups.map((fixture: any) => ({ fixture, kind: "cup" as const })),
     ...european.map((fixture: any) => ({ fixture, kind: fixture.__competition as "ucl" | "uel" | "uecl" })),
+    // Los fixtures sudamericanos llevan fecha ISO explícita: kind "league"
+    // hace que fixtureDate use esa fecha.
+    ...southAmerican.map((fixture: any) => ({ fixture, kind: "league" as const })),
   ];
   // Only fixtures belonging to the season being closed and scheduled on/before
   // 30 June can block the rollover. Future/next-season fixtures often have no
@@ -522,7 +531,7 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
   if (typeof window === "undefined") throw new Error("El cambio de temporada solo puede ejecutarse en el navegador.");
   const { initSaveStorage, getSaveItem, setSaveItem, removeSaveItem, flushSaveStorage } = await import("../saveStorage");
   const { getCurrentSaveId, persistCurrentSave, restorePlayersStoreState } = await import("../savedGames");
-  const { loadSave, saveSave, applySeasonEndProgressionToAllPlayers, recalculateUserSquadRoles, initializeEuropeanCompetition, initializeChampionsCompetition, grantEuropeanParticipationAtSeasonStart } = await import("../store");
+  const { loadSave, saveSave, applySeasonEndProgressionToAllPlayers, recalculateUserSquadRoles, initializeEuropeanCompetition, initializeChampionsCompetition, grantEuropeanParticipationAtSeasonStart, initializeSouthAmericanCompetitions, grantSouthAmericanParticipation, initializeAfcCompetition, grantAfcParticipation } = await import("../store");
   const { usePlayersStore, defaultStats } = await import("@/store/playersStore");
   const { invalidateSquadsCache } = await import("@/data/players");
   const { getAllTeams, getTeamLeagueId, setActiveTeamLeagueOverrides, teamById } = await import("@/data/teams");
@@ -667,6 +676,21 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       .map(({ id, date, playerId, playerName, fromClubId, toClubId, fee, type }) => ({ id, date, playerId, playerName, fromClubId, toClubId, fee, type }));
     const movement = calculateSavePromotionRelegation(current);
     const european = prepareEuropeanQualificationForNextSeason(current);
+    // Plazas sudamericanas de la próxima campaña desde tablas/copas actuales.
+    const southAmericanQualification = {
+      seasonStartYear: dates.nextSeasonStartYear,
+      ...selectSouthAmericanParticipants(
+        { standings: current.standings, cupChampion: current.cupChampion, teamLeagueOverrides: current.teamLeagueOverrides } as never,
+        dates.nextSeasonStartYear,
+      ),
+    };
+    const afcQualification = {
+      seasonStartYear: dates.nextSeasonStartYear,
+      participants: selectAfcParticipants(
+        { standings: current.standings, cupChampion: current.cupChampion, teamLeagueOverrides: current.teamLeagueOverrides } as never,
+        dates.nextSeasonStartYear,
+      ),
+    };
     const domestic = prepareNextSeasonDomesticState(current, movement, european.europeanQualification);
 
     emitProgress(options, "archive", 12, "Archivando clasificaciones, premios y goleadores…");
@@ -1106,6 +1130,13 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       uclFixtures: [], uelFixtures: [], ueclFixtures: [],
       uclChampion: null, uelChampion: null, ueclChampion: null,
       uclPrizesAwarded: [], uelPrizesAwarded: [], ueclPrizesAwarded: [],
+      libertadores: null, sudamericana: null,
+      libertadoresFixtures: [], sudamericanaFixtures: [],
+      libertadoresChampion: null, sudamericanaChampion: null,
+      libertadoresPrizesAwarded: [], sudamericanaPrizesAwarded: [],
+      southAmericanQualification,
+      afc: null, afcFixtures: [], afcChampion: null, afcPrizesAwarded: [],
+      afcQualification,
       cupDrawPending: null,
       seasonRolloverLedger: [...new Set([...(current.seasonRolloverLedger ?? []), current.season])].slice(-80),
       seasonEconomyVersion: 1,
@@ -1127,6 +1158,7 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     // El premio de participación se acredita con fecha 1 de julio de la nueva
     // campaña, justo al preparar las plazas, no al disputar la primera jornada.
     nextSave = grantEuropeanParticipationAtSeasonStart(nextSave);
+    nextSave = grantAfcParticipation(initializeAfcCompetition(grantSouthAmericanParticipation(initializeSouthAmericanCompetitions(nextSave))));
     nextSave = recalculateUserSquadRoles(nextSave, true, true);
     const archive = { ...archiveBase, retirements, ...(userFinanceSummary ? { financeSummary: userFinanceSummary } : {}) };
     lastRolloverStage = "archive:persist-final";

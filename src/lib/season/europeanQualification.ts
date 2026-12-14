@@ -7,6 +7,7 @@ import {
 } from "@/data/teams";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { getSeasonArchive } from "./seasonHistory";
+import { EUROPEAN_INITIAL_2026, EUROPEAN_ASSOCIATION_RANKING_2026 } from "@/data/europeanInitial2026";
 import {
   appendEuropeanCoefficientSeason,
   calculateEuropeanAssociationCoefficient,
@@ -58,6 +59,8 @@ function cloneQualificationSnapshot(value: EuropeanQualificationSnapshot): Europ
     uecl: [...value.uecl],
     associationRanking: [...value.associationRanking],
     associationScores: { ...value.associationScores },
+    entrants: value.entrants?.map((e) => ({ ...e })),
+    qualifying: value.qualifying?.map((t) => ({ ...t })),
   };
 }
 
@@ -81,6 +84,14 @@ const ASSOCIATION_DEFINITIONS: Array<{ id: string; country: string; topLeagueId:
   { id: "austrianbundesliga", country: "Austria", topLeagueId: "austrianbundesliga" },
   { id: "scottish", country: "Escocia", topLeagueId: "scottish" },
   { id: "superliga", country: "Rumanía", topLeagueId: "superliga" },
+  // Asociaciones europeas de las ligas nuevas
+  { id: "hellasliga", country: "Grecia", topLeagueId: "hellasliga" },
+  { id: "ceskaliga", country: "Chequia", topLeagueId: "ceskaliga" },
+  { id: "ukrayinaliha", country: "Ucrania", topLeagueId: "ukrayinaliha" },
+  { id: "ligahrvatska", country: "Croacia", topLeagueId: "ligahrvatska" },
+  { id: "ligacyprus", country: "Chipre", topLeagueId: "ligacyprus" },
+  { id: "magyarliga", country: "Hungría", topLeagueId: "magyarliga" },
+  { id: "sseairtricitypd", country: "Irlanda", topLeagueId: "sseairtricitypd" },
 ];
 
 function availableAssociations(): EuropeanAssociation[] {
@@ -226,7 +237,30 @@ export function getInitialEuropeanQualification(
     standings: {},
     cupChampion: {},
   };
-  const qualification = calculateEuropeanQualification(buildQualificationInput(save));
+  // Primera temporada (2026/27): participantes reales de la fase liga según
+  // UEFA/Wikipedia, no una siembra por fuerza. Los clubes sin liga doméstica
+  // jugable existen como invitados europeos con plantilla.
+  let qualification: EuropeanQualification;
+  if (seasonStartYear === 2026) {
+    const byName = new Map(getAllTeams({ teamLeagueOverrides }).map((t) => [t.name, t.id] as const));
+    const resolve = (names: string[]) => names.map((name) => {
+      const id = byName.get(name);
+      if (!id) throw new Error(`Participante europeo real 2026/27 no encontrado en el catálogo: ${name}`);
+      return id;
+    });
+    const ranking = EUROPEAN_ASSOCIATION_RANKING_2026.filter((id) =>
+      availableAssociations().some((a) => a.id === id));
+    qualification = {
+      seasonStartYear,
+      ucl: resolve(EUROPEAN_INITIAL_2026.ucl),
+      uel: resolve(EUROPEAN_INITIAL_2026.uel),
+      uecl: resolve(EUROPEAN_INITIAL_2026.uecl),
+      associationRanking: ranking,
+      associationScores: Object.fromEntries(ranking.map((id, i) => [id, ranking.length - i])),
+    };
+  } else {
+    qualification = calculateEuropeanQualification(buildQualificationInput(save));
+  }
   const snapshot = { ...qualification, seasonStartYear };
   initialQualificationCache.set(cacheKey, snapshot);
   return cloneQualificationSnapshot(snapshot);

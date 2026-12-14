@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Eraser, Send, Target } from "lucide-react";
 import { LEAGUES, type LeagueId } from "@/data/teams";
 import { LeagueLogo } from "@/components/LeagueLogo";
+import { NationalitySelect } from "@/components/NationalitySelect";
 import {
   Select,
   SelectContent,
@@ -321,21 +322,16 @@ export function ScoutBriefForm({
                   </SelectContent>
                 </Select>
               </div>
-              <label className="mk-field">
+              <div className="mk-field">
                 <span className="mk-field__label">Nacionalidad</span>
-                <select
-                  className="mk-select"
+                <NationalitySelect
                   value={brief.nation}
-                  onChange={(event) => update({ nation: event.target.value })}
-                >
-                  <option value="">Cualquiera</option>
-                  {nations.map((nation) => (
-                    <option key={nation} value={nation}>
-                      {nation}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(nation) => update({ nation })}
+                  options={nations}
+                  allLabel="Cualquiera"
+                  ariaLabel="Nacionalidad"
+                />
+              </div>
               <label className="sc-switch">
                 <input
                   type="checkbox"

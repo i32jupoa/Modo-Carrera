@@ -59,6 +59,14 @@ function leagueBudgetMultiplier(leagueId: string): number {
     liga3: 0.2,
     leagueone: 0.2,
     leaguetwo: 0.16,
+    ekstraklasa: 0.48,
+    // Ligas nuevas
+    brasileirao: 0.78, ligabbvamx: 0.74, hellasliga: 0.58, ceskaliga: 0.46,
+    ukrayinaliha: 0.4, ligahrvatska: 0.42, ligacyprus: 0.36, magyarliga: 0.4,
+    sseairtricitypd: 0.28, ligabetplay: 0.5, chileprimera: 0.46,
+    ligaproecuador: 0.44, uruguayprimera: 0.46, paraguayprimera: 0.42,
+    j1league: 0.66, kleague1: 0.56, csl: 0.62, aleague: 0.46, isl: 0.38,
+    liga1peru: 0.4, divisionprofesionalbolivia: 0.3, ligafutve: 0.3,
   };
   return multipliers[leagueId] ?? 0.3;
 }

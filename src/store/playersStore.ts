@@ -123,6 +123,8 @@ import {
   applyEuropeanPlayoffDraw,
   applyEuropeanKnockoutDraw,
   simulatePendingEuropeanThroughDay,
+  simulateSouthAmericanThroughDate,
+  simulateAfcThroughDate,
   type SaveGame,
   applyDailyMailboxMessages,
   commitCalendarScheduleResults,
@@ -290,7 +292,7 @@ export { GAME_START_DATE } from "@/lib/transferWindows";
 
 export type TransferResult = { ok: true } | { ok: false; reason: string };
 
-export type StatCompetition = "league" | "cup" | "ucl" | "uel" | "uecl";
+export type StatCompetition = "league" | "cup" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc";
 
 export type PlayerStats = {
   /** Edad de carrera persistida cuando el registro base no incluye fecha de nacimiento. */
@@ -328,6 +330,27 @@ export type PlayerStats = {
   uelRedCards: number;
   ueclYellowCards: number;
   ueclRedCards: number;
+  libertadoresGoals: number;
+  libertadoresAssists: number;
+  libertadoresAppearances: number;
+  libertadoresCleanSheets: number;
+  libertadoresMotm: number;
+  libertadoresYellowCards: number;
+  libertadoresRedCards: number;
+  sudamericanaGoals: number;
+  sudamericanaAssists: number;
+  sudamericanaAppearances: number;
+  sudamericanaCleanSheets: number;
+  sudamericanaMotm: number;
+  sudamericanaYellowCards: number;
+  sudamericanaRedCards: number;
+  afcGoals: number;
+  afcAssists: number;
+  afcAppearances: number;
+  afcCleanSheets: number;
+  afcMotm: number;
+  afcYellowCards: number;
+  afcRedCards: number;
   cleanSheets: number;
   cupCleanSheets: number;
   motm: number;
@@ -807,6 +830,12 @@ export function defaultStats(): PlayerStats {
     uelRedCards: 0,
     ueclYellowCards: 0,
     ueclRedCards: 0,
+    libertadoresGoals: 0, libertadoresAssists: 0, libertadoresAppearances: 0,
+    libertadoresCleanSheets: 0, libertadoresMotm: 0, libertadoresYellowCards: 0, libertadoresRedCards: 0,
+    sudamericanaGoals: 0, sudamericanaAssists: 0, sudamericanaAppearances: 0,
+    sudamericanaCleanSheets: 0, sudamericanaMotm: 0, sudamericanaYellowCards: 0, sudamericanaRedCards: 0,
+    afcGoals: 0, afcAssists: 0, afcAppearances: 0,
+    afcCleanSheets: 0, afcMotm: 0, afcYellowCards: 0, afcRedCards: 0,
     cleanSheets: 0,
     cupCleanSheets: 0,
     motm: 0,
@@ -2617,6 +2646,18 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           if (options?.mode === "jump") throw new Error(`Error procesando Europa League/Conference League del ${nextDate}.`, { cause: err });
         }
 
+        // --- Libertadores / Sudamericana: simulación de fondo por fecha ---
+        try {
+          const rawSave = loadSave();
+          if (rawSave && !isJumpTargetDate) {
+            const synced = simulateAfcThroughDate(simulateSouthAmericanThroughDate(rawSave, nextDate), nextDate);
+            saveSave(synced);
+          }
+        } catch (err) {
+          console.error('[advanceTime] Libertadores/Sudamericana processing failed:', err);
+          if (options?.mode === "jump") throw new Error(`Error procesando Libertadores/Sudamericana del ${nextDate}.`, { cause: err });
+        }
+
         if (drawQueue.length > 0) {
           // El orden es determinista: Copa nacional → Champions → Europa → Conference.
           const order: PendingDrawEvent[] = [
@@ -3615,6 +3656,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclAppearances: (s.uclAppearances ?? 0) + (isUcl ? 1 : 0),
             uelAppearances: (s.uelAppearances ?? 0) + (competition === "uel" ? 1 : 0),
             ueclAppearances: (s.ueclAppearances ?? 0) + (competition === "uecl" ? 1 : 0),
+            libertadoresAppearances: (s.libertadoresAppearances ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaAppearances: (s.sudamericanaAppearances ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            afcAppearances: (s.afcAppearances ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
 
@@ -3656,6 +3700,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclGoals: (s.uclGoals ?? 0) + (isUcl ? 1 : 0),
             uelGoals: (s.uelGoals ?? 0) + (competition === "uel" ? 1 : 0),
             ueclGoals: (s.ueclGoals ?? 0) + (competition === "uecl" ? 1 : 0),
+            libertadoresGoals: (s.libertadoresGoals ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaGoals: (s.sudamericanaGoals ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            afcGoals: (s.afcGoals ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
 
@@ -3679,6 +3726,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclAssists: (s.uclAssists ?? 0) + (isUcl ? 1 : 0),
             uelAssists: (s.uelAssists ?? 0) + (competition === "uel" ? 1 : 0),
             ueclAssists: (s.ueclAssists ?? 0) + (competition === "uecl" ? 1 : 0),
+            libertadoresAssists: (s.libertadoresAssists ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaAssists: (s.sudamericanaAssists ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            afcAssists: (s.afcAssists ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
 
@@ -3706,6 +3756,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclGoals: isUcl ? dec(s.uclGoals ?? 0) : (s.uclGoals ?? 0),
             uelGoals: competition === "uel" ? dec(s.uelGoals ?? 0) : (s.uelGoals ?? 0),
             ueclGoals: competition === "uecl" ? dec(s.ueclGoals ?? 0) : (s.ueclGoals ?? 0),
+            libertadoresGoals: competition === "libertadores" ? dec(s.libertadoresGoals ?? 0) : (s.libertadoresGoals ?? 0),
+            sudamericanaGoals: competition === "sudamericana" ? dec(s.sudamericanaGoals ?? 0) : (s.sudamericanaGoals ?? 0),
+            afcGoals: competition === "afc" ? dec(s.afcGoals ?? 0) : (s.afcGoals ?? 0),
             dynamicStats: s.dynamicStats
               ? { ...s.dynamicStats, seasonGoals: dec(s.dynamicStats.seasonGoals) }
               : s.dynamicStats,
@@ -3725,6 +3778,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclAssists: isUcl ? dec(s.uclAssists ?? 0) : (s.uclAssists ?? 0),
             uelAssists: competition === "uel" ? dec(s.uelAssists ?? 0) : (s.uelAssists ?? 0),
             ueclAssists: competition === "uecl" ? dec(s.ueclAssists ?? 0) : (s.ueclAssists ?? 0),
+            libertadoresAssists: competition === "libertadores" ? dec(s.libertadoresAssists ?? 0) : (s.libertadoresAssists ?? 0),
+            sudamericanaAssists: competition === "sudamericana" ? dec(s.sudamericanaAssists ?? 0) : (s.sudamericanaAssists ?? 0),
+            afcAssists: competition === "afc" ? dec(s.afcAssists ?? 0) : (s.afcAssists ?? 0),
             dynamicStats: s.dynamicStats
               ? { ...s.dynamicStats, seasonAssists: dec(s.dynamicStats.seasonAssists) }
               : s.dynamicStats,
@@ -3743,6 +3799,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclCleanSheets: (s.uclCleanSheets ?? 0) + (isUcl ? 1 : 0),
             uelCleanSheets: (s.uelCleanSheets ?? 0) + (competition === "uel" ? 1 : 0),
             ueclCleanSheets: (s.ueclCleanSheets ?? 0) + (competition === "uecl" ? 1 : 0),
+            libertadoresCleanSheets: (s.libertadoresCleanSheets ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaCleanSheets: (s.sudamericanaCleanSheets ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            afcCleanSheets: (s.afcCleanSheets ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
 
@@ -3812,6 +3871,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclMotm: (s.uclMotm ?? 0) + (isUcl ? 1 : 0),
             uelMotm: (s.uelMotm ?? 0) + (competition === "uel" ? 1 : 0),
             ueclMotm: (s.ueclMotm ?? 0) + (competition === "uecl" ? 1 : 0),
+            libertadoresMotm: (s.libertadoresMotm ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaMotm: (s.sudamericanaMotm ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            afcMotm: (s.afcMotm ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
 
@@ -3834,6 +3896,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           uclYellowCards: (s.uclYellowCards ?? 0) + (competition === "ucl" ? 1 : 0),
           uelYellowCards: (s.uelYellowCards ?? 0) + (competition === "uel" ? 1 : 0),
           ueclYellowCards: (s.ueclYellowCards ?? 0) + (competition === "uecl" ? 1 : 0),
+            libertadoresYellowCards: (s.libertadoresYellowCards ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaYellowCards: (s.sudamericanaYellowCards ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            afcYellowCards: (s.afcYellowCards ?? 0) + (competition === "afc" ? 1 : 0),
         }));
         return;
 
@@ -3853,6 +3918,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           uclRedCards: (s.uclRedCards ?? 0) + (competition === "ucl" ? 1 : 0),
           uelRedCards: (s.uelRedCards ?? 0) + (competition === "uel" ? 1 : 0),
           ueclRedCards: (s.ueclRedCards ?? 0) + (competition === "uecl" ? 1 : 0),
+            libertadoresRedCards: (s.libertadoresRedCards ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaRedCards: (s.sudamericanaRedCards ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            afcRedCards: (s.afcRedCards ?? 0) + (competition === "afc" ? 1 : 0),
         }));
         return;
 
@@ -4094,7 +4162,10 @@ function rankingStatValue(
       competitionField(st, "cup", stat) +
       competitionField(st, "ucl", stat) +
       competitionField(st, "uel", stat) +
-      competitionField(st, "uecl", stat);
+      competitionField(st, "uecl", stat) +
+      competitionField(st, "libertadores", stat) +
+      competitionField(st, "sudamericana", stat) +
+      competitionField(st, "afc", stat);
     return Math.max(0, totals - excluded);
   }
   return competitionField(st, competition, stat);
@@ -4114,6 +4185,12 @@ function competitionField(
     "uel:cleanSheets": "uelCleanSheets", "uel:motm": "uelMotm", "uel:yellowCards": "uelYellowCards", "uel:redCards": "uelRedCards",
     "uecl:goals": "ueclGoals", "uecl:assists": "ueclAssists", "uecl:appearances": "ueclAppearances",
     "uecl:cleanSheets": "ueclCleanSheets", "uecl:motm": "ueclMotm", "uecl:yellowCards": "ueclYellowCards", "uecl:redCards": "ueclRedCards",
+    "libertadores:goals": "libertadoresGoals", "libertadores:assists": "libertadoresAssists", "libertadores:appearances": "libertadoresAppearances",
+    "libertadores:cleanSheets": "libertadoresCleanSheets", "libertadores:motm": "libertadoresMotm", "libertadores:yellowCards": "libertadoresYellowCards", "libertadores:redCards": "libertadoresRedCards",
+    "sudamericana:goals": "sudamericanaGoals", "sudamericana:assists": "sudamericanaAssists", "sudamericana:appearances": "sudamericanaAppearances",
+    "sudamericana:cleanSheets": "sudamericanaCleanSheets", "sudamericana:motm": "sudamericanaMotm", "sudamericana:yellowCards": "sudamericanaYellowCards", "sudamericana:redCards": "sudamericanaRedCards",
+    "afc:goals": "afcGoals", "afc:assists": "afcAssists", "afc:appearances": "afcAppearances",
+    "afc:cleanSheets": "afcCleanSheets", "afc:motm": "afcMotm", "afc:yellowCards": "afcYellowCards", "afc:redCards": "afcRedCards",
   };
   const key = map[`${competition}:${stat}`];
   return key ? Number(st[key] ?? 0) : 0;
@@ -4285,9 +4362,9 @@ export function rebuildEuropeanRankingStats(save: SaveGame | null): void {
   store.init();
   const current = store.stats ?? {};
   const next: Record<string, PlayerStats> = { ...current };
-  const fixtureSets: Array<{ competition: "ucl" | "uel" | "uecl"; fixtures: any[] }> = [];
+  const fixtureSets: Array<{ competition: "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc"; fixtures: any[] }> = [];
   const seen = new Set<string>();
-  const addFixtures = (competition: "ucl" | "uel" | "uecl", fixtures: any[] | undefined) => {
+  const addFixtures = (competition: "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc", fixtures: any[] | undefined) => {
     for (const f of fixtures ?? []) {
       if (!f?.result || seen.has(String(f.id))) continue;
       seen.add(String(f.id));
@@ -4300,11 +4377,17 @@ export function rebuildEuropeanRankingStats(save: SaveGame | null): void {
   addFixtures("uel", save.uel?.fixtures as any);
   addFixtures("uecl", save.ueclFixtures);
   addFixtures("uecl", save.uecl?.fixtures as any);
+  addFixtures("libertadores", (save as any).libertadoresFixtures);
+  addFixtures("sudamericana", (save as any).sudamericanaFixtures);
+  addFixtures("afc", (save as any).afcFixtures);
 
   const europeanFields = [
     "uclGoals","uclAssists","uclAppearances","uclCleanSheets","uclMotm","uclYellowCards","uclRedCards",
     "uelGoals","uelAssists","uelAppearances","uelCleanSheets","uelMotm","uelYellowCards","uelRedCards",
     "ueclGoals","ueclAssists","ueclAppearances","ueclCleanSheets","ueclMotm","ueclYellowCards","ueclRedCards",
+    "libertadoresGoals","libertadoresAssists","libertadoresAppearances","libertadoresCleanSheets","libertadoresMotm","libertadoresYellowCards","libertadoresRedCards",
+    "sudamericanaGoals","sudamericanaAssists","sudamericanaAppearances","sudamericanaCleanSheets","sudamericanaMotm","sudamericanaYellowCards","sudamericanaRedCards",
+    "afcGoals","afcAssists","afcAppearances","afcCleanSheets","afcMotm","afcYellowCards","afcRedCards",
   ] as const;
   const working: Record<string, any> = {};
   for (const [id, st] of Object.entries(next)) working[id] = { ...st };

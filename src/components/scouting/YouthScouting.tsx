@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CountryFlag } from "@/components/CountryFlag";
+import { NationalitySelect } from "@/components/NationalitySelect";
 import { TeamLogo } from "@/components/TeamLogo";
 import {
   Dialog,
@@ -315,21 +316,17 @@ export function YouthNetwork({
                 ) : (
                   <>
                     <div className="sc-ysearch__grid">
-                      <label className="mk-field">
+                      <div className="mk-field">
                         <span className="mk-field__label">País</span>
-                        <select
-                          className="mk-select"
+                        <NationalitySelect
                           value={country}
-                          onChange={(event) => setCountry(event.target.value)}
-                        >
-                          <option value="">Elige un país</option>
-                          {COUNTRY_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          onChange={setCountry}
+                          options={COUNTRY_OPTIONS}
+                          allLabel="Elige un país"
+                          ariaLabel="País"
+                          searchPlaceholder="Buscar país…"
+                        />
+                      </div>
                       <div className="mk-field">
                         <span className="mk-field__label">
                           Posiciones <span className="sc-ysearch__count">{positions.length}/3</span>

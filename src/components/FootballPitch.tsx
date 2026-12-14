@@ -1,5 +1,6 @@
 import { PositionCoordinate } from "@/lib/formations";
 import { PlayerFace } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { faceUrl } from "@/lib/playerFaces";
 import { Ambulance, Ban, HeartPulse } from "lucide-react";
 import { moodLabel } from "@/components/MoodFace";
@@ -43,10 +44,14 @@ interface PlayerNodeProps {
     forcedInjury?: boolean;
     suspended?: boolean;
     cardImage?: string;
+    /** Nación del jugador (etiqueta de la base); se pinta su bandera. */
+    nation?: string;
     morale?: number;
     squadRole?: SquadRole;
   };
   coordinates: PositionCoordinate;
+  /** Bandera junto al apellido (Dirección de equipo la apaga; cantera la mantiene). */
+  showFlags?: boolean;
   isSelected: boolean;
   /** El jugador seleccionado en la lista puede ocupar este puesto. */
   isTarget?: boolean;
@@ -90,6 +95,7 @@ function energyLevel(energy: number): "ok" | "low" | "critical" {
 export function PlayerNode({
   player,
   coordinates,
+  showFlags = true,
   isSelected,
   isTarget = false,
   onClick,
@@ -141,7 +147,10 @@ export function PlayerNode({
           </span>
         )}
       </span>
-      <span className="lu-node__name">{shortName}</span>
+      <span className="lu-node__name">
+        {showFlags && player.nation !== undefined && <CountryFlag country={player.nation} size="xs" />}
+        <span className="truncate">{shortName}</span>
+      </span>
       <span className="lu-node__slot">
         {player.slotLabel && slotText(player.slotLabel)}
       </span>

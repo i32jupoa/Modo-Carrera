@@ -2,6 +2,7 @@ import { HeartHandshake } from "lucide-react";
 import { CentralCard } from "@/components/central/CentralCard";
 import { MoodFace, moodLabel } from "@/components/MoodFace";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { isUnhappy, ROLE_LABEL, ROLE_ORDER, type SquadRow } from "./squadUtils";
 
 /**
@@ -118,7 +119,20 @@ export function LockerRoomCard({
                       size={28}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="sq-room__name">{row.p.Name}</span>
+                      {/* Nombre en columna fija + bandera justo después,
+                          alineada en la misma x en todas las filas. */}
+                      <span
+                        className="sq-room__name"
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "minmax(0, 8.5rem) 1rem",
+                          alignItems: "center",
+                          columnGap: "0.375rem",
+                        }}
+                      >
+                        <span className="truncate">{row.p.Name}</span>
+                        <CountryFlag country={row.p.Nation} size="xs" />
+                      </span>
                       <span className="sq-room__reason">
                         {row.wantsOut
                           ? "Quiere salir del club"

@@ -1,36 +1,46 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getFlagCode, getFlagUrl, UNKNOWN_FLAG_CODE } from "@/lib/countryFlags";
 
-/**
- * Get the URL for a country flag SVG
- * @param countryName - The country name (e.g., "España", "Inglaterra", "Arabia Saudí")
- * @returns The path to the flag SVG (e.g., "/flags/españa.svg")
- */
-export function getFlagUrl(countryName: string): string {
-  const formattedName = countryName.toLowerCase().trim();
-  return `/flags/${formattedName}.svg`;
-}
+export { getFlagCode, getFlagUrl };
 
 interface CountryFlagProps {
-  country: string;
+  /** Nombre del país/nación (español o inglés), alias de la base o código ISO/FIFA. */
+  country: string | null | undefined;
   className?: string;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
 }
 
+const SIZE_CLASSES = {
+  xs: "h-3 w-4",
+  sm: "h-4 w-5",
+  md: "h-4 w-6",
+} as const;
+
+/**
+ * Bandera de un país. Resuelve cualquier etiqueta de nación del juego
+ * ("Holanda", "República de Corea", "EE.UU.", "MRT"...) a su SVG de
+ * `public/flags/`; lo vacío o desconocido pinta `xx.svg`, así que un jugador
+ * nunca se queda sin bandera.
+ */
 export function CountryFlag({ country, className = "", size = "sm" }: CountryFlagProps) {
-  const [error, setError] = useState(false);
+  const code = getFlagCode(country);
+  const [failed, setFailed] = useState(false);
 
-  const sizeClasses = size === "sm" ? "w-5 h-4" : "w-6 h-4";
+  useEffect(() => setFailed(false), [code]);
 
-  if (error) {
-    return null; // Hide image if flag is missing
-  }
+  const src = `/flags/${failed ? UNKNOWN_FLAG_CODE : code}.svg`;
+  const label = country?.trim() || "Nación desconocida";
 
   return (
     <img
-      src={getFlagUrl(country)}
-      alt={country}
-      className={`${sizeClasses} object-cover rounded-sm ${className}`}
-      onError={() => setError(true)}
+      src={src}
+      alt={label}
+      title={label}
+      loading="lazy"
+      className={`${SIZE_CLASSES[size]} shrink-0 rounded-sm object-cover ring-1 ring-black/10 ${className}`}
+      onError={() => {
+        if (!failed) setFailed(true);
+      }}
     />
   );
 }

@@ -4,6 +4,7 @@ import { DoorOpen, FileSearch, Tag, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { faceUrl } from "@/lib/playerFaces";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { getScoutCapabilities, type ScoutRating, type ScoutingEntry } from "@/lib/transfers/Scouting";
 import { buildPositions, formatShortPositions } from "@/lib/positions";
 import type { ScoutingReport } from "@/lib/transfers/UserNegotiation";
@@ -250,8 +251,11 @@ function ReportHero({
               </span>
             ))}
           </div>
-          <DialogDescription className="pd-meta">
-            {Math.round(safeNumber(player.Age))} años{player.Nation ? ` · ${player.Nation}` : ""}
+          <DialogDescription className="pd-meta flex items-center gap-1.5">
+            <CountryFlag country={player.Nation} size="sm" />
+            <span>
+              {Math.round(safeNumber(player.Age))} años{player.Nation ? ` · ${player.Nation}` : ""}
+            </span>
           </DialogDescription>
           {badges && badges.length > 0 && (
             <ul className="pd-badges">

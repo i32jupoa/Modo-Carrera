@@ -215,6 +215,14 @@ export function goldenShoeMultiplier(leagueId: LeagueId): number {
     "eliteserien",
     "austrianbundesliga",
     "superliga",
+    // Primeras divisiones europeas nuevas: mismo coeficiente que sus pares.
+    "hellasliga",
+    "ceskaliga",
+    "ukrayinaliha",
+    "ligahrvatska",
+    "ligacyprus",
+    "magyarliga",
+    "sseairtricitypd",
   ]);
   return LEAGUES[leagueId] && onePointFiveLeagues.has(leagueId) ? 1.5 : 1;
 }

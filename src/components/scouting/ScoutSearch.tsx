@@ -14,6 +14,7 @@ import {
 import type { Position } from "@/data/players";
 import { LEAGUES, leagueIdFromName, type LeagueId } from "@/data/teams";
 import { LeagueLogo } from "@/components/LeagueLogo";
+import { NationalitySelect } from "@/components/NationalitySelect";
 import {
   Select,
   SelectContent,
@@ -655,21 +656,16 @@ export function ScoutSearch({
               </Select>
             </div>
 
-            <label className="mk-field">
+            <div className="mk-field">
               <span className="mk-field__label">Nacionalidad</span>
-              <select
-                className="mk-select"
+              <NationalitySelect
                 value={filters.nation}
-                onChange={(event) => update({ nation: event.target.value })}
-              >
-                <option value="">Cualquier nacionalidad</option>
-                {nations.map((nation) => (
-                  <option key={nation} value={nation}>
-                    {nation}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(nation) => update({ nation })}
+                options={nations}
+                allLabel="Cualquier nacionalidad"
+                ariaLabel="Nacionalidad"
+              />
+            </div>
           </div>
         </div>
       )}

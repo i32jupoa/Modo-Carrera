@@ -529,7 +529,7 @@ export function EuropeanDrawModal({ type, competition, save, onClose, onComplete
                           className="flex items-center gap-2 p-2 rounded hover:bg-white/5 transition cursor-pointer group"
                         >
                           {/* Team Logo (Left Column) */}
-                          <div className="w-10 h-10 shrink-0 bg-white rounded flex items-center justify-center shadow-lg">
+                          <div className="w-10 h-10 shrink-0 bg-white/10 border border-white/15 rounded flex items-center justify-center shadow-lg">
                             <TeamIcon id={teamData.team} size={20} />
                           </div>
 

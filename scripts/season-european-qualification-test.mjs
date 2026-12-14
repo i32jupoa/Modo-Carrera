@@ -8,7 +8,7 @@ import {
 } from "../src/lib/season/europeanQualificationCore.ts";
 
 const associationIds = [
-  "eng", "esp", "ita", "ger", "fra", "por", "ned", "tur", "bel", "pol", "sui", "den", "swe", "nor", "aut", "sco", "rou",
+  "eng", "esp", "ita", "ger", "fra", "por", "ned", "tur", "bel", "pol", "sui", "den", "swe", "nor", "aut", "sco", "rou", "gre", "cze", "ukr", "cro", "cyp", "hun", "irl",
 ];
 const primaryLeagueIds = { eng: 'premier', esp: 'laliga', ita: 'seriea', ger: 'bundesliga', fra: 'ligue1' };
 const associations = associationIds.map((id, index) => ({ id, name: id.toUpperCase(), topLeagueId: primaryLeagueIds[id] ?? `league-${id}` }));
@@ -81,6 +81,19 @@ for (const competition of ["ucl", "uel", "uecl"]) {
 const combined = [...qualification.ucl, ...qualification.uel, ...qualification.uecl];
 assert.equal(combined.length, 108);
 assert.equal(new Set(combined).size, 108, "No puede haber equipos en dos competiciones en la misma temporada");
+// Clasificatorios tipo UEFA: 14+24+24 entrantes en playoff, perdedores caen.
+assert.equal(qualification.qualifying.length, 31, "7+12+12 eliminatorias clasificatorias");
+assert.equal(qualification.qualifying.filter((t) => t.competition === "ucl").length, 7);
+for (const tie of qualification.qualifying.filter((t) => t.competition === "ucl")) {
+  const loser = tie.winnerId === tie.homeId ? tie.awayId : tie.homeId;
+  assert.ok(qualification.ucl.includes(tie.winnerId), "Ganador playoff UCL a fase liga");
+  assert.ok(qualification.uel.includes(loser), "Perdedor playoff UCL cae a Europa League");
+}
+for (const tie of qualification.qualifying.filter((t) => t.competition === "uel")) {
+  const loser = tie.winnerId === tie.homeId ? tie.awayId : tie.homeId;
+  assert.ok(qualification.uecl.includes(loser), "Perdedor playoff UEL cae a Conference");
+}
+assert.equal(qualification.entrants.length, 120, "120 entrantes según lista de acceso");
 assert.equal(qualification.ucl.includes("eng-club-01"), true, "Debe entrar el campeón de Champions");
 assert.equal(qualification.ucl.includes("esp-club-01"), true, "Debe entrar el campeón de Europa League");
 assert.equal(qualification.uel.includes("ita-club-19"), true, "El campeón de Conference debe entrar en Europa League");

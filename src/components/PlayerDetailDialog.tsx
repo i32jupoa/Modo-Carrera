@@ -19,6 +19,7 @@ import { TeamLogo } from "@/components/TeamLogo";
 import { MoodFace, moodLabel } from "@/components/MoodFace";
 import { RoleTag } from "@/components/squad/SquadList";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { faceUrl } from "@/lib/playerFaces";
 import type { FcPlayer, PlayerStats } from "@/store/playersStore";
 import { mapEaPosition, marketValueEuros, usePlayersStore } from "@/store/playersStore";
@@ -702,7 +703,10 @@ export function PlayerDetailDialog({
                 ))}
                 {privateMode && <RoleTag role={role} />}
               </div>
-              <DialogDescription className="pd-meta">{meta}</DialogDescription>
+              <DialogDescription className="pd-meta flex items-center gap-1.5">
+                <CountryFlag country={selected.Nation} size="sm" />
+                <span>{meta}</span>
+              </DialogDescription>
               {rankingContext && (
                 <div className="pd-ranking-context">
                   <span>{rankingContext.label}</span>

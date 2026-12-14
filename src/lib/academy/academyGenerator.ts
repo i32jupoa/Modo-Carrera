@@ -43,7 +43,10 @@ function academyLeagueStrength(leagueId: string): number {
   if (STRONG_ACADEMY_LEAGUES.has(id)) return 0.75;
   if (SECOND_TIER_ACADEMY_LEAGUES.has(id)) return 0.62;
   if (LOWER_TIER_ACADEMY_LEAGUES.has(id)) return id === "leagueone" ? 0.48 : 0.43;
-  if (["mls", "lpf", "scottish", "ekstraklasa", "pkobpekstraklaska", "bracksuperleague", "3fsuperliga", "allsvenskan", "eliteserien", "austrianbundesliga", "superliga"].includes(id)) return 0.66;
+  if (["mls", "lpf", "scottish", "ekstraklasa", "pkobpekstraklaska", "bracksuperleague", "3fsuperliga", "allsvenskan", "eliteserien", "austrianbundesliga", "superliga",
+    // Ligas nuevas de nivel medio-alto; el resto cae al 0.56 genérico.
+    "brasileirao", "ligabbvamx", "hellasliga", "ceskaliga", "ukrayinaliha", "ligahrvatska",
+    "ligabetplay", "chileprimera", "uruguayprimera", "j1league", "kleague1", "csl"].includes(id)) return 0.66;
   return 0.56;
 }
 

@@ -143,6 +143,17 @@ import { getCupFixtureDateIso, getEuropeanFixtureDateIso } from "@/lib/fixtureDa
 import { getBackgroundLeagueSlotSide } from "@/lib/backgroundLeagueSchedule";
 import { ensurePromotionPlayoffFixtures } from "@/lib/season/promotionPlayoffs";
 import { getEuropeanParticipantsForSave, getInitialEuropeanQualification } from "@/lib/season/europeanQualification";
+import {
+  advanceSouthAmerican,
+  createSouthAmericanCompetition,
+  selectSouthAmericanParticipants,
+  simulateSouthAmericanFixture,
+  SOUTH_AMERICAN_PRIZES,
+  southAmericanLeagueName,
+  type SouthAmericanKey,
+  type SouthAmericanState,
+} from "@/lib/southAmerica";
+import { advanceAfc, createAfcCompetition, selectAfcParticipants, simulateAfcFixture, AFC_PRIZES, type AfcState } from "@/lib/afc";
 import { assignSquadRoles } from "@/lib/squadRoles";
 import { SATISFACTION_CONFIG, computePostMatchSatisfaction, clampMorale, hydrateMailboxWantsOutOverrides, injuryWasActiveBeforeMatch, wasSuspendedBeforeMatch } from "@/lib/satisfaction";
 import { createEmptyMailbox, generateMailboxMessages, resolveMailboxPromises, releasePendingMailboxResolutions, type MailboxState } from "@/lib/mailbox";
@@ -976,7 +987,7 @@ export function fixCupDraws(save: SaveGame): SaveGame {
   return fixed ? next : save;
 }
 
-export type SuspensionCompetition = "league" | "cup" | "ucl" | "uel" | "uecl";
+export type SuspensionCompetition = "league" | "cup" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc";
 
 export type Suspension = {
   playerId: string;
@@ -1095,6 +1106,27 @@ export type SaveGame = {
   ueclPrizesAwarded?: string[];
   uel: import("@/data/ucl").UCLState | null;
   uecl: import("@/data/ucl").UCLState | null;
+
+  // Copa Libertadores / Copa Sudamericana (opcionales: saves antiguos no los traen)
+  libertadores?: SouthAmericanState | null;
+  sudamericana?: SouthAmericanState | null;
+  libertadoresFixtures?: Fixture[];
+  sudamericanaFixtures?: Fixture[];
+  libertadoresChampion?: string | null;
+  sudamericanaChampion?: string | null;
+  libertadoresPrizesAwarded?: string[];
+  sudamericanaPrizesAwarded?: string[];
+  southAmericanQualification?: {
+    seasonStartYear: number;
+    libertadores: string[];
+    sudamericana: string[];
+  };
+  // AFC Champions League Elite (opcional: saves antiguos no lo traen)
+  afc?: AfcState | null;
+  afcFixtures?: Fixture[];
+  afcChampion?: string | null;
+  afcPrizesAwarded?: string[];
+  afcQualification?: { seasonStartYear: number; participants: string[] };
 
   /** Mensajería persistente y acotada del vestuario. */
   mailbox?: MailboxState;
@@ -2229,6 +2261,9 @@ export function slimSave(s: SaveGame): SaveGame {
     collect(s.uclFixtures);
     collect(s.uelFixtures);
     collect(s.ueclFixtures);
+    collect(s.libertadoresFixtures);
+    collect(s.sudamericanaFixtures);
+    collect(s.afcFixtures);
     collect((s.ucl as any)?.fixtures);
     collect((s.uel as any)?.fixtures);
     collect((s.uecl as any)?.fixtures);
@@ -2260,6 +2295,9 @@ export function slimSave(s: SaveGame): SaveGame {
       uclFixtures: slimFixtures(s.uclFixtures, myTeamId, detailedIds),
       uelFixtures: slimFixtures(s.uelFixtures, myTeamId, detailedIds),
       ueclFixtures: slimFixtures(s.ueclFixtures, myTeamId, detailedIds),
+      libertadoresFixtures: slimFixtures(s.libertadoresFixtures, myTeamId, detailedIds),
+      sudamericanaFixtures: slimFixtures(s.sudamericanaFixtures, myTeamId, detailedIds),
+      afcFixtures: slimFixtures(s.afcFixtures, myTeamId, detailedIds),
       ucl: compactCompetition(s.ucl),
       uel: compactCompetition(s.uel),
       uecl: compactCompetition(s.uecl),
@@ -2773,12 +2811,26 @@ export function newSave(myTeamId: string): SaveGame {
     financialIncomeLedger: [],
     uel: null,
     uecl: null,
+    libertadores: null,
+    sudamericana: null,
+    libertadoresFixtures: [],
+    sudamericanaFixtures: [],
+    libertadoresChampion: null,
+    sudamericanaChampion: null,
+    libertadoresPrizesAwarded: [],
+    sudamericanaPrizesAwarded: [],
+    afc: null,
+    afcFixtures: [],
+    afcChampion: null,
+    afcPrizesAwarded: [],
     mailbox: createEmptyMailbox(),
   };
 
   // El premio de participación se acredita al arrancar la campaña (1 de julio),
   // cuando las plazas europeas ya están determinadas; no debe esperar al primer partido.
-  return grantEuropeanParticipationAtSeasonStart(initialSave);
+  return grantAfcParticipation(grantSouthAmericanParticipation(
+    grantEuropeanParticipationAtSeasonStart(initializeAfcCompetition(initializeSouthAmericanCompetitions(initialSave))),
+  ));
 }
 
 /* ============================================================
@@ -3131,6 +3183,9 @@ export function getStartersWithFormation(
       ...(save.uclFixtures ?? []),
       ...(save.uelFixtures ?? []),
       ...(save.ueclFixtures ?? []),
+    ...((save as any).libertadoresFixtures ?? []),
+    ...((save as any).sudamericanaFixtures ?? []),
+    ...((save as any).afcFixtures ?? []),
     ].find((f: any) => f?.id === fixtureId);
     if (europeanFixture?.europeanCompetition) {
       matchCompetition = europeanFixture.europeanCompetition;
@@ -3550,7 +3605,12 @@ export function squadOf(_save: SaveGame, teamId: string): Player[] {
 }
 
 function fixtureDisciplineCompetition(fixture: Fixture): SuspensionCompetition {
+  const league = String((fixture as any).league ?? "");
+  if (league === "libertadores" || league === "sudamericana" || league === "afc") return league;
   return (fixture.europeanCompetition ?? fixture.competition) as SuspensionCompetition;
+}
+export function fixtureStatsCompetition(fixture: Fixture): string {
+  return fixtureDisciplineCompetition(fixture);
 }
 
 function applyMatchToStats(
@@ -3575,7 +3635,7 @@ function applyMatchToStats(
   if (r.matchStatsApplied || (save.statsCommittedFixtureIds ?? []).includes(fixture.id)) return save;
 
 
-  const statsCompetition = fixture.europeanCompetition ?? fixture.competition;
+  const statsCompetition = fixtureStatsCompetition(fixture) as never;
   const store = usePlayersStore.getState();
   const isUserFixture = fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId;
   const preMatchUserStats = isUserFixture ? { ...store.stats } : store.stats;
@@ -3694,7 +3754,7 @@ function applyMatchToStats(
       if (skipTeamId && teamForPlayer(playerId) === skipTeamId) continue;
       store.recordAppearance(
         playerId,
-        fixture.competition,
+        statsCompetition,
         minuteMap.has(playerId) ? minuteMap.get(playerId) : 90,
       );
     }
@@ -4901,6 +4961,10 @@ export function getMyUpcomingFixturesAny(save: SaveGame, limit = 5): Fixture[] {
   for (const fixture of save.ueclFixtures ?? []) {
     addFixture(fixture, parseIso(getEuropeanFixtureDateIso(fixture, "uecl", getSeasonStartYear(save.season))) ?? parseIso(fixture.date));
   }
+  // Continentales no europeas: Libertadores, Sudamericana y AFC con fecha propia.
+  for (const fixture of save.libertadoresFixtures ?? []) addFixture(fixture, parseIso(fixture.date));
+  for (const fixture of save.sudamericanaFixtures ?? []) addFixture(fixture, parseIso(fixture.date));
+  for (const fixture of save.afcFixtures ?? []) addFixture(fixture, parseIso(fixture.date));
 
   if (candidateFixtures.length === 0) return [];
 
@@ -7286,6 +7350,9 @@ export function repairCurrentSeasonPlayerStats(save: SaveGame): {
     "goals", "assists", "appearances", "cupGoals", "cupAssists", "cupAppearances",
     "uclGoals", "uclAssists", "uclAppearances", "uelGoals", "uelAssists", "uelAppearances",
     "ueclGoals", "ueclAssists", "ueclAppearances",
+    "libertadoresGoals", "libertadoresAssists", "libertadoresAppearances",
+    "sudamericanaGoals", "sudamericanaAssists", "sudamericanaAppearances",
+    "afcGoals", "afcAssists", "afcAppearances",
   ];
   const nextStats: Record<string, any> = {};
   for (const [id, existing] of Object.entries(store.stats ?? {})) {
@@ -7306,8 +7373,7 @@ export function repairCurrentSeasonPlayerStats(save: SaveGame): {
 
   let missingGoalEventsReconstructed = 0;
   const committed = new Set<string>();
-  const competitionOf = (fixture: Fixture): string =>
-    fixture.europeanCompetition ?? fixture.competition ?? "league";
+  const competitionOf = (fixture: Fixture): string => fixtureStatsCompetition(fixture);
   const isScoringEvent = (event: any) =>
     event && ["goal", "penalty_goal", "free_kick_goal"].includes(event.type) && event.scorerId;
   const positionWeight = (player: Player) => {
@@ -11017,4 +11083,309 @@ export function simulatePendingEuropeanThroughDay(
 
 export function processEuropeanKnockoutProgress(save: SaveGame, comp: EuropeanStateKey, throughOffset: number): SaveGame {
   return runEuropeanEngine(save, comp, (engine) => processUCLKnockoutProgress(engine, throughOffset - 1));
+}
+
+/* ============================================================
+ * COPA LIBERTADORES / COPA SUDAMERICANA
+ * ============================================================ */
+
+const SOUTH_AMERICAN_KEYS: SouthAmericanKey[] = ["libertadores", "sudamericana"];
+
+/** Crea ambas competiciones si aún no existen en esta temporada. Idempotente. */
+export function initializeSouthAmericanCompetitions(save: SaveGame): SaveGame {
+  const seasonStartYear = getSeasonStartYear(save.season);
+  // En el rollover la clasificación ya viene calculada desde las tablas de la
+  // temporada anterior: hay que respetarla, no recalcularla con la tabla a cero.
+  const precomputed = save.southAmericanQualification;
+  const participants = precomputed && precomputed.seasonStartYear === seasonStartYear
+    && precomputed.libertadores.length === 32 && precomputed.sudamericana.length === 32
+    ? { libertadores: precomputed.libertadores, sudamericana: precomputed.sudamericana }
+    : selectSouthAmericanParticipants(save as never, seasonStartYear);
+  save.southAmericanQualification = { seasonStartYear, ...participants };
+  for (const comp of SOUTH_AMERICAN_KEYS) {
+    const state = save[comp];
+    if (state && state.seasonStartYear === seasonStartYear && state.participants.length === 32) continue;
+    const created = createSouthAmericanCompetition(comp, participants[comp], seasonStartYear);
+    save[comp] = created.state;
+    save[comp === "libertadores" ? "libertadoresFixtures" : "sudamericanaFixtures"] = created.fixtures;
+    save[comp === "libertadores" ? "libertadoresChampion" : "sudamericanaChampion"] = null;
+  }
+  return save;
+}
+
+export function grantSouthAmericanParticipation(save: SaveGame): SaveGame {
+  if (!save?.myTeamId) return save;
+  const seasonStartDate = `${getSeasonStartYear(save.season)}-07-01`;
+  for (const comp of SOUTH_AMERICAN_KEYS) {
+    const state = save[comp];
+    if (!state?.participants.includes(save.myTeamId)) continue;
+    const ledgerKey = comp === "libertadores" ? "libertadoresPrizesAwarded" : "sudamericanaPrizesAwarded";
+    const ledger = Array.isArray(save[ledgerKey]) ? save[ledgerKey]! : [];
+    if (ledger.includes("participation")) continue;
+    save[ledgerKey] = [...ledger, "participation"];
+    addToUserBudget(save, save.myTeamId, SOUTH_AMERICAN_PRIZES[comp].participation, {
+      key: `${comp}:participation`,
+      category: `Premio deportivo · ${southAmericanLeagueName(comp)}`,
+      description: `El club ha recibido un premio por participar en la ${southAmericanLeagueName(comp)}.`,
+      date: seasonStartDate,
+    });
+  }
+  return save;
+}
+
+/**
+ * Simula los partidos sudamericanos vencidos hasta la fecha dada, genera
+ * eliminatorias y corona campeones. Premia al usuario por victoria y título.
+ */
+export function simulateSouthAmericanThroughDate(save: SaveGame, throughDateIso: string): SaveGame {
+  const seasonStartYear = getSeasonStartYear(save.season);
+  // Saves antiguos (sin campos sudamericanos): se inicializan en la temporada
+  // en curso sin tocar su calendario doméstico.
+  if (!save.libertadores || save.libertadores.seasonStartYear !== seasonStartYear) {
+    initializeSouthAmericanCompetitions(save);
+    grantSouthAmericanParticipation(save);
+  }
+  for (const comp of SOUTH_AMERICAN_KEYS) {
+    const state = save[comp];
+    const fixturesKey = comp === "libertadores" ? "libertadoresFixtures" : "sudamericanaFixtures";
+    const fixtures = save[fixturesKey] ?? [];
+    if (!state) continue;
+    const playedBefore = new Set(fixtures.filter((f) => f.result).map((f) => f.id));
+    const championBefore = state.champion;
+    advanceSouthAmerican(comp, state, fixtures, throughDateIso, save.myTeamId, (fixture) => {
+      try {
+        // simulateFixtureInline puede devolver el fixture sin resultado si
+        // no hay dos onces legales: en ese caso, simulación determinista
+        // para que la competición nunca se quede bloqueada.
+        return simulateFixtureInline(save, fixture, true).result
+          ?? simulateSouthAmericanFixture(fixture);
+      } catch {
+        return simulateSouthAmericanFixture(fixture);
+      }
+    });
+    save[fixturesKey] = fixtures;
+    recordContinentalMatchStats(save, fixtures, playedBefore);
+    // Premios al usuario por victorias nuevas y por el título.
+    const ledgerKey = comp === "libertadores" ? "libertadoresPrizesAwarded" : "sudamericanaPrizesAwarded";
+    const ledger = new Set(Array.isArray(save[ledgerKey]) ? save[ledgerKey]! : []);
+    for (const f of fixtures) {
+      if (!f.result || playedBefore.has(f.id)) continue;
+      const userWon = (f.homeId === save.myTeamId && f.result.homeGoals > f.result.awayGoals)
+        || (f.awayId === save.myTeamId && f.result.awayGoals > f.result.homeGoals);
+      const key = `win:${f.id}`;
+      if (userWon && !ledger.has(key)) {
+        ledger.add(key);
+        addToUserBudget(save, save.myTeamId, SOUTH_AMERICAN_PRIZES[comp].win, {
+          key: `${comp}:win:${f.id}`,
+          category: `Premio deportivo · ${southAmericanLeagueName(comp)}`,
+          description: `Premio por victoria en la ${southAmericanLeagueName(comp)}.`,
+          date: f.date,
+        });
+      }
+    }
+    if (state.champion && state.champion !== championBefore) {
+      save[comp === "libertadores" ? "libertadoresChampion" : "sudamericanaChampion"] = state.champion;
+      if (state.champion === save.myTeamId && !ledger.has("champion")) {
+        ledger.add("champion");
+        addToUserBudget(save, save.myTeamId, SOUTH_AMERICAN_PRIZES[comp].champion, {
+          key: `${comp}:champion`,
+          category: `Premio deportivo · ${southAmericanLeagueName(comp)}`,
+          description: `¡Campeones de la ${southAmericanLeagueName(comp)}! Premio por el título.`,
+        });
+      }
+    }
+    save[ledgerKey] = [...ledger];
+  }
+  return save;
+}
+
+/**
+ * Registra estadísticas individuales de partidos continentales recién jugados
+ * (Libertadores/Sudamericana/AFC): goles, asistencias, PJ, porterías, MVP y
+ * tarjetas en su cubo por competición. Si la simulación rápida no trae
+ * goleadores, se asignan desde la plantilla de forma determinista.
+ */
+export function recordContinentalMatchStats(save: SaveGame, fixtures: Fixture[], playedBefore: Set<string>): void {
+  const store = usePlayersStore.getState();
+  for (const fixture of fixtures) {
+    if (!fixture.result || playedBefore.has(fixture.id)) continue;
+    const result: any = fixture.result;
+    const events: any[] = Array.isArray(result.events) ? result.events : [];
+    const needsScorers = events.some((e) => e && e.type !== "own_goal" && !e.scorerId)
+      || (events.length === 0 && (result.homeGoals > 0 || result.awayGoals > 0));
+    if (needsScorers) {
+      const pick = (teamId: string, seed: string, excludeId?: string) => {
+        const squad = (store.getSimSquad(teamId) ?? [])
+          .filter((pl: any) => pl.id !== excludeId && !(pl.positions ?? []).includes("GK"))
+          .sort((a: any, b: any) => (b.ovr ?? 70) - (a.ovr ?? 70))
+          .slice(0, 14);
+        if (!squad.length) return null;
+        const weights = squad.map((pl: any) => {
+          const pos = pl.positions ?? [];
+          const base = pos.some((x: string) => ["ST", "CF"].includes(x)) ? 5
+            : pos.some((x: string) => ["LW", "RW", "CAM", "LF", "RF"].includes(x)) ? 3.5
+            : pos.some((x: string) => ["CM", "LM", "RM", "CDM"].includes(x)) ? 1.8 : 0.65;
+          return base * Math.max(0.4, ((pl.ovr ?? 70) - 55) / 30);
+        });
+        const total = weights.reduce((a, b) => a + b, 0);
+        let roll = seeded01(seed) * total;
+        for (let i = 0; i < squad.length; i++) {
+          roll -= weights[i];
+          if (roll <= 0) return squad[i];
+        }
+        return squad[squad.length - 1];
+      };
+      const ensure = (team: "home" | "away", count: number) => {
+        const teamId = team === "home" ? fixture.homeId : fixture.awayId;
+        const existing = events.filter((e) => e.team === team && e.type !== "own_goal");
+        for (let i = existing.length; i < count; i++) {
+          events.push({ minute: 10 + i * 17, type: "goal", team, scorerId: "", scorerName: "" });
+        }
+        existing.concat(events.filter((e) => e.team === team && e.type !== "own_goal" && !existing.includes(e)))
+          .forEach((event, i) => {
+            if (!event.scorerId) {
+              const scorer = pick(teamId, `${fixture.id}-${team}-scorer-${i}`);
+              if (scorer) { event.scorerId = scorer.id; event.scorerName = scorer.name; }
+            }
+            if (!event.assistId && seeded01(`${fixture.id}-${team}-assist-${i}`) < 0.72) {
+              const assist = pick(teamId, `${fixture.id}-${team}-assistpick-${i}`, event.scorerId);
+              if (assist) { event.assistId = assist.id; event.assistName = assist.name; }
+            }
+          });
+      };
+      ensure("home", Number(result.homeGoals) || 0);
+      ensure("away", Number(result.awayGoals) || 0);
+      result.events = events.sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0));
+    }
+    const isUserFixture = fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId;
+    if (isUserFixture) {
+      try {
+        const updated = applyMatchToStats(save, fixture);
+        Object.assign(save, updated);
+      } catch (error) {
+        console.warn(`[continental-stats] ${fixture.id}`, error);
+      }
+      continue;
+    }
+    // Fondo: registro ligero (PJ/goles/asistencias/portería/MVP/tarjetas)
+    // sin re-resolver onces completos; applyMatchToStats es demasiado caro
+    // para 250 partidos continentales en un salto de calendario.
+    if (result.matchStatsApplied) continue;
+    const competition = fixtureStatsCompetition(fixture) as never;
+    const xiOf = (teamId: string, lineup: any) => {
+      const ids = Array.isArray(lineup) ? lineup.map((pl: any) => pl.id).filter(Boolean) : [];
+      if (ids.length >= 11) return ids.slice(0, 11);
+      return (store.getSimSquad(teamId) ?? []).slice(0, 11).map((pl: any) => pl.id);
+    };
+    const homeXI = xiOf(fixture.homeId, result.homeStartingLineup ?? result.homeLineup);
+    const awayXI = xiOf(fixture.awayId, result.awayStartingLineup ?? result.awayLineup);
+    for (const id of [...homeXI, ...awayXI]) store.recordAppearance(id, competition, 90);
+    for (const event of result.events ?? []) {
+      if (event.type === "own_goal" || !event.scorerId) continue;
+      store.recordGoal(event.scorerId, competition);
+      if (event.assistId) store.recordAssist(event.assistId, competition);
+    }
+    for (const card of result.cards ?? []) {
+      if (card.cardType === "red" || card.isSecondYellow) store.recordRedCard(card.playerId, competition);
+      if (card.cardType === "yellow" || card.isSecondYellow) store.recordYellowCard(card.playerId, competition);
+    }
+    const gkOf = (teamId: string, xi: string[]) =>
+      (store.getSimSquad(teamId) ?? []).find((pl: any) => xi.includes(pl.id) && (pl.positions ?? []).includes("GK"));
+    if ((result.awayGoals ?? 0) === 0) { const gk = gkOf(fixture.homeId, homeXI); if (gk) store.recordCleanSheet(gk.id, competition); }
+    if ((result.homeGoals ?? 0) === 0) { const gk = gkOf(fixture.awayId, awayXI); if (gk) store.recordCleanSheet(gk.id, competition); }
+    const motmId = result.mvp?.playerId
+      ?? (result.events ?? []).find((e: any) => e.scorerId)?.scorerId
+      ?? homeXI[0];
+    if (motmId) store.recordMotm(motmId, competition);
+    result.matchStatsApplied = true;
+    save.statsCommittedFixtureIds = [...new Set([...(save.statsCommittedFixtureIds ?? []), fixture.id])];
+  }
+}
+
+/* ============================================================
+ * AFC CHAMPIONS LEAGUE ELITE
+ * ============================================================ */
+
+export function initializeAfcCompetition(save: SaveGame): SaveGame {
+  const seasonStartYear = getSeasonStartYear(save.season);
+  const precomputed = save.afcQualification;
+  const participants = precomputed && precomputed.seasonStartYear === seasonStartYear
+    && precomputed.participants.length === 24
+    ? precomputed.participants
+    : selectAfcParticipants(save as never, seasonStartYear);
+  save.afcQualification = { seasonStartYear, participants };
+  if (save.afc && save.afc.seasonStartYear === seasonStartYear && save.afc.participants.length === 24) {
+    return save;
+  }
+  const created = createAfcCompetition(participants, seasonStartYear);
+  save.afc = created.state;
+  save.afcFixtures = created.fixtures;
+  save.afcChampion = null;
+  return save;
+}
+
+export function grantAfcParticipation(save: SaveGame): SaveGame {
+  if (!save?.myTeamId) return save;
+  if (!save.afc?.participants.includes(save.myTeamId)) return save;
+  const ledger = Array.isArray(save.afcPrizesAwarded) ? save.afcPrizesAwarded : [];
+  if (ledger.includes("participation")) return save;
+  save.afcPrizesAwarded = [...ledger, "participation"];
+  addToUserBudget(save, save.myTeamId, AFC_PRIZES.participation, {
+    key: "afc:participation",
+    category: "Premio deportivo · AFC Champions League Elite",
+    description: "El club ha recibido un premio por participar en la AFC Champions League Elite.",
+    date: `${getSeasonStartYear(save.season)}-07-01`,
+  });
+  return save;
+}
+
+export function simulateAfcThroughDate(save: SaveGame, throughDateIso: string): SaveGame {
+  const seasonStartYear = getSeasonStartYear(save.season);
+  if (!save.afc || save.afc.seasonStartYear !== seasonStartYear) {
+    initializeAfcCompetition(save);
+    grantAfcParticipation(save);
+  }
+  const state = save.afc;
+  const fixtures = save.afcFixtures ?? [];
+  if (!state) return save;
+  const playedBefore = new Set(fixtures.filter((f) => f.result).map((f) => f.id));
+  const championBefore = state.champion;
+  advanceAfc(state, fixtures, throughDateIso, (fixture) => {
+    try {
+      return simulateFixtureInline(save, fixture, true).result ?? simulateAfcFixture(fixture);
+    } catch {
+      return simulateAfcFixture(fixture);
+    }
+  });
+  save.afcFixtures = fixtures;
+  recordContinentalMatchStats(save, fixtures, playedBefore);
+  const ledger = new Set(Array.isArray(save.afcPrizesAwarded) ? save.afcPrizesAwarded : []);
+  for (const f of fixtures) {
+    if (!f.result || playedBefore.has(f.id)) continue;
+    const userWon = (f.homeId === save.myTeamId && f.result.homeGoals > f.result.awayGoals)
+      || (f.awayId === save.myTeamId && f.result.awayGoals > f.result.homeGoals);
+    const key = `win:${f.id}`;
+    if (userWon && !ledger.has(key)) {
+      ledger.add(key);
+      addToUserBudget(save, save.myTeamId, AFC_PRIZES.win, {
+        key: `afc:win:${f.id}`,
+        category: "Premio deportivo · AFC Champions League Elite",
+        description: "Premio por victoria en la AFC Champions League Elite.",
+        date: f.date,
+      });
+    }
+  }
+  if (state.champion && state.champion !== championBefore) {
+    save.afcChampion = state.champion;
+    if (state.champion === save.myTeamId && !ledger.has("champion")) {
+      ledger.add("champion");
+      addToUserBudget(save, save.myTeamId, AFC_PRIZES.champion, {
+        key: "afc:champion",
+        category: "Premio deportivo · AFC Champions League Elite",
+        description: "¡Campeones de la AFC Champions League Elite! Premio por el título.",
+      });
+    }
+  }
+  save.afcPrizesAwarded = [...ledger];
+  return save;
 }

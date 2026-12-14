@@ -309,6 +309,12 @@ const OTHER_PRO_LEAGUES = new Set([
   "mls", "lpf", "scottish", "ekstraklasa", "pkobpekstraklaska",
   "bracksuperleague", "3fsuperliga", "allsvenskan", "eliteserien",
   "austrianbundesliga", "superliga",
+  // Ligas nuevas: primera división profesional con mercado propio.
+  "hellasliga", "brasileirao", "ligabbvamx", "ligabetplay", "chileprimera",
+  "ligaproecuador", "uruguayprimera", "paraguayprimera", "ceskaliga",
+  "ukrayinaliha", "ligahrvatska", "ligacyprus", "magyarliga", "sseairtricitypd",
+  "kleague1", "csl", "aleague", "isl", "j1league",
+  "liga1peru", "divisionprofesionalbolivia", "ligafutve",
 ]);
 
 /**

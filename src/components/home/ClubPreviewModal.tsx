@@ -20,6 +20,7 @@ import { computeTeamRatingFromSquad, finalizeTeamRating } from "@/lib/teamRating
 import { bestFormationForSquad, estimateTactics, estimatedEleven, elevenAverage, getTeamStyle, levelLabel, styleLabel } from "@/lib/teamProfile";
 import { TypicalElevenPitch } from "@/components/TypicalElevenPitch";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { faceUrl } from "@/lib/playerFaces";
 import { getClubProfile } from "@/lib/transfers/ClubStrategy";
 import { getRealisticTeamObjectives } from "@/lib/teamObjectives";
@@ -632,12 +633,26 @@ function SquadView({
                             size={38}
                           />
                           <div className="club-preview-squad__player-copy">
-                            <span className="club-preview-squad__player-name">{player.Name ?? "Jugador sin nombre"}</span>
+                            {/* Nombre en columna fija + bandera justo después,
+                                alineada en la misma x en todas las filas. */}
+                            <span
+                              className="club-preview-squad__player-name"
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "minmax(0, 11rem) 1.25rem",
+                                alignItems: "center",
+                                columnGap: "0.375rem",
+                              }}
+                            >
+                              <span className="truncate">{player.Name ?? "Jugador sin nombre"}</span>
+                              <CountryFlag country={player.Nation} size="sm" />
+                            </span>
                             <span className="club-preview-squad__positions">{positions.length ? positions.join(" · ") : formatPositionLabel(player.Position)}</span>
                           </div>
                         </div>
                       </td>
                       <td className="club-preview-squad__ovr">{Number.isFinite(Number(player.OVR)) && Number(player.OVR) > 0 ? Math.round(Number(player.OVR)) : "—"}</td>
+                      {/* La bandera va tras el nombre; aquí queda el texto. */}
                       <td className="club-preview-squad__nation">{player.Nation || "—"}</td>
                       <td className="club-preview-squad__age">{Number.isFinite(age) && age > 0 ? `${age} años` : "—"}</td>
                     </tr>

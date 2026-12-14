@@ -19,7 +19,8 @@ import { TeamLogo } from "@/components/TeamLogo";
 
 import { CountryFlag } from "@/components/CountryFlag";
 
-import { LeagueLogo } from "@/components/LeagueLogo";
+import { CompetitionLogo } from "@/components/CompetitionLogo";
+import { getNationalCup } from "@/lib/competitionLogos";
 
 import { MatchStatsModal } from "@/components/MatchStatsModal";
 
@@ -166,6 +167,7 @@ function CountryDropdown({
         className="bg-secondary border border-border rounded px-3 py-1.5 text-sm flex items-center gap-2 min-w-[150px] justify-between"
       >
         <div className="flex items-center gap-2">
+          <CompetitionLogo country={value} className="h-6 w-6" />
           <CountryFlag country={value} />
 
           <span>{value}</span>
@@ -186,6 +188,7 @@ function CountryDropdown({
                 }}
                 className="w-full px-3 py-1.5 text-sm flex items-center gap-2 hover:bg-secondary/40 transition text-left"
               >
+                <CompetitionLogo country={c} className="h-5 w-5" />
                 <CountryFlag country={c} />
 
                 <span>{c}</span>
@@ -273,23 +276,26 @@ function CupPage() {
   return (
     <div className="p-4 md:p-6 max-w-5xl mx-auto">
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-black">Copa nacional</h1>
+        <div className="flex items-center gap-3">
+          <CompetitionLogo country={country} className="h-14 w-14" />
+          <div>
+            <h1 className="text-2xl font-black">{country ? getNationalCup(country).name : "Copa nacional"}</h1>
 
-          <p className="text-xs text-muted-foreground">
-            Eliminatoria a partido único · Todos los equipos del país
-          </p>
+            <p className="text-xs text-muted-foreground">
+              Copa nacional{country ? ` · ${country}` : ""} · Eliminatoria a partido único · Todos los equipos del país
+            </p>
+          </div>
         </div>
 
         <CountryDropdown value={country} onChange={setCountry} options={uniqueCountries} />
       </div>
 
-      {primaryLeague && (
+      {primaryLeague && country && (
         <div className="flex items-center gap-2 mb-4">
-          <LeagueLogo league={primaryLeague} size="md" />
+          <CompetitionLogo country={country} className="h-8 w-8" />
 
           <span className="text-sm font-semibold text-muted-foreground">
-            Copa Nacional · {country}
+            {getNationalCup(country).name} · {country}
           </span>
         </div>
       )}

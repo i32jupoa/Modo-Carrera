@@ -22,9 +22,12 @@ import { TeamLogo } from "@/components/TeamLogo";
 import { PlayerClubCrest } from "@/components/PlayerClubCrest";
 import { resolveCurrentPlayerClub } from "@/lib/playerClub";
 import { LeagueLogo } from "@/components/LeagueLogo";
+import { CompetitionLogo } from "@/components/CompetitionLogo";
 import { faceUrl } from "@/lib/playerFaces";
+import { PlayerFace } from "@/components/PlayerFace";
 import { LEAGUES, teamById, type LeagueId } from "@/data/teams";
-import { usePlayersStore } from "@/store/playersStore";
+import { fcPlayerById, usePlayersStore } from "@/store/playersStore";
+import { CountryFlag } from "@/components/CountryFlag";
 import { getAcademyClubRanking, getAcademyHallOfFame, getAcademySeasonAward } from "@/lib/academy/academyAnalytics";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,14 +41,12 @@ function PlayerIdentity({ player, size = "md" }: { player: AwardPlayer; size?: "
   const currentClub = resolveCurrentPlayerClub(player.id);
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <img
-        src={faceUrl(player.id, player.cardImage)}
-        alt={player.name}
-        className={`${imageSize} rounded-full border border-border/60 bg-secondary/50 object-cover object-top`}
-        loading="lazy"
-      />
+      <PlayerFace name={player.name} image={faceUrl(player.id, player.cardImage)} size={size === "sm" ? 36 : 56} />
       <div className="min-w-0">
-        <div className={`truncate font-black ${size === "sm" ? "text-sm" : "text-lg"}`}>{player.name}</div>
+        <div className={`flex items-center gap-1.5 font-black ${size === "sm" ? "text-sm" : "text-lg"}`}>
+          <CountryFlag country={fcPlayerById(player.id)?.Nation} size="sm" />
+          <span className="truncate">{player.name}</span>
+        </div>
         <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <PlayerClubCrest playerId={player.id} size={size === "sm" ? 16 : 18} />
           <span className="truncate">{currentClub.teamName}</span>
@@ -156,9 +157,12 @@ function XIPlayers({ players, ratingByPlayer }: { players: AwardPlayer[]; rating
         return (
           <div key={player.id} className="flex items-center gap-2 rounded-lg border border-border/40 bg-secondary/20 px-2.5 py-2">
             <span className="w-5 text-center text-[0.65rem] font-black text-muted-foreground">{index + 1}</span>
-            <img src={faceUrl(player.id, player.cardImage)} alt={player.name} loading="lazy" className="h-8 w-8 rounded object-cover object-top" />
+            <PlayerFace name={player.name} image={faceUrl(player.id, player.cardImage)} size={32} shape="square" />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-bold">{player.name}</div>
+              <div className="flex items-center gap-1.5 text-sm font-bold">
+                <CountryFlag country={fcPlayerById(player.id)?.Nation} size="xs" />
+                <span className="truncate">{player.name}</span>
+              </div>
               <div className="flex min-w-0 items-center gap-1.5 text-[0.65rem] text-muted-foreground">
                 <PlayerClubCrest playerId={player.id} size={16} />
                 <span className="truncate">{currentClub.teamName}</span>
@@ -194,12 +198,7 @@ function AwardsPitch({ players, ratingByPlayer }: { players: AwardPlayer[]; rati
               style={{ top: `${slot.top}%`, left: `${slot.left}%` }}
             >
               <div className="relative">
-                <img
-                  src={faceUrl(player.id, player.cardImage)}
-                  alt={player.name}
-                  loading="lazy"
-                  className="h-12 w-12 rounded-full border-2 border-white/80 bg-background object-cover object-top shadow-lg sm:h-14 sm:w-14"
-                />
+                <PlayerFace name={player.name} image={faceUrl(player.id, player.cardImage)} size={56} className="border-2 border-white/80 shadow-lg" />
                 <div className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border border-white/80 bg-white px-1 text-[0.62rem] font-black text-black shadow">
                   {rating.toFixed(1)}
                 </div>
@@ -207,8 +206,9 @@ function AwardsPitch({ players, ratingByPlayer }: { players: AwardPlayer[]; rati
                   <PlayerClubCrest playerId={player.id} size={18} />
                 </div>
               </div>
-              <div className="mt-0.5 max-w-[92px] truncate rounded bg-background/90 px-1.5 py-0.5 text-[0.58rem] font-bold shadow-sm">
-                {player.name.split(" ").pop()}
+              <div className="mt-0.5 flex max-w-[92px] items-center gap-1 rounded bg-background/90 px-1.5 py-0.5 text-[0.58rem] font-bold shadow-sm">
+                <CountryFlag country={fcPlayerById(player.id)?.Nation} size="xs" />
+                <span className="truncate">{player.name.split(" ").pop()}</span>
               </div>
             </div>
           );
@@ -365,6 +365,10 @@ function EuropeanCompetitionView({
   };
   return (
     <div className="space-y-4">
+      <div className="flex items-center gap-3">
+        <CompetitionLogo competition={competition} className="h-12 w-12" />
+        <h2 className="text-xl font-black">{title}</h2>
+      </div>
       <AwardCard icon={icon} title={`Mejor jugador ${title}`} award={award} />
       <XIBlock
         title={`11 de la ${title}`}
@@ -689,9 +693,9 @@ function AwardsPage() {
           <TabsTrigger value="balon">Balón de Oro</TabsTrigger>
           <TabsTrigger value="bota">Bota de Oro</TabsTrigger>
           <TabsTrigger value="pase">Pase de Oro</TabsTrigger>
-          <TabsTrigger value="champions">Champions</TabsTrigger>
-          <TabsTrigger value="europa">Europa League</TabsTrigger>
-          <TabsTrigger value="conference">Conference League</TabsTrigger>
+          <TabsTrigger value="champions"><span className="flex items-center gap-1.5"><CompetitionLogo competition="ucl" className="h-4 w-4" />Champions</span></TabsTrigger>
+          <TabsTrigger value="europa"><span className="flex items-center gap-1.5"><CompetitionLogo competition="uel" className="h-4 w-4" />Europa League</span></TabsTrigger>
+          <TabsTrigger value="conference"><span className="flex items-center gap-1.5"><CompetitionLogo competition="uecl" className="h-4 w-4" />Conference League</span></TabsTrigger>
           <TabsTrigger value="ligas">Ligas</TabsTrigger>
         </TabsList>
 

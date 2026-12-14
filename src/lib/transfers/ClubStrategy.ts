@@ -57,6 +57,14 @@ const LEAGUE_WEIGHT: Record<string, number> = {
   leagueone: 0.28, // Inglaterra 3ª
   liga3: 0.25, // Alemania 3ª
   leaguetwo: 0.22, // Inglaterra 4ª
+  ekstraklasa: 0.3, // Polonia (id real de la liga)
+  // Ligas nuevas
+  brasileirao: 0.55, ligabbvamx: 0.52, hellasliga: 0.42, ceskaliga: 0.36,
+  ukrayinaliha: 0.32, ligahrvatska: 0.32, ligacyprus: 0.28, magyarliga: 0.3,
+  sseairtricitypd: 0.22, ligabetplay: 0.38, chileprimera: 0.36,
+  ligaproecuador: 0.34, uruguayprimera: 0.36, paraguayprimera: 0.32,
+  j1league: 0.48, kleague1: 0.42, csl: 0.45, aleague: 0.36, isl: 0.28,
+  liga1peru: 0.3, divisionprofesionalbolivia: 0.24, ligafutve: 0.24,
 };
 
 /** Peso por defecto para cualquier liga que aparezca sin entrada propia. */
@@ -112,6 +120,14 @@ const LEAGUE_COUNTRY: Record<string, string> = {
   eliteserien: "Norway",
   austrianbundesliga: "Austria",
   superliga: "Romania",
+  ekstraklasa: "Poland",
+  hellasliga: "Greece", brasileirao: "Brazil", ligabbvamx: "Mexico",
+  ligabetplay: "Colombia", chileprimera: "Chile", ligaproecuador: "Ecuador",
+  uruguayprimera: "Uruguay", paraguayprimera: "Paraguay", ceskaliga: "Czechia",
+  ukrayinaliha: "Ukraine", ligahrvatska: "Croatia", ligacyprus: "Cyprus",
+  magyarliga: "Hungary", sseairtricitypd: "Ireland", kleague1: "South Korea",
+  csl: "China", aleague: "Australia", isl: "India", j1league: "Japan",
+  liga1peru: "Peru", divisionprofesionalbolivia: "Bolivia", ligafutve: "Venezuela",
 };
 
 /** Ajustes manuales de identidad de mercado por club. */

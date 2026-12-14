@@ -4,9 +4,9 @@
   "sideEffects": false,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
-    "build": "vite build",
-    "build:dev": "vite build --mode development",
+    "dev": "cross-env NODE_OPTIONS=--max-old-space-size=8192 vite dev",
+    "build": "cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "build:dev": "cross-env NODE_OPTIONS=--max-old-space-size=8192 vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
@@ -55,7 +55,11 @@
     "test:match-report-history": "node --experimental-strip-types scripts/match-report-history-regression.mjs",
     "test:match-chronicle": "node --experimental-strip-types scripts/match-chronicle-regression.mjs",
     "test:match-momentum-timeline": "node --experimental-strip-types --experimental-loader ./scripts/ts-alias-loader.mjs scripts/match-momentum-timeline-regression.mjs",
-    "test:match-momentum-persistence": "node scripts/match-momentum-persistence-regression.mjs"
+    "test:match-momentum-persistence": "node scripts/match-momentum-persistence-regression.mjs",
+    "test:team-catalog": "node --experimental-strip-types --experimental-loader ./scripts/ts-alias-loader.mjs scripts/team-catalog-expansion-regression.mjs",
+    "test:fase2-continental": "node --experimental-strip-types --experimental-loader ./scripts/ts-alias-loader.mjs scripts/fase2-continental-regression.mjs",
+    "test:flags": "node --experimental-strip-types scripts/flags-test.mjs",
+    "test:competition-logos": "vitest run src/lib/competitionLogos.test.ts"
   },
   "overrides": {
     "rolldown": "1.2.1"

@@ -1,0 +1,3680 @@
+[
+  {
+    "name": "Real Madrid",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "FC Barcelona",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Atlético de Madrid",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Athletic Club",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Real Sociedad",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Real Betis",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Villarreal CF",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Valencia CF",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Sevilla FC",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Celta",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Girona FC",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "RCD Mallorca",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Rayo Vallecano",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "CA Osasuna",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Getafe CF",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "D. Alavés",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Elche CF",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "RCD Espanyol",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Levante UD",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "R. Oviedo",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "UD Las Palmas",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "CD Leganés",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "R. Racing Club",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Albacete BP",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Burgos CF",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "SD Eibar",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Granada CF",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "R. Sporting",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "CD Castellón",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "RC Deportivo",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Málaga CF",
+    "league": "laliga",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Córdoba CF",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "R. Valladolid CF",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Cádiz CF",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "UD Almería",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "AD Ceuta FC",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "FC Andorra",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Real Sociedad B",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Manchester City",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Liverpool",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Arsenal",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Chelsea",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Spurs",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Man Utd",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Newcastle Utd",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Aston Villa",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Brighton",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Crystal Palace",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Fulham",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "AFC Bournemouth",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Brentford",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Nott",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Everton",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Leeds United",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Sunderland",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Lombardia FC",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "SSC Napoli",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Juventus",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Milano FC",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "AS Roma",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Latium",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Bergamo Calcio",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Fiorentina",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Bologna",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Torino",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Udinese",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Genoa",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Cagliari",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Parma",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Lecce",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Como",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Sassuolo",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "FC Bayern München",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "Borussia Dortmund",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "RB Leipzig",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "Leverkusen",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "VfB Stuttgart",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "Frankfurt",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "TSG Hoffenheim",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "SV Werder Bremen",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "SC Freiburg",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "1. FSV Mainz 05",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "M",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "Union Berlin",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "FC Augsburg",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "Hamburger SV",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "1. FC Köln",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "Paris SG",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "OM",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "AS Monaco",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "OL",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "LOSC Lille",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "OGC Nice",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Stade Rennais FC",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Strasbourg",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "RC Lens",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Toulouse FC",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Stade Brestois 29",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Angers SCO",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Havre AC",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "AJ Auxerre",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Paris FC",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "FC Lorient",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "CD Eldense",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "CD Tenerife",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Celta Fortuna",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "CE Sabadell FC",
+    "league": "laliga2",
+    "source": "static",
+    "country": "España"
+  },
+  {
+    "name": "Coventry City",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Hull City",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Ipswich Town",
+    "league": "premier",
+    "source": "static",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Frosinone",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Monza",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "Venezia",
+    "league": "seriea",
+    "source": "static",
+    "country": "Italia"
+  },
+  {
+    "name": "FC Schalke 04",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "SC Paderborn 07",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "SV Elversberg",
+    "league": "bundesliga",
+    "source": "static",
+    "country": "Alemania"
+  },
+  {
+    "name": "ES Troyes AC",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Le Mans FC",
+    "league": "ligue1",
+    "source": "static",
+    "country": "Francia"
+  },
+  {
+    "name": "Inter Miami CF",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Trabzonspor",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "FC Porto",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Al Hilal",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Galatasaray",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Club Brugge",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Al Qadsiah",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Orlando City",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Chicago Fire FC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Al Nassr",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Fenerbahçe",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Al Ahli",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "West Ham Utd",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Sporting CP",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Beşiktaş",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Al Shabab",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Ajax",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "SL Benfica",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "SC Braga",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Rosario Central",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Al Ittihad",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "PSV",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Boca Juniors",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "VfL Wolfsburgo",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "LAFC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "River Plate",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Pumas",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Belgrano",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Whitecaps FC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Slavia Praha",
+    "league": "eskliga",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FK Bodø/Glimt",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "R. Union St.-G.",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "FC Cincinnati",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Rangers",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Midtjylland",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "KRC Genk",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Al Taawoun",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Abha Club",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "San Diego FC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Toluca FC",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "N.E.C. Nimega",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Al Fateh",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Al Diriyah",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "New England",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Neom",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "KAA Gent",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Monterrey",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Viking FK",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Columbus Crew",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Celtic",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Botafogo",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Club Guadalajara",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Lanús",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Wolves",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Club América",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Estudiantes",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Nashville SC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Club Atlético Gimnasia y Esgrima",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Al Khaleej",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Club Tigres",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Peñarol",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Charlotte FC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "LA Galaxy",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Al Faisaly",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Feyenoord",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Atlanta United",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Nacional",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Sounders FC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Southampton",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "New York City FC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Argentinos Jrs.",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Viktoria Plzeň",
+    "league": "eskliga",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "CF Cruz Azul",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Al Riyadh",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Minnesota United",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Al Ettifaq",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Talleres",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "FC Dallas",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Burnley",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Al Fayha",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "AZ",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "FC Twente",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Racing Club",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "AGF",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Palermo",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Middlesbrough",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "RSC Anderlecht",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Defensa",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Atlas FC",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Hannover 96",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Portland Timbers",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "FC Basilea 1893",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "Hearts",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Independiente",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Başakşehir",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Club Pachuca",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "SJ Earthquakes",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Birmingham City",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Sp. Charleroi",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "KVC Westerlo",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Vélez Sarsfield",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "FC Famalicão",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Red Bulls",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "RB Salzburgo",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "Ind. Rivadavia",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Swansea City",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Heidenheim",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Konyaspor",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Colorado Rapids",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Unión",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Karlsruher SC",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Hellas Verona",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Estoril Praia",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Real Salt Lake",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "SK Sturm Graz",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "F.C. København",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Lech Poznań",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Libertad",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Instituto",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Philadelphia U.",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "FC Utrecht",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Kocaelispor",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "CF Montréal",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Millwall",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "St. Louis CITY SC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Servette FC",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "GKS Katowice",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Cremonese",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Standard Lieja",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Al Hazem",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Çorum Futbol Kulübü",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Sparta Praha",
+    "league": "eskliga",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Jagiellonia",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Houston Dynamo",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Junior",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "AS Saint-Étienne",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Atltico de SL",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Padova",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Club Len",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Toronto FC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Olimpia",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Club Necaxa",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Bolton",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "FC Nordsjælland",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "STVV",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "BSC Young Boys",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "Santos Laguna",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Lugano",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "Gil Vicente",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Go Ahead Eagles",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Sampdoria",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Pisa",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Club Tijuana",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Korona Kielce",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Universitario",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Malinas",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Vitória SC",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Amed Sportif Faaliyetler",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "FC Nantes",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Estrela Amadora",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "IDV",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC St. Pauli",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Watford",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Stoke City",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Rio Ave FC",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Austin FC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Legia Warszawa",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Arouca",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Huracán",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Fortuna Sittard",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Gimnasia",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Cerro Porteño",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Aldosivi",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "FC Jurez",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Dep. Riestra",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Erzurumspor Futbol Kulübü",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "KS Wieczysta Kraków",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Indep. Santa Fe",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Derby County",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Platense",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Gaziantep",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Atlético Tucumán",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Uni. Católica",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "San Lorenzo",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Leicester City",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Avellino",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "West Bromwich",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Royal Amberes FC",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Stade de Reims",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "OH Leuven",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "LASK",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "Univ. Craiova",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Casa Pia AC",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Pau FC",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Sheffield Utd",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Kasımpaşa",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Club Puebla",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Motherwell",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Metz",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Módena",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "QPR",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "CFR 1907 Cluj",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Círculo Brujas",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Norwich City",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "sc Heerenveen",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Banfield",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "GAIS",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Newell's",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Widzew Łódź",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Portsmouth",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Wrexham",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Preston",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "VfL Bochum 1848",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "1. FC Nürnberg",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Pogoń Szczecin",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC St. Gallen",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "Magdeburg",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Barcelona SC",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Kaiserslautern",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Gençlerbirliği",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Moreirense FC",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "FC Groningen",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "LDU Quito",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Hertha BSC",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Blackburn",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Hammarby",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Cienciano",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Aberdeen",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Luzern",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "FC Alverca",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Al Kholood",
+    "league": "roshnsaudileague",
+    "source": "dynamic",
+    "country": "Arabia Saudí"
+  },
+  {
+    "name": "Santa Clara",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Tigre",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "D.C. United",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Mjällby AIF",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Bristol City",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Motor Lublin",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Charlton Athl.",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Montpellier",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Cesena",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Molde FK",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Südtirol",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "América de Cali",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Sporting KC",
+    "league": "mls",
+    "source": "dynamic",
+    "country": "EE.UU."
+  },
+  {
+    "name": "Carrarese Calcio",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Randers FC",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Sporting Cristal",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Rodez AF",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Hibernian",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Quertaro FC",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Red Star FC",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Górnik Zabrze",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Samsunspor",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "FC Dinamo 1948",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Catanzaro",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Brøndby IF",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "SV Darmstadt 98",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Barracas Central",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Rosenborg BK",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Malmö FF",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Mantova",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "FCSB",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "FC Sion",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "Newcastle Jets",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "AIK",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Çaykur Rizespor",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Energie Cottbus",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "SK Brann",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "IFK Göteborg",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Atlante FC",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Cusco FC",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "SC Telstar",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Always Ready",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Millonarios",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "IK Sirius",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Göztepe",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "KV Cortrique",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "UTA Arad",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Alanyaspor",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "Braunschweig",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Sheffield Wednesday",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Benevento",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "FC Botoșani",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Austria Viena",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "FC Univ. Cluj",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Académico de Viseu FC",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "SK Rapid",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "Indep. Medellín",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Oxford United",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Central Córdoba",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "FC Rapid 1923",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Düsseldorf",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Fürth",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Deportes Tolima",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Cracovia",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Bolívar",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "RAAL La Louvière",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Sarmiento",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Laval MFC",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Holstein Kiel",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Excelsior",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "UCV FC",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Thun",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "Asociación Atlética Estudiantes",
+    "league": "lpf",
+    "source": "dynamic",
+    "country": "Argentina"
+  },
+  {
+    "name": "Waasland-Beveren",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Djurgårdens IF",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Vålerenga Fotball",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "PEC Zwolle",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "IF Elfsborg",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Wisła Płock",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Annecy",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Odense BK",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Zulte Waregem",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Raków",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "BK Häcken",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Ascoli",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Recoleta",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Zürich",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "En Avant Guingamp",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Shamrock Rovers",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Wycombe",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Melb. Victory",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Lincoln City",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Silkeborg IF",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Lausanne-Sport",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "Adelaide United",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Radomiak Radom",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Juventud",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Dundee United",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Derry City",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Entella",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Coquimbo Unido",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Alianza Atltico",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Perth Glory",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Cardiff City",
+    "league": "championship",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Auckland FC",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Carabobo FC",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Arminia Bielefeld",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Brommapojkarna",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "MK Dons",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "City Torque",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Leyton Orient",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Eyüpspor",
+    "league": "trendyolsperlig",
+    "source": "dynamic",
+    "country": "Turquía"
+  },
+  {
+    "name": "FC Argeș",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Dynamo Dresden",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Tromsø IL",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Empoli",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Sparta Rotterdam",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "SCR Altach",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "Macar",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "GC Zürich",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "Puerto Cabello",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Palestino",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Viborg FF",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "KFUM-Kameratene",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Willem II",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Arezzo",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "SS Juve Stabia",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Piast Gliwice",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Melbourne City",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "VfL Osnabrück",
+    "league": "bundesliga2",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Grenoble Foot 38",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Sydney FC",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "SC Cambuur",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Luton Town",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Reading",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "O'Higgins",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Aleman. Aachen",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "AS Nancy Lorraine",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Dep. La Guaira",
+    "league": "conmebollibertadores",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Plymouth Argyle",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "USL Dunkerque",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "L. R. Vicenza",
+    "league": "serieb",
+    "source": "dynamic",
+    "country": "Italia"
+  },
+  {
+    "name": "Lommel SK",
+    "league": "1aproleague",
+    "source": "dynamic",
+    "country": "Bélgica"
+  },
+  {
+    "name": "Clermont Foot 63",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "SV Oberbank Ried",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "SC Oțelul Galați",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Audax Italiano",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Sarpsborg 08",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "HamKam Fotball",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Ind. Petrolero",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Dep. Cuenca",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Boston River",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Wehen Wiesbaden",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Zagłębie Lubin",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Fredrikstad FK",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Lyngby BK",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Wisła Kraków",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Stockport",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Marítimo da Madeira",
+    "league": "ligaportugal",
+    "source": "dynamic",
+    "country": "Portugal"
+  },
+  {
+    "name": "Rot-Weiss Essen",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Wolfsberger AC",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "Wanderers",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Farul Constanța",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Blooming",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Dundee FC",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Doncaster",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Lillestrøm SK",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Ś. Wrocław",
+    "league": "ekstraklasa",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Caracas FC",
+    "league": "conmebolsudamericana",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Brisbane Roar",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Wigan Athletic",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Huddersfield",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Sønderjyske",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Falkirk",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Blackpool",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "MSV Duisburg",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "St. Mirren",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Cheltenham Town",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Tranmere Rovers",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Kilmarnock",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "St. Pats",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Bohemians",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Kristiansund BK",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Bradford City",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Notts County",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Salford City",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "ADO Den Haag",
+    "league": "eredivisie",
+    "source": "dynamic",
+    "country": "Países Bajos"
+  },
+  {
+    "name": "Sligo Rovers",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Petrolul",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "IK Start",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "Preußen Münster",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Saarbrücken",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "TSV Hartberg",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "Mansfield Town",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Degerfors IF",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Stevenage",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Västerås SK",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Macarthur FC",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Grazer AK",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "Well. Phoenix",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "FC Sochaux-Montbéliard",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "FC Ingolstadt 04",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Peterborough",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "SC Austria",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "Barnsley",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Sepsi OSK",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "FC Corvinul 1921 Hunedoara",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "FC Hansa Rostock",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "US Boulogne",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Aalesunds FK",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "SG Sonnenhof Großaspach",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Halmstads BK",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Exeter City",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Chesterfield",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Viktoria Köln",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "AC Horsens",
+    "league": "metropolitandivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Sandefjord",
+    "league": "eliteserien",
+    "source": "dynamic",
+    "country": "Noruega"
+  },
+  {
+    "name": "FC Vaduz",
+    "league": "bracksuperleague",
+    "source": "dynamic",
+    "country": "Suiza"
+  },
+  {
+    "name": "TSG Hoffenheim II",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Dijon Football Côte d’Or",
+    "league": "ligue2",
+    "source": "dynamic",
+    "country": "Francia"
+  },
+  {
+    "name": "Waterford",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "AFC Wimbledon",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Northampton",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Bromley FC",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "SV Waldhof",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "FC Voluntari",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "FK Csíkszereda",
+    "league": "superliga",
+    "source": "dynamic",
+    "country": "Rumanía"
+  },
+  {
+    "name": "Jahn Regensburg",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Port Vale",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "SC Verl",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Swindon Town",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "VfB Stuttgart II",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Kalmar FF",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "Cambridge Utd",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Örgryte IS",
+    "league": "allsvenskan",
+    "source": "dynamic",
+    "country": "Suecia"
+  },
+  {
+    "name": "WSG Tirol",
+    "league": "austrianbundesliga",
+    "source": "dynamic",
+    "country": "Austria"
+  },
+  {
+    "name": "SC Fortuna Colonia",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "TSV Havelse",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Central Coast",
+    "league": "isuzuutealeague",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "St. Johnstone",
+    "league": "scottishpremiership",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Burton Albion",
+    "league": "leagueone",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "FC Würzburger Kickers",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Grimsby Town",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Rotherham United",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Oldham Athletic",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Fleetwood Town",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Crawley Town",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Colchester Utd",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Barnet",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Crewe Alexandra",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Shelbourne",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "SV Meppen",
+    "league": "liga3",
+    "source": "dynamic",
+    "country": "Alemania"
+  },
+  {
+    "name": "Gillingham",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Walsall",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "York City",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Bristol Rovers",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Accrington",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Shrewsbury Town",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Newport County",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Drogheda United",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Rochdale",
+    "league": "leaguetwo",
+    "source": "dynamic",
+    "country": "Inglaterra"
+  },
+  {
+    "name": "Dundalk",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Galway United",
+    "league": "sseairtricitymenspremierdivision",
+    "source": "dynamic",
+    "country": null
+  },
+  {
+    "name": "Santos",
+    "league": "ligabbvamx",
+    "source": "dynamic",
+    "country": null
+  }
+]

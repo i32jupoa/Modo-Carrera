@@ -43,6 +43,30 @@ export function TeamLogo({ teamName, leagueName, size = 32, className = "" }: Te
       "3. Liga",
       "Ligue 1 McDonald's",
       "Ligue 2 BKT",
+      // Carpetas de clubes invitados sudamericanos (sin liga jugable propia).
+      "Liga 1 Perú",
+      "División Profesional Bolivia",
+      "Liga FUTVE",
+      // Carpetas de invitados europeos/asiáticos (sin liga jugable propia).
+      "Liga Albania",
+      "Liga Andorra",
+      "Liga Armenia",
+      "Liga Azerbaiyán",
+      "Liga Bosnia",
+      "Liga Bulgaria",
+      "Liga Eslovaquia",
+      "Liga Eslovenia",
+      "Liga Finlandia",
+      "Liga Georgia",
+      "Liga Gibraltar",
+      "Liga Israelí",
+      "Liga Kazajistán",
+      "Liga Letonia",
+      "Liga Lituania",
+      "Liga Portugal 2",
+      "Liga Serbia",
+      "Thailand League",
+      "United Emirates League",
     ].filter((value): value is string => typeof value === "string" && value.length > 0);
     const uniqueLeagueNames = [...new Set(knownLeagueNames)];
     return uniqueLeagueNames.flatMap((league) => {

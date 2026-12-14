@@ -212,7 +212,20 @@ function ClubAcademyPanel({
                 return (
                   <tr key={player.id} className="transition hover:bg-secondary/20">
                     <td className="px-3 py-2.5">
-                      <div className="font-semibold">{player.name}</div>
+                      {/* Nombre en columna fija + bandera justo después,
+                          alineada en la misma x en todas las filas. */}
+                      <div
+                        className="font-semibold"
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "minmax(0, 11rem) 1rem",
+                          alignItems: "center",
+                          columnGap: "0.375rem",
+                        }}
+                      >
+                        <span className="truncate">{player.name}</span>
+                        <CountryFlag country={player.nation} size="xs" />
+                      </div>
                       <div className="mt-0.5 text-[0.65rem] text-muted-foreground">{player.positions.join(" / ")} · {player.age} años · {player.nation}</div>
                     </td>
                     <td className="px-3 py-2.5"><span className={`rounded-md px-2 py-1 text-[0.62rem] font-semibold ${player.status === "called-up" ? "bg-primary/10 text-primary" : "bg-secondary/50 text-muted-foreground"}`}>{academyStatusLabel(player.status)}</span></td>
@@ -918,7 +931,15 @@ function TeamsPage() {
                           className="cursor-pointer border-b border-border/30 hover:bg-secondary/20"
                         >
                           <td className="py-2 px-1">
-                            <div className="flex items-center gap-2.5">
+                            {/* Nombre en columna fija + bandera justo después,
+                                alineada en la misma x en todas las filas. */}
+                            <div
+                              className="items-center gap-2.5"
+                              style={{
+                                display: "grid",
+                                gridTemplateColumns: "auto 2.25rem minmax(0, 11rem) 1.25rem",
+                              }}
+                            >
                               <PlayerFace
                                 name={p.Name}
                                 image={p.card}
@@ -933,6 +954,7 @@ function TeamsPage() {
                                 {formatPositionLabel(p.Position)}
                               </span>
                               <span className="font-medium truncate">{p.Name}</span>
+                              <CountryFlag country={p.Nation} size="sm" />
                             </div>
                           </td>
                           <td className="py-2 px-1 text-center">

@@ -102,6 +102,26 @@ const LEAGUE_PROFILES: Record<string, LeagueEconomyProfile> = {
   scottish: { tierFactor: 0.36, broadcast: 2_500_000, positionPool: 1_500_000, cupPrize: 600_000 },
   mls: { tierFactor: 0.4, broadcast: 2_500_000, positionPool: 1_500_000, cupPrize: 500_000 },
   lpf: { tierFactor: 0.32, broadcast: 2_200_000, positionPool: 1_300_000, cupPrize: 450_000 },
+  // Ligas nuevas: calibradas contra ligas actuales de nivel parecido
+  brasileirao: { tierFactor: 0.46, broadcast: 4_200_000, positionPool: 3_000_000, cupPrize: 900_000 },
+  ligabbvamx: { tierFactor: 0.44, broadcast: 4_000_000, positionPool: 2_600_000, cupPrize: 800_000 },
+  hellasliga: { tierFactor: 0.38, broadcast: 2_800_000, positionPool: 1_800_000, cupPrize: 600_000 },
+  ceskaliga: { tierFactor: 0.34, broadcast: 2_200_000, positionPool: 1_400_000, cupPrize: 500_000 },
+  ukrayinaliha: { tierFactor: 0.3, broadcast: 1_800_000, positionPool: 1_100_000, cupPrize: 400_000 },
+  ligahrvatska: { tierFactor: 0.3, broadcast: 1_700_000, positionPool: 1_000_000, cupPrize: 380_000 },
+  ligacyprus: { tierFactor: 0.26, broadcast: 1_400_000, positionPool: 850_000, cupPrize: 320_000 },
+  magyarliga: { tierFactor: 0.28, broadcast: 1_600_000, positionPool: 950_000, cupPrize: 350_000 },
+  sseairtricitypd: { tierFactor: 0.2, broadcast: 1_000_000, positionPool: 600_000, cupPrize: 250_000 },
+  ligabetplay: { tierFactor: 0.32, broadcast: 2_200_000, positionPool: 1_400_000, cupPrize: 500_000 },
+  chileprimera: { tierFactor: 0.3, broadcast: 2_000_000, positionPool: 1_200_000, cupPrize: 450_000 },
+  ligaproecuador: { tierFactor: 0.3, broadcast: 1_900_000, positionPool: 1_150_000, cupPrize: 420_000 },
+  uruguayprimera: { tierFactor: 0.3, broadcast: 1_900_000, positionPool: 1_150_000, cupPrize: 420_000 },
+  paraguayprimera: { tierFactor: 0.28, broadcast: 1_700_000, positionPool: 1_000_000, cupPrize: 380_000 },
+  j1league: { tierFactor: 0.4, broadcast: 3_400_000, positionPool: 2_200_000, cupPrize: 700_000 },
+  kleague1: { tierFactor: 0.36, broadcast: 2_800_000, positionPool: 1_700_000, cupPrize: 550_000 },
+  csl: { tierFactor: 0.38, broadcast: 3_200_000, positionPool: 1_900_000, cupPrize: 600_000 },
+  aleague: { tierFactor: 0.3, broadcast: 2_000_000, positionPool: 1_100_000, cupPrize: 400_000 },
+  isl: { tierFactor: 0.26, broadcast: 1_600_000, positionPool: 900_000, cupPrize: 320_000 },
 };
 
 function finiteNonNegative(value: unknown, fallback = 0): number {

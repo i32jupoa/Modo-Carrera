@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { faceFrameStyle, normalizeFaceUrl, realFaceByName } from "@/lib/playerFaces";
 
 export type PosRole = "GK" | "DEF" | "MID" | "ATT";
 
@@ -34,24 +35,13 @@ export const ROLE_BG: Record<PosRole, string> = {
   ATT: "bg-secondary/60",
 };
 
-function initials(name: string): string {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? "")
-    .join("");
+function initialsOf(name: string): string {
+  const parts = (name || "?").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  const first = parts[0][0] ?? "?";
+  const last = parts.length > 1 ? parts[parts.length - 1][0] : "";
+  return (first + last).toUpperCase();
 }
-
-/**
- * Recorte de la imagen de la carta: qué punto de la imagen queda centrado
- * en el círculo y cuánto se hace zoom sobre ella. Las cartas traen bastante
- * espacio vacío alrededor del jugador (parámetro `padding` de la API de EA),
- * así que se hace zoom para que la cara ocupe el círculo sin quedar
- * gigante ni descentrada. Ajustar aquí si hace falta afinar el encuadre.
- */
-const FACE_OBJECT_POSITION = "50% 24%";
-const FACE_SCALE = 1.05;
 
 interface PlayerFaceProps {
   name: string;
@@ -80,7 +70,20 @@ export function PlayerFace({
   shape = "circle",
 }: PlayerFaceProps) {
   const [failed, setFailed] = useState(false);
-  const showImage = !!image && !failed;
+  // Si la pantalla solo pasa `card` vacío pero el jugador tiene foto real
+  // (url) en la base, se usa esa foto: misma cara en todas las pantallas.
+  const resolvedImage = image || realFaceByName(name);
+  // Encuadre headshot uniforme según fuente/recorte (ver playerFaces.ts):
+  // Wikimedia/TheSportsDB se recortan a la cara con metadatos; si la foto
+  // no tiene cara fiable, iniciales antes que un cuerpo entero.
+  const frame = resolvedImage ? faceFrameStyle(resolvedImage) : null;
+  const normalizedImage = resolvedImage ? normalizeFaceUrl(resolvedImage) : undefined;
+  const [src, setSrc] = useState(normalizedImage);
+  useEffect(() => {
+    setSrc(normalizedImage);
+    setFailed(false);
+  }, [normalizedImage]);
+  const showImage = !!resolvedImage && !failed && !frame?.blocked;
 
   return (
     <span
@@ -92,18 +95,24 @@ export function PlayerFace({
     >
       {showImage ? (
         <img
-          src={image}
+          src={src}
           alt={name}
           loading="lazy"
-          onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
-          style={{ objectPosition: FACE_OBJECT_POSITION, transform: `scale(${FACE_SCALE})` }}
+          onError={() => {
+            // Si el thumb normalizado de Wikimedia fallara, reintenta la
+            // URL original (el recorte proporcional sigue valiendo).
+            if (src !== resolvedImage) setSrc(resolvedImage);
+            else setFailed(true);
+          }}
+          className={frame?.style.position === "absolute" ? "absolute" : "h-full w-full object-cover"}
+          style={frame?.style}
         />
       ) : (
         <span
-          className={`text-[0.6rem] font-black ${showRing ? ROLE_TEXT[role] : "text-foreground/70"}`}
+          className="font-black text-muted-foreground"
+          style={{ fontSize: Math.max(10, Math.round(size * 0.38)) }}
         >
-          {initials(name)}
+          {initialsOf(name)}
         </span>
       )}
     </span>

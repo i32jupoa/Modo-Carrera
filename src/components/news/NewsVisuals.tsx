@@ -42,7 +42,8 @@ export function LeagueCrest({ leagueId, size = 20 }: { leagueId: string; size?: 
       width={size}
       height={size}
       className="shrink-0 object-contain"
-      style={{ width: size, height: size }}
+      // Sin caja blanca: mismo halo suave que LeagueLogo.
+      style={{ width: size, height: size, filter: "drop-shadow(0 0 1.5px rgba(255,255,255,0.45))" }}
       onError={() => setFailed(true)}
     />
   );

@@ -1,5 +1,9 @@
 import playersData from "./playersData";
 import { getClubBrandColors } from "./clubBrandColors";
+import newClubMetaRaw from "./newClubMeta.json";
+
+type NewClubMeta = { city?: string; short?: string; color?: string; secondaryColor?: string };
+const NEW_CLUB_META = newClubMetaRaw as Record<string, NewClubMeta>;
 
 export type LeagueId = "laliga" | "premier" | "seriea" | "bundesliga" | "ligue1" | string;
 
@@ -87,6 +91,34 @@ const LEAGUE_TO_COUNTRY: Record<string, { country: string; flag: string }> = {
   "ROSHN Saudi League": { country: "Arabia Saudí", flag: "🇸🇦" },
   // === AUSTRIAN LEAGUE (strictly separate from German Bundesliga) ===
   "Ö. Bundesliga": { country: "Austria", flag: "🇦🇹" },
+  // === LIGAS NUEVAS (19) ===
+  "Hellas Liga": { country: "Grecia", flag: "🇬🇷" },
+  "HELLENIC SUPER LEAGUE": { country: "Grecia", flag: "🇬🇷" },
+  "Brasileirão Série A": { country: "Brasil", flag: "🇧🇷" },
+  "Liga do Brasil": { country: "Brasil", flag: "🇧🇷" },
+  "Liga BBVA MX": { country: "México", flag: "🇲🇽" },
+  "Liga BetPlay": { country: "Colombia", flag: "🇨🇴" },
+  "Liga Colombia": { country: "Colombia", flag: "🇨🇴" },
+  "Liga de Primera": { country: "Chile", flag: "🇨🇱" },
+  LigaPro: { country: "Ecuador", flag: "🇪🇨" },
+  "Primera División Uruguay": { country: "Uruguay", flag: "🇺🇾" },
+  "División de Honor": { country: "Paraguay", flag: "🇵🇾" },
+  "Česká Liga": { country: "Chequia", flag: "🇨🇿" },
+  "Ukrayina Liha": { country: "Ucrania", flag: "🇺🇦" },
+  "Liga Hrvatska": { country: "Croacia", flag: "🇭🇷" },
+  "Liga Cyprus": { country: "Chipre", flag: "🇨🇾" },
+  "Magyar Liga": { country: "Hungría", flag: "🇭🇺" },
+  "SSE Airtricity Men's Premier Division": { country: "Irlanda", flag: "🇮🇪" },
+  "K League 1": { country: "Corea del Sur", flag: "🇰🇷" },
+  "Chinese Super League": { country: "China", flag: "🇨🇳" },
+  CSL: { country: "China", flag: "🇨🇳" },
+  "Isuzu UTE A League": { country: "Australia", flag: "🇦🇺" },
+  "Indian Super League": { country: "India", flag: "🇮🇳" },
+  ISL: { country: "India", flag: "🇮🇳" },
+  "J1 League": { country: "Japón", flag: "🇯🇵" },
+  // Clubes invitados continentales (sin liga doméstica jugable)
+  "Thailand League": { country: "Tailandia", flag: "🇹🇭" },
+  "United Emirates League": { country: "EAU", flag: "🇦🇪" },
 };
 
 const LEAGUE_NAME_TO_ID: Record<string, string> = {
@@ -117,6 +149,37 @@ const LEAGUE_NAME_TO_ID: Record<string, string> = {
   "Scottish Prem": "scottish",
   // === AUSTRIAN LEAGUE (strictly separate from German Bundesliga) ===
   "Ö. Bundesliga": "austrianbundesliga",
+  // === LIGAS NUEVAS (19) ===
+  "Hellas Liga": "hellasliga",
+  "HELLENIC SUPER LEAGUE": "hellasliga",
+  "Brasileirão Série A": "brasileirao",
+  "Liga do Brasil": "brasileirao",
+  "Liga BBVA MX": "ligabbvamx",
+  "Liga BetPlay": "ligabetplay",
+  "Liga Colombia": "ligabetplay",
+  "Liga de Primera": "chileprimera",
+  LigaPro: "ligaproecuador",
+  "Primera División Uruguay": "uruguayprimera",
+  "División de Honor": "paraguayprimera",
+  "Česká Liga": "ceskaliga",
+  "Ukrayina Liha": "ukrayinaliha",
+  "Liga Hrvatska": "ligahrvatska",
+  "Liga Cyprus": "ligacyprus",
+  "Magyar Liga": "magyarliga",
+  "SSE Airtricity Men's Premier Division": "sseairtricitypd",
+  "K League 1": "kleague1",
+  "Chinese Super League": "csl",
+  CSL: "csl",
+  "Isuzu UTE A League": "aleague",
+  "Indian Super League": "isl",
+  ISL: "isl",
+  "J1 League": "j1league",
+  // Clubes invitados sudamericanos (sin liga doméstica jugable)
+  "Liga 1 Perú": "liga1peru",
+  "División Profesional Bolivia": "divisionprofesionalbolivia",
+  "Liga FUTVE": "ligafutve",
+  "Thailand League": "thailandleague",
+  "United Emirates League": "unitedemiratesleague",
 };
 
 function normalizeLeagueLabel(value: string): string {
@@ -132,23 +195,24 @@ const NORMALIZED_LEAGUE_TO_COUNTRY: Record<string, { country: string; flag: stri
 
 // Excluded leagues (not loaded into the game)
 export const EXCLUDED_LEAGUES = new Set<string>([
-  "ligahrvatska", // Croacia
-  "hellasliga", // Grecia
-  "unitedemiratesleague", // EAU
-  "libertadores", // Sudamérica
-  "sudamericana", // Sudamérica
-  "ceskaliga", // Chequia
-  "ukrayinaliha", // Ucrania
-  "magyarliga", // Hungría
-  "kleague1", // Corea del Sur
-  "csl", // China
-  "ligacyprus", // Chipre
-  "ligachile", // Chile
-  "aleague", // Australia
+  "unitedemiratesleague", // EAU (sin liga doméstica jugable)
+  "uaeproleague",
+  "libertadores", // competición continental, no liga doméstica
+  "sudamericana",
+  "conmebollibertadores",
+  "conmebolsudamericana",
   "ligaazerbaijan", // Azerbaiyán
   "finnliiga", // Finlandia
-  "isl", // India
-  "sseairtricitypd", // Irlanda
+  "thailandleague", // Tailandia
+  "ligabulgaria", // Bulgaria
+  "metropolitandivision", // etiqueta duplicada de la liga danesa en el dataset
+  "freeagents",
+  "cssl",
+  // Ligas domésticas de clubes invitados sudamericanos (Perú/Bolivia/Venezuela):
+  // sus clubes existen para Libertadores/Sudamericana, sin liga jugable propia.
+  "liga1peru",
+  "divisionprofesionalbolivia",
+  "ligafutve",
 ]);
 
 export function leagueIdFromName(leagueName: string): string {
@@ -1666,11 +1730,14 @@ for (const team of TEAMS) {
 // doméstico (por ejemplo la liga checa). Se incorporan SOLO si forman parte de
 // Europa League / Conference League para que tengan plantilla real, sin crear
 // una liga doméstica fantasma.
-const EUROPEAN_EXTRA_TEAM_NAMES = new Set([
-  "Slavia Praha",
-  "Sparta Praha",
-  "Viktoria Plzeň",
+const EUROPEAN_EXTRA_TEAM_NAMES = new Set<string>([
+  // Participantes reales 2026/27 de UCL/UEL/UECL sin liga doméstica jugable
+  // en el juego: existen como invitados europeos con plantilla propia.
+  "Sabah", "Slovan Bratislava", "Torreense", "Hapoel Be'er Sheva", "Celje", "Levski Sofia", "Ararat-Armenia", "Red Star Belgrade", "CSKA Sofia", "Kairat", "Kauno Žalgiris", "Egnatia", "Iberia 1999", "Borac Banja Luka", "Riga", "KuPS", "Lincoln Red Imps", "Inter Club d'Escaldes",
 ]);
+// Clubes sudamericanos sin liga doméstica jugable (Perú/Bolivia/Venezuela):
+// existen como equipos para Libertadores/Sudamericana, sin liga fantasma en el menú.
+const CONTINENTAL_EXTRA_LEAGUE_IDS = new Set(["liga1peru", "divisionprofesionalbolivia", "ligafutve", "thailandleague", "unitedemiratesleague"]);
 
 function generateDynamicTeams(): Team[] {
   const dataArray = Array.isArray(playersData) ? playersData : [];
@@ -1686,7 +1753,7 @@ function generateDynamicTeams(): Team[] {
     const leagueId = leagueIdFromName(leagueName);
     const teamName = p.Team;
     if (!teamName) continue;
-    const isEuropeanExtra = EUROPEAN_EXTRA_TEAM_NAMES.has(teamName);
+    const isEuropeanExtra = EUROPEAN_EXTRA_TEAM_NAMES.has(teamName) || CONTINENTAL_EXTRA_LEAGUE_IDS.has(leagueId);
 
     // Los equipos de las ligas principales ya definidos en TEAMS no se duplican.
     // Para los 3 clubes que solo necesitamos en Europa, sí permitimos crear la
@@ -1697,10 +1764,14 @@ function generateDynamicTeams(): Team[] {
     const teamKey = teamName.toLowerCase().replace(/[^a-z0-9]/g, "");
     if (staticTeamNames.has(teamKey)) continue;
 
-    if (!teamMap.has(teamKey)) {
-      teamMap.set(teamKey, { name: teamName, league: leagueId, players: [] });
+    // Homónimos en ligas distintas (Nacional de Portugal vs Nacional de
+    // Uruguay, Santos vs Santos Laguna...): la clave incluye la liga para
+    // no mezclar plantillas; el id se desambigua más abajo si hace falta.
+    const mapKey = `${leagueId}|${teamKey}`;
+    if (!teamMap.has(mapKey)) {
+      teamMap.set(mapKey, { name: teamName, league: leagueId, players: [] });
     }
-    teamMap.get(teamKey)!.players.push(p);
+    teamMap.get(mapKey)!.players.push(p);
   }
 
   // Filter out teams with fewer than 11 players (not a valid squad)
@@ -1711,9 +1782,21 @@ function generateDynamicTeams(): Team[] {
   for (const [_, data] of validTeams) {
     leagueCounts.set(data.league, (leagueCounts.get(data.league) || 0) + 1);
   }
-  const playableTeams = validTeams.filter(([_, data]) => (leagueCounts.get(data.league) || 0) >= 2);
+  const playableTeams = validTeams.filter(([_, data]) =>
+    (leagueCounts.get(data.league) || 0) >= 2
+    || CONTINENTAL_EXTRA_LEAGUE_IDS.has(data.league)
+    || EUROPEAN_EXTRA_TEAM_NAMES.has(data.name));
 
-  return playableTeams.map(([key, data]) => {
+  const usedIds = new Set<string>(TEAMS.map((t) => t.id.toLowerCase()));
+  return playableTeams.map(([mapKey, data]) => {
+    const key = mapKey.split("|")[1] ?? mapKey;
+    // Id único y estable: el primer club con ese nombre conserva el id
+    // simple; los homónimos de otras ligas llevan sufijo de liga.
+    let teamId = key;
+    if (usedIds.has(teamId)) teamId = `${key}${data.league}`;
+    let suffix = 2;
+    while (usedIds.has(teamId)) teamId = `${key}${data.league}${suffix++}`;
+    usedIds.add(teamId);
     const brand = getClubBrandColors(data.name);
     const sorted = data.players.slice().sort((a, b) => (b.OVR || 70) - (a.OVR || 70));
     const top3 = sorted.slice(0, 3).map((p: any) => p.Name || "?");
@@ -1739,18 +1822,19 @@ function generateDynamicTeams(): Team[] {
           .filter((p: any) => ["CM", "CDM", "CAM", "LM", "RM"].includes(p.Position))
           .reduce((s: number, p: any, _: number, arr: any[]) => s + (p.OVR || 70) / arr.length, 0),
       ) || avgOvr;
+    const meta = NEW_CLUB_META[`${data.league}|${key}`] ?? NEW_CLUB_META[key] ?? NEW_CLUB_META[data.name] ?? {};
     return {
-      id: key,
+      id: teamId,
       name: data.name,
-      short: data.name.replace(/[^A-Z]/g, "").slice(0, 3) || data.name.slice(0, 3).toUpperCase(),
-      city: data.name,
+      short: meta.short || data.name.replace(/[^A-Z]/g, "").slice(0, 3) || data.name.slice(0, 3).toUpperCase(),
+      city: meta.city || data.name,
       league: data.league,
       att: Math.max(50, att || avgOvr),
       mid: Math.max(50, mid || avgOvr),
       def: Math.max(50, def || avgOvr),
       stars: top3,
-      color: brand.primary,
-      secondaryColor: brand.secondary,
+      color: meta.color || brand.primary,
+      secondaryColor: meta.secondaryColor || brand.secondary,
     };
   });
 }

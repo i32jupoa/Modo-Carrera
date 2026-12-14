@@ -454,6 +454,7 @@ export function IdealXICard({ rows, onOpen }: { rows: AcademyRow[]; onOpen: Open
                 player={{
                   id: String(row.id),
                   name: row.p.name,
+                  nation: row.p.nation,
                   rating: row.ovr,
                   position: row.code,
                   slotLabel: code,

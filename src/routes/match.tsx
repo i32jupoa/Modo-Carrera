@@ -35,6 +35,7 @@ import { FORMATION_COORDINATES, type FormationName } from "@/lib/formations";
 import { teamById, LEAGUES, getPrimaryLeagueForCountry, type LeagueId } from "@/data/teams";
 import { TeamBadge } from "@/components/TeamBadge";
 import { TeamLogo } from "@/components/TeamLogo";
+import { getCompetitionLogo, getNationalCup, logoHaloFilter } from "@/lib/competitionLogos";
 import {
   MatchEvent,
   CardEvent,
@@ -6724,17 +6725,13 @@ function MatchPage() {
       : scorebarCompetitionKey === "uecl"
         ? "Conference League"
         : scorebarCompetitionKey === "cup"
-          ? "Copa Nacional"
+          ? getNationalCup(LEAGUES[home.league as LeagueId]?.country).name
           : (LEAGUES[home.league as LeagueId]?.name || "Liga");
-  const scorebarCompetitionLogo = scorebarCompetitionKey === "ucl"
-    ? "/logos/competitions/champions-league.svg"
-    : scorebarCompetitionKey === "uel"
-      ? "/logos/competitions/europa-league.svg"
-      : scorebarCompetitionKey === "uecl"
-        ? "/logos/competitions/conference-league.svg"
-        : scorebarCompetitionKey === "cup"
-          ? "/logos/competitions/national-cup.svg"
-          : null;
+  const scorebarCompetitionInfo = getCompetitionLogo(
+    scorebarCompetitionKey,
+    LEAGUES[home.league as LeagueId]?.country,
+  );
+  const scorebarCompetitionLogo = scorebarCompetitionInfo?.logo ?? null;
 
   const getVacantSlots = (side: "home" | "away", lineup: any[]): Record<number, "injury" | "red"> => {
     const result: Record<number, "injury" | "red"> = {};
@@ -6854,6 +6851,11 @@ function MatchPage() {
                 src={scorebarCompetitionLogo}
                 alt={scorebarCompetitionName}
                 className="h-6 w-6 shrink-0 object-contain sm:h-7 sm:w-7"
+                style={
+                  logoHaloFilter(scorebarCompetitionInfo)
+                    ? { filter: logoHaloFilter(scorebarCompetitionInfo) }
+                    : undefined
+                }
               />
             ) : (
               <LeagueLogo

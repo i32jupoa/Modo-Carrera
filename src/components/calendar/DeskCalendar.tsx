@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, CalendarCheck, Shuffle, Star } from "lucide-react";
+import { CompetitionLogo } from "@/components/CompetitionLogo";
 
 /**
  * Calendario de sobremesa.
@@ -15,7 +16,7 @@ import { ChevronLeft, ChevronRight, CalendarCheck, Shuffle, Star } from "lucide-
  * directamente, sin re-renderizar React en cada fotograma.
  */
 
-export type CompKey = "league" | "cup" | "playoff" | "ucl" | "uel" | "uecl";
+export type CompKey = "league" | "cup" | "playoff" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc";
 export type DrawCompKey = "cup" | "ucl" | "uel" | "uecl";
 
 export interface DayMatch {
@@ -55,6 +56,9 @@ export const COMP_LABEL: Record<CompKey, string> = {
   ucl: "Champions League",
   uel: "Europa League",
   uecl: "Conference League",
+  libertadores: "Copa Libertadores",
+  sudamericana: "Copa Sudamericana",
+  afc: "AFC Champions League Elite",
 };
 
 const DRAW_LABEL: Record<DrawCompKey, string> = {
@@ -256,16 +260,26 @@ export function DeskCalendarLegend() {
       <div className="dc-legend__group">
         <p className="dc-legend__title">Partidos</p>
         <ul>
-          {(["league", "cup", "ucl", "uel", "uecl"] as CompKey[]).map((comp) => (
+          {(["league", "cup", "ucl", "uel", "uecl", "libertadores", "sudamericana", "afc"] as CompKey[]).map((comp) => (
             <li key={comp}>
-              <span className="dc-legend__chip" data-comp={comp} />
+              {comp === "league" ? (
+                <span className="dc-legend__chip" data-comp={comp} />
+              ) : (
+                <CompetitionLogo competition={comp} className="h-5 w-5" />
+              )}
               {comp === "ucl"
                 ? "Champions"
                 : comp === "uel"
                   ? "Europa L."
                   : comp === "uecl"
                     ? "Conference"
-                    : COMP_LABEL[comp]}
+                    : comp === "libertadores"
+                      ? "Libertadores"
+                      : comp === "sudamericana"
+                        ? "Sudamericana"
+                        : comp === "afc"
+                          ? "AFC Champions"
+                        : COMP_LABEL[comp]}
             </li>
           ))}
         </ul>

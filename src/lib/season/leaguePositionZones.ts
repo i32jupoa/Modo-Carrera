@@ -7,6 +7,8 @@ import type { SaveGame } from "@/lib/store";
 import { selectEuropeanParticipants } from "./europeanQualification";
 import { DEFAULT_PROMOTION_PYRAMIDS } from "./promotionRelegationCore";
 import { getPlayedPromotionPlayoffWinners } from "./promotionPlayoffs";
+import { LIBERTADORES_QUOTAS, SUDAMERICANA_QUOTAS } from "@/lib/southAmerica";
+import { AFC_QUOTAS } from "@/lib/afc";
 
 export type LeagueZoneKind =
   | "champions"
@@ -16,7 +18,13 @@ export type LeagueZoneKind =
   | "promotion-playoff"
   | "promotion-playoff-winner"
   | "relegation"
-  | "relegation-playoff";
+  | "relegation-playoff"
+  | "libertadores"
+  | "sudamericana"
+  | "afc"
+  | "champions-qualifier"
+  | "europa-qualifier"
+  | "conference-qualifier";
 
 export const LEAGUE_ZONE_PRESENTATION: Record<LeagueZoneKind, {
   label: string;
@@ -81,12 +89,60 @@ export const LEAGUE_ZONE_PRESENTATION: Record<LeagueZoneKind, {
     badgeClass: "bg-orange-500/15 text-orange-300",
     dotClass: "bg-orange-500",
   },
+  libertadores: {
+    label: "Copa Libertadores",
+    shortLabel: "LIB",
+    borderClass: "border-l-amber-400",
+    badgeClass: "bg-amber-400/15 text-amber-300",
+    dotClass: "bg-amber-400",
+  },
+  sudamericana: {
+    label: "Copa Sudamericana",
+    shortLabel: "SUD",
+    borderClass: "border-l-cyan-500",
+    badgeClass: "bg-cyan-500/15 text-cyan-300",
+    dotClass: "bg-cyan-500",
+  },
+  afc: {
+    label: "AFC Champions League Elite",
+    shortLabel: "AFC",
+    borderClass: "border-l-red-500",
+    badgeClass: "bg-red-500/15 text-red-300",
+    dotClass: "bg-red-500",
+  },
+  "champions-qualifier": {
+    label: "Clasificatorio Champions League",
+    shortLabel: "UCL Q",
+    borderClass: "border-l-sky-300",
+    badgeClass: "bg-sky-300/15 text-sky-200",
+    dotClass: "bg-sky-300",
+  },
+  "europa-qualifier": {
+    label: "Clasificatorio Europa League",
+    shortLabel: "UEL Q",
+    borderClass: "border-l-amber-300",
+    badgeClass: "bg-amber-300/15 text-amber-200",
+    dotClass: "bg-amber-300",
+  },
+  "conference-qualifier": {
+    label: "Clasificatorio Conference League",
+    shortLabel: "UECL Q",
+    borderClass: "border-l-emerald-300",
+    badgeClass: "bg-emerald-300/15 text-emerald-200",
+    dotClass: "bg-emerald-300",
+  },
 };
 
 const ZONE_ORDER: LeagueZoneKind[] = [
   "champions",
+  "champions-qualifier",
+  "libertadores",
+  "afc",
   "europa",
+  "europa-qualifier",
+  "sudamericana",
   "conference",
+  "conference-qualifier",
   "promotion",
   "promotion-playoff",
   "promotion-playoff-winner",
@@ -119,7 +175,23 @@ export function getLeaguePositionZones(
 
   const league = LEAGUES[leagueId];
   const primaryLeague = league?.country ? getPrimaryLeagueForCountry(league.country) : undefined;
-  if (league && primaryLeague === leagueId) {
+  // Ligas sudamericanas: plazas Libertadores/Sudamericana por cuota de la liga.
+  if (league && primaryLeague === leagueId && LIBERTADORES_QUOTAS[leagueId]) {
+    let position = 0;
+    const libCount = LIBERTADORES_QUOTAS[leagueId] ?? 0;
+    const sudCount = SUDAMERICANA_QUOTAS[leagueId] ?? 0;
+    for (let i = 0; i < Math.min(libCount, rankedIds.length); i += 1) {
+      addZone(zones, rankedIds[position++], "libertadores");
+    }
+    for (let i = 0; i < Math.min(sudCount, rankedIds.length - position); i += 1) {
+      addZone(zones, rankedIds[position++], "sudamericana");
+    }
+  } else if (league && primaryLeague === leagueId && AFC_QUOTAS[leagueId]) {
+    const afcCount = AFC_QUOTAS[leagueId] ?? 0;
+    for (let i = 0; i < Math.min(afcCount, rankedIds.length); i += 1) {
+      addZone(zones, rankedIds[i], "afc");
+    }
+  } else if (league && primaryLeague === leagueId) {
     try {
       const european = selectEuropeanParticipants(save);
       // Colorear rangos de puestos, no los clubes que casualmente aparecen en
@@ -132,18 +204,30 @@ export function getLeaguePositionZones(
         // base; los cambios de categoría se resuelven mediante overrides.
         return getTeamLeagueId(teamId, save) === leagueId;
       }).length;
-      const uclCount = participantsForLeague(european.ucl);
-      const uelCount = participantsForLeague(european.uel);
-      const ueclCount = participantsForLeague(european.uecl);
+      // Plazas por tipo de entrada (directa/clasificatorio) según la lista
+      // de acceso; si no hay entrants (snapshot antiguo), contar listas.
+      const entrantCount = (competition: string, entry: string) =>
+        (european.entrants ?? []).filter((e) =>
+          e.competition === competition && e.entry === entry
+          && getTeamLeagueId(e.teamId, save) === leagueId).length;
+      const hasEntrants = (european.entrants ?? []).length > 0;
+      const counts: Array<[LeagueZoneKind, number]> = hasEntrants ? [
+        ["champions", entrantCount("ucl", "direct")],
+        ["champions-qualifier", entrantCount("ucl", "qualifying")],
+        ["europa", entrantCount("uel", "direct")],
+        ["europa-qualifier", entrantCount("uel", "qualifying")],
+        ["conference", entrantCount("uecl", "direct")],
+        ["conference-qualifier", entrantCount("uecl", "qualifying")],
+      ] : [
+        ["champions", participantsForLeague(european.ucl)],
+        ["europa", participantsForLeague(european.uel)],
+        ["conference", participantsForLeague(european.uecl)],
+      ];
       let position = 0;
-      for (let i = 0; i < Math.min(uclCount, rankedIds.length); i += 1) {
-        addZone(zones, rankedIds[position++], "champions");
-      }
-      for (let i = 0; i < Math.min(uelCount, rankedIds.length - position); i += 1) {
-        addZone(zones, rankedIds[position++], "europa");
-      }
-      for (let i = 0; i < Math.min(ueclCount, rankedIds.length - position); i += 1) {
-        addZone(zones, rankedIds[position++], "conference");
+      for (const [kind, count] of counts) {
+        for (let i = 0; i < Math.min(count, rankedIds.length - position); i += 1) {
+          addZone(zones, rankedIds[position++], kind);
+        }
       }
     } catch (error) {
       console.warn("No se pudieron calcular las plazas europeas de la tabla:", error);
@@ -220,8 +304,14 @@ export function primaryLeagueZone(kinds: readonly LeagueZoneKind[]): LeagueZoneK
     "promotion",
     "promotion-playoff",
     "champions",
+    "champions-qualifier",
+    "libertadores",
+    "afc",
     "europa",
+    "europa-qualifier",
+    "sudamericana",
     "conference",
+    "conference-qualifier",
   ];
   return priority.find((kind) => kinds.includes(kind)) ?? null;
 }

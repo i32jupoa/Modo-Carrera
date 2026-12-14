@@ -1,5 +1,6 @@
 import { Clock3, Eye, Handshake, LockKeyhole, Radar, Trash2, UserPlus } from "lucide-react";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { PlayerClubCrest } from "@/components/PlayerClubCrest";
 import { OvrBadge } from "@/components/squad/SquadList";
 import { posShort } from "@/components/squad/squadUtils";
@@ -171,6 +172,7 @@ export function MarketPlayerTable({
                   <span className="sq-pos" data-line={row.line}>
                     {primaryPos(row)}
                   </span>
+                  <CountryFlag country={row.p.Nation} size="sm" />
                   <span className="mk-table__who">
                     <span className="truncate">{row.p.Name}</span>
                     {row.positions.length > 1 && <small>También {formatShortPositions(row.positions.slice(1))}</small>}
@@ -222,7 +224,10 @@ export function MarketPlayerCards({
           <div className="mk-pcard__top">
             <PlayerFace name={row.p.Name} image={row.p.card} role={roleFromPosition(row.p.Position)} size={48} />
             <div className="min-w-0">
-              <p className="mk-pcard__name">{row.p.Name}</p>
+              <p className="mk-pcard__name flex items-center gap-1.5">
+                <CountryFlag country={row.p.Nation} size="sm" />
+                <span className="truncate">{row.p.Name}</span>
+              </p>
               <p className="mk-pcard__meta">
                 <span className="sq-pos" data-line={row.line}>
                   {primaryPos(row)}

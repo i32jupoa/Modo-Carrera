@@ -158,7 +158,7 @@ export type SeasonArchive = {
   };
   leagues: SeasonHistoryLeague[];
   domesticCupChampions: Array<{ leagueId: string; teamId: string }>;
-  europeanChampions: { ucl: string | null; uel: string | null; uecl: string | null };
+  europeanChampions: { ucl: string | null; uel: string | null; uecl: string | null; libertadores?: string | null; sudamericana?: string | null; afc?: string | null };
   awards: Record<string, string | null>;
   topScorers: Array<{ playerId: string; playerName: string; clubId: string | null; goals: number }>;
   retirements: RetiredPlayerRecord[];
@@ -404,7 +404,7 @@ export function buildSeasonArchive(input: {
   const domesticCupChampions = Object.entries(save.cupChampion ?? {})
     .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0)
     .map(([leagueId, teamId]) => ({ leagueId, teamId }));
-  const europeanChampions = { ucl: save.uclChampion ?? null, uel: save.uelChampion ?? null, uecl: save.ueclChampion ?? null };
+  const europeanChampions = { ucl: save.uclChampion ?? null, uel: save.uelChampion ?? null, uecl: save.ueclChampion ?? null, libertadores: save.libertadoresChampion ?? save.libertadores?.champion ?? null, sudamericana: save.sudamericanaChampion ?? save.sudamericana?.champion ?? null, afc: save.afcChampion ?? save.afc?.champion ?? null };
   const titlesByClub = new Map<string, string[]>();
   const addTitle = (teamId: string | null | undefined, title: string) => {
     if (!teamId) return;
@@ -417,6 +417,9 @@ export function buildSeasonArchive(input: {
   addTitle(europeanChampions.ucl, "Champions League");
   addTitle(europeanChampions.uel, "Europa League");
   addTitle(europeanChampions.uecl, "Conference League");
+  addTitle(europeanChampions.libertadores, "Copa Libertadores");
+  addTitle(europeanChampions.sudamericana, "Copa Sudamericana");
+  addTitle(europeanChampions.afc, "AFC Champions League Elite");
   const playerSeasonRecords = (input.playerSeasonRecords ?? []).map((record) => ({
     ...record,
     trophies: record.clubId ? [...(titlesByClub.get(record.clubId) ?? [])] : [],
@@ -522,6 +525,9 @@ function normalizeSeasonArchive(value: unknown, saveId: string): SeasonArchive |
       ucl: typeof european.ucl === "string" ? european.ucl : null,
       uel: typeof european.uel === "string" ? european.uel : null,
       uecl: typeof european.uecl === "string" ? european.uecl : null,
+      libertadores: typeof european.libertadores === "string" ? european.libertadores : null,
+      sudamericana: typeof european.sudamericana === "string" ? european.sudamericana : null,
+      afc: typeof european.afc === "string" ? european.afc : null,
     },
     awards: parsed.awards && typeof parsed.awards === "object" && !Array.isArray(parsed.awards) ? parsed.awards : {},
     topScorers: Array.isArray(parsed.topScorers) ? parsed.topScorers : [],

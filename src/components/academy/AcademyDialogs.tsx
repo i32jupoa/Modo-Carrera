@@ -6,6 +6,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { ACADEMY_FACILITIES, ACADEMY_LIMITS } from "@/lib/academy/academyConstants";
 import type { AcademyPlayer } from "@/lib/academy/academyTypes";
 
@@ -48,8 +49,11 @@ export function ReleaseDialog({
           />
           <div className="min-w-0">
             <p className="cn-dlg__name">{player.name}</p>
-            <p className="cn-dlg__sub">
-              Media {Math.round(player.ovr)} · {player.age} años · {player.nation}
+            <p className="cn-dlg__sub flex items-center gap-1.5">
+              <CountryFlag country={player.nation} size="sm" />
+              <span>
+                Media {Math.round(player.ovr)} · {player.age} años · {player.nation}
+              </span>
             </p>
           </div>
         </div>

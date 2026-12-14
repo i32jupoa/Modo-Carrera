@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { faceUrl } from "@/lib/playerFaces";
 import { formatEuro, type FcPlayer, usePlayersStore } from "@/store/playersStore";
 import {
@@ -508,9 +509,12 @@ export function ContractNegotiationModal({
                 {title ?? defaultCopy.title}
               </p>
               <DialogTitle className="rn-hero__name">{player.Name}</DialogTitle>
-              <p className="rn-hero__meta">
-                {player.Position} · {player.Age} años
-                {player.Nation ? ` · ${player.Nation}` : ""}
+              <p className="rn-hero__meta flex items-center gap-1.5">
+                <CountryFlag country={player.Nation} size="sm" />
+                <span>
+                  {player.Position} · {player.Age} años
+                  {player.Nation ? ` · ${player.Nation}` : ""}
+                </span>
               </p>
               <DialogDescription className="rn-hero__desc">
                 {description ?? defaultCopy.description}

@@ -13,7 +13,7 @@ import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
 import { TeamLogo } from "@/components/TeamLogo";
 import { bestStartingLineup, maximumWeightLineupAssignment, type Player } from "@/data/players";
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
-import { injuryRemainingDays, isPlayerInjuredAtDate, usePlayersStore } from "@/store/playersStore";
+import { fcPlayerById, injuryRemainingDays, isPlayerInjuredAtDate, usePlayersStore } from "@/store/playersStore";
 import { FootballPitch, PlayerNode, slotText } from "@/components/FootballPitch";
 import { RoomBackdrop } from "@/components/RoomBackdrop";
 import { LineupHeader, formationShort } from "@/components/lineup/LineupHeader";
@@ -2202,7 +2202,7 @@ function LineupPage() {
             />
           </span>
           <span className="lu-row__main">
-            <span className="lu-row__name">
+            <span className="lu-row__name flex items-center gap-1.5">
               {player.name}
               {isCalledUp && <span className="lu-tag">Cantera</span>}
             </span>
@@ -2424,10 +2424,12 @@ function LineupPage() {
                           forcedInjury: liveForcedInjury,
                           suspended: isSuspended,
                           cardImage: player.cardImage,
+                          nation: fcPlayerById(player.id)?.Nation ?? "",
                           morale: playerStats[player.id]?.morale ?? 70,
                           squadRole: playerStats[player.id]?.squadRole,
                         }}
                         coordinates={coords}
+                        showFlags={false}
                         isSelected={selectedPlayer === player.id}
                         isTarget={!!selectedOutsider && canPlayInSlot(selectedOutsider, slotCode)}
                         onClick={() => handlePitchPlayerClick(player.id)}

@@ -69,6 +69,9 @@ const COMPETICIONES: Item[] = [
   { title: "Champions League", url: "/ucl", icon: Award },
   { title: "Europa League", url: "/europa-league", icon: Award },
   { title: "Conference League", url: "/conference-league", icon: Award },
+  { title: "Copa Libertadores", url: "/libertadores", icon: Trophy },
+  { title: "Copa Sudamericana", url: "/sudamericana", icon: Trophy },
+  { title: "AFC Champions League", url: "/afc", icon: Trophy },
 ];
 
 const MUNDO: Item[] = [

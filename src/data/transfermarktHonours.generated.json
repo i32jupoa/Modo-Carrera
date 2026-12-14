@@ -1,0 +1,2774 @@
+{
+  "real betis": {
+    "clubName": "Real Betis Balompié",
+    "transfermarktId": "150",
+    "transfermarktUrl": "https://www.transfermarkt.com/real-betis-balompie/erfolge/verein/150",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 7,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "rcd mallorca": {
+    "clubName": "RCD Mallorca",
+    "transfermarktId": "237",
+    "transfermarktUrl": "https://www.transfermarkt.com/rcd-mallorca/erfolge/verein/237",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "albacete bp": {
+    "clubName": "Albacete Balompié",
+    "transfermarktId": "1532",
+    "transfermarktUrl": "https://www.transfermarkt.com/albacete-balompie/erfolge/verein/1532",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "deportivo": {
+    "clubName": "Deportivo A Coruña",
+    "transfermarktId": "897",
+    "transfermarktUrl": "https://www.transfermarkt.com/deportivo-a-coruna/erfolge/verein/897",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 5,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "andorra": {
+    "clubName": "FC Andorra",
+    "transfermarktId": "10718",
+    "transfermarktUrl": "https://www.transfermarkt.com/fc-andorra/erfolge/verein/10718",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "newcastle utd": {
+    "clubName": "Newcastle United",
+    "transfermarktId": "762",
+    "transfermarktUrl": "https://www.transfermarkt.com/newcastle-united/erfolge/verein/762",
+    "counts": {
+      "nationalCup": 7,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 4,
+      "nationalLeague2": 4,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "nott": {
+    "clubName": "Nottingham Forest",
+    "transfermarktId": "703",
+    "transfermarktUrl": "https://www.transfermarkt.com/nottingham-forest/erfolge/verein/703",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 2,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 3,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "fiorentina": {
+    "clubName": "ACF Fiorentina",
+    "transfermarktId": "430",
+    "transfermarktUrl": "https://www.transfermarkt.com/acf-fiorentina/erfolge/verein/430",
+    "counts": {
+      "nationalCup": 6,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 2,
+      "nationalLeague2": 3,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "bologna": {
+    "clubName": "Bologna FC 1909",
+    "transfermarktId": "1025",
+    "transfermarktUrl": "https://www.transfermarkt.com/bologna-fc-1909/erfolge/verein/1025",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 7,
+      "nationalLeague2": 2,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "udinese": {
+    "clubName": "Udinese Calcio",
+    "transfermarktId": "410",
+    "transfermarktUrl": "https://www.transfermarkt.com/udinese-calcio/erfolge/verein/410",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "genoa": {
+    "clubName": "Genoa CFC",
+    "transfermarktId": "252",
+    "transfermarktUrl": "https://www.transfermarkt.com/genoa-cfc/erfolge/verein/252",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 9,
+      "nationalLeague2": 6,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "cagliari": {
+    "clubName": "Cagliari Calcio",
+    "transfermarktId": "1390",
+    "transfermarktUrl": "https://www.transfermarkt.com/cagliari-calcio/erfolge/verein/1390",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 1,
+      "nationalLeague3": 4,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "parma": {
+    "clubName": "Parma Calcio 1913",
+    "transfermarktId": "130",
+    "transfermarktUrl": "https://www.transfermarkt.com/parma-calcio-1913/erfolge/verein/130",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 2,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 4,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "lecce": {
+    "clubName": "US Lecce",
+    "transfermarktId": "1005",
+    "transfermarktUrl": "https://www.transfermarkt.com/us-lecce/erfolge/verein/1005",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "como": {
+    "clubName": "Como 1907",
+    "transfermarktId": "1047",
+    "transfermarktUrl": "https://www.transfermarkt.com/como-1907/erfolge/verein/1047",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 3,
+      "nationalLeague3": 4,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "sassuolo": {
+    "clubName": "US Sassuolo",
+    "transfermarktId": "6574",
+    "transfermarktUrl": "https://www.transfermarkt.com/us-sassuolo/erfolge/verein/6574",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "m": {
+    "clubName": "Borussia Mönchengladbach",
+    "transfermarktId": "18",
+    "transfermarktUrl": "https://www.transfermarkt.com/borussia-moenchengladbach/erfolge/verein/18",
+    "counts": {
+      "nationalCup": 4,
+      "championsLeague": 0,
+      "europaLeague": 2,
+      "conferenceLeague": 0,
+      "nationalLeague1": 5,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "strasbourg": {
+    "clubName": "RC Strasbourg Alsace",
+    "transfermarktId": "667",
+    "transfermarktUrl": "https://www.transfermarkt.com/rc-strasbourg-alsace/erfolge/verein/667",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 3,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "havre": {
+    "clubName": "Le Havre AC",
+    "transfermarktId": "738",
+    "transfermarktUrl": "https://www.transfermarkt.com/le-havre-ac/erfolge/verein/738",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 6,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "frosinone": {
+    "clubName": "Frosinone Calcio",
+    "transfermarktId": "8970",
+    "transfermarktUrl": "https://www.transfermarkt.com/frosinone-calcio/erfolge/verein/8970",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 2,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "es troyes": {
+    "clubName": "ESTAC Troyes",
+    "transfermarktId": "1095",
+    "transfermarktUrl": "https://www.transfermarkt.com/estac-troyes/erfolge/verein/1095",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al qadsiah": {
+    "clubName": "Al-Qadsiah FC",
+    "transfermarktId": "26069",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-qadsiah-fc/erfolge/verein/26069",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 4,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "besiktas": {
+    "clubName": "Beşiktaş JK",
+    "transfermarktId": "114",
+    "transfermarktUrl": "https://www.transfermarkt.com/besiktas-jk/erfolge/verein/114",
+    "counts": {
+      "nationalCup": 11,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 16,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al shabab": {
+    "clubName": "Al-Shabab FC",
+    "transfermarktId": "9840",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-shabab-fc/erfolge/verein/9840",
+    "counts": {
+      "nationalCup": 6,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 6,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "lafc": {
+    "clubName": "Los Angeles FC",
+    "transfermarktId": "51828",
+    "transfermarktUrl": "https://www.transfermarkt.com/los-angeles-fc/erfolge/verein/51828",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "whitecaps": {
+    "clubName": "Vancouver Whitecaps FC",
+    "transfermarktId": "6321",
+    "transfermarktUrl": "https://www.transfermarkt.com/vancouver-whitecaps-fc/erfolge/verein/6321",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 5,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "toluca": {
+    "clubName": "Deportivo Toluca",
+    "transfermarktId": "1804",
+    "transfermarktUrl": "https://www.transfermarkt.com/deportivo-toluca/erfolge/verein/1804",
+    "counts": {
+      "nationalCup": 4,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 17,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "n e c nimega": {
+    "clubName": "NEC Nijmegen",
+    "transfermarktId": "467",
+    "transfermarktUrl": "https://www.transfermarkt.com/nec-nijmegen/erfolge/verein/467",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al fateh": {
+    "clubName": "Al-Fateh SC",
+    "transfermarktId": "27221",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-fateh-sc/erfolge/verein/27221",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 0,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "new england": {
+    "clubName": "New England FC",
+    "transfermarktId": "105591",
+    "transfermarktUrl": "https://www.transfermarkt.com/new-england-fc/erfolge/verein/105591",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "lanus": {
+    "clubName": "CA Lanús",
+    "transfermarktId": "333",
+    "transfermarktUrl": "https://www.transfermarkt.com/ca-lanus/erfolge/verein/333",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 2,
+      "nationalLeague2": 5,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "wolves": {
+    "clubName": "Wolverhampton Wanderers",
+    "transfermarktId": "543",
+    "transfermarktUrl": "https://www.transfermarkt.com/wolverhampton-wanderers/erfolge/verein/543",
+    "counts": {
+      "nationalCup": 4,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 3,
+      "nationalLeague2": 4,
+      "nationalLeague3": 2,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al khaleej": {
+    "clubName": "Al-Khaleej FC",
+    "transfermarktId": "6070",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-khaleej-fc/erfolge/verein/6070",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "tigres": {
+    "clubName": "Tigres UANL",
+    "transfermarktId": "7055",
+    "transfermarktUrl": "https://www.transfermarkt.com/tigres-uanl/erfolge/verein/7055",
+    "counts": {
+      "nationalCup": 5,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 12,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "penarol": {
+    "clubName": "Club Peñarol",
+    "transfermarktId": "98900",
+    "transfermarktUrl": "https://www.transfermarkt.com/club-penarol/erfolge/verein/98900",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "charlotte": {
+    "clubName": "Charlotte FC",
+    "transfermarktId": "78435",
+    "transfermarktUrl": "https://www.transfermarkt.com/charlotte-fc/erfolge/verein/78435",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "la galaxy": {
+    "clubName": "Los Angeles Galaxy",
+    "transfermarktId": "1061",
+    "transfermarktUrl": "https://www.transfermarkt.com/los-angeles-galaxy/erfolge/verein/1061",
+    "counts": {
+      "nationalCup": 8,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al faisaly": {
+    "clubName": "Al-Faisaly FC",
+    "transfermarktId": "28848",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-faisaly-fc/erfolge/verein/28848",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 2,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "feyenoord": {
+    "clubName": "Feyenoord Rotterdam",
+    "transfermarktId": "234",
+    "transfermarktUrl": "https://www.transfermarkt.com/feyenoord-rotterdam/erfolge/verein/234",
+    "counts": {
+      "nationalCup": 17,
+      "championsLeague": 1,
+      "europaLeague": 2,
+      "conferenceLeague": 0,
+      "nationalLeague1": 16,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "sounders": {
+    "clubName": "Seattle Sounders FC",
+    "transfermarktId": "9636",
+    "transfermarktUrl": "https://www.transfermarkt.com/seattle-sounders-fc/erfolge/verein/9636",
+    "counts": {
+      "nationalCup": 7,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "cruz azul": {
+    "clubName": "CD Cruz Azul",
+    "transfermarktId": "3711",
+    "transfermarktUrl": "https://www.transfermarkt.com/cd-cruz-azul/erfolge/verein/3711",
+    "counts": {
+      "nationalCup": 5,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 14,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al riyadh": {
+    "clubName": "Al-Riyadh SC",
+    "transfermarktId": "31008",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-riyadh-sc/erfolge/verein/31008",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "minnesota united": {
+    "clubName": "Minnesota United FC",
+    "transfermarktId": "56089",
+    "transfermarktUrl": "https://www.transfermarkt.com/minnesota-united-fc/erfolge/verein/56089",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al ettifaq": {
+    "clubName": "Al-Ettifaq FC",
+    "transfermarktId": "7732",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-ettifaq-fc/erfolge/verein/7732",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 2,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "talleres": {
+    "clubName": "CA Talleres",
+    "transfermarktId": "3938",
+    "transfermarktUrl": "https://www.transfermarkt.com/ca-talleres/erfolge/verein/3938",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al fayha": {
+    "clubName": "Al-Fayha FC",
+    "transfermarktId": "50531",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-fayha-fc/erfolge/verein/50531",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 2,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "az": {
+    "clubName": "AZ Alkmaar",
+    "transfermarktId": "1090",
+    "transfermarktUrl": "https://www.transfermarkt.com/az-alkmaar/erfolge/verein/1090",
+    "counts": {
+      "nationalCup": 5,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 2,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "twente": {
+    "clubName": "FC Twente Enschede",
+    "transfermarktId": "317",
+    "transfermarktUrl": "https://www.transfermarkt.com/fc-twente-enschede/erfolge/verein/317",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "racing": {
+    "clubName": "Racing Club",
+    "transfermarktId": "1444",
+    "transfermarktUrl": "https://www.transfermarkt.com/racing-club/erfolge/verein/1444",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 20,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 1
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "defensa": {
+    "clubName": "Defensa y Justicia",
+    "transfermarktId": "2402",
+    "transfermarktUrl": "https://www.transfermarkt.com/defensa-y-justicia/erfolge/verein/2402",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "atlas": {
+    "clubName": "Atlas Guadalajara",
+    "transfermarktId": "8590",
+    "transfermarktUrl": "https://www.transfermarkt.com/atlas-guadalajara/erfolge/verein/8590",
+    "counts": {
+      "nationalCup": 4,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 8,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "hearts": {
+    "clubName": "Heart of Midlothian FC",
+    "transfermarktId": "43",
+    "transfermarktUrl": "https://www.transfermarkt.com/heart-of-midlothian-fc/erfolge/verein/43",
+    "counts": {
+      "nationalCup": 8,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 4,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "sj earthquakes": {
+    "clubName": "San Jose Earthquakes",
+    "transfermarktId": "218",
+    "transfermarktUrl": "https://www.transfermarkt.com/san-jose-earthquakes/erfolge/verein/218",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "velez sarsfield": {
+    "clubName": "CA Vélez Sarsfield",
+    "transfermarktId": "1029",
+    "transfermarktUrl": "https://www.transfermarkt.com/ca-velez-sarsfield/erfolge/verein/1029",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 11,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 1
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "rb salzburgo": {
+    "clubName": "Red Bull Salzburg",
+    "transfermarktId": "409",
+    "transfermarktUrl": "https://www.transfermarkt.com/red-bull-salzburg/erfolge/verein/409",
+    "counts": {
+      "nationalCup": 14,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 20,
+      "nationalLeague2": 1,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "heidenheim": {
+    "clubName": "1.FC Heidenheim 1846",
+    "transfermarktId": "2036",
+    "transfermarktUrl": "https://www.transfermarkt.com/1-fc-heidenheim-1846/erfolge/verein/2036",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "philadelphia u": {
+    "clubName": "Philadelphia Union",
+    "transfermarktId": "25467",
+    "transfermarktUrl": "https://www.transfermarkt.com/philadelphia-union/erfolge/verein/25467",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "montreal": {
+    "clubName": "CF Montréal",
+    "transfermarktId": "4078",
+    "transfermarktUrl": "https://www.transfermarkt.com/cf-montreal/erfolge/verein/4078",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 5,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "cremonese": {
+    "clubName": "US Cremonese",
+    "transfermarktId": "2239",
+    "transfermarktUrl": "https://www.transfermarkt.com/us-cremonese/erfolge/verein/2239",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 4,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al hazem": {
+    "clubName": "Al-Hazem SC",
+    "transfermarktId": "9131",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-hazem-sc/erfolge/verein/9131",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "corum futbol kulubu": {
+    "clubName": "Corum FK",
+    "transfermarktId": "37951",
+    "transfermarktUrl": "https://www.transfermarkt.com/corum-fk/erfolge/verein/37951",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "atltico de sl": {
+    "clubName": "Atlético de San Luis",
+    "transfermarktId": "40188",
+    "transfermarktUrl": "https://www.transfermarkt.com/atletico-de-san-luis/erfolge/verein/40188",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "padova": {
+    "clubName": "Calcio Padova",
+    "transfermarktId": "3037",
+    "transfermarktUrl": "https://www.transfermarkt.com/calcio-padova/erfolge/verein/3037",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 5,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "len": {
+    "clubName": "Club León FC",
+    "transfermarktId": "4941",
+    "transfermarktUrl": "https://www.transfermarkt.com/club-leon-fc/erfolge/verein/4941",
+    "counts": {
+      "nationalCup": 6,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 13,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "toronto": {
+    "clubName": "Toronto FC",
+    "transfermarktId": "11141",
+    "transfermarktUrl": "https://www.transfermarkt.com/toronto-fc/erfolge/verein/11141",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 8,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "bolton": {
+    "clubName": "Bolton Wanderers",
+    "transfermarktId": "355",
+    "transfermarktUrl": "https://www.transfermarkt.com/bolton-wanderers/erfolge/verein/355",
+    "counts": {
+      "nationalCup": 4,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 3,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "stvv": {
+    "clubName": "Sint-Truidense VV",
+    "transfermarktId": "475",
+    "transfermarktUrl": "https://www.transfermarkt.com/sint-truidense-vv/erfolge/verein/475",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "sampdoria": {
+    "clubName": "UC Sampdoria",
+    "transfermarktId": "1038",
+    "transfermarktUrl": "https://www.transfermarkt.com/uc-sampdoria/erfolge/verein/1038",
+    "counts": {
+      "nationalCup": 4,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "pisa": {
+    "clubName": "Pisa Sporting Club",
+    "transfermarktId": "4172",
+    "transfermarktUrl": "https://www.transfermarkt.com/pisa-sporting-club/erfolge/verein/4172",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "malinas": {
+    "clubName": "KV Mechelen",
+    "transfermarktId": "354",
+    "transfermarktUrl": "https://www.transfermarkt.com/kv-mechelen/erfolge/verein/354",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 4,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "vitoria": {
+    "clubName": "Vitória Guimarães SC",
+    "transfermarktId": "2420",
+    "transfermarktUrl": "https://www.transfermarkt.com/vitoria-guimaraes-sc/erfolge/verein/2420",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "amed sportif faaliyetler": {
+    "clubName": "Amed SK",
+    "transfermarktId": "12382",
+    "transfermarktUrl": "https://www.transfermarkt.com/amed-sk/erfolge/verein/12382",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 1,
+      "nationalLeague4": 2,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "idv": {
+    "clubName": "Independiente del Valle",
+    "transfermarktId": "19309",
+    "transfermarktUrl": "https://www.transfermarkt.com/independiente-del-valle/erfolge/verein/19309",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 4,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "huracan": {
+    "clubName": "CA Huracán",
+    "transfermarktId": "2063",
+    "transfermarktUrl": "https://www.transfermarkt.com/ca-huracan/erfolge/verein/2063",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 5,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "gimnasia": {
+    "clubName": "Club de Gimnasia y Esgrima La Plata",
+    "transfermarktId": "1106",
+    "transfermarktUrl": "https://www.transfermarkt.com/club-de-gimnasia-y-esgrima-la-plata/erfolge/verein/1106",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "aldosivi": {
+    "clubName": "CA Aldosivi",
+    "transfermarktId": "12301",
+    "transfermarktUrl": "https://www.transfermarkt.com/ca-aldosivi/erfolge/verein/12301",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "jurez": {
+    "clubName": "FC Juárez",
+    "transfermarktId": "49283",
+    "transfermarktUrl": "https://www.transfermarkt.com/fc-juarez/erfolge/verein/49283",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "dep riestra": {
+    "clubName": "Club Deportivo Riestra",
+    "transfermarktId": "19775",
+    "transfermarktUrl": "https://www.transfermarkt.com/club-deportivo-riestra/erfolge/verein/19775",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "erzurumspor futbol kulubu": {
+    "clubName": "Erzurumspor FK",
+    "transfermarktId": "39722",
+    "transfermarktUrl": "https://www.transfermarkt.com/erzurumspor-fk/erfolge/verein/39722",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "indep santa fe": {
+    "clubName": "Independiente Santa Fe",
+    "transfermarktId": "11648",
+    "transfermarktUrl": "https://www.transfermarkt.com/independiente-santa-fe/erfolge/verein/11648",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 10,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "uni catolica": {
+    "clubName": "CD Universidad Católica",
+    "transfermarktId": "3277",
+    "transfermarktUrl": "https://www.transfermarkt.com/cd-universidad-catolica/erfolge/verein/3277",
+    "counts": {
+      "nationalCup": 4,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 18,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "san lorenzo": {
+    "clubName": "CA San Lorenzo de Almagro",
+    "transfermarktId": "1775",
+    "transfermarktUrl": "https://www.transfermarkt.com/ca-san-lorenzo-de-almagro/erfolge/verein/1775",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 15,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 1
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "west bromwich": {
+    "clubName": "West Bromwich Albion",
+    "transfermarktId": "984",
+    "transfermarktUrl": "https://www.transfermarkt.com/west-bromwich-albion/erfolge/verein/984",
+    "counts": {
+      "nationalCup": 5,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "royal amberes": {
+    "clubName": "Royal Antwerp FC",
+    "transfermarktId": "1096",
+    "transfermarktUrl": "https://www.transfermarkt.com/royal-antwerp-fc/erfolge/verein/1096",
+    "counts": {
+      "nationalCup": 4,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 5,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "stade de reims": {
+    "clubName": "Stade Reims",
+    "transfermarktId": "1421",
+    "transfermarktUrl": "https://www.transfermarkt.com/stade-reims/erfolge/verein/1421",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 6,
+      "nationalLeague2": 2,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "oh leuven": {
+    "clubName": "Oud-Heverlee Leuven",
+    "transfermarktId": "2727",
+    "transfermarktUrl": "https://www.transfermarkt.com/oud-heverlee-leuven/erfolge/verein/2727",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "qpr": {
+    "clubName": "Queens Park Rangers",
+    "transfermarktId": "1039",
+    "transfermarktUrl": "https://www.transfermarkt.com/queens-park-rangers/erfolge/verein/1039",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "cfr 1907 cluj": {
+    "clubName": "CFR Cluj",
+    "transfermarktId": "7769",
+    "transfermarktUrl": "https://www.transfermarkt.com/cfr-cluj/erfolge/verein/7769",
+    "counts": {
+      "nationalCup": 5,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 8,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "circulo brujas": {
+    "clubName": "Cercle Brugge ",
+    "transfermarktId": "520",
+    "transfermarktUrl": "https://www.transfermarkt.com/cercle-brugge/erfolge/verein/520",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 3,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "banfield": {
+    "clubName": "CA Banfield",
+    "transfermarktId": "830",
+    "transfermarktUrl": "https://www.transfermarkt.com/ca-banfield/erfolge/verein/830",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 7,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "preston": {
+    "clubName": "Preston North End",
+    "transfermarktId": "466",
+    "transfermarktUrl": "https://www.transfermarkt.com/preston-north-end/erfolge/verein/466",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 2,
+      "nationalLeague2": 3,
+      "nationalLeague3": 2,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "bochum 1848": {
+    "clubName": "VfL Bochum",
+    "transfermarktId": "80",
+    "transfermarktUrl": "https://www.transfermarkt.com/vfl-bochum/erfolge/verein/80",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 4,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "kaiserslautern": {
+    "clubName": "VfL Kaiserslautern",
+    "transfermarktId": "55117",
+    "transfermarktUrl": "https://www.transfermarkt.com/vfl-kaiserslautern/erfolge/verein/55117",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "blackburn": {
+    "clubName": "Blackburn Rovers",
+    "transfermarktId": "164",
+    "transfermarktUrl": "https://www.transfermarkt.com/blackburn-rovers/erfolge/verein/164",
+    "counts": {
+      "nationalCup": 6,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 3,
+      "nationalLeague2": 1,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "hammarby": {
+    "clubName": "Hammarby IF",
+    "transfermarktId": "1059",
+    "transfermarktUrl": "https://www.transfermarkt.com/hammarby-if/erfolge/verein/1059",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 4,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "al kholood": {
+    "clubName": "Al-Kholood Club",
+    "transfermarktId": "91427",
+    "transfermarktUrl": "https://www.transfermarkt.com/al-kholood-club/erfolge/verein/91427",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "montpellier": {
+    "clubName": "Montpellier HSC",
+    "transfermarktId": "969",
+    "transfermarktUrl": "https://www.transfermarkt.com/montpellier-hsc/erfolge/verein/969",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "sporting kc": {
+    "clubName": "Sporting Kansas City",
+    "transfermarktId": "4284",
+    "transfermarktUrl": "https://www.transfermarkt.com/sporting-kansas-city/erfolge/verein/4284",
+    "counts": {
+      "nationalCup": 6,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "quertaro": {
+    "clubName": "Querétaro FC",
+    "transfermarktId": "4961",
+    "transfermarktUrl": "https://www.transfermarkt.com/queretaro-fc/erfolge/verein/4961",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "catanzaro": {
+    "clubName": "US Catanzaro",
+    "transfermarktId": "4097",
+    "transfermarktUrl": "https://www.transfermarkt.com/us-catanzaro/erfolge/verein/4097",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 6,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "mantova": {
+    "clubName": "Mantova 1911",
+    "transfermarktId": "2581",
+    "transfermarktUrl": "https://www.transfermarkt.com/mantova-1911/erfolge/verein/2581",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 5,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "newcastle jets": {
+    "clubName": "Newcastle United Jets",
+    "transfermarktId": "5551",
+    "transfermarktUrl": "https://www.transfermarkt.com/newcastle-united-jets/erfolge/verein/5551",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "atlante": {
+    "clubName": "CF Atlante",
+    "transfermarktId": "6709",
+    "transfermarktUrl": "https://www.transfermarkt.com/cf-atlante/erfolge/verein/6709",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 5,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "cortrique": {
+    "clubName": "KV Kortrijk",
+    "transfermarktId": "601",
+    "transfermarktUrl": "https://www.transfermarkt.com/kv-kortrijk/erfolge/verein/601",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "benevento": {
+    "clubName": "Benevento Calcio",
+    "transfermarktId": "4171",
+    "transfermarktUrl": "https://www.transfermarkt.com/benevento-calcio/erfolge/verein/4171",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "univ cluj": {
+    "clubName": "FC Universitatea Cluj",
+    "transfermarktId": "6429",
+    "transfermarktUrl": "https://www.transfermarkt.com/fc-universitatea-cluj/erfolge/verein/6429",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 6,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "sk rapid": {
+    "clubName": "Rapid Vienna",
+    "transfermarktId": "170",
+    "transfermarktUrl": "https://www.transfermarkt.com/rapid-vienna/erfolge/verein/170",
+    "counts": {
+      "nationalCup": 17,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 33,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "indep medellin": {
+    "clubName": "Independiente Medellín",
+    "transfermarktId": "10093",
+    "transfermarktUrl": "https://www.transfermarkt.com/independiente-medellin/erfolge/verein/10093",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 6,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "dusseldorf": {
+    "clubName": "Fortuna Düsseldorf",
+    "transfermarktId": "38",
+    "transfermarktUrl": "https://www.transfermarkt.com/fortuna-duesseldorf/erfolge/verein/38",
+    "counts": {
+      "nationalCup": 10,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "furth": {
+    "clubName": "SV Fürth",
+    "transfermarktId": "12713",
+    "transfermarktUrl": "https://www.transfermarkt.com/sv-fuerth/erfolge/verein/12713",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "bolivar": {
+    "clubName": "Bolívar SC",
+    "transfermarktId": "93377",
+    "transfermarktUrl": "https://www.transfermarkt.com/bolivar-sc/erfolge/verein/93377",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "laval mfc": {
+    "clubName": "Stade Lavallois",
+    "transfermarktId": "1080",
+    "transfermarktUrl": "https://www.transfermarkt.com/stade-lavallois/erfolge/verein/1080",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "excelsior": {
+    "clubName": "Excelsior Rotterdam",
+    "transfermarktId": "798",
+    "transfermarktUrl": "https://www.transfermarkt.com/excelsior-rotterdam/erfolge/verein/798",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "ucv": {
+    "clubName": "Universidad Central de Venezuela",
+    "transfermarktId": "43146",
+    "transfermarktUrl": "https://www.transfermarkt.com/universidad-central-de-venezuela/erfolge/verein/43146",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 2,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "waasland beveren": {
+    "clubName": "SK Beveren",
+    "transfermarktId": "28643",
+    "transfermarktUrl": "https://www.transfermarkt.com/sk-beveren/erfolge/verein/28643",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "ascoli": {
+    "clubName": "Ascoli Calcio",
+    "transfermarktId": "408",
+    "transfermarktUrl": "https://www.transfermarkt.com/ascoli-calcio/erfolge/verein/408",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 2,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "en avant guingamp": {
+    "clubName": "EA Guingamp",
+    "transfermarktId": "855",
+    "transfermarktUrl": "https://www.transfermarkt.com/ea-guingamp/erfolge/verein/855",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "wycombe": {
+    "clubName": "Wycombe Wanderers",
+    "transfermarktId": "2805",
+    "transfermarktUrl": "https://www.transfermarkt.com/wycombe-wanderers/erfolge/verein/2805",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "melb victory": {
+    "clubName": "Melbourne Victory",
+    "transfermarktId": "7006",
+    "transfermarktUrl": "https://www.transfermarkt.com/melbourne-victory/erfolge/verein/7006",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 4,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "juventud": {
+    "clubName": "CA Juventud",
+    "transfermarktId": "17428",
+    "transfermarktUrl": "https://www.transfermarkt.com/juventud-de-las-piedras/erfolge/verein/17428",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "entella": {
+    "clubName": "Virtus Entella",
+    "transfermarktId": "20519",
+    "transfermarktUrl": "https://www.transfermarkt.com/virtus-entella/erfolge/verein/20519",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "mk dons": {
+    "clubName": "Milton Keynes Dons",
+    "transfermarktId": "991",
+    "transfermarktUrl": "https://www.transfermarkt.com/milton-keynes-dons/erfolge/verein/991",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "city torque": {
+    "clubName": "Montevideo City Torque",
+    "transfermarktId": "37535",
+    "transfermarktUrl": "https://www.transfermarkt.com/montevideo-city-torque/erfolge/verein/37535",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "dynamo dresden": {
+    "clubName": "SG Dynamo Dresden",
+    "transfermarktId": "129",
+    "transfermarktUrl": "https://www.transfermarkt.com/sg-dynamo-dresden/erfolge/verein/129",
+    "counts": {
+      "nationalCup": 8,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 8,
+      "nationalLeague2": 0,
+      "nationalLeague3": 2,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "gc zurich": {
+    "clubName": "Grasshopper Club Zurich",
+    "transfermarktId": "504",
+    "transfermarktUrl": "https://www.transfermarkt.com/grasshopper-club-zurich/erfolge/verein/504",
+    "counts": {
+      "nationalCup": 24,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 27,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "puerto cabello": {
+    "clubName": "Academia Puerto Cabello",
+    "transfermarktId": "45193",
+    "transfermarktUrl": "https://www.transfermarkt.com/academia-puerto-cabello/erfolge/verein/45193",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "willem ii": {
+    "clubName": "Willem II Tilburg",
+    "transfermarktId": "403",
+    "transfermarktUrl": "https://www.transfermarkt.com/willem-ii-tilburg/erfolge/verein/403",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 3,
+      "nationalLeague2": 4,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "arezzo": {
+    "clubName": "SS Arezzo",
+    "transfermarktId": "4255",
+    "transfermarktUrl": "https://www.transfermarkt.com/ss-arezzo/erfolge/verein/4255",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 5,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "cambuur": {
+    "clubName": "SC Cambuur Leeuwarden",
+    "transfermarktId": "133",
+    "transfermarktUrl": "https://www.transfermarkt.com/sc-cambuur-leeuwarden/erfolge/verein/133",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "aleman aachen": {
+    "clubName": "Alemannia Aachen",
+    "transfermarktId": "8",
+    "transfermarktUrl": "https://www.transfermarkt.com/alemannia-aachen/erfolge/verein/8",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "nancy lorraine": {
+    "clubName": "AS Nancy-Lorraine",
+    "transfermarktId": "1159",
+    "transfermarktUrl": "https://www.transfermarkt.com/as-nancy-lorraine/erfolge/verein/1159",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 5,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "dep la guaira": {
+    "clubName": "Deportivo La Guaira",
+    "transfermarktId": "26468",
+    "transfermarktUrl": "https://www.transfermarkt.com/deportivo-la-guaira/erfolge/verein/26468",
+    "counts": {
+      "nationalCup": 3,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "l r vicenza": {
+    "clubName": "LR Vicenza",
+    "transfermarktId": "2655",
+    "transfermarktUrl": "https://www.transfermarkt.com/lr-vicenza/erfolge/verein/2655",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 3,
+      "nationalLeague3": 3,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "oberbank ried": {
+    "clubName": "SV Ried",
+    "transfermarktId": "266",
+    "transfermarktUrl": "https://www.transfermarkt.com/sv-ried/erfolge/verein/266",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 3,
+      "nationalLeague2": 3,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "ind petrolero": {
+    "clubName": "Club Independiente Petrolero",
+    "transfermarktId": "30854",
+    "transfermarktUrl": "https://www.transfermarkt.com/club-independiente-petrolero/erfolge/verein/30854",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "dep cuenca": {
+    "clubName": "Deportivo Cuenca",
+    "transfermarktId": "8781",
+    "transfermarktUrl": "https://www.transfermarkt.com/deportivo-cuenca/erfolge/verein/8781",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 2,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "boston river": {
+    "clubName": "CA Boston River",
+    "transfermarktId": "18074",
+    "transfermarktUrl": "https://www.transfermarkt.com/ca-boston-river/erfolge/verein/18074",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "stockport": {
+    "clubName": "Stockport County",
+    "transfermarktId": "1098",
+    "transfermarktUrl": "https://www.transfermarkt.com/stockport-county/erfolge/verein/1098",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 2,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "maritimo da madeira": {
+    "clubName": "CS Marítimo",
+    "transfermarktId": "1301",
+    "transfermarktUrl": "https://www.transfermarkt.com/cs-maritimo/erfolge/verein/1301",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 2,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "doncaster": {
+    "clubName": "Doncaster Rovers",
+    "transfermarktId": "2454",
+    "transfermarktUrl": "https://www.transfermarkt.com/doncaster-rovers/erfolge/verein/2454",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 1,
+      "nationalLeague4": 4,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "s wroclaw": {
+    "clubName": "Slask Wroclaw",
+    "transfermarktId": "759",
+    "transfermarktUrl": "https://www.transfermarkt.com/slask-wroclaw/erfolge/verein/759",
+    "counts": {
+      "nationalCup": 2,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 2,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "huddersfield": {
+    "clubName": "Huddersfield Town",
+    "transfermarktId": "1110",
+    "transfermarktUrl": "https://www.transfermarkt.com/huddersfield-town/erfolge/verein/1110",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 3,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "grazer ak": {
+    "clubName": "Grazer AK 1902",
+    "transfermarktId": "316",
+    "transfermarktUrl": "https://www.transfermarkt.com/grazer-ak-1902/erfolge/verein/316",
+    "counts": {
+      "nationalCup": 5,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 6,
+      "nationalLeague2": 4,
+      "nationalLeague3": 2,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "peterborough": {
+    "clubName": "FC Peterborough",
+    "transfermarktId": "147149",
+    "transfermarktUrl": "https://www.transfermarkt.com/fc-peterborough/erfolge/verein/147149",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "austria": {
+    "clubName": "SC Austria Lustenau",
+    "transfermarktId": "541",
+    "transfermarktUrl": "https://www.transfermarkt.com/sc-austria-lustenau/erfolge/verein/541",
+    "counts": {
+      "nationalCup": 7,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 3,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "corvinul 1921 hunedoara": {
+    "clubName": "Corvinul Hunedoara",
+    "transfermarktId": "41061",
+    "transfermarktUrl": "https://www.transfermarkt.com/corvinul-hunedoara/erfolge/verein/41061",
+    "counts": {
+      "nationalCup": 1,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 4,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "vaduz": {
+    "clubName": "FC Vaduz",
+    "transfermarktId": "163",
+    "transfermarktUrl": "https://www.transfermarkt.com/fc-vaduz/erfolge/verein/163",
+    "counts": {
+      "nationalCup": 52,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 4,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "tsg hoffenheim ii": {
+    "clubName": "TSG 1899 Hoffenheim II",
+    "transfermarktId": "983",
+    "transfermarktUrl": "https://www.transfermarkt.com/tsg-1899-hoffenheim-ii/erfolge/verein/983",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "dijon football cote d or": {
+    "clubName": "Dijon FCO",
+    "transfermarktId": "2969",
+    "transfermarktUrl": "https://www.transfermarkt.com/dijon-fco/erfolge/verein/2969",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 1,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "northampton": {
+    "clubName": "Northampton Town",
+    "transfermarktId": "1302",
+    "transfermarktUrl": "https://www.transfermarkt.com/northampton-town/erfolge/verein/1302",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 1,
+      "nationalLeague4": 2,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "waldhof": {
+    "clubName": "SV Waldhof Mannheim",
+    "transfermarktId": "85",
+    "transfermarktUrl": "https://www.transfermarkt.com/sv-waldhof-mannheim/erfolge/verein/85",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 1,
+      "nationalLeague2": 1,
+      "nationalLeague3": 0,
+      "nationalLeague4": 2,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "csikszereda": {
+    "clubName": "FK Csikszereda Miercurea Ciuc",
+    "transfermarktId": "37255",
+    "transfermarktUrl": "https://www.transfermarkt.com/afk-csikszereda-miercurea-ciuc/erfolge/verein/37255",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 0,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "fortuna colonia": {
+    "clubName": "SC Fortuna Köln",
+    "transfermarktId": "92",
+    "transfermarktUrl": "https://www.transfermarkt.com/sc-fortuna-koeln/erfolge/verein/92",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 2,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  },
+  "accrington": {
+    "clubName": "Accrington Stanley",
+    "transfermarktId": "3688",
+    "transfermarktUrl": "https://www.transfermarkt.com/accrington-stanley/erfolge/verein/3688",
+    "counts": {
+      "nationalCup": 0,
+      "championsLeague": 0,
+      "europaLeague": 0,
+      "conferenceLeague": 0,
+      "nationalLeague1": 0,
+      "nationalLeague2": 0,
+      "nationalLeague3": 0,
+      "nationalLeague4": 1,
+      "libertadores": 0
+    },
+    "verifiedAt": "2026-12-11",
+    "source": "Transfermarkt"
+  }
+}

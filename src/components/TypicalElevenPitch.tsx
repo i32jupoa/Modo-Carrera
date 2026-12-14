@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { ElevenSlot } from "@/lib/teamProfile";
 import { FORMATION_COORDINATES, type FormationName } from "@/lib/formations";
 import { PlayerFace } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { PlayerClubCrest } from "@/components/PlayerClubCrest";
 import { TeamLogo } from "@/components/TeamLogo";
 import { TeamBadge } from "@/components/TeamBadge";
@@ -14,9 +15,12 @@ interface Props {
   formation: string;
   className?: string;
   showClubCrests?: boolean;
+  /** Bandera junto al apellido; Dirección de equipo no usa este campo y
+   *  el resto de pantallas (Centro de Clubes, historia, noticias) la mantiene. */
+  showFlag?: boolean;
 }
 
-export function TypicalElevenPitch({ eleven, formation, className = "", showClubCrests = true }: Props) {
+export function TypicalElevenPitch({ eleven, formation, className = "", showClubCrests = true, showFlag = true }: Props) {
   const coords =
     FORMATION_COORDINATES[formation as FormationName] ?? FORMATION_COORDINATES[FALLBACK];
   const layout = Object.keys(coords).map((k) => coords[k]);
@@ -85,8 +89,9 @@ export function TypicalElevenPitch({ eleven, formation, className = "", showClub
                   </div>
                 )}
               </div>
-              <span className="mt-0.5 max-w-full truncate rounded bg-background/90 px-1.5 py-0.5 text-[0.58rem] font-bold leading-tight text-foreground shadow-sm">
-                {surname}
+              <span className="mt-0.5 flex max-w-full items-center gap-1 rounded bg-background/90 px-1.5 py-0.5 text-[0.58rem] font-bold leading-tight text-foreground shadow-sm">
+                {showFlag && slot.player && <CountryFlag country={slot.player.Nation} size="xs" />}
+                <span className="truncate">{surname}</span>
               </span>
             </div>
           );

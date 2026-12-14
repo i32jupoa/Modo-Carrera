@@ -793,6 +793,25 @@ function CalendarPage() {
     return map;
   };
   const uelMatchDays = useMemo(() => makeEuropeanMatchDays(uelMyFixtures), [uelMyFixtures, seasonStartYear]);
+  const southAmericanMatchDays = useMemo(() => {
+    const map = new Map<string, { fixture: any; comp: "libertadores" | "sudamericana" | "afc"; code: string }[]>();
+    if (!save?.myTeamId) return map;
+    const lists = [
+      { fixtures: (save as any).libertadoresFixtures ?? [], comp: "libertadores" as const, code: "LIB" },
+      { fixtures: (save as any).sudamericanaFixtures ?? [], comp: "sudamericana" as const, code: "SUD" },
+      { fixtures: (save as any).afcFixtures ?? [], comp: "afc" as const, code: "AFC" },
+    ];
+    for (const { fixtures, comp, code } of lists) {
+      for (const f of fixtures) {
+        if (f.homeId !== save.myTeamId && f.awayId !== save.myTeamId) continue;
+        if (!f.date) continue;
+        const list = map.get(f.date) ?? [];
+        list.push({ fixture: f, comp, code });
+        map.set(f.date, list);
+      }
+    }
+    return map;
+  }, [save]);
   const ueclMatchDays = useMemo(() => makeEuropeanMatchDays(ueclMyFixtures), [ueclMyFixtures, seasonStartYear]);
   const europeanDrawDays = useMemo(() => {
     const days = new Map<string, string[]>();
@@ -861,6 +880,19 @@ function CalendarPage() {
       pushEuropean(uclMatchDays, "ucl", "UCL");
       pushEuropean(uelMatchDays, "uel", "UEL");
       pushEuropean(ueclMatchDays, "uecl", "UECL");
+      for (const { fixture: f, comp, code } of southAmericanMatchDays.get(iso) ?? []) {
+        matches.push({
+          id: String(f.id),
+          comp,
+          code,
+          round: f.round,
+          homeId: f.homeId,
+          awayId: f.awayId,
+          isHome: f.homeId === myTeamId,
+          score: calendarResultLabel(f.result),
+          note: f.result?.penalties ? "Decidido por penaltis" : undefined,
+        });
+      }
     }
 
     const draws: DayDraw[] = [];
@@ -889,7 +921,7 @@ function CalendarPage() {
       isToday: iso === currentDateIso,
       isPast: iso < currentDateIso,
     };
-  }, [myTeamId, allFixturesByDate, uclMatchDays, uelMatchDays, ueclMatchDays, cupDrawDays, uclDrawDays, europeanDrawDays, seasonSpecials, currentDateIso]);
+  }, [myTeamId, allFixturesByDate, uclMatchDays, uelMatchDays, ueclMatchDays, southAmericanMatchDays, cupDrawDays, uclDrawDays, europeanDrawDays, seasonSpecials, currentDateIso]);
 
   const handleSelectDay = useCallback((iso: string) => {
     setInspectDate(iso);

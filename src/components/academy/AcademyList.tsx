@@ -9,6 +9,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
+import { CountryFlag } from "@/components/CountryFlag";
 import { FormBars, OvrBadge } from "@/components/squad/SquadList";
 import type { Position } from "@/data/players";
 import { depthByPosition, LINE_META, plural, STATUS_LABEL, type AcademyRow } from "./academyUtils";
@@ -109,6 +110,7 @@ export function AcademyPlayerCard({ row, onOpen }: { row: AcademyRow; onOpen: ()
 
       <span className="sq-card__main">
         <span className="sq-card__name-row">
+          <CountryFlag country={p.nation} size="sm" />
           <span className="sq-card__name">{p.name}</span>
           <AcademyStatusIcons row={row} />
         </span>

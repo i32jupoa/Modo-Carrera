@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/select";
 
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
-import { selectTopAssisters } from "@/store/playersStore";
+import { fcPlayerById, selectTopAssisters } from "@/store/playersStore";
+import { CountryFlag } from "@/components/CountryFlag";
 import { faceUrl } from "@/lib/playerFaces";
 
 function RankFace({ id, cardImage, name }: { id: string; cardImage?: string; name: string }) {
@@ -110,7 +111,10 @@ function AssistsPage() {
                 <RankFace id={p.id} cardImage={p.cardImage} name={p.name} />
                 <PlayerClubCrest playerId={p.id} size={28} />
                 <div className="min-w-0">
-                  <div className="font-bold truncate">{p.name}</div>
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <CountryFlag country={fcPlayerById(String(p.id))?.Nation} size="sm" />
+                    <span className="truncate">{p.name}</span>
+                  </div>
                   <div className="text-xs text-muted-foreground">
                     {currentClub.teamName} · {p.goals} goles
                   </div>

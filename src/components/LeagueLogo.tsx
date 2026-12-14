@@ -33,6 +33,9 @@ export function LeagueLogo({ league, className = "", size = "sm", fallback }: Le
       src={logoUrl}
       alt={league}
       className={`${sizeClasses} object-contain ${className}`}
+      // Sin caja blanca (fase 5): halo claro suave para que los logos
+      // de liga con texto oscuro se lean sobre la UI oscura.
+      style={{ filter: "drop-shadow(0 0 1.5px rgba(255,255,255,0.45))" }}
       onError={() => setError(true)}
     />
   );

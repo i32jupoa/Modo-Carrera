@@ -185,7 +185,10 @@ export function buildBalancedChallengePools(teams: readonly Team[]): Record<Club
   const topRanking = orderedProfiles.filter((profile) => !editoriallyPlacedIds.has(profile.team.id));
 
   const easyProfiles = topRanking.slice(0, 15);
-  let mediumProfiles = topRanking.slice(15, 90);
+  // Intermedio escala con el catálogo (con las 19 ligas nuevas hay ~900
+  // clubes; un corte fijo de 75 dejaba fuera a gigantes de su país).
+  const mediumCount = Math.min(140, Math.max(75, Math.round(uniqueTeams.length * 0.12)));
+  let mediumProfiles = topRanking.slice(15, 15 + mediumCount);
   const selectedIds = new Set([...easyProfiles, ...mediumProfiles].map((profile) => profile.team.id));
 
   // Legia se mantiene como reto intermedio por el contexto competitivo de su
@@ -212,7 +215,7 @@ export function buildBalancedChallengePools(teams: readonly Team[]): Record<Club
     pools[level].push(profile.team);
   }
 
-  // Si el catálogo es menor de 90 clubes, el corte se limita al número real
+  // Si el catálogo es pequeño, el corte se limita al número real
   // de equipos disponibles y el resto de categorías queda vacío cuando toca.
   return pools;
 }

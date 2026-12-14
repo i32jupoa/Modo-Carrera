@@ -92,6 +92,90 @@ export const COUNTRY_NAMES: Record<string, AcademyNamePool> = {
     first: ["Ahmet", "Ali", "Arda", "Baran", "Berk", "Berke", "Can", "Caner", "Emir", "Eren", "Furkan", "Hakan", "Kaan", "Kerem", "Mert", "Mertcan", "Mehmet", "Mustafa", "Oğuz", "Onur", "Ömer", "Sinan", "Taha", "Yiğit", "Yusuf", "Emre"],
     last: ["Yılmaz", "Kaya", "Demir", "Şahin", "Çelik", "Yıldız", "Yıldırım", "Öztürk", "Aydın", "Özdemir", "Arslan", "Doğan", "Kılıç", "Aslan", "Çetin", "Kara", "Koç", "Kurt", "Aksoy", "Polat", "Erdoğan", "Güneş", "Bulut", "Şimşek", "Acar", "Taş"],
   },
+  Greece: {
+    first: ["Giorgos", "Kostas", "Dimitris", "Nikos", "Yannis", "Christos", "Panagiotis", "Vasilis", "Alexandros", "Michalis", "Andreas", "Spyros", "Thanasis", "Lefteris", "Manolis", "Stelios", "Fotis", "Antonis", "Petros", "Sotiris"],
+    last: ["Papadopoulos", "Papadakis", "Georgiou", "Nikolaou", "Dimitriou", "Ioannou", "Christodoulou", "Panagiotopoulos", "Vasileiou", "Antoniou", "Makris", "Kostas", "Papageorgiou", "Theodorou", "Athanasiou", "Karagiannis", "Lazaridis", "Petridis", "Sideris", "Mavros"],
+  },
+  Czechia: {
+    first: ["Jan", "Petr", "Tomáš", "Martin", "Lukáš", "David", "Jakub", "Adam", "Ondřej", "Filip", "Michal", "Vojtěch", "Matěj", "Daniel", "Dominik", "Štěpán", "Václav", "Patrik", "Radek", "Marek"],
+    last: ["Novák", "Svoboda", "Novotný", "Dvořák", "Černý", "Procházka", "Kučera", "Veselý", "Horák", "Němec", "Pokorný", "Marek", "Pospíšil", "Hájek", "Král", "Jelínek", "Růžička", "Beneš", "Fiala", "Sedláček"],
+  },
+  Ukraine: {
+    first: ["Oleksandr", "Andriy", "Dmytro", "Serhiy", "Volodymyr", "Mykola", "Ivan", "Petro", "Yuriy", "Vasyl", "Bohdan", "Taras", "Roman", "Oleh", "Ihor", "Maksym", "Artem", "Denys", "Vitaliy", "Yaroslav"],
+    last: ["Shevchenko", "Kovalenko", "Bondarenko", "Tkachenko", "Kovalchuk", "Kravchenko", "Oliynyk", "Shevchuk", "Polishchuk", "Lysenko", "Melnyk", "Koval", "Boyko", "Savchenko", "Rudenko", "Moroz", "Petrenko", "Klymenko", "Pavlenko", "Vasylenko"],
+  },
+  Croatia: {
+    first: ["Luka", "Ivan", "Marko", "Ante", "Josip", "Mateo", "Filip", "Dominik", "Lovro", "Bruno", "Karlo", "Nikola", "Tomislav", "Marin", "Dino", "Antonio", "Šime", "Frane", "Stipe", "Borna"],
+    last: ["Horvat", "Kovačević", "Babić", "Marić", "Jurić", "Kovačić", "Vuković", "Novak", "Knežević", "Marković", "Petrović", "Matić", "Tomić", "Pavlović", "Božić", "Blažević", "Grgić", "Šimić", "Radić", "Vidović"],
+  },
+  Cyprus: {
+    first: ["Andreas", "Christos", "Georgios", "Marios", "Demetris", "Michalis", "Nikos", "Panayiotis", "Stelios", "Kyriakos", "Constantinos", "Savvas", "Charalambos", "Elias", "Loizos", "Petros", "Antonis", "Yiannis", "Marios", "Stavros"],
+    last: ["Christodoulou", "Georgiou", "Ioannou", "Michael", "Nicolaou", "Papadopoulos", "Andreou", "Constantinou", "Demetriou", "Kyriakou", "Charalambous", "Savva", "Petrou", "Antoniou", "Loizou", "Stavrou", "Elias", "Mavrou", "Kleanthous", "Theodorou"],
+  },
+  Hungary: {
+    first: ["Bence", "Máté", "Dániel", "Balázs", "Ádám", "Péter", "Gábor", "Tamás", "Zoltán", "Attila", "Csaba", "László", "István", "János", "Ferenc", "Norbert", "Roland", "Szabolcs", "Dávid", "Martin"],
+    last: ["Nagy", "Kovács", "Tóth", "Szabó", "Horváth", "Varga", "Kiss", "Molnár", "Németh", "Farkas", "Balogh", "Papp", "Takács", "Juhász", "Lakatos", "Mészáros", "Oláh", "Simon", "Rácz", "Fekete"],
+  },
+  Ireland: {
+    first: ["Jack", "Sean", "Conor", "Cian", "Oisin", "Darragh", "Fionn", "Adam", "Luke", "James", "Daniel", "Michael", "Patrick", "Ryan", "Aaron", "Callum", "Evan", "Jamie", "Shane", "Colm"],
+    last: ["Murphy", "Kelly", "O'Sullivan", "Walsh", "Smith", "O'Brien", "Byrne", "Ryan", "O'Connor", "O'Neill", "O'Reilly", "Doyle", "McCarthy", "Gallagher", "O'Doherty", "Kennedy", "Lynch", "Murray", "Quinn", "Moore"],
+  },
+  Mexico: {
+    first: ["Santiago", "Mateo", "Sebastián", "Leonardo", "Matías", "Emiliano", "Diego", "Alejandro", "Fernando", "Carlos", "Miguel", "Javier", "Ricardo", "Eduardo", "Andrés", "Hugo", "Óscar", "Raúl", "Iván", "Alan"],
+    last: ["Hernández", "García", "Martínez", "López", "González", "Pérez", "Rodríguez", "Sánchez", "Ramírez", "Cruz", "Flores", "Gómez", "Morales", "Vázquez", "Jiménez", "Reyes", "Díaz", "Torres", "Gutiérrez", "Chávez"],
+  },
+  Colombia: {
+    first: ["Santiago", "Juan", "Sebastián", "Alejandro", "Daniel", "Andrés", "Camilo", "Felipe", "Nicolás", "Mateo", "Samuel", "David", "Carlos", "Jhon", "Kevin", "Brayan", "Yerson", "Jader", "Deiber", "Luis"],
+    last: ["Rodríguez", "Gómez", "González", "Martínez", "García", "López", "Hernández", "Pérez", "Sánchez", "Ramírez", "Torres", "Flores", "Rivera", "Vargas", "Castillo", "Ortiz", "Moreno", "Jiménez", "Herrera", "Medina"],
+  },
+  Chile: {
+    first: ["Benjamín", "Vicente", "Matías", "Agustín", "Joaquín", "Tomás", "Maximiliano", "Lucas", "Gabriel", "Felipe", "Diego", "Cristóbal", "Ignacio", "Bastián", "Damián", "Yerko", "Bruno", "Renato", "Alonso", "Martín"],
+    last: ["González", "Muñoz", "Rojas", "Díaz", "Pérez", "Soto", "Contreras", "Silva", "Martínez", "Sepúlveda", "Morales", "Rodríguez", "López", "Fuentes", "Hernández", "Torres", "Araya", "Flores", "Espinoza", "Valenzuela"],
+  },
+  Ecuador: {
+    first: ["Mateo", "Santiago", "Sebastián", "Matías", "Gabriel", "Alejandro", "Daniel", "David", "Carlos", "Luis", "José", "Juan", "Bryan", "Kevin", "Jordy", "Anthony", "Kendry", "Moisés", "Piero", "Ángel"],
+    last: ["Zambrano", "Mendoza", "Vera", "Macías", "Cedeño", "Intriago", "Moreira", "Bravo", "Loor", "Palma", "Chávez", "Guerrero", "Ortiz", "Castillo", "Reyes", "Flores", "Torres", "Vargas", "Herrera", "Medina"],
+  },
+  Uruguay: {
+    first: ["Santiago", "Mateo", "Benjamín", "Felipe", "Joaquín", "Tomás", "Lucas", "Bruno", "Facundo", "Agustín", "Nicolás", "Federico", "Rodrigo", "Maximiliano", "Diego", "Gonzalo", "Nahuel", "Brian", "Kevin", "Alan"],
+    last: ["Rodríguez", "González", "Pérez", "Fernández", "Martínez", "García", "López", "Silva", "Sosa", "Pereira", "Acosta", "Suárez", "Torres", "Viera", "Méndez", "Ramos", "Cabrera", "Ferreira", "Machado", "Olivera"],
+  },
+  Paraguay: {
+    first: ["Santiago", "Mateo", "Benjamín", "Thiago", "Lucas", "Gabriel", "Alejandro", "Daniel", "Carlos", "Luis", "José", "Juan", "Miguel", "Óscar", "Derlis", "Julio", "Ángel", "Richard", "Hugo", "Fabian"],
+    last: ["González", "Benitez", "Martínez", "López", "Giménez", "Vera", "Duarte", "Villalba", "Fernández", "Ramírez", "Acosta", "Ojeda", "Rojas", "Caballero", "Núñez", "Ayala", "Benítez", "Cardozo", "Ferreira", "Gauto"],
+  },
+  "South Korea": {
+    first: ["Min-jun", "Seo-jun", "Do-yun", "Ye-jun", "Si-woo", "Ha-jun", "Ji-ho", "Jun-seo", "Hyun-woo", "Tae-yang", "Dong-hyun", "Sang-min", "Jae-in", "Woo-jin", "Kyung-min", "Seung-hyun", "Chan-woo", "Young-jae", "In-beom", "Hee-chan"],
+    last: ["Kim", "Lee", "Park", "Choi", "Jung", "Kang", "Cho", "Yoon", "Jang", "Lim", "Han", "Shin", "Seo", "Kwon", "Hwang", "Ahn", "Song", "Hong", "Yang", "Bae"],
+  },
+  China: {
+    first: ["Wei", "Lei", "Yang", "Tao", "Chao", "Jie", "Bin", "Feng", "Kai", "Hao", "Jun", "Peng", "Qiang", "Dong", "Bo", "Rui", "Xin", "Yong", "Gang", "Ming"],
+    last: ["Wang", "Li", "Zhang", "Liu", "Chen", "Yang", "Huang", "Zhao", "Wu", "Zhou", "Xu", "Sun", "Hu", "Zhu", "Gao", "Lin", "He", "Guo", "Ma", "Luo"],
+  },
+  Australia: {
+    first: ["Jack", "Oliver", "Noah", "William", "Leo", "Lucas", "Henry", "Charlie", "Thomas", "James", "Alexander", "Ethan", "Mason", "Logan", "Liam", "Cooper", "Hudson", "Archie", "Harrison", "Lachlan"],
+    last: ["Smith", "Jones", "Williams", "Brown", "Wilson", "Taylor", "Johnson", "White", "Martin", "Anderson", "Thompson", "Nguyen", "Thomas", "Walker", "Harris", "Lee", "Ryan", "Robinson", "Kelly", "King"],
+  },
+  India: {
+    first: ["Aarav", "Vivaan", "Aditya", "Arjun", "Sai", "Reyansh", "Krishna", "Ishaan", "Rohan", "Kabir", "Anirudh", "Vikram", "Rahul", "Amit", "Sunil", "Manvir", "Lallian", "Suresh", "Brandon", "Liston"],
+    last: ["Sharma", "Verma", "Patel", "Reddy", "Nair", "Iyer", "Khan", "Singh", "Kumar", "Das", "Bose", "Chatterjee", "Mukherjee", "Pillai", "Menon", "Rao", "Shetty", "Hegde", "Pawar", "Jadhav"],
+  },
+  Japan: {
+    first: ["Haruto", "Sota", "Yuto", "Hinata", "Riku", "Kaito", "Ren", "Sora", "Yuki", "Daiki", "Sho", "Takumi", "Koki", "Ryota", "Shun", "Yusuke", "Kazuki", "Hiroki", "Naoki", "Tsubasa"],
+    last: ["Sato", "Suzuki", "Takahashi", "Tanaka", "Watanabe", "Yamamoto", "Nakamura", "Kobayashi", "Ito", "Kato", "Yoshida", "Yamada", "Sasaki", "Yamaguchi", "Matsumoto", "Inoue", "Kimura", "Hayashi", "Shimizu", "Mori"],
+  },
+  Peru: {
+    first: ["Santiago", "Mateo", "Sebastián", "Leonardo", "Matías", "Diego", "Alejandro", "Gabriel", "Daniel", "Carlos", "Luis", "José", "Juan", "Miguel", "Paolo", "André", "Christian", "Yoshimar", "Renato", "Bryan"],
+    last: ["Quispe", "Flores", "Sánchez", "Rodríguez", "García", "Rojas", "Díaz", "Torres", "Vargas", "Castillo", "Mendoza", "Chávez", "Huamán", "Paredes", "Salazar", "Delgado", "Aguilar", "Herrera", "Medina", "Castro"],
+  },
+  Bolivia: {
+    first: ["Santiago", "Mateo", "Sebastián", "Leonardo", "Matías", "Diego", "Alejandro", "Gabriel", "Daniel", "Carlos", "Luis", "José", "Juan", "Miguel", "Marcelo", "Henry", "Rodrigo", "Bruno", "Jaume", "Ramiro"],
+    last: ["Mamani", "Condori", "Quispe", "Flores", "Rojas", "Vargas", "Torres", "Castillo", "Mendoza", "Chávez", "Gutiérrez", "Fernández", "Rodríguez", "González", "Martínez", "López", "Pérez", "Sánchez", "Ramírez", "Cruz"],
+  },
+  Venezuela: {
+    first: ["Santiago", "Mateo", "Sebastián", "Leonardo", "Matías", "Diego", "Alejandro", "Gabriel", "Daniel", "Carlos", "Luis", "José", "Juan", "Miguel", "Salomón", "Yeferson", "Tomás", "Darwin", "Cristian", "Jefferson"],
+    last: ["Rodríguez", "González", "Pérez", "Hernández", "Martínez", "García", "López", "Torres", "Flores", "Rivera", "Vargas", "Castillo", "Ortiz", "Moreno", "Jiménez", "Herrera", "Medina", "Castro", "Rojas", "Guerrero"],
+  },
 };
 
 const ALIASES: Record<string, string> = {
@@ -118,6 +202,27 @@ const ALIASES: Record<string, string> = {
   Rumanía: "Romania",
   Turquía: "Turkey",
   "Arabia Saudí": "Saudi Arabia",
+  "Grecia": "Greece",
+  "Chequia": "Czechia",
+  "Ucrania": "Ukraine",
+  "Croacia": "Croatia",
+  "Chipre": "Cyprus",
+  "Hungría": "Hungary",
+  "Irlanda": "Ireland",
+  "México": "Mexico",
+  "Colombia": "Colombia",
+  "Chile": "Chile",
+  "Ecuador": "Ecuador",
+  "Uruguay": "Uruguay",
+  "Paraguay": "Paraguay",
+  "Corea del Sur": "South Korea",
+  "China": "China",
+  "Australia": "Australia",
+  "India": "India",
+  "Japón": "Japan",
+  "Perú": "Peru",
+  "Bolivia": "Bolivia",
+  "Venezuela": "Venezuela",
 };
 
 export function academyCountryKey(country: string): string {
@@ -146,6 +251,27 @@ const DISPLAY_NAMES: Record<string, string> = {
   Romania: "Rumanía",
   Turkey: "Turquía",
   "Saudi Arabia": "Arabia Saudí",
+  Greece: "Grecia",
+  Czechia: "Chequia",
+  Ukraine: "Ucrania",
+  Croatia: "Croacia",
+  Cyprus: "Chipre",
+  Hungary: "Hungría",
+  Ireland: "Irlanda",
+  Mexico: "México",
+  Colombia: "Colombia",
+  Chile: "Chile",
+  Ecuador: "Ecuador",
+  Uruguay: "Uruguay",
+  Paraguay: "Paraguay",
+  "South Korea": "Corea del Sur",
+  China: "China",
+  Australia: "Australia",
+  India: "India",
+  Japan: "Japón",
+  Peru: "Perú",
+  Bolivia: "Bolivia",
+  Venezuela: "Venezuela",
 };
 
 export function academyCountryLabel(country: string): string {
