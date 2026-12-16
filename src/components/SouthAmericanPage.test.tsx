@@ -70,12 +70,25 @@ function headingTexts(el: HTMLElement, tag: string): string[] {
 function expectCompetitionPage(comp: ContinentalKey, title: string, groups: number) {
   const el = renderPage(comp);
   expect(headingTexts(el, "h1")).toContain(title);
-  // Tabla de cada grupo + sección de partidos: la página cargó entera.
+  // Pestaña Grupos por defecto: tabla de cada grupo (con sus partidos
+  // colapsables por jornada) y pestañas de Partidos/Eliminatorias/
+  // Goleadores. Ya no hay lista infinita de partidos.
   const h2 = headingTexts(el, "h2");
   for (let g = 0; g < groups; g++) {
     expect(h2).toContain(`Grupo ${String.fromCharCode(65 + g)}`);
   }
-  expect(h2).toContain("Partidos");
+  const buttonTexts = [...el.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? "");
+  for (const tab of ["Grupos", "Partidos", "Eliminatorias", "Goleadores"]) {
+    expect(buttonTexts).toContain(tab);
+  }
+}
+
+function clickButton(el: HTMLElement, predicate: (b: HTMLButtonElement) => boolean) {
+  const button = [...el.querySelectorAll("button")].find(predicate) as HTMLButtonElement | undefined;
+  if (!button) throw new Error("Botón no encontrado en la pantalla continental");
+  act(() => {
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
 }
 
 describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
@@ -142,6 +155,61 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
       }
       // Abrir Libertadores inicializa también Sudamericana (y viceversa).
       expect(loadSave()?.sudamericana?.participants).toHaveLength(32);
+    }, 120000);
+
+    it("pestañas: partidos por jornada, cuadro provisional y goleadores", () => {
+      const el = renderPage("libertadores");
+      clickButton(el, (b) => b.textContent?.trim() === "Partidos");
+      // Selector de jornadas + tarjetas de la jornada por defecto.
+      expect(headingTexts(el, "h2").some((h) => h.startsWith("Partidos · Jornada"))).toBe(true);
+      const cards = [...el.querySelectorAll("button")].filter((b) =>
+        b.getAttribute("aria-label")?.includes("Ver previa"),
+      );
+      expect(cards.length).toBeGreaterThan(0);
+
+      clickButton(el, (b) => b.textContent?.trim() === "Eliminatorias");
+      expect(el.textContent).toContain("Cruces provisionales");
+      expect(headingTexts(el, "h3")).toContain("Octavos de final");
+      expect(headingTexts(el, "h3")).toContain("Final");
+
+      clickButton(el, (b) => b.textContent?.trim() === "Goleadores");
+      expect(el.textContent).toContain("Aún no hay goles registrados");
+    }, 120000);
+
+    it("pulsar un partido por jugar abre la previa con clasificación y forma", () => {
+      const el = renderPage("sudamericana");
+      clickButton(el, (b) => b.textContent?.trim() === "Partidos");
+      clickButton(el, (b) => (b.getAttribute("aria-label") ?? "").includes("Ver previa"));
+      // El diálogo se monta en un portal fuera del contenedor.
+      expect(document.body.textContent).toContain("Previa del partido");
+      expect(document.body.textContent).toContain("Copa Sudamericana");
+      expect(document.body.textContent).toContain("Clasificación · Grupo");
+    }, 120000);
+
+    it("pulsar un partido jugado abre el detalle tipo Champions", () => {
+      // Resultado guardado con goleador/asistente identificados, como los
+      // que deja recordContinentalMatchStats tras simular la jornada.
+      const current = loadSave() as unknown as Record<string, any>;
+      const fixture = current.libertadoresFixtures[0];
+      fixture.result = {
+        homeGoals: 1,
+        awayGoals: 0,
+        events: [{
+          minute: 23, type: "goal", team: "home",
+          scorerId: "test-scorer", scorerName: "Goleador Prueba",
+          assistId: "test-assist", assistName: "Asistente Prueba",
+        }],
+        cards: [], injuries: [], highlights: [], ratings: [], mvp: null,
+        xgHome: 1.4, xgAway: 0.6,
+      };
+      saveSave(current as unknown as SaveGame);
+
+      const el = renderPage("libertadores");
+      clickButton(el, (b) => b.textContent?.trim() === "Partidos");
+      clickButton(el, (b) => (b.getAttribute("aria-label") ?? "").includes("Ver detalle"));
+      expect(document.body.textContent).toContain("Goleador Prueba");
+      // La etiqueta de competición no debe decir Champions League.
+      expect(document.body.textContent).not.toContain("Champions League · Grupo");
     }, 120000);
   });
 });

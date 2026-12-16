@@ -25,7 +25,7 @@
  * comportamiento tolerante de antes: nada de esto lanza excepciones nunca.
  */
 
-import { safeSetItem, safeRemoveItem } from "./safeStorage.ts";
+import { safeSetItem, safeRemoveItem, readValidSaveIds, QUARANTINE_PREFIX } from "./safeStorage.ts";
 
 const DB_NAME = "fcsim-saves";
 const DB_VERSION = 1;
@@ -396,16 +396,30 @@ export function saveStorageUsageKB(): number {
 export function cleanupOrphanedSaveSlots(): void {
   if (typeof window === "undefined") return;
   try {
-    const raw = localStorage.getItem("fcsim:saves:v2");
-    const metas = raw ? (JSON.parse(raw) as Array<{ id?: string }>) : [];
-    const valid = new Set(metas.map((m) => m?.id).filter((id): id is string => !!id));
-    const active = localStorage.getItem("fcsim:save:current");
-    if (active) valid.add(active);
-    if (valid.size === 0) return;
+    // Índice ausente/corrupto/vacío: no tocar ninguna carrera, ni siquiera
+    // aunque exista una activa (antes eso borraba todas las demás).
+    const valid = readValidSaveIds();
+    if (!valid) {
+      console.warn("[saveStorage] índice de partidas no fiable; se omite la limpieza de ranuras.");
+      return;
+    }
     for (const key of listSaveKeys()) {
       if (!key.startsWith(SAVE_KEY_PREFIX)) continue;
       const id = key.slice(SAVE_KEY_PREFIX.length);
-      if (!valid.has(id)) removeSaveItem(key);
+      if (valid.has(id)) continue;
+      // Cuarentena en vez de borrado: la ranura queda recuperable a mano.
+      const value = getSaveItem(key);
+      if (value === null) continue;
+      let quarantineKey = `${QUARANTINE_PREFIX}${key}:${Date.now()}`;
+      let suffix = 0;
+      while (getSaveItem(quarantineKey) !== null) {
+        suffix += 1;
+        quarantineKey = `${QUARANTINE_PREFIX}${key}:${Date.now()}-${suffix}`;
+      }
+      if (setSaveItem(quarantineKey, value)) {
+        removeSaveItem(key);
+        console.warn("[saveStorage] ranura huérfana puesta en cuarentena:", quarantineKey);
+      }
     }
   } catch {
     /* el saneado no es crítico */

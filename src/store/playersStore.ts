@@ -71,7 +71,7 @@ import {
 import type { DynamicPlayerStats, PlayerAttributeRatings } from "@/types/playerStats";
 
 import { addDaysToIso, GAME_START_DATE, isMarketOpenForIso } from "@/lib/transferWindows";
-import { migrateUserWageBudget, normalizeUserWageBudget, preserveUserWageBudget, userWageBudgetBounds } from "@/lib/transfers/SalaryBudget";
+import { migrateUserWageBudget, normalizeUserWageBudget, preserveUserWageBudget, userWageBudgetBounds, wageReserveForBill } from "@/lib/transfers/SalaryBudget";
 import {
   hydrateMarketPlayerSignals,
   hydrateMarketPlayerInjuries,
@@ -689,6 +689,28 @@ function simulateCalendarLeagueFixture(
     },
   );
   return { sim, homeXI, awayXI };
+}
+
+/** Convierte un fixture oficial del SaveGame al calendario visible. */
+function scheduleFixtureFromSaveFixture(fixture: Fixture): ScheduleFixture {
+  return {
+    id: fixture.id,
+    date: fixture.date ?? "",
+    homeTeam: fixture.homeId,
+    awayTeam: fixture.awayId,
+    isPlayed: Boolean(fixture.result),
+    homeScore: fixture.result?.homeGoals ?? null,
+    awayScore: fixture.result?.awayGoals ?? null,
+    competition: "Liga",
+    matchday: fixture.matchday,
+    round: fixture.round,
+    phaseId: fixture.phaseId,
+    phaseLabel: fixture.phaseLabel,
+    groupId: fixture.groupId,
+    groupLabel: fixture.groupLabel,
+    countsForStandings: fixture.countsForStandings,
+    leaguePlayoff: fixture.leaguePlayoff,
+  };
 }
 
 const SIM_SQUAD_VIEW_CACHE = new Map<
@@ -1887,6 +1909,50 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const team = teamById(myTeamId);
         const league = team.league;
 
+        // Ligas con split: los fixtures de la siguiente fase nacen en el
+        // SaveGame cuando termina la previa; hay que traerlos al calendario
+        // visible (conservando resultados ya jugados en pantalla).
+        const phaseSave = loadSave();
+        const saveLeague = phaseSave?.myLeague ?? league;
+        const saveFixtures = phaseSave?.fixtures?.[saveLeague] ?? [];
+        if (saveFixtures.some((fixture) => fixture.phaseId)) {
+          const existingById = new Map(fixtures.map((fixture) => [fixture.id, fixture]));
+          const merged = saveFixtures.map((fixture) => {
+            const existing = existingById.get(fixture.id);
+            if (!existing) return scheduleFixtureFromSaveFixture(fixture);
+            return {
+              ...existing,
+              date: existing.date || fixture.date || "",
+              isPlayed: existing.isPlayed || Boolean(fixture.result),
+              homeScore: existing.homeScore ?? fixture.result?.homeGoals ?? null,
+              awayScore: existing.awayScore ?? fixture.result?.awayGoals ?? null,
+              round: existing.round ?? fixture.round,
+              phaseId: existing.phaseId ?? fixture.phaseId,
+              phaseLabel: existing.phaseLabel ?? fixture.phaseLabel,
+              groupId: existing.groupId ?? fixture.groupId,
+              groupLabel: existing.groupLabel ?? fixture.groupLabel,
+              countsForStandings: existing.countsForStandings ?? fixture.countsForStandings,
+              leaguePlayoff: existing.leaguePlayoff ?? fixture.leaguePlayoff,
+            };
+          });
+          const changed =
+            merged.length !== fixtures.length ||
+            merged.some((fixture, index) => {
+              const previous = fixtures[index];
+              return (
+                !previous ||
+                fixture.id !== previous.id ||
+                fixture.date !== previous.date ||
+                fixture.isPlayed !== previous.isPlayed ||
+                fixture.homeScore !== previous.homeScore ||
+                fixture.awayScore !== previous.awayScore ||
+                fixture.phaseId !== previous.phaseId
+              );
+            });
+          if (changed) set({ fixtures: merged, leagueScheduleVersion: 7 });
+          return;
+        }
+
         // Version 7 schedules matchdays backwards so future fixtures reserve
         // their dates before earlier rounds are placed. This prevents European
         // congestion from cascading into the season deadline. The migration
@@ -2132,6 +2198,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               ? latest.dismissedMatchIds
               : [...latest.dismissedMatchIds, matchId],
           }));
+          // Si ese partido cerró la fase regular, el split ya existe en el
+          // SaveGame: traerlo al calendario visible.
+          get().ensureLeagueSchedule();
           return true;
         } catch (error) {
           console.error("[simulateMatchForCalendarJump] No se pudo simular el partido:", matchId, error);
@@ -2769,7 +2838,17 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const persistScheduleResults = () => {
           if (scheduleResultsToCommit.length === 0) return;
           const currentSave = loadSave();
-          if (currentSave) commitCalendarScheduleResults(currentSave, scheduleResultsToCommit);
+          if (currentSave) {
+            const updatedSave = commitCalendarScheduleResults(currentSave, scheduleResultsToCommit);
+            // Si el commit cerró la fase regular, el split nace en el
+            // SaveGame: incorporarlo a la copia local para que el mismo
+            // salto de calendario pueda seguir jugándolo.
+            for (const fixture of updatedSave.fixtures?.[updatedSave.myLeague] ?? []) {
+              if (!fixture.phaseId || fixtureIndex.has(fixture.id)) continue;
+              fixtureIndex.set(fixture.id, fixtures.length);
+              fixtures.push(scheduleFixtureFromSaveFixture(fixture));
+            }
+          }
           scheduleResultsToCommit = [];
         };
         const simFixture = (f: ScheduleFixture) => {
@@ -3001,14 +3080,17 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             : (team.att + team.mid + team.def) / 3;
 
         const shouldReset = opts?.resetBudget || prev.myTeamId !== teamId;
-        let totalBudget = shouldReset
-          ? teamInitialBudget(avgOvr, team.league, team.id)
-          : prev.budget;
         const wageBill = getClubWageBill(teamId);
+        // Fase B (P0-2): el presupuesto total es la envolvente fichajes +
+        // reserva salarial calibrada sobre la masa real. Sin sumar la
+        // reserva, un gigante arrancaba con margen salarial de -134 M€.
+        let totalBudget = shouldReset
+          ? teamInitialBudget(avgOvr, team.league, team.id) + wageReserveForBill(wageBill)
+          : prev.budget;
 
         totalBudget = Math.max(0, Math.round(totalBudget));
         const previousRatio =
-          prev.myTeamId === teamId && prev.budget > 0
+          !shouldReset && prev.myTeamId === teamId && prev.budget > 0
             ? (prev.wageBudget ?? initialWageBudget(prev.budget)) / prev.budget
             : 0.2;
         const wageBudget = normalizeUserWageBudget(totalBudget, wageBill, previousRatio);
@@ -3038,9 +3120,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         // real (`wageBill`) nunca aumenta artificialmente ese presupuesto.
         // Las partidas nuevas/actualizadas conservan el total directamente.
         const totalBudget = Math.max(0, Math.round(state.budget || INITIAL_BUDGET));
+        // Asignación antigua muy por debajo de la masa (modelo 5-30%):
+        // recalibrar sobre la masa real en vez de respetar la cuota rota.
         const ratio =
-          state.budget > 0
-            ? (state.wageBudget || totalBudget * 0.2) / Math.max(1, state.budget)
+          state.budget > 0 && state.wageBudget >= wageBill * 0.8
+            ? state.wageBudget / Math.max(1, state.budget)
             : 0.2;
         const wageBudget = normalizeUserWageBudget(totalBudget, wageBill, ratio);
 
@@ -3097,7 +3181,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           ? teamInitialBudget((team.att + team.mid + team.def) / 3, team.league, team.id)
           : INITIAL_BUDGET;
         const wageBill = state.myTeamId ? getClubWageBill(state.myTeamId) : 0;
-        const total = Math.max(0, Math.round(baseTotal));
+        const total = Math.max(0, Math.round(baseTotal + wageReserveForBill(wageBill)));
         set({
           budget: total,
           wageBill,

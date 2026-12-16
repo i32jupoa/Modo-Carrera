@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { Trophy } from "lucide-react";
 import {
   SaveGame,
@@ -199,7 +200,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
       setStep("revealing");
     } catch (e) {
       console.error(e);
-      alert(`Error en el sorteo: ${String(e)}`);
+      toast.error(`Error en el sorteo: ${String(e)}`);
     }
   }
 

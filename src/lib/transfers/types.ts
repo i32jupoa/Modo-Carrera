@@ -323,6 +323,11 @@ export interface Negotiation {
   /** Fecha ISO del último movimiento. */
   lastUpdate: string;
   rounds: number;
+  /** Saga: hay acuerdo entre clubes pero el anuncio/cierre se retrasa a
+   *  esta fecha (rumores y pujas rivales mientras tanto). */
+  resumeDate?: string;
+  /** El club vendedor ya aceptó la oferta (pendiente de cierre diferido). */
+  agreed?: boolean;
 }
 
 // ============================================================================
@@ -360,7 +365,18 @@ export interface TransferRecord {
   };
 }
 
-export type RumorKind = "interest" | "wants-out" | "searching" | "bid-war" | "renewal";
+export type RumorKind =
+  | "interest"
+  | "wants-out"
+  | "searching"
+  | "bid-war"
+  | "renewal"
+  /** Noticia de oficialidad de un fichaje/agente libre cerrado. */
+  | "confirmed"
+  /** Noticia de oficialidad de una cesión cerrada. */
+  | "loan"
+  /** Noticia bomba: se ha pagado la cláusula de rescisión. */
+  | "clause";
 
 /** Rumor de mercado mostrado al usuario. */
 export interface Rumor {
@@ -375,6 +391,10 @@ export interface Rumor {
   text: string;
   /** Fiabilidad 0..1. */
   reliability: number;
+  /** Importe de la operación cuando el rumor es de oficialidad/saga grande. */
+  fee?: number;
+  /** Media del jugador al publicarse (prioriza bombazos en el feed). */
+  ovr?: number;
 }
 
 // ============================================================================

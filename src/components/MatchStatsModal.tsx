@@ -53,7 +53,20 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   };
 
   if (!fixture.result) {
-    const roundLabel = fixture.round?.startsWith("Playoff")
+    // Libertadores/Sudamericana/AFC reutilizan el motor "ucl" pero su
+    // round ya viene en español ("Grupo A · J1", "Octavos · Ida"...).
+    const continentalName = fixture.league === "libertadores"
+      ? "Copa Libertadores"
+      : fixture.league === "sudamericana"
+        ? "Copa Sudamericana"
+        : fixture.league === "afc"
+          ? "AFC Champions League Elite"
+          : null;
+    const roundLabel = continentalName
+      ? `${continentalName} · ${fixture.round || "Eliminatoria"}`
+      : fixture.leaguePlayoff || fixture.promotionPlayoff
+      ? fixture.phaseLabel || fixture.round || "Playoff"
+      : fixture.round?.startsWith("Playoff")
       ? "Play-off"
       : fixture.round?.startsWith("R16")
         ? "Octavos de final"
@@ -64,9 +77,17 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
             : fixture.round === "Final"
               ? "Final"
               : "Champions League";
-    const legLabel = fixture.round?.endsWith("Leg1")
+    const legLabel = fixture.leaguePlayoff?.kind === "mls-playoff"
+      ? `Partido ${fixture.leaguePlayoff.leg} de la serie`
+      : fixture.leaguePlayoff || fixture.promotionPlayoff
+      ? (fixture.leaguePlayoff?.leg ?? fixture.promotionPlayoff?.leg) === 1
+        ? "Ida"
+        : (fixture.leaguePlayoff?.leg ?? fixture.promotionPlayoff?.leg) === 2
+          ? "Vuelta"
+          : "Partido único"
+      : fixture.round?.endsWith("Leg1") || fixture.round?.endsWith("· Ida")
       ? "Ida"
-      : fixture.round?.endsWith("Leg2")
+      : fixture.round?.endsWith("Leg2") || fixture.round?.endsWith("· Vuelta")
         ? "Vuelta"
         : "Partido único";
     const formattedDate = fixture.date && /^\d{4}-\d{2}-\d{2}$/.test(fixture.date)
@@ -510,13 +531,23 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   ].sort(byMinuteAscending);
 
   const matchCompetitionLabel = (() => {
+    // Continentales no europeas: league lleva la competición real aunque
+    // el motor de partido sea el de la Champions (competition "ucl").
+    if (fixture.league === "libertadores") return `Copa Libertadores · ${fixture.round || "Eliminatoria"}`;
+    if (fixture.league === "sudamericana") return `Copa Sudamericana · ${fixture.round || "Eliminatoria"}`;
+    if (fixture.league === "afc") return `AFC Champions League Elite · ${fixture.round || "Eliminatoria"}`;
+    // Playoffs de liga (MLS, Liguilla, ascenso...): su ronda real, nunca
+    // «Champions» ni «Jornada N» aunque reutilicen motor/competition.
+    if (fixture.leaguePlayoff) {
+      return `${getLeagueName(fixture.league)} · ${fixture.phaseLabel || fixture.round || "Playoff"}`;
+    }
+    if (fixture.promotionPlayoff) {
+      return `${fixture.promotionPlayoff.stage === "survival" ? "Playoff de permanencia" : "Playoff de ascenso"} · ${fixture.round || "Eliminatoria"}`;
+    }
     const competitionCode = String(fixture.europeanCompetition ?? fixture.competition ?? "").toLowerCase();
     if (competitionCode === "ucl") return `Champions League · ${fixture.round || "Fase de liga"}`;
     if (competitionCode === "uel") return `Europa League · ${fixture.round || "Competición"}`;
     if (competitionCode === "uecl") return `Conference League · ${fixture.round || "Competición"}`;
-    if (fixture.promotionPlayoff) {
-      return `${fixture.promotionPlayoff.stage === "survival" ? "Playoff de permanencia" : "Playoff de ascenso"} · ${fixture.round || "Eliminatoria"}`;
-    }
     if (fixture.competition === "cup") return `Copa Nacional · ${fixture.round || "Eliminatoria"}`;
     return `${getLeagueName(fixture.league)} · Jornada ${fixture.matchday ?? "—"}`;
   })();

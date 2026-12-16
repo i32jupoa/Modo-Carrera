@@ -99,18 +99,31 @@ export function TeamLogo({ teamName, leagueName, size = 32, className = "" }: Te
     return words.slice(0, 2).map((word) => word[0]).join("").toUpperCase();
   }, [teamName]);
 
+  // Contención del escudo (2026-12-16): el preflight de Tailwind pone
+  // `img { max-width: 100%; height: auto }`, así que con solo los atributos
+  // width/height un escudo alto y estrecho (Granada CF, ratio 0,45; UD Las
+  // Palmas, 0,27) se renderizaba a `size` de ancho y `size / ratio` de alto
+  // (104×233 en la tarjeta de próximo partido), tapando el título y el
+  // nombre. La caja es siempre size×size con object-contain: el escudo cabe
+  // entero, sin deformarse y sin desbordar su contenedor; maxWidth/maxHeight
+  // 100% permiten además que encoja si el contenedor es más pequeño.
+  const boxStyle = {
+    width: size,
+    height: size,
+    maxWidth: "100%",
+    maxHeight: "100%",
+    flexShrink: 0,
+  } as const;
+
   const src = sourceCandidates[sourceIndex];
   if (!src) {
     return (
       <div
-        className={`flex items-center justify-center rounded-md font-bold text-white ${className}`}
+        className={`team-logo flex items-center justify-center rounded-md font-bold text-white ${className}`}
         style={{
-          width: size,
-          height: size,
+          ...boxStyle,
           backgroundColor,
           fontSize: size * 0.4,
-          minWidth: size,
-          minHeight: size,
         }}
         title={teamName}
         aria-label={`${teamName} (escudo no disponible)`}
@@ -126,9 +139,9 @@ export function TeamLogo({ teamName, leagueName, size = 32, className = "" }: Te
       alt={teamName}
       width={size}
       height={size}
-      className={`object-contain ${className}`}
+      className={`team-logo object-contain ${className}`}
       onError={() => setSourceIndex((current) => Math.min(current + 1, sourceCandidates.length))}
-      style={{ minWidth: size, minHeight: size }}
+      style={{ ...boxStyle, objectFit: "contain" }}
     />
   );
 }

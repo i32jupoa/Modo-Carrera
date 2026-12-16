@@ -7,7 +7,8 @@ import {
   ACADEMY_SECONDARY_POSITION_COMPATIBILITY,
   ACADEMY_TARGET_POSITION_COUNTS,
 } from "./academyConstants";
-import { generateAcademyState } from "./academyGenerator";
+import { generateAcademyState, generateAnnualIntake } from "./academyGenerator";
+import { getAllTeams } from "@/data/teams";
 import { advanceAcademyToDate } from "./academyProgression";
 import type { AcademyPlayer } from "./academyTypes";
 
@@ -78,6 +79,42 @@ describe("academy generator", () => {
       const scaledTarget = targetSize * target / ACADEMY_LIMITS.maxPlayers;
       expect(Math.abs((groupCounts[group as keyof typeof groupCounts] ?? 0) - scaledTarget)).toBeLessThanOrEqual(2);
     }
+  });
+
+  it("keeps the elite potential tail scarce across the world (Fase B, P1-6)", () => {
+    // Antes: 13,0% de altas con potencial >=82 (~550/año en el mundo).
+    const sample = getAllTeams().filter((_, index) => index % 14 === 0).slice(0, 60);
+    const potentials: number[] = [];
+    for (const team of sample) {
+      let state = generateAcademyState("audit", team.id, 2026);
+      for (let year = 1; year <= 5; year += 1) {
+        state = { ...state, players: state.players.slice(0, 20) };
+        for (const player of generateAnnualIntake("audit", state, 2026 + year)) {
+          potentials.push(player.potential);
+        }
+      }
+    }
+    const share82 = potentials.filter((p) => p >= 82).length / potentials.length;
+    const share85 = potentials.filter((p) => p >= 85).length / potentials.length;
+    expect(potentials.length).toBeGreaterThan(1000);
+    expect(share82).toBeGreaterThan(0);
+    expect(share82).toBeLessThan(0.04);
+    expect(share85).toBeLessThan(0.02);
+  });
+
+  it("applies the facility potential bonus (Fase B, P1-6)", () => {
+    const potentialsAt = (facilityLevel: 1 | 5) => {
+      const out: number[] = [];
+      for (const teamId of ["rma", "bar", "ars", "mil", "bri", "ath"]) {
+        let state = { ...generateAcademyState("facility", teamId, 2026), facilityLevel };
+        for (let year = 1; year <= 5; year += 1) {
+          state = { ...state, players: state.players.slice(0, 20) };
+          out.push(...generateAnnualIntake("facility", state, 2026 + year).map((p) => p.potential));
+        }
+      }
+      return out.reduce((sum, p) => sum + p, 0) / out.length;
+    };
+    expect(potentialsAt(5)).toBeGreaterThan(potentialsAt(1) + 2);
   });
 
   it("fills future intakes from the most deficient positions and never exceeds 28", () => {

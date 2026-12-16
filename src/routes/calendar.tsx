@@ -845,7 +845,7 @@ function CalendarPage() {
         const awayId = f.awayId || f.awayTeam;
         if (!homeId || !awayId) continue;
         const isCup = f.competition === "cup";
-        const isPlayoff = Boolean((f as any).promotionPlayoff);
+        const isPlayoff = Boolean((f as any).promotionPlayoff || (f as any).leaguePlayoff);
         const savedResult = (f as any).result;
         const scheduleResult = (f as any).isPlayed && (f as any).homeScore != null && (f as any).awayScore != null
           ? `${(f as any).homeScore}–${(f as any).awayScore}`
@@ -854,7 +854,11 @@ function CalendarPage() {
           id: String(f.id),
           comp: isPlayoff ? "playoff" : isCup ? "cup" : "league",
           code: isPlayoff ? "Playoff" : isCup ? "Copa" : `J${f.matchday}`,
-          round: isCup ? (f as any).round : `Jornada ${f.matchday}`,
+          round: isPlayoff
+            ? ((f as any).phaseLabel ?? (f as any).round ?? "Playoff")
+            : isCup
+              ? (f as any).round
+              : `Jornada ${f.matchday}`,
           homeId,
           awayId,
           isHome: homeId === myTeamId,
@@ -1261,6 +1265,8 @@ function CalendarPage() {
 
     const updatedSave = commitCalendarScheduleResults(currentSave, scheduledResults);
     saveSave(updatedSave);
+    // Si el commit cerró la fase regular, traer el split al calendario.
+    usePlayersStore.getState().ensureLeagueSchedule();
     return updatedSave;
   }
 

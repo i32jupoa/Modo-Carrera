@@ -8,7 +8,7 @@
  */
 
 import { BUDGET_RULES, WAGE_RULES } from "./constants";
-import { normalizeUserWageBudget, preserveUserWageBudget } from "./SalaryBudget";
+import { normalizeUserWageBudget, preserveUserWageBudget, wageReserveForBill } from "./SalaryBudget";
 import { getClubProfile, SAUDI_LEAGUE_ID } from "./ClubStrategy";
 import { getClubPlayers } from "./PlayerIndex";
 import { clamp } from "./random";
@@ -302,23 +302,25 @@ function capBudget(entry: ClubFinances): void {
   if (entry.budget > ceiling) entry.budget = Math.round(ceiling);
 }
 
+/** Tope salarial IA: reserva sobre la masa real (Arabia con factor extra, con tope). */
+export function aiWageCap(clubId: string, wageBill: number): number {
+  const profile = getClubProfile(clubId);
+  const factor = profile.leagueId === SAUDI_LEAGUE_ID ? WAGE_RULES.saudiReserveFactor : 1;
+  return Math.round(wageReserveForBill(wageBill) * factor);
+}
+
 function createFinances(clubId: string): ClubFinances {
   const profile = getClubProfile(clubId);
   const budget = initialBudget(profile);
   const wageBill = currentWageBill(clubId);
-  // La masa salarial presupuestada no puede superar el 50% del presupuesto económico
-  // total. Partimos con un 25% y dejamos un pequeño colchón sobre la masa actual.
-  let wageBudget = Math.max(wageBill * 1.12, Math.round(budget * 0.25));
-  // wageBudget <= (budget + wageBudget) / 2  <=>  wageBudget <= budget.
-  let totalBudget = Math.max(budget + wageBudget, Math.round(wageBill * 2));
-  const maxWageBudget = Math.floor(totalBudget / 2);
-  wageBudget = Math.max(wageBill, Math.min(maxWageBudget, wageBudget));
-  totalBudget = Math.max(totalBudget, wageBudget * 2);
+  // Fase B (P1-1): el tope salarial IA es la reserva sobre su masa real
+  // (mismo criterio que el usuario), no una cifra que se auto-expande.
+  const wageBudget = aiWageCap(clubId, wageBill);
   return {
     clubId,
     budget,
     initialBudget: budget,
-    totalBudget,
+    totalBudget: budget + wageBudget,
     wageBudget,
     wageBill,
     spent: 0,
@@ -451,11 +453,11 @@ export function setWageBudget(clubId: string, value: number): void {
     return;
   }
 
-  // La IA conserva su contabilidad interna tradicional.
-  let total = Math.max(0, entry.budget + entry.wageBudget);
-  const maxAllowed = Math.floor(total * 0.175);
-  entry.wageBudget = Math.max(entry.wageBill, Math.min(maxAllowed, Math.round(value)));
-  entry.budget = Math.max(0, total - entry.wageBudget);
+  // IA: el tope salarial solo se mueve dentro de una banda sobre la masa
+  // real; ajustar el tope no crea ni destruye caja de fichajes.
+  const cap = Math.round(aiWageCap(clubId, entry.wageBill) * 1.2);
+  const floor = Math.round(entry.wageBill * 0.85);
+  entry.wageBudget = Math.max(floor, Math.min(cap, Math.round(value)));
   entry.totalBudget = entry.budget + entry.wageBudget;
 }
 
@@ -468,13 +470,17 @@ export function maxWageOffer(clubId: string): number {
     return Math.max(0, Math.round(entry.wageBudget - entry.wageBill));
   }
 
-  // La IA conserva las reglas específicas del motor.
+  // Fase B (P1-1): tope salarial IA real por nivel de club. Antes era
+  // MAX_SAFE_INTEGER salvo Arabia. Ahora manda el menor entre el margen
+  // libre de la reserva y la cuota máxima de un solo jugador; Arabia
+  // conserva cuota mayor, pero también con tope.
   const profile = getClubProfile(clubId);
-  if (profile.leagueId !== SAUDI_LEAGUE_ID) return Number.MAX_SAFE_INTEGER;
-
-  const room = entry.wageBudget;
-  const singleCap = entry.wageBudget * WAGE_RULES.maxShareSingle;
-  return Math.max(WAGE_RULES.minimumWage, Math.round(Math.min(room, singleCap)));
+  const room = Math.max(0, entry.wageBudget - entry.wageBill);
+  const share = profile.leagueId === SAUDI_LEAGUE_ID
+    ? WAGE_RULES.saudiMaxShareSingle
+    : WAGE_RULES.maxShareSingle;
+  const singleCap = entry.wageBudget * share;
+  return Math.round(Math.min(room, Math.max(singleCap, Math.min(room, WAGE_RULES.minimumWage))));
 }
 
 /**
@@ -533,7 +539,7 @@ export function registerSigning(clubId: string, fee: number, wage: number): void
   entry.budget = Math.max(0, entry.budget - cleanFee);
   entry.spent += cleanFee;
   entry.wageBill += cleanWage;
-  entry.wageBudget = Math.max(entry.wageBudget, entry.wageBill);
+  // El tope salarial no se auto-expande: el fichaje consume margen.
   entry.totalBudget = entry.budget + entry.wageBudget;
 }
 
@@ -574,10 +580,8 @@ export function registerRenewal(
   entry.budget = Math.max(0, entry.budget - delta - bonus);
   entry.spent += bonus;
   entry.wageBill = Math.max(0, Math.round(entry.wageBill + delta));
-  // Para la IA wageBudget es el límite asignado a salarios, no otra caja que
-  // deba pagar el mismo incremento por segunda vez. Al subir wageBill, el
-  // margen disponible (wageBudget - wageBill) se reduce de forma natural.
-  entry.wageBudget = Math.max(entry.wageBill, Math.round(entry.wageBudget));
+  // Para la IA wageBudget es el tope salarial fijo hasta la próxima
+  // recalibración (ventana/temporada): la subida consume margen, no lo crea.
   entry.totalBudget = entry.budget + entry.wageBudget;
 }
 
@@ -695,7 +699,6 @@ export function syncWageBill(clubId: string): number {
     entry.totalBudget = total;
     bridge.setWageBudget(wageBudget);
   } else {
-    entry.wageBudget = Math.max(entry.wageBill, entry.wageBudget);
     entry.totalBudget = entry.budget + entry.wageBudget;
   }
   return actual;
@@ -722,15 +725,21 @@ export function refillForNewWindow(clubId: string): void {
     return;
   }
 
-  entry.budget = Math.max(
-    BUDGET_RULES.floor,
-    Math.round(entry.budget + entry.initialBudget * BUDGET_RULES.windowRefill),
-  );
+  // Fase B (P1-1): sin refill infinito. Solo liquidez del 2% del
+  // presupuesto inicial si la caja está por debajo de ese inicial; los
+  // ingresos de verdad llegan en la liquidación de temporada (con gastos).
+  if (entry.budget < entry.initialBudget) {
+    entry.budget = Math.max(
+      BUDGET_RULES.floor,
+      Math.round(entry.budget + entry.initialBudget * BUDGET_RULES.windowRefill),
+    );
+  }
   capBudget(entry);
   entry.spent = 0;
   entry.earned = 0;
   entry.wageBill = currentWageBill(clubId);
-  entry.wageBudget = Math.max(entry.wageBill, Math.round(entry.wageBudget));
+  // Recalibración del tope salarial sobre la masa actual de la plantilla.
+  entry.wageBudget = aiWageCap(clubId, entry.wageBill);
   entry.totalBudget = entry.budget + entry.wageBudget;
 }
 
@@ -739,7 +748,14 @@ export function restoreFinances(entries: readonly ClubFinances[]): void {
   finances.clear();
   for (const entry of entries) {
     const copy = { ...entry, totalBudget: entry.totalBudget ?? entry.budget + entry.wageBudget };
-    copy.wageBudget = Math.max(copy.wageBill, copy.wageBudget);
+    // Migra topes salariales inflados de partidas antiguas al nuevo tope.
+    if (!bridgeFor(copy.clubId)) {
+      copy.wageBudget = Math.min(
+        copy.wageBudget,
+        Math.round(aiWageCap(copy.clubId, copy.wageBill) * 1.2),
+      );
+      copy.totalBudget = copy.budget + copy.wageBudget;
+    }
     // Migra partidas guardadas antes del techo de presupuesto: sin esto, una
     // partida vieja con un club de la IA ya inflado a cientos o miles de
     // millones se quedaría así para siempre, porque `capBudget` sólo actúa

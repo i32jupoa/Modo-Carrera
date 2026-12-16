@@ -54,6 +54,7 @@ export * from "./MarketSimulation";
 export * from "./Persistence";
 export * from "./UserNegotiation";
 export * from "./ReleaseClauseEngine";
+export * from "./StarSurprise";
 export * from "./Scouting";
 export * from "./ScoutingReport";
 

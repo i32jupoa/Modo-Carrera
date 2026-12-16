@@ -35,7 +35,7 @@ const [engine, cache, themes, events, panel] = await Promise.all([
 assert.match(engine, /function rumorNews\(/, 'el motor debe transformar rumores reales en noticias');
 assert.match(engine, /function retirementNews\(/, 'el motor debe generar noticias de retirada');
 assert.match(engine, /filterStoriesByEntityCooldown\(/, 'los rumores deben tener enfriamiento por entidad');
-assert.match(engine, /listRumors\(120\)/, 'las noticias deben consumir rumores persistidos del mercado');
+assert.match(engine, /listRumors\(160\)/, 'las noticias deben consumir rumores persistidos del mercado');
 assert.match(engine, /ctx\.save\.retiredPlayers/, 'las retiradas deben proceder del guardado activo');
 assert.match(engine, /isWithinNewsWindow\(record\.retiredAt, referenceDate, 45\)/, 'las retiradas antiguas no deben reaparecer como nuevas');
 assert.match(cache, /listRumors\(1\)/, 'la caché debe invalidarse cuando aparece un rumor');

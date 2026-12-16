@@ -1,12 +1,14 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ALL_LEAGUES, loadSave, SaveGame, getSortedStandings } from "@/lib/store";
-import { LEAGUES, teamById, teamsByLeague, type LeagueId } from "@/data/teams";
-import { usePlayersStore } from "@/store/playersStore";
-import { TeamLogo } from "@/components/TeamLogo";
-import { TeamForm } from "@/components/TeamForm";
+import { LEAGUES, leagueDisplayName, type LeagueId } from "@/data/teams";
+import { LeagueTable } from "@/components/LeagueTable";
 import { getTeamFormsForCompetition } from "@/lib/teamForm";
 import { LeagueLogo } from "@/components/LeagueLogo";
+import type { ScheduleFixture } from "@/lib/leagueSchedule";
+import { getSplitLeagueFormat } from "@/lib/leagueFormats/splitFormats";
+import { getShortLeagueFormat } from "@/lib/leagueFormats/shortTournaments";
+import { getMlsFormat, hasMlsFixtures } from "@/lib/leagueFormats/mlsFormat";
 import {
   Select,
   SelectContent,
@@ -14,17 +16,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  getLeaguePositionZones,
-  LEAGUE_ZONE_PRESENTATION,
-  orderedLeagueZoneKinds,
-  primaryLeagueZone,
-} from "@/lib/season/leaguePositionZones";
-
-// Helper to get league name from league ID
-function getLeagueName(leagueId: string): string {
-  return LEAGUES[leagueId as LeagueId]?.name || leagueId;
-}
 
 export const Route = createFileRoute("/standings")({
   // Permite llegar desde Equipos con ?league=...&highlight=teamId
@@ -51,11 +42,55 @@ function StandingsPage() {
     setViewLeague(leagueParam || s.myLeague);
   }, [navigate, leagueParam]);
 
+  // Adaptador save.fixtures (homeId/result + metadatos de fase del split)
+  // -> ScheduleFixture, que es lo que consume la API de clasificación.
+  // Fuera playoffs de ascenso/descenso y el playoff europeo: no suman a la
+  // tabla de liga.
+  const leagueFixtures = useMemo<ScheduleFixture[]>(() => {
+    if (!save) return [];
+    return (save.fixtures[viewLeague] ?? [])
+      .filter((f) => {
+        const ext = f as typeof f & { countsForStandings?: boolean };
+        return (
+          f.competition === "league" && !f.promotionPlayoff && ext.countsForStandings !== false
+        );
+      })
+      .map((f) => {
+        const ext = f as typeof f & {
+          phaseId?: string;
+          phaseLabel?: string;
+          groupId?: string;
+          groupLabel?: string;
+          countsForStandings?: boolean;
+        };
+        return {
+          id: f.id,
+          date: f.date ?? "",
+          homeTeam: f.homeId,
+          awayTeam: f.awayId,
+          isPlayed: Boolean(f.result),
+          homeScore: f.result?.homeGoals ?? null,
+          awayScore: f.result?.awayGoals ?? null,
+          competition: "Liga",
+          matchday: f.matchday,
+          round: f.round,
+          phaseId: ext.phaseId,
+          phaseLabel: ext.phaseLabel,
+          groupId: ext.groupId,
+          groupLabel: ext.groupLabel,
+          countsForStandings: ext.countsForStandings,
+        } as ScheduleFixture;
+      });
+  }, [save, viewLeague]);
+
+  const formsByTeam = useMemo(
+    () => (save ? getTeamFormsForCompetition(save, 5, "league") : new Map()),
+    [save],
+  );
 
   if (!save) return null;
 
   const standings = getSortedStandings(save, viewLeague);
-  const zones = getLeaguePositionZones(save, viewLeague, standings);
 
   return (
     <div className="p-4 md:p-6 max-w-5xl mx-auto">
@@ -66,10 +101,33 @@ function StandingsPage() {
           </Link>
           <h1 className="text-2xl font-black mt-2">Clasificación</h1>
           <p className="text-xs text-muted-foreground mt-1">
-            {LEAGUES[viewLeague].name} · calculada en vivo desde los partidos jugados
+            {leagueDisplayName(viewLeague)}
+            {(() => {
+              // Jornadas reales del calendario guardado (los saves antiguos
+              // conservan su formato; las partidas nuevas usan los topes C4a).
+              const leagueSaveFixtures = save.fixtures[viewLeague] ?? [];
+              const splitFormat = leagueSaveFixtures.some((f) => f.phaseId)
+                ? getSplitLeagueFormat(viewLeague)
+                : undefined;
+              const shortFormat = leagueSaveFixtures.some(
+                (f) => f.phaseId === "apertura" || f.phaseId === "clausura",
+              )
+                ? getShortLeagueFormat(viewLeague)
+                : undefined;
+              const mlsFormat = hasMlsFixtures(leagueSaveFixtures)
+                ? getMlsFormat(viewLeague)
+                : undefined;
+              const rounds =
+                splitFormat?.leagueRounds ??
+                shortFormat?.totalRounds ??
+                mlsFormat?.totalRounds ??
+                Math.max(0, ...leagueSaveFixtures.map((f) => Number(f.matchday) || 0));
+              return rounds > 0 ? ` · ${rounds} jornadas` : "";
+            })()}{" "}
+            · calculada en vivo desde los partidos jugados
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Select value={viewLeague} onValueChange={(value) => setViewLeague(value as LeagueId)}>
             <SelectTrigger className="w-[200px]">
               <SelectValue placeholder="Selecciona liga" />
@@ -91,86 +149,16 @@ function StandingsPage() {
         </div>
       </div>
 
-      <div className="panel p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold">Clasificación</h3>
-        </div>
-        <StandingsTable standings={standings} myTeamId={save.myTeamId} highlight={highlight} save={save} zones={zones} />
-      </div>
-    </div>
-  );
-}
-
-function StandingsTable({
-  standings,
-  myTeamId,
-  highlight,
-  save,
-  zones,
-}: {
-  standings: ReturnType<typeof getSortedStandings>;
-  myTeamId: string;
-  highlight?: string;
-  save: SaveGame;
-  zones: ReturnType<typeof getLeaguePositionZones>;
-}) {
-  const formsByTeam = getTeamFormsForCompetition(save, 5, "league");
-  return (
-    <div className="text-xs">
-      <div className="grid grid-cols-[24px_1fr_24px_24px_24px_24px_28px_28px_28px_32px_76px] gap-2 text-muted-foreground uppercase tracking-wider pb-2 border-b border-border/60">
-        <span>#</span>
-        <span>Equipo</span>
-        <span className="text-center">PJ</span>
-        <span className="text-center">V</span>
-        <span className="text-center">E</span>
-        <span className="text-center">D</span>
-        <span className="text-center">GF</span>
-        <span className="text-center">GC</span>
-        <span className="text-center">DG</span>
-        <span className="text-center">Pts</span>
-        <span className="text-center">Forma</span>
-      </div>
-      {standings.map((s, i) => {
-        const t = teamById(s.teamId, { teamLeagueOverrides: save.teamLeagueOverrides ?? {} });
-        const isMe = s.teamId === myTeamId;
-        const isHighlighted = !!highlight && s.teamId === highlight && !isMe;
-        const rowZones = zones.get(s.teamId) ?? [];
-        const primaryZone = primaryLeagueZone(rowZones);
-        const zonePresentation = primaryZone ? LEAGUE_ZONE_PRESENTATION[primaryZone] : null;
-        const zoneTitle = rowZones.map((kind) => LEAGUE_ZONE_PRESENTATION[kind].label).join(" · ");
-        const zoneColor = zonePresentation?.borderClass ?? "border-l-transparent";
-        return (
-          <div
-            key={s.teamId}
-            title={zoneTitle || undefined}
-            className={`grid grid-cols-[24px_1fr_24px_24px_24px_24px_28px_28px_28px_32px_76px] items-center gap-2 py-1.5 border-b border-border/30 last:border-0 border-l-2 pl-2 ${zoneColor} ${isMe ? "bg-primary/10 text-primary font-bold" : isHighlighted ? "bg-accent/10 ring-1 ring-accent/50 font-semibold" : ""}`}
-          >
-            <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded px-0.5 ${zonePresentation?.badgeClass ?? "text-muted-foreground"}`}>{i + 1}</span>
-            <span className="flex items-center gap-1.5 min-w-0">
-              <TeamLogo teamName={t.name} leagueName={getLeagueName(t.league)} size={18} />
-              <span className="truncate">{t.name}</span>
-              {rowZones.map((kind) => <span key={kind} title={LEAGUE_ZONE_PRESENTATION[kind].label} className={`hidden 2xl:inline-flex shrink-0 rounded px-1 py-0.5 text-[0.52rem] font-black ${LEAGUE_ZONE_PRESENTATION[kind].badgeClass}`}>{LEAGUE_ZONE_PRESENTATION[kind].shortLabel}</span>)}
-            </span>
-            <span className="text-center scoreline">{s.played}</span>
-            <span className="text-center scoreline text-primary">{s.won}</span>
-            <span className="text-center scoreline text-muted-foreground">{s.drawn}</span>
-            <span className="text-center scoreline text-destructive">{s.lost}</span>
-            <span className="text-center scoreline">{s.gf}</span>
-            <span className="text-center scoreline">{s.ga}</span>
-            <span className="text-center scoreline">{s.gd > 0 ? `+${s.gd}` : s.gd}</span>
-            <span className="text-center scoreline font-bold">{s.points}</span>
-            <TeamForm results={formsByTeam.get(s.teamId) ?? []} className="translate-y-0" />
-          </div>
-        );
-      })}
-      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-[0.62rem] text-muted-foreground">
-        {orderedLeagueZoneKinds(zones).map((kind) => (
-          <span key={kind} className="inline-flex items-center gap-1.5">
-            <span className={`h-2 w-2 rounded-sm ${LEAGUE_ZONE_PRESENTATION[kind].dotClass}`} />
-            {LEAGUE_ZONE_PRESENTATION[kind].label}
-          </span>
-        ))}
-      </div>
+      <LeagueTable
+        league={viewLeague}
+        fixtures={leagueFixtures}
+        teamIds={standings.map((s) => s.teamId)}
+        myTeamId={save.myTeamId}
+        highlightTeamId={highlight || undefined}
+        formsByTeam={formsByTeam}
+        save={save}
+        fallbackRows={standings}
+      />
     </div>
   );
 }

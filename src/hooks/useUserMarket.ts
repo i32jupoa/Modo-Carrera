@@ -149,13 +149,16 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
   const incoming = useMemo(() => deals.filter((d) => d.direction === "out"), [deals]);
   const outgoing = useMemo(() => deals.filter((d) => d.direction === "in"), [deals]);
   const rumors = useMemo(
-    () => (ready ? freshRumors(currentDate, 200) : []),
+    () => (ready ? freshRumors(currentDate, 300) : []),
     [ready, currentDate, tick],
   );
   // Historial completo de la ventana en curso (o de la última cerrada): la UI
-  // lo usa al filtrar por un club concreto.
+  // lo usa al filtrar por un club concreto. Sin tope práctico: con ~12.000
+  // rumores por ventana, el antiguo límite de 3.000 hacía desaparecer del
+  // filtro por club todas las operaciones de las primeras semanas (los
+  // fichajes del Barça de julio no aparecían al mirar en agosto).
   const windowRumors = useMemo(
-    () => (ready ? rumorsSince(currentWindowStart(currentDate), 3000) : []),
+    () => (ready ? rumorsSince(currentWindowStart(currentDate), 26000) : []),
     [ready, currentDate, tick],
   );
   // Historial completo (sin tope): con más actividad de mercado, un tope

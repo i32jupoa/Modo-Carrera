@@ -17,7 +17,10 @@ export const ACADEMY_LIMITS = {
   minPotential: 55,
   maxPotential: 88,
   rareHighPotentialCutoff: 82,
-  highPotentialChance: 0.13,
+  // Fase B (P1-6): base de la cola élite; antes 0,13 (+0,14 por calidad)
+  // generaba ~550 potenciales >=82/año en el mundo. Ahora la probabilidad
+  // total es ~0,5-6% según calidad de cantera/liga e instalaciones.
+  highPotentialChance: 0.006,
   foreignNationChance: 0.2,
   baseContractYears: 2,
   promotionContractMinYears: 2,
@@ -147,7 +150,10 @@ export const ACADEMY_FACILITIES = {
   max: 5,
   default: 1,
   ovrBonusByLevel: [0, 1, 2, 3, 4, 5] as readonly number[],
-  potentialBonusByLevel: [0, 0, 2, 3, 5, 7] as readonly number[],
+  // Bonus de potencial aplicado de verdad en potentialFor (antes solo
+  // se mostraba en la UI). Comprimido para que el nivel 5 no fabrique
+  // élite en serie: +4 sobre la distribución base, con techo 88.
+  potentialBonusByLevel: [0, 0, 1, 2, 3, 4] as readonly number[],
   progressionMultiplierByLevel: [0.85, 0.95, 1, 1.1, 1.2, 1.3] as readonly number[],
   annualIntakeBonusByLevel: [0, 0, 0, 1, 1, 2] as readonly number[],
 } as const;

@@ -188,7 +188,7 @@ export type Player = {
  *  jugador del juego supere el fichaje más caro de la historia real
  *  (≈220M, Mbappé al PSG). */
 const POSITION_VALUE_CAP: Record<PosCode, number> = {
-  GK: 75,
+  GK: 100,
   DFC: 120,
   LD: 110,
   LI: 110,
@@ -225,14 +225,17 @@ function positionRoleModifier(pos: string): number {
   // Extremos y mediapuntas ofensivos: más valorados por su rareza y atractivo
   if (["LW", "RW", "CAM", "MCO", "LM", "RM", "MD", "MI"].includes(up)) return 1.12;
   // Mediocentros defensivos: menos valorados por su rol más limitado
-  if (["CDM", "MCD"].includes(up)) return 0.88;
+  if (["CDM", "MCD"].includes(up)) return 0.92;
   // Delanteros centro: valorados por su rol principal
   if (["ST", "CF", "DC"].includes(up)) return 1.08;
   // Centrales defensivos: menos valorados que laterales por su rol más estático
-  if (["CB", "DFC", "DEF"].includes(up)) return 0.92;
+  if (["CB", "DFC", "DEF"].includes(up)) return 0.96;
   // Laterales: valorados por su versatilidad y rareza
   if (["LB", "RB", "LWB", "RWB"].includes(up)) return 1.05;
-  return 1.0; // mediocentros puros, GK, etc.
+  // Portero: posición única y escasa en la élite; el mercado real paga
+  // 40-80 M€ por los mejores y aquí salían a precio de saldo.
+  if (up === "GK") return 1.12;
+  return 1.0; // mediocentros puros, etc.
 }
 
 /** Curva de rating: continua y muy progresiva (exponente alto). Un jugador
@@ -256,11 +259,11 @@ function playerQualityMarketMultiplier(rating: number): number {
   const points: Array<[number, number]> = [
     [55, 0.32],
     [60, 0.35],
-    [65, 0.39],
-    [70, 0.43],
-    [75, 0.53],
-    [80, 0.70],
-    [84, 0.86],
+    [65, 0.42],
+    [70, 0.48],
+    [75, 0.58],
+    [80, 0.78],
+    [84, 0.9],
     [88, 1.0],
   ];
 
@@ -279,19 +282,34 @@ function playerQualityMarketMultiplier(rating: number): number {
   return 1;
 }
 
-/** Curva de edad: pico entre 24 y 27, prima moderada a la proyección joven
- *  y caída progresiva (sin escalones) a partir de los 30. */
-function ageCurveMultiplier(age: number): number {
+/** Curva de edad por posición: pico entre 24 y 27 y caída desde los 30,
+ *  pero un portero de 33 sigue en su mejor momento y un central o un
+ *  mediocentro aguantan más que un extremo. Antes la misma curva castigaba
+ *  a Oblak (88, 33 años) como a un extremo veterano y lo dejaba en ~24 M€.
+ *  El tramo 28-29 ya no cae un 17% de golpe respecto a los 27. */
+function ageCurveMultiplier(age: number, posCode: PosCode = "MC"): number {
   if (age <= 17) return 1.0;
   if (age <= 19) return 1.1;
   if (age <= 21) return 1.12;
   if (age <= 23) return 1.15;
   if (age <= 27) return 1.2;
-  if (age <= 29) return 1.0;
-  if (age <= 31) return 0.78;
-  if (age <= 33) return 0.56;
-  if (age <= 35) return 0.36;
-  return 0.22;
+  if (posCode === "GK") {
+    if (age <= 29) return 1.15;
+    if (age <= 31) return 0.98;
+    if (age <= 33) return 0.78;
+    if (age <= 35) return 0.58;
+    return 0.38;
+  }
+  if (age <= 29) return 1.08;
+  if (age <= 31) return 0.86;
+  if (posCode === "DFC" || posCode === "MCD" || posCode === "MC") {
+    if (age <= 33) return 0.64;
+    if (age <= 35) return 0.44;
+    return 0.26;
+  }
+  if (age <= 33) return 0.58;
+  if (age <= 35) return 0.38;
+  return 0.24;
 }
 
 const TOP_LEAGUES = new Set(["laliga", "premier", "seriea", "bundesliga", "ligue1"]);
@@ -328,13 +346,17 @@ function leagueValueMultiplier(leagueId: string): number {
   const id = String(leagueId || "").toLowerCase().trim();
   if (TOP_LEAGUES.has(id)) return 1.0;
   if (id === "championship") return 0.68;
-  if (id === "roshnsaudileague") return 0.72;
-  if (MID_LEAGUES.has(id)) return 0.64;
+  if (id === "roshnsaudileague") return 0.8;
+  // Portugal y Países Bajos venden caro de verdad (Diogo Costa, Gyökeres,
+  // Antony...): no pueden compartir multiplicador con ligas de escaparate
+  // menor. Turquía/Grecia quedan en el tramo medio.
+  if (id === "ligaportugal" || id === "eredivisie") return 0.76;
+  if (MID_LEAGUES.has(id)) return 0.66;
   // Las segundas divisiones no pueden pagar ni generar el mismo mercado que
   // Primera. Antes el 60% seguía inflando demasiado a promesas de 75-80 OVR.
   if (SECOND_DIVISION_LEAGUES.has(id)) return 0.45;
   if (LOWER_DIVISION_LEAGUES.has(id)) return id === "leagueone" ? 0.36 : 0.32;
-  if (OTHER_PRO_LEAGUES.has(id)) return 0.55;
+  if (OTHER_PRO_LEAGUES.has(id)) return 0.62;
   return 0.46;
 }
 
@@ -476,7 +498,7 @@ export function marketValueFor(
   const cap = POSITION_VALUE_CAP[posCode] || 150;
 
   const curve = ratingCurve(effectiveRating);
-  const ageMult = ageCurveMultiplier(age);
+  const ageMult = ageCurveMultiplier(age, posCode);
   const roleMult = positionRoleModifier(pos);
   let valuationTeam: Team | undefined;
   if (teamId) {
@@ -493,9 +515,17 @@ export function marketValueFor(
   const qualityMarketMult = playerQualityMarketMultiplier(effectiveRating);
   // Las estrellas de 88+ mantienen exactamente su valoración previa. Para el
   // resto, media individual, liga y poder adquisitivo del club pesan más.
-  const clubAccessibilityMult = effectiveRating >= 88
+  // La estrella de un club medio conserva su valor: el descuento por club
+  // modesto/accesibilidad se atenúa desde OVR 80 y desaparece en 88. Sin
+  // esto, calidad x accesibilidad x club modesto se apilaban (0,58 combinado
+  // en la Real Sociedad) y un 87 en club medio valía 77 M€ antes de negociar,
+  // con un precipicio del +71% al pasar a 88. Las plantillas modestas de
+  // nivel medio (<80) no se inflan: la atenuación es solo para su estrella.
+  const starClubShield = clamp((effectiveRating - 79) / 9, 0, 1);
+  const rawAccessibility = effectiveRating >= 88
     ? 1
     : clubMarketAccessibilityMultiplier(teamAvgRating, teamId);
+  const clubAccessibilityMult = 1 - (1 - rawAccessibility) * (1 - 0.55 * starClubShield);
   const versatilityMult = positions ? calculateVersatilityBonus(positions) : 1.0;
 
   // Prima de potencial basada en el dato REAL de players.json.
@@ -516,9 +546,10 @@ export function marketValueFor(
     0.005;
   const potentialPremium = clamp(1 + potentialGap * potentialWeight, 1, 1.45);
 
-  const modestClubMult = effectiveRating >= 88
+  const rawModestClubMult = effectiveRating >= 88
     ? 1
     : modestClubMarketMultiplier(teamAvgRating, teamId);
+  const modestClubMult = rawModestClubMult + (1 - rawModestClubMult) * 0.7 * starClubShield;
 
   let finalValue =
     cap * curve * ageMult * roleMult * leagueMult * teamMult * qualityMarketMult * clubAccessibilityMult * modestClubMult * versatilityMult * potentialPremium;
@@ -589,16 +620,24 @@ function findTeamIdForPlayer(jsonTeamName: string, jsonLeagueName?: string): str
 }
 
 let cachedSquads: Record<string, Player[]> | null = null;
+let cachedSquadsFor: Record<string, any> | undefined;
+let hasCachedSquads = false;
 const CACHE_VERSION = 14; // Added discount logging for debugging
 
 export function invalidateSquadsCache() {
   cachedSquads = null;
+  cachedSquadsFor = undefined;
+  hasCachedSquads = false;
 }
 
 export function generateAllSquads(dynamicStatsMap?: Record<string, any>): Record<string, Player[]> {
-  // Always regenerate to ensure fresh market values with new system
-  // (Remove this check if performance becomes an issue)
-  // if (cachedSquads) return cachedSquads;
+  // Memoización por identidad: el mapa de stats dinámicas se sustituye por
+  // una referencia nueva cuando cambia (setState en progresión), así que la
+  // misma referencia implica los mismos valores de mercado. Sin argumento
+  // el catálogo es estático. invalidateSquadsCache() fuerza regeneración.
+  if (hasCachedSquads && cachedSquads && cachedSquadsFor === dynamicStatsMap) {
+    return cachedSquads;
+  }
 
   const map: Record<string, Player[]> = {};
 
@@ -762,6 +801,8 @@ export function generateAllSquads(dynamicStatsMap?: Record<string, any>): Record
   });
 
   cachedSquads = map;
+  cachedSquadsFor = dynamicStatsMap;
+  hasCachedSquads = true;
   return map;
 }
 

@@ -4,6 +4,18 @@ import { LEAGUES, teamById } from "@/data/teams";
 import { assignFixtureDates } from "@/lib/fixtureScheduler";
 import { generateLeagueFixtures, type Fixture } from "@/lib/season";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
+import { getNextPhaseFixtures, getSplitLeagueFormat } from "@/lib/leagueFormats/splitFormats";
+import {
+  getNextShortPhaseFixtures,
+  getPlannedLeagueTotalRounds,
+  getShortLeagueFormat,
+  hasShortTournamentFixtures,
+} from "@/lib/leagueFormats/shortTournaments";
+import {
+  getMlsFormat,
+  getNextMlsPhaseFixtures,
+  hasMlsFixtures,
+} from "@/lib/leagueFormats/mlsFormat";
 import { usePlayersStore, type PlayerStats } from "@/store/playersStore";
 import type { Player } from "@/data/players";
 import type { DynamicPlayerStats, MonthlyStats } from "@/types/playerStats";
@@ -231,13 +243,18 @@ function isEuropeanTopFlight(leagueId: string): boolean {
   return goldenShoeMultiplier(leagueId) >= 1.5;
 }
 
-function seasonLeagueStats(st: PlayerStats) {
+/** Stats SOLO de liga: resta copa, Europa y continentales (LIB/SUD/AFC). */
+export function seasonLeagueStats(st: PlayerStats) {
+  const continental = (suffix: string) =>
+    Number((st as any)[`libertadores${suffix}`] ?? 0)
+    + Number((st as any)[`sudamericana${suffix}`] ?? 0)
+    + Number((st as any)[`afc${suffix}`] ?? 0);
   return {
-    goals: Math.max(0, (st.goals ?? 0) - (st.cupGoals ?? 0) - (st.uclGoals ?? 0) - (st.uelGoals ?? 0) - (st.ueclGoals ?? 0)),
-    assists: Math.max(0, (st.assists ?? 0) - (st.cupAssists ?? 0) - (st.uclAssists ?? 0) - (st.uelAssists ?? 0) - (st.ueclAssists ?? 0)),
-    appearances: Math.max(0, (st.appearances ?? 0) - (st.cupAppearances ?? 0) - (st.uclAppearances ?? 0) - (st.uelAppearances ?? 0) - (st.ueclAppearances ?? 0)),
-    motm: Math.max(0, (st.motm ?? 0) - (st.cupMotm ?? 0) - (st.uclMotm ?? 0) - (st.uelMotm ?? 0) - (st.ueclMotm ?? 0)),
-    cleanSheets: Math.max(0, (st.cleanSheets ?? 0) - (st.cupCleanSheets ?? 0) - (st.uclCleanSheets ?? 0) - (st.uelCleanSheets ?? 0) - (st.ueclCleanSheets ?? 0)),
+    goals: Math.max(0, (st.goals ?? 0) - (st.cupGoals ?? 0) - (st.uclGoals ?? 0) - (st.uelGoals ?? 0) - (st.ueclGoals ?? 0) - continental("Goals")),
+    assists: Math.max(0, (st.assists ?? 0) - (st.cupAssists ?? 0) - (st.uclAssists ?? 0) - (st.uelAssists ?? 0) - (st.ueclAssists ?? 0) - continental("Assists")),
+    appearances: Math.max(0, (st.appearances ?? 0) - (st.cupAppearances ?? 0) - (st.uclAppearances ?? 0) - (st.uelAppearances ?? 0) - (st.ueclAppearances ?? 0) - continental("Appearances")),
+    motm: Math.max(0, (st.motm ?? 0) - (st.cupMotm ?? 0) - (st.uclMotm ?? 0) - (st.uelMotm ?? 0) - (st.ueclMotm ?? 0) - continental("Motm")),
+    cleanSheets: Math.max(0, (st.cleanSheets ?? 0) - (st.cupCleanSheets ?? 0) - (st.uclCleanSheets ?? 0) - (st.uelCleanSheets ?? 0) - (st.ueclCleanSheets ?? 0) - continental("CleanSheets")),
   };
 }
 
@@ -285,7 +302,9 @@ function buildAwardTeamContext(save: SaveGame): AwardTeamContext {
     if (!table?.length) continue;
     const fixtures = save.fixtures?.[leagueId] ?? [];
     if (fixtures.length && fixtures.some((fixture) => !fixture.result)) continue;
-    const sorted = [...table].sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf);
+    const sorted = [...table].sort((a, b) =>
+      (a.position != null && b.position != null ? a.position - b.position : 0) ||
+      b.points - a.points || b.gd - a.gd || b.gf - a.gf);
     for (let pos = 0; pos < sorted.length; pos++) {
       const teamId = sorted[pos].teamId;
       const base = pos === 0 ? 16 : pos === 1 ? 10 : pos === 2 ? 7 : Math.max(0, 5 - pos * 0.25);
@@ -1032,11 +1051,22 @@ function deriveLeagueMonthlyStats(save: SaveGame, leagueId: LeagueId, year: numb
   const rawFixtures = save.fixtures?.[leagueId] ?? [];
   if (!rawFixtures.length) return result;
   const calendarOptions = { seasonStartYear: getSeasonStartYear(save.season), seed: save.calendarSeed };
-  const dateMap = assignFixtureDates(generateLeagueFixtures(leagueId, calendarOptions), undefined, calendarOptions);
+  const generatedFixtures = generateLeagueFixtures(leagueId, calendarOptions);
+  const dateMap = assignFixtureDates(generatedFixtures, undefined, {
+    ...calendarOptions,
+    plannedTotalRounds: getPlannedLeagueTotalRounds(
+      leagueId,
+      new Set(generatedFixtures.flatMap((fixture) => [fixture.homeId, fixture.awayId])).size,
+    ),
+  });
 
   for (const fixture of rawFixtures) {
     if (!fixture.result) continue;
-    const iso = dateMap.get(fixture.id);
+    // Prefer the date stored on the played fixture: saves created before the
+    // C4a format caps keep their old calendar (e.g. 58-round MLS), whose
+    // later fixture ids no longer exist in the regenerated canonical list.
+    const iso = (typeof fixture.date === "string" && fixture.date.trim() ? fixture.date : null)
+      ?? dateMap.get(fixture.id);
     if (!iso) continue;
     const date = new Date(`${iso}T12:00:00Z`);
     if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month) continue;
@@ -1198,7 +1228,14 @@ export function getMonthlyPeriods(leagueId?: LeagueId, players = getPlayers(), s
       const rawFixtures = save.fixtures?.[currentLeagueId] ?? [];
       if (!rawFixtures.length) continue;
       const calendarOptions = { seasonStartYear: getSeasonStartYear(save.season), seed: save.calendarSeed };
-      const dates = assignFixtureDates(generateLeagueFixtures(currentLeagueId, calendarOptions), undefined, calendarOptions);
+      const generatedFixtures = generateLeagueFixtures(currentLeagueId, calendarOptions);
+      const dates = assignFixtureDates(generatedFixtures, undefined, {
+        ...calendarOptions,
+        plannedTotalRounds: getPlannedLeagueTotalRounds(
+      currentLeagueId,
+      new Set(generatedFixtures.flatMap((fixture) => [fixture.homeId, fixture.awayId])).size,
+    ),
+      });
       for (const fixture of rawFixtures) {
         if (!fixture.result) continue;
         // Prefer the actual date stored on the played fixture. Older saves may
@@ -1271,7 +1308,29 @@ export function getAwardsSnapshot(save = loadSave(), players = getPlayers(save ?
 
 export function seasonIsComplete(save = loadSave()): boolean {
   if (!save) return false;
-  const leagueComplete = ALL_LEAGUES.every((league) => (save.fixtures?.[league] ?? []).every((fixture) => !!fixture.result));
+  const leagueComplete = ALL_LEAGUES.every((league) => {
+    const fixtures = save.fixtures?.[league] ?? [];
+    if (!fixtures.every((fixture) => !!fixture.result)) return false;
+    // Liga con split: si la siguiente fase aún no se ha generado, la
+    // temporada no está completa aunque la fase regular haya terminado.
+    const teamIds = [...new Set(fixtures.flatMap((fixture) => [fixture.homeId, fixture.awayId]))];
+    const format = getSplitLeagueFormat(league, teamIds.length);
+    if (format && fixtures.some((fixture) => fixture.phaseId)) {
+      return getNextPhaseFixtures(format, fixtures, teamIds, {
+        cupChampionId: save.cupChampion?.[league] ?? null,
+      }).length === 0;
+    }
+    // Torneos cortos F3: Liguilla/Clausura pendientes = temporada incompleta.
+    const shortFormat = getShortLeagueFormat(league, teamIds.length);
+    if (shortFormat && hasShortTournamentFixtures(fixtures)) {
+      return getNextShortPhaseFixtures(shortFormat, fixtures, teamIds).length === 0;
+    }
+    // Playoffs MLS F5 pendientes = temporada incompleta.
+    if (getMlsFormat(league, teamIds.length) && hasMlsFixtures(fixtures)) {
+      return getNextMlsPhaseFixtures(fixtures, teamIds).length === 0;
+    }
+    return true;
+  });
   const cupComplete = Object.values(save.cupFixtures ?? {}).flat().every((fixture) => !fixture || !!fixture.result);
   const europeanComplete = (fixtures: Fixture[], champion: string | null) => fixtures.length === 0 || champion != null || fixtures.every((fixture) => !!fixture.result);
   return leagueComplete && cupComplete &&

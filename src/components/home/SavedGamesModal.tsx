@@ -1,4 +1,5 @@
 import React from "react";
+import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -59,7 +60,7 @@ export default function SavedGamesModal({
       onOpenChange(false);
     } else {
       console.error("No se pudo cargar el save con id:", id);
-      window.alert("No se ha podido recuperar esta partida del almacenamiento. No se ha borrado; prueba a recargar la página y volver a cargarla.");
+      toast.error("No se ha podido recuperar esta partida del almacenamiento. No se ha borrado; prueba a recargar la página y volver a cargarla.");
     }
   }
 

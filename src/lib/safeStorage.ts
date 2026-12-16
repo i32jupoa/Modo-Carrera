@@ -85,16 +85,54 @@ function pruneCandidates(protectedKey: string): string[] {
   ].filter((k) => k !== protectedKey && localStorage.getItem(k) !== null);
 }
 
-function validSaveIds(): Set<string> {
+/** Prefijo de cuarentena: ranuras huérfanas apartadas, nunca borradas. */
+export const QUARANTINE_PREFIX = "fcsim:quarantine:";
+
+/**
+ * IDs de partidas según el índice `fcsim:saves:v2`, o `null` si el índice
+ * NO es fiable (ausente, JSON corrupto, no es un array o está vacío).
+ * Un índice no fiable jamás debe usarse para borrar: un solo dato corrupto
+ * convertiría un problema recuperable en la pérdida de todas las carreras.
+ * La partida activa siempre se protege además del índice.
+ */
+export function readValidSaveIds(): Set<string> | null {
   try {
     const raw = localStorage.getItem(SAVES_LIST_KEY);
-    const metas = raw ? (JSON.parse(raw) as Array<{ id?: string }>) : [];
-    const ids = new Set(metas.map((m) => m?.id).filter((id): id is string => !!id));
+    if (!raw) return null;
+    const metas: unknown = JSON.parse(raw);
+    if (!Array.isArray(metas) || metas.length === 0) return null;
+    const ids = new Set(
+      metas
+        .map((m) => (m as { id?: unknown } | null)?.id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    );
+    if (ids.size === 0) return null;
     const activeId = localStorage.getItem(CURRENT_SAVE_ID_KEY);
     if (activeId) ids.add(activeId);
     return ids;
   } catch {
-    return new Set();
+    return null;
+  }
+}
+
+function quarantineLocalKey(key: string): void {
+  try {
+    const value = localStorage.getItem(key);
+    if (value === null) return;
+    let quarantineKey = `${QUARANTINE_PREFIX}${key}:${Date.now()}`;
+    let suffix = 0;
+    while (localStorage.getItem(quarantineKey) !== null) {
+      suffix += 1;
+      quarantineKey = `${QUARANTINE_PREFIX}${key}:${Date.now()}-${suffix}`;
+    }
+    // Copia directa (sin safeSetItem: evitar recursión por cuota). Si la
+    // copia no cabe, se conserva la clave original: nunca se pierde la
+    // carrera por intentar apartarla.
+    localStorage.setItem(quarantineKey, value);
+    localStorage.removeItem(key);
+    console.warn("[storage] ranura huérfana puesta en cuarentena:", quarantineKey);
+  } catch {
+    /* sin espacio para la copia: la ranura se queda donde estaba */
   }
 }
 
@@ -109,7 +147,12 @@ function validSaveIds(): Set<string> {
 export function cleanupOrphanedStorage(): void {
   if (!hasStorage()) return;
   try {
-    const valid = validSaveIds();
+    const valid = readValidSaveIds();
+    // Índice ausente/corrupto/vacío: no tocar ninguna clave de partida.
+    if (!valid) {
+      console.warn("[storage] índice de partidas no fiable; se omite la limpieza de huérfanos.");
+      return;
+    }
     // Restos globales de versiones antiguas: ya no pueden representar una
     // partida concreta y, por tanto, nunca deben volver a entrar en una carrera.
     localStorage.removeItem(LEGACY_GENERATED_STATS_KEY);
@@ -129,10 +172,15 @@ export function cleanupOrphanedStorage(): void {
         id = key.slice(POSITION_HISTORY_PREFIX.length);
       }
       if (id && !valid.has(id)) {
-        try {
-          localStorage.removeItem(key);
-        } catch {
-          /* seguimos con el resto */
+        if (key.startsWith(SAVE_KEY_PREFIX)) {
+          // Una ranura de carrera nunca se borra: se aparta en cuarentena.
+          quarantineLocalKey(key);
+        } else {
+          try {
+            localStorage.removeItem(key);
+          } catch {
+            /* seguimos con el resto */
+          }
         }
       }
     }

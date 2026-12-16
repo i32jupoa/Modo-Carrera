@@ -45,6 +45,7 @@ function toCoreStandings(record: Record<string, Standing[]>): Record<string, Cor
   for (const [leagueId, rows] of Object.entries(record ?? {})) {
     out[leagueId] = rows.map((row) => ({
       teamId: row.teamId,
+      position: row.position,
       played: row.played,
       points: row.points,
       gd: row.gd,
@@ -75,7 +76,9 @@ function buildNewsScanSignature(save: SaveGame, playerState?: NewsPlayerState): 
   addEuropeanStandings(save, allStandings);
   const leaderBits = Object.entries(allStandings)
     .map(([league, rows]) => {
-      const sorted = [...rows].sort((a, b) => b.points - a.points || b.gd - a.gd);
+      const sorted = [...rows].sort((a, b) =>
+        (a.position != null && b.position != null ? a.position - b.position : 0) ||
+        b.points - a.points || b.gd - a.gd);
       const top = sorted[0];
       return `${league}:${top?.teamId ?? ""}:${top?.points ?? 0}:${top?.gd ?? 0}`;
     })

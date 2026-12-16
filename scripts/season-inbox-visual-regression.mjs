@@ -16,7 +16,8 @@ assert.match(teamLogo, /\/logos\/\$\{encodedLeague\}\/\$\{encodedTeam\}\.png/, '
 assert.match(teamLogo, /\/logos\/\$\{encodedLeague\}\/\$\{encodedTeam\}\.svg/, 'se debe admitir escudo SVG si no hay PNG');
 
 const face = await readFile(new URL('../src/components/PlayerFace.tsx', import.meta.url), 'utf8');
-assert.match(face, /onError=\{\(\) => setFailed\(true\)\}/, 'un retrato inexistente debe caer en iniciales y no romper la tarjeta');
+assert.match(face, /onError=\{\(\) => \{[\s\S]*?else setFailed\(true\);/, 'un retrato inexistente debe reintentar la URL original y caer en iniciales');
+assert.match(face, /initialsOf\(name\)/, 'el fallback a iniciales sigue existiendo');
 
 console.log('season-inbox-visual-regression: OK');
 console.log('✓ Escudo oficial desde public/logos, con liga dinámica y fallback');

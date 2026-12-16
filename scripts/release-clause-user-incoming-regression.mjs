@@ -25,7 +25,7 @@ for (const [field, expected] of [
   ["userIncomingDailyOpportunityChance: { summer: 0.40, winter: 0.28 }", true],
   ["userIncomingBuyerAttemptsPerOpportunity: { summer: 8, winter: 5 }", true],
   ["userIncomingPlayerAttemptsPerBuyer: { summer: 4, winter: 3 }", true],
-  ["happyPlayerMinimumAttemptChance: { star: 0.035, starter: 0.050, rotation: 0.065, secondary: 0.075, prospect: 0.025 }", true],
+  ["happyPlayerMinimumAttemptChance: { star: 0.02, starter: 0.03, rotation: 0.04, secondary: 0.045, prospect: 0.015 }", true],
 ]) {
   assert.equal(constants.includes(field), expected, `Missing market-balance setting: ${field}`);
 }

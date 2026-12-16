@@ -70,16 +70,19 @@ function shoppingRamp(date: string): number {
   // progresivo durante julio/agosto y máxima actividad al acercarse el cierre.
   // No usamos una rampa lineal rápida porque convierte el día 1 en una
   // avalancha y deja agosto vacío.
+  // Apertura contenida y cierre fuerte: en la ventana de Álvaro casi todo
+  // se cerraba entre el 5 y el 14 de julio y agosto estaba muerto. Ahora
+  // julio arranca despacio y la actividad crece hasta el deadline day.
   const points = [
-    [0.00, 0.05],
-    [0.08, 0.10],
-    [0.18, 0.18],
-    [0.32, 0.30],
-    [0.48, 0.46],
-    [0.64, 0.62],
-    [0.80, 0.76],
-    [0.92, 0.88],
-    [1.00, 0.95],
+    [0.00, 0.03],
+    [0.08, 0.07],
+    [0.18, 0.14],
+    [0.32, 0.26],
+    [0.48, 0.42],
+    [0.64, 0.60],
+    [0.80, 0.78],
+    [0.92, 0.92],
+    [1.00, 1.00],
   ] as const;
 
   for (let i = 1; i < points.length; i += 1) {
@@ -87,10 +90,10 @@ function shoppingRamp(date: string): number {
     const [x2, y2] = points[i];
     if (progress <= x2) {
       const t = (progress - x1) / Math.max(0.0001, x2 - x1);
-      return clamp(y1 + (y2 - y1) * t, 0.05, 0.95);
+      return clamp(y1 + (y2 - y1) * t, 0.03, 1);
     }
   }
-  return 0.95;
+  return 1;
 }
 
 export { shoppingRamp };

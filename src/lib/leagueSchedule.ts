@@ -1,7 +1,10 @@
 import { teamById, teamsByLeague, LEAGUES, type LeagueId, type TeamLeagueContext } from "@/data/teams";
 import { getCupStructureForCountry } from "@/lib/cups";
+import { LIBERTADORES_QUOTAS, SUDAMERICANA_QUOTAS, southAmericanDates } from "@/lib/southAmerica";
+import { AFC_QUOTAS, afcDates } from "@/lib/afc";
 import { nationalCupDateForSeason } from "@/lib/calendarRules";
 import { generateLeagueFixtures } from "@/lib/season";
+import { getPlannedLeagueTotalRounds } from "@/lib/leagueFormats/shortTournaments";
 import {
   getSeasonCalendarAnchors,
   INITIAL_SEASON_START_YEAR,
@@ -40,6 +43,30 @@ export type ScheduleFixture = {
   round?: string;
   /** Marks promotion/relegation playoff matches in the day modal. */
   promotionPlayoff?: boolean;
+  phaseId?: string;
+  phaseLabel?: string;
+  groupId?: string;
+  groupLabel?: string;
+  countsForStandings?: boolean;
+  leaguePlayoff?: {
+    kind: "european" | "placement" | "liguilla" | "short-playoff" | "mls-playoff";
+    stage:
+      | "round16"
+      | "quarterfinal"
+      | "semifinal"
+      | "final"
+      | "wildcard"
+      | "round-one"
+      | "conference-semifinal"
+      | "conference-final"
+      | "mls-cup";
+    tieId: string;
+    leg: 1 | 2 | 3;
+    homeSeed: number;
+    awaySeed: number;
+    tiebreak?: "advantage" | "penalties" | "penalties-no-extra-time";
+    tournamentId?: string;
+  };
 };
 
 /**
@@ -69,6 +96,53 @@ export function getLeagueCupProtectedDates(
   return protectedDates;
 }
 
+/**
+ * Reserve the Libertadores/Sudamericana/AFC dates for every club in a league
+ * with continental quotas (C4a: league calendars must not overlap the
+ * continentals). Participants are not all known when the league calendar is
+ * generated, so — like the national cup — the reservation covers the whole
+ * division; the scheduler then keeps 72h rest around every continental date,
+ * including the Saturday finals in May. UEFA dates are protected separately
+ * by the caller, which knows the European participant pool.
+ */
+export function getLeagueContinentalProtectedDates(
+  league: LeagueId,
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+  teamContext?: TeamLeagueContext,
+): Map<string, Set<string>> {
+  const protectedDates = new Map<string, Set<string>>();
+  const dates = new Set<string>();
+  if (LIBERTADORES_QUOTAS[league]) {
+    const lib = southAmericanDates(seasonStartYear, "libertadores");
+    [...lib.groups, ...lib.r16, ...lib.qf, ...lib.sf, lib.final].forEach((date) => dates.add(date));
+  }
+  if (SUDAMERICANA_QUOTAS[league]) {
+    const sud = southAmericanDates(seasonStartYear, "sudamericana");
+    [...sud.groups, ...sud.r16, ...sud.qf, ...sud.sf, sud.final].forEach((date) => dates.add(date));
+  }
+  if (AFC_QUOTAS[league]) {
+    const afc = afcDates(seasonStartYear);
+    [...afc.groups, ...afc.r16, afc.qf, afc.sf, afc.final].forEach((date) => dates.add(date));
+  }
+  if (dates.size === 0) return protectedDates;
+  for (const team of teamsByLeague(league, teamContext)) {
+    protectedDates.set(team.id, new Set(dates));
+  }
+  return protectedDates;
+}
+
+/** Cup + continental reservations for generating a fresh league calendar. */
+export function getLeagueProtectedDates(
+  league: LeagueId,
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+  teamContext?: TeamLeagueContext,
+): Map<string, Set<string>> {
+  return mergeProtectedDates(
+    getLeagueCupProtectedDates(league, seasonStartYear, teamContext),
+    getLeagueContinentalProtectedDates(league, seasonStartYear, teamContext),
+  );
+}
+
 function mergeProtectedDates(
   first: Map<string, Set<string>>,
   second: Map<string, Set<string>>,
@@ -91,9 +165,16 @@ export function buildFullLeagueSchedule(
   options: SeasonCalendarOptions = {},
 ): ScheduleFixture[] {
   const raw = generateLeagueFixtures(league, options);
-  const cupDates = getLeagueCupProtectedDates(league, options.seasonStartYear ?? INITIAL_SEASON_START_YEAR,
+  const reservedDates = getLeagueProtectedDates(league, options.seasonStartYear ?? INITIAL_SEASON_START_YEAR,
     options.teamLeagueOverrides ? { teamLeagueOverrides: options.teamLeagueOverrides } : undefined);
-  const dates = assignFixtureDates(raw, mergeProtectedDates(protectedDates ?? new Map(), cupDates), options);
+  const plannedTotalRounds = getPlannedLeagueTotalRounds(
+    league,
+    raw.length ? new Set(raw.flatMap((f) => [f.homeId, f.awayId])).size : undefined,
+  );
+  const dates = assignFixtureDates(raw, mergeProtectedDates(protectedDates ?? new Map(), reservedDates), {
+    ...options,
+    plannedTotalRounds: options.plannedTotalRounds ?? plannedTotalRounds,
+  });
   return rawToSchedule(raw, dates, options);
 }
 

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { getAllTeams, teamById, LEAGUES } from "@/data/teams";
 import { loadSave, newSave, saveSave, initializeUserSquadRoles, grantEuropeanParticipationAtSeasonStart } from "@/lib/store";
@@ -112,7 +113,7 @@ function Index() {
       console.error("Failed to start career:", err);
       setLoading(false);
       setLoaderTeamId(null);
-      alert("Error al crear la partida: " + (err instanceof Error ? err.message : String(err)));
+      toast.error("Error al crear la partida: " + (err instanceof Error ? err.message : String(err)));
     }
   }
 

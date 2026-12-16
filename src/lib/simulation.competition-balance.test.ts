@@ -41,17 +41,22 @@ describe("competitive balance by competition", () => {
   });
 
   it("softens small and medium lower-tier gaps without erasing large talent gaps", () => {
-    expect(moderateLowerTierGap(8)).toBeCloseTo(3.84);
-    expect(moderateLowerTierGap(15)).toBeCloseTo(9.6);
-    expect(moderateLowerTierGap(25)).toBeCloseTo(20.5);
-    expect(moderateLowerTierGap(-15)).toBeCloseTo(-9.6);
+    // Fase C: la curva general ya es plana, la moderación extra baja de
+    // 0,48 a 0,78 para no aplanar dos veces las divisiones inferiores.
+    expect(moderateLowerTierGap(8)).toBeCloseTo(6.24);
+    expect(moderateLowerTierGap(15)).toBeCloseTo(12.6);
+    expect(moderateLowerTierGap(25)).toBeCloseTo(22.75);
+    expect(moderateLowerTierGap(-15)).toBeCloseTo(-12.6);
     expect(moderateLowerTierGap(25)).toBeGreaterThan(moderateLowerTierGap(15));
   });
 
-  it("makes Champions League quality gaps 20% more influential without changing other competitions", () => {
-    expect(applyCompetitionQualityProfile(10, "ucl")).toBe(12);
+  it("separa un poco más la élite en Champions y comprime la copa a partido único", () => {
+    expect(applyCompetitionQualityProfile(10, "ucl")).toBeCloseTo(10.8);
     expect(applyCompetitionQualityProfile(10, "uel")).toBe(10);
-    expect(applyCompetitionQualityProfile(-10, "ucl")).toBe(-12);
+    expect(applyCompetitionQualityProfile(-10, "ucl")).toBeCloseTo(-10.8);
     expect(applyCompetitionQualityProfile(10)).toBe(10);
+    // Copa: el pequeño en casa compite (sorpresa Málaga-Madrid 12-22 %).
+    expect(applyCompetitionQualityProfile(10, "cup")).toBeCloseTo(8.5);
+    expect(applyCompetitionQualityProfile(-10, "cup")).toBeCloseTo(-8.5);
   });
 });

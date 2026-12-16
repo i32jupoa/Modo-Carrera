@@ -1,5 +1,6 @@
 import { getEuropeanParticipantsForSave } from "@/lib/season/europeanQualification";
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { Trophy } from "lucide-react";
 import {
   SaveGame,
@@ -207,7 +208,7 @@ export function EuropeanDrawModal({ type, competition, save, onClose, onComplete
       setStep("revealing");
     } catch (e) {
       console.error(e);
-      alert(`Error en el sorteo: ${String(e)}`);
+      toast.error(`Error en el sorteo: ${String(e)}`);
     }
   }
 

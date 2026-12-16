@@ -14,6 +14,19 @@
 import { getAllTeams, LEAGUES, teamById, type Team } from "@/data/teams";
 import type { Fixture, Standing } from "@/lib/season";
 import type { SimResult } from "@/lib/simulation";
+import {
+  argentinaContinentalMeritOrder,
+  colombiaContinentalMeritOrder,
+  computeAccumulatedStandings,
+  computeReclassificationStandings,
+  ecuadorContinentalMeritOrder,
+  getShortLeagueFormat,
+  getShortTournamentChampions,
+  hasShortTournamentFixtures,
+  paraguayContinentalMeritOrder,
+  uruguayChampionAndRunnerUp,
+  uruguayContinentalMeritOrder,
+} from "@/lib/leagueFormats/shortTournaments";
 
 export type SouthAmericanKey = "libertadores" | "sudamericana";
 
@@ -55,6 +68,7 @@ function teamStrength(t: Team): number {
 
 type SaveLike = {
   standings?: Record<string, Standing[] | undefined>;
+  fixtures?: Record<string, Fixture[] | undefined>;
   cupChampion?: Record<string, string | null | undefined>;
   teamLeagueOverrides?: Record<string, string>;
   southAmericanQualification?: {
@@ -69,16 +83,80 @@ function leagueMeritOrder(save: SaveLike, leagueId: string, teams: Team[]): stri
   const table = save.standings?.[leagueId] ?? [];
   const played = table.some((r) => (r.played ?? 0) > 0);
   const byId = new Map(teams.map((t) => [t.id, t]));
+  const cupWinner = save.cupChampion?.[leagueId] ?? null;
   if (played) {
+    // F3 Paraguay: cascada campeones Apertura/Clausura → copa (corrimiento)
+    // → tabla acumulativa.
+    const fixtures = save.fixtures?.[leagueId] ?? [];
+    const shortFormat = getShortLeagueFormat(leagueId, teams.length);
+    if (shortFormat && hasShortTournamentFixtures(fixtures)) {
+      const teamIds = teams.map((t) => t.id);
+      const champions = getShortTournamentChampions(shortFormat, fixtures, teamIds);
+      const accumulated = computeAccumulatedStandings(shortFormat, fixtures, teamIds)
+        .map((row) => row.teamId)
+        .filter((id) => byId.has(id));
+      const championOf = (id: string) =>
+        champions.find((c) => c.tournamentId === id)?.championId ?? null;
+      if (shortFormat.kind === "argentina") {
+        return argentinaContinentalMeritOrder({
+          aperturaChampionId: championOf("apertura"),
+          clausuraChampionId: championOf("clausura"),
+          cupChampionId: cupWinner,
+          annualTeamIds: accumulated,
+        }).filter((id) => byId.has(id));
+      }
+      if (shortFormat.kind === "colombia") {
+        return colombiaContinentalMeritOrder({
+          aperturaChampionId: championOf("apertura"),
+          clausuraChampionId: championOf("clausura"),
+          cupChampionId: cupWinner,
+          reclassificationTeamIds: computeReclassificationStandings(
+            shortFormat, fixtures, teamIds,
+          ).map((row) => row.teamId).filter((id) => byId.has(id)),
+        }).filter((id) => byId.has(id));
+      }
+      if (shortFormat.kind === "uruguay") {
+        const { championId, runnerUpId } = uruguayChampionAndRunnerUp(
+          shortFormat, fixtures, teamIds,
+        );
+        return uruguayContinentalMeritOrder({
+          championId,
+          runnerUpId,
+          intermedioChampionId: championOf("intermedio"),
+          aperturaChampionId: championOf("apertura"),
+          clausuraChampionId: championOf("clausura"),
+          cupChampionId: cupWinner,
+          annualTeamIds: accumulated,
+        }).filter((id) => byId.has(id));
+      }
+      return paraguayContinentalMeritOrder({
+        aperturaChampionId: championOf("apertura"),
+        clausuraChampionId: championOf("clausura"),
+        cupChampionId: cupWinner,
+        accumulatedTeamIds: accumulated,
+      }).filter((id) => byId.has(id));
+    }
+    // Posición final bloqueada (split F1/F3 Ecuador) manda sobre los puntos
+    // brutos: los cupos ecuatorianos salen solo de la fase final 6/4/6.
+    const hasBlockedPositions = table.every((r) => r.position != null);
     const ordered = [...table]
-      .sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf)
+      .sort((a, b) =>
+        hasBlockedPositions
+          ? (a.position ?? 0) - (b.position ?? 0)
+          : b.points - a.points || b.gd - a.gd || b.gf - a.gf,
+      )
       .map((r) => r.teamId)
       .filter((id) => byId.has(id));
     const rest = teams.filter((t) => !ordered.includes(t.id))
       .sort((a, b) => teamStrength(b) - teamStrength(a)).map((t) => t.id);
-    // Campeón de copa doméstica: sube al frente de su liga (plaza continental).
-    const cupWinner = save.cupChampion?.[leagueId];
     const all = [...ordered, ...rest];
+    if (leagueId === "ligaproecuador" && hasBlockedPositions) {
+      return ecuadorContinentalMeritOrder({
+        finalTeamIds: all,
+        cupChampionId: cupWinner,
+      }).filter((id) => byId.has(id));
+    }
+    // Campeón de copa doméstica: sube al frente de su liga (plaza continental).
     if (cupWinner && all.includes(cupWinner)) {
       return [cupWinner, ...all.filter((id) => id !== cupWinner)];
     }
@@ -144,16 +222,22 @@ export function southAmericanDates(seasonStartYear: number, comp: SouthAmericanK
     while (![2, 3].includes(date.getUTCDay())) date.setUTCDate(date.getUTCDate() + 1);
     return date.toISOString().slice(0, 10);
   };
+  const sf = [d(`${y + 1}-04-27`), d(`${y + 1}-05-04`)];
   return {
     groups: [d(`${y}-09-15`), d(`${y}-10-06`), d(`${y}-10-27`), d(`${y}-11-24`), d(`${y + 1}-01-19`), d(`${y + 1}-02-09`)],
     r16: [d(`${y + 1}-03-02`), d(`${y + 1}-03-09`)],
     qf: [d(`${y + 1}-04-06`), d(`${y + 1}-04-13`)],
-    sf: [d(`${y + 1}-04-27`), d(`${y + 1}-05-04`)],
+    sf,
     final: (() => {
       const date = new Date(`${y + 1}-05-15T12:00:00Z`);
       while (date.getUTCDay() !== 6) date.setUTCDate(date.getUTCDate() + 1);
       if (comp === "sudamericana") date.setUTCDate(date.getUTCDate() - 7);
-      return date.toISOString().slice(0, 10);
+      // La final nunca puede caer antes de una semana tras la vuelta de
+      // semifinales (la Sudamericana, desplazada +7 días, quedaba antes).
+      const earliest = new Date(`${sf[1]}T12:00:00Z`);
+      earliest.setUTCDate(earliest.getUTCDate() + 7);
+      while (earliest.getUTCDay() !== 6) earliest.setUTCDate(earliest.getUTCDate() + 1);
+      return (date > earliest ? date : earliest).toISOString().slice(0, 10);
     })(),
   };
 }

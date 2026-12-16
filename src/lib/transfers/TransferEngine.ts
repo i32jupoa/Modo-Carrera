@@ -12,7 +12,7 @@
  */
 
 import { teamById } from "@/data/teams";
-import { transferWindowKey, windowForDate } from "../transferWindows";
+import { addDaysToIso, isDeadlineWindowDay, transferWindowKey, windowForDate } from "../transferWindows";
 import {
   BIG_DEAL_DAILY_LIMIT,
   CONTRACT_RULES,
@@ -30,6 +30,7 @@ import {
   STAR_THRESHOLD,
   WAGE_RULES,
   WINTER_MARKET,
+  releaseClauseFor,
 } from "./constants";
 import { getClubProfile } from "./ClubStrategy";
 import { bigSigningSpendCapRatio } from "./MarketPacing";
@@ -74,13 +75,17 @@ import {
   createTransferOffer,
   decideImprovement,
   emptyClauses,
+  closeNegotiation,
   isClosed,
+  listNegotiations,
+  negotiationsForPlayer,
   openNegotiation,
   processCounterOffer,
   proposeClauses,
   withdrawOffer,
 } from "./NegotiationEngine";
 import {
+  bidsFor,
   clearInterest,
   competitionFor,
   dropInterest,
@@ -303,6 +308,7 @@ export function scoreCandidate(input: {
   const valuation = valuePlayer(player.id, {
     cacheKey,
     competition: competitionFor(player.id, input.clubId),
+    buyerClubId: input.clubId,
   });
   const wage = wageDemand(player.id, input.clubId);
 
@@ -756,9 +762,28 @@ export function buildShortlist(
         leaveDesire >= 0.78 &&
         profile.financialPower >= (player.ovr >= 92 ? 0.82 : player.ovr >= 88 ? 0.68 : 0.58) &&
         profile.reputation >= (player.ovr >= 92 ? 0.82 : player.ovr >= 88 ? 0.70 : 0.62);
-      if (!exceptional) continue;
+      // Sorpresa controlada: un veterano puede aceptar el proyecto rico de
+      // una liga menor (Arabia, MLS, Brasil) si el dinero es de verdad.
+      const buyerLeague = teamById(clubId).league;
+      const richMinorLeague =
+        (buyerLeague === "roshnsaudileague" || buyerLeague === "mls" ||
+          buyerLeague === "brasileirao") &&
+        profile.financialPower >= 0.72 &&
+        (player.age >= 29 || leaveDesire >= 0.7);
+      if (!exceptional && !richMinorLeague) continue;
     }
 
+    // Portería cubierta con un élite: no entra otro portero de nivel salvo
+    // mejora clara o relevo generacional. Era la mitad del carrusel de
+    // porteros: clubes con portero 86 fichando otro 85 el mismo verano.
+    if (need.group === "GK") {
+      const ownGks = getClubPlayers(clubId).filter((p) => p.group === "GK");
+      const bestOwn = ownGks.sort((a, b) => b.ovr - a.ovr)[0];
+      if (
+        bestOwn && bestOwn.ovr >= 84 && bestOwn.age < 34 &&
+        bestOwn.contract.yearsLeft > 1
+      ) continue;
+    }
     if (player.contract.wage > wageCeiling * 1.4) continue;
     const entry = scoreCandidate({
       clubId,
@@ -998,6 +1023,7 @@ export function pursueTarget(
     cacheKey,
     competition: competitionFor(playerId, clubId),
     deadlineDay: options.deadlineDay,
+    buyerClubId: clubId,
   });
 
   // Oferta de salida: por debajo de lo esperado, pero nunca insultante, y
@@ -1007,7 +1033,7 @@ export function pursueTarget(
   const generousMood =
     seededUnit(clubId, playerId, cacheKey, "generous-mood") < DECISION_ACCURACY.generousMoodChance;
   const openingMultiplier =
-    0.8 + profile.aggression * 0.15 + (generousMood ? DECISION_ACCURACY.generousMoodBoost : 0);
+    0.85 + profile.aggression * 0.1 + (generousMood ? DECISION_ACCURACY.generousMoodBoost : 0);
   const opening = escalatedPrice(
     playerId,
     clubId,
@@ -1016,6 +1042,33 @@ export function pursueTarget(
 
   if (opening > spendCeiling || !canAfford(clubId, opening, wageAsked)) {
     return fail("too-expensive", `${player.name} está fuera del alcance económico del club.`, null);
+  }
+
+  // Saga en curso: ya hay un acuerdo cerrado pendiente de anuncio. Este
+  // club entra en la puja (su interés queda registrado y puede encarecer
+  // el cierre), pero no se salta la cola cerrando hoy por su cuenta.
+  const pendingAgreement = negotiationsForPlayer(playerId).find(
+    (n) => n.agreed && n.resumeDate && n.resumeDate > options.date,
+  );
+  if (pendingAgreement) {
+    if (pendingAgreement.offer.buyerClubId !== clubId) {
+      registerInterest({
+        clubId,
+        playerId,
+        amount: opening,
+        wageOffer: wageAsked,
+        date: options.date,
+      });
+    }
+    return {
+      outcome: "waiting",
+      playerId,
+      clubId,
+      record: null,
+      offer: pendingAgreement.offer,
+      rounds: pendingAgreement.rounds,
+      message: `Subasta abierta por ${player.name}: hay un acuerdo pendiente y varios clubes en la puja.`,
+    };
   }
 
   const clauses =
@@ -1076,6 +1129,8 @@ export function pursueTarget(
         sellerShouldWait(playerId, sellerId, offer.amount, valuation.expectedPrice, urgent)
       ) {
         offer.status = "pending";
+        negotiation.agreed = true;
+        negotiation.resumeDate = addDaysToIso(options.date, 3);
         return {
           outcome: "waiting",
           playerId,
@@ -1088,6 +1143,8 @@ export function pursueTarget(
       }
       if (!options.deadlineDay && !canCloseBigDeal(options.date, offer.amount)) {
         offer.status = "pending";
+        negotiation.agreed = true;
+        negotiation.resumeDate = addDaysToIso(options.date, 1);
         return {
           outcome: "waiting",
           playerId,
@@ -1096,6 +1153,27 @@ export function pursueTarget(
           offer,
           rounds,
           message: `${teamById(sellerId).name} y ${teamById(clubId).name} tienen acuerdo por ${player.name}, pero el anuncio se retrasa: hoy ya hay demasiados bombazos en el mercado.`,
+        };
+      }
+      // Saga: las operaciones grandes no se anuncian el mismo día que se
+      // acuerdan. El acuerdo queda pendiente unos días (rumores diarios,
+      // pujas rivales que pueden subir el precio) y se cierra en
+      // `processPendingAgreements`. El deadline day cierra al instante.
+      const sagaDelay = options.deadlineDay
+        ? 0
+        : sagaDelayDays(clubId, playerId, options.date, offer.amount, player.ovr);
+      if (sagaDelay > 0) {
+        offer.status = "pending";
+        negotiation.agreed = true;
+        negotiation.resumeDate = addDaysToIso(options.date, sagaDelay);
+        return {
+          outcome: "waiting",
+          playerId,
+          clubId,
+          record: null,
+          offer,
+          rounds,
+          message: `Acuerdo entre ${teamById(sellerId).name} y ${teamById(clubId).name} por ${player.name}, pendiente de anuncio oficial.`,
         };
       }
       const closed = closeWithPlayerDecisionAndTrack(
@@ -1150,12 +1228,114 @@ export function pursueTarget(
       cacheKey,
       competition: competitionFor(playerId, clubId),
       deadlineDay: options.deadlineDay,
+      buyerClubId: clubId,
     });
   }
 
   withdrawOffer(offer);
   dropInterest(playerId, clubId);
   return fail("rejected-by-club", `No hay acuerdo por ${player.name}.`, offer, rounds);
+}
+
+/**
+ * Días que una operación grande queda en saga antes de anunciarse.
+ * 0 = cierre inmediato (operación menor, o demasiado cerca del cierre de
+ * ventana para diferir sin salirse de ella).
+ */
+function sagaDelayDays(
+  clubId: string,
+  playerId: string,
+  date: string,
+  amount: number,
+  ovr: number,
+): number {
+  if (amount < 30_000_000 && ovr < 84) return 0;
+  const chance = amount >= 60_000_000 ? 0.65 : amount >= 40_000_000 ? 0.5 : 0.35;
+  if (seededUnit(clubId, playerId, date, "saga") >= chance) return 0;
+  const delay = 3 + Math.floor(seededUnit(clubId, playerId, date, "saga-days") * 10);
+  // Nunca diferir más allá del cierre de la ventana (1 sep / 31 ene).
+  const month = Number(date.slice(5, 7));
+  const close = month === 1 ? `${date.slice(0, 4)}-01-31` : `${date.slice(0, 4)}-09-01`;
+  const daysToClose = Math.round(
+    (Date.parse(close) - Date.parse(date)) / 86_400_000,
+  );
+  if (daysToClose <= 2) return 0;
+  return Math.min(delay, daysToClose);
+}
+
+/**
+ * Cierra las sagas cuyo día de anuncio ha llegado. Si mientras tanto entró
+ * una puja rival superior, el comprador original iguala y supera (el precio
+ * final sube: la puja tiene consecuencias) o se retira si no puede.
+ * Devuelve los traspasos cerrados hoy por esta vía.
+ */
+export function processPendingAgreements(date: string): TransferRecord[] {
+  const records: TransferRecord[] = [];
+  const userClubId = getUserClubId();
+  for (const negotiation of listNegotiations()) {
+    if (!negotiation.agreed || !negotiation.resumeDate || negotiation.resumeDate > date) {
+      continue;
+    }
+    const { offer } = negotiation;
+    const player = getPlayer(offer.playerId);
+    const cancel = () => {
+      closeNegotiation(offer.id);
+      dropInterest(offer.playerId, offer.buyerClubId);
+    };
+    if (
+      !player || player.retired || player.clubId !== offer.sellerClubId ||
+      offer.buyerClubId === userClubId || offer.sellerClubId === userClubId
+    ) {
+      cancel();
+      continue;
+    }
+    const rivalBid = bidsFor(offer.playerId)
+      .filter((bid) => bid.clubId !== offer.buyerClubId)
+      .sort((a, b) => b.amount - a.amount)[0];
+    if (rivalBid && rivalBid.amount > offer.amount) {
+      const raised = Math.round((rivalBid.amount * 1.03) / 100_000) * 100_000;
+      if (raised <= maxSpend(offer.buyerClubId) && canAfford(offer.buyerClubId, raised, offer.wageOffer)) {
+        offer.amount = raised;
+        registerInterest({
+          clubId: offer.buyerClubId,
+          playerId: offer.playerId,
+          amount: raised,
+          wageOffer: offer.wageOffer,
+          date,
+        });
+      } else if (rivalBid.amount > offer.amount * 1.08) {
+        // El vendedor se queda con la puja rival: esta saga se cae y el
+        // rival podrá cerrarla por su cuenta en los próximos días.
+        cancel();
+        continue;
+      }
+    }
+    if (!canAfford(offer.buyerClubId, offer.amount, offer.wageOffer)) {
+      cancel();
+      continue;
+    }
+    const sellerReport = getSquadReport(offer.sellerClubId, date);
+    const isCore =
+      !sellerReport.transferables.includes(offer.playerId) &&
+      !sellerReport.loanables.includes(offer.playerId);
+    const result = closeWithPlayerDecisionAndTrack(
+      offer,
+      negotiation.valuation,
+      { date, deadlineDay: isDeadlineWindowDay(date) },
+      negotiation.rounds,
+      offer.sellerClubId,
+      isCore,
+      player.group,
+      player.ovr,
+      player.name,
+    );
+    closeNegotiation(offer.id);
+    if (result.outcome === "signed" && result.record) {
+      recordBigDeal(date, offer.amount);
+      records.push(result.record);
+    }
+  }
+  return records;
 }
 
 /** Igual que `closeWithPlayerDecision`, pero además lleva la cuenta de
@@ -1398,7 +1578,7 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
         wage: offer.wageOffer,
         releaseClause: Math.max(0, Math.round(
           offer.clauses.releaseClause ??
-          Math.max(player.value, offer.amount) * CONTRACT_RULES.releaseClauseFactor,
+          releaseClauseFor(Math.max(player.value, offer.amount), player.ovr, buyerLeague),
         )),
         signingBonus: Math.round(offer.wageOffer * CONTRACT_RULES.signingBonusShare),
       },
@@ -1536,7 +1716,12 @@ export function runClubTransferCycle(clubId: string, options: ClubCycleOptions):
     });
     result.shortlisted += shortlist.length;
 
-    for (const candidate of shortlist) {
+    // Intentos acotados por necesidad y día: probar los cinco de la lista
+    // corta cada jornada generaba decenas de miles de ofertas fallidas por
+    // ventana. Mañana habrá otra oportunidad con la lista refrescada.
+    const maxAttempts =
+      need.priority === "critical" || options.belowMinimum ? shortlist.length : 3;
+    for (const candidate of shortlist.slice(0, maxAttempts)) {
       const attempt = pursueTarget(clubId, candidate.player.id, {
         date: options.date,
         deadlineDay: options.deadlineDay,
@@ -1623,8 +1808,16 @@ export function signEmergencyMarketCandidate(
       if (player.age >= 35 && player.ovr < report.startingRating - 4) return false;
       if (wageDemand(player.id, clubId) > wageCeiling) return false;
       if (!isAvailable(player.id, date, { clubId, spendCeiling, critical: true })) return false;
-      const valuation = valuePlayer(player.id, { cacheKey: date, competition: competitionFor(player.id, clubId), deadlineDay: true });
+      const valuation = valuePlayer(player.id, { cacheKey: date, competition: competitionFor(player.id, clubId), deadlineDay: isDeadlineWindowDay(date), buyerClubId: clubId });
       if (valuation.listPrice > spendCeiling) return false;
+      // La red de seguridad tampoco se salta el ritmo de fichajes grandes:
+      // solo una pérdida de nivel reciente justifica comprometer hoy casi
+      // todo el techo en una operación.
+      const pacingCap = spendCeiling * bigSigningSpendCapRatio(clubId, date, {
+        deadlineDay: isDeadlineWindowDay(date),
+        critical: replacingDepartures,
+      });
+      if (valuation.listPrice > Math.max(pacingCap, spendCeiling * 0.35)) return false;
       if (windowForDate(date) === "winter" && valuation.listPrice > WINTER_MARKET.reactiveFeeCap) return false;
       if (isPursuitOnCooldown(clubId, player.id, date)) return false;
       return true;
@@ -1647,7 +1840,7 @@ export function signEmergencyMarketCandidate(
     const lossOvr = recentCoreLossOvr(clubId, player.group);
     const attempt = pursueTarget(clubId, player.id, {
       date,
-      deadlineDay: true,
+      deadlineDay: isDeadlineWindowDay(date),
       critical: replacingDepartures || lossOvr > 0,
     });
     if (attempt.outcome === "signed" && attempt.record) return attempt.record;
@@ -1890,10 +2083,13 @@ export function forceSellSurplusPlayer(clubId: string, date: string): TransferRe
   // NO se rebaja — al contrario, se ofrece por encima de lo que pide, que es
   // lo único que de verdad mueve su decisión de aceptar o no (rebajarla
   // garantizaba el rechazo automático por sueldo insultante).
-  const fireSaleDiscounts = [PRICE_MULTIPLIERS.deadlineDiscount, 0.55, 0.35];
+  const fireSaleDiscounts = [PRICE_MULTIPLIERS.deadlineDiscount, 0.7, 0.5];
 
   for (const player of candidates) {
     if (!isAvailable(player.id, date)) continue;
+    // La red de ventas coloca descartes, no estrellas en saldo.
+    if (player.ovr >= 85 && player.age < 32) continue;
+    if (player.group === "GK" && player.ovr >= 84) continue;
     const valuation = valuePlayer(player.id, { cacheKey: date, deadlineDay: true });
 
     // Compradores en orden determinista pero distinto cada día y jugador,
@@ -2025,7 +2221,10 @@ export function attemptEliteDeparture(clubId: string, date: string): TransferRec
       if (buyerReport.countByGroup[player.group] >= shapeForGroup.max) continue;
 
       // Precio pleno (nunca rebajado): esto no es una salida de emergencia.
-      const askingPrice = valuation.idealPrice;
+      // Con la prima que corresponda a este comprador (rival, Premier...).
+      const askingPrice = valuePlayer(player.id, {
+        cacheKey: date, deadlineDay: false, buyerClubId: buyerId,
+      }).idealPrice;
       const demanded = wageDemand(player.id, buyerId);
       const wageOffer = Math.min(maxWageOffer(buyerId), Math.round(demanded * 1.3));
       if (wageOffer < demanded) continue;

@@ -172,3 +172,12 @@ export function transferWindowLengthDays(iso: string): number {
   if (!bounds) return 0;
   return Math.round((bounds.end.getTime() - bounds.start.getTime()) / 86_400_000) + 1;
 }
+
+/** ¿Estamos en los últimos `days` días de la ventana abierta? */
+export function isDeadlineWindowDay(iso: string, days = 3): boolean {
+  const d = parseDateOnly(iso);
+  const bounds = windowBounds(d);
+  if (!bounds) return false;
+  const daysToClose = Math.round((bounds.end.getTime() - d.getTime()) / 86_400_000);
+  return daysToClose >= 0 && daysToClose < days;
+}

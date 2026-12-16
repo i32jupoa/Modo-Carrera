@@ -3,7 +3,7 @@
  * completeTransfer para conservar índices, economía, historial y cerrojos.
  */
 import { RELEASE_CLAUSE_RULES, SQUAD_LIMITS, WAGE_RULES } from "./constants";
-import { canAfford, creditUserTransferBudget, getFinances, getUserClubId } from "./BudgetManager";
+import { canAfford, creditUserTransferBudget, getFinances, getUserClubId, maxSpend } from "./BudgetManager";
 import { getClubProfile } from "./ClubStrategy";
 import { desireToLeave, expectedPlayingTime, wageDemand, wantsOut } from "./PlayerDecision";
 import { getClubPlayers, getPlayer } from "./PlayerIndex";
@@ -12,7 +12,9 @@ import { completeTransfer } from "./TransferEngine";
 import { recordTransfer } from "./TransferHistory";
 import { withUserApproval, canPlayerMoveAgain, isPlayerSettled } from "./MarketLocks";
 import { getMarketPlayerSquadRole } from "./MarketPlayerSignals";
-import { daysIntoTransferWindow, isMarketOpenForIso, transferWindowKey } from "@/lib/transferWindows";
+import { daysIntoTransferWindow, isDeadlineWindowDay, isMarketOpenForIso, transferWindowKey } from "@/lib/transferWindows";
+import { bigSigningSpendCapRatio } from "./MarketPacing";
+import { seededUnit } from "./random";
 import type { MarketPlayer, TransferRecord } from "./types";
 
 const windowCounts = new Map<string, Map<string, number>>();
@@ -160,33 +162,35 @@ export function releaseClausePriceAttractivenessMultiplier(player: MarketPlayer)
   const clause = Math.max(0, Number(player.contract.releaseClause) || 0);
   if (clause <= 0) return 1;
   const ratio = clause / marketValue;
-  if (ratio <= 0.85) return 2.6;
-  if (ratio <= 1.00) return 2.3;
-  if (ratio <= 1.15) return 2.0;
-  if (ratio <= 1.30) return 1.55;
-  if (ratio <= 1.50) return 1.20;
-  if (ratio >= 2.50) return 0.70;
-  return 1;
+  // Bandas recalibradas con los factores de cláusula actuales (2,3-3,1x):
+  // una cláusula normal ya no cae en la banda de penalización, y solo una
+  // cláusula realmente mal ajustada (<1,6x valor) se trata como ganga.
+  if (ratio <= 1.15) return 2.2;
+  if (ratio <= 1.60) return 1.7;
+  if (ratio <= 2.10) return 1.3;
+  if (ratio <= 2.80) return 1.0;
+  if (ratio >= 3.60) return 0.65;
+  return 0.85;
 }
 
 /** Una ganga clara se ejecuta pagando la cláusula, sin puja ni negociación con el club vendedor. */
 export function isReleaseClauseBargain(player: MarketPlayer): boolean {
   const marketValue = Math.max(1, Number(player.value) || 1);
   const clause = Math.max(0, Number(player.contract.releaseClause) || 0);
-  return clause > 0 && clause <= marketValue * 1.15;
+  return clause > 0 && clause <= marketValue * 1.35;
 }
 
 /** Probabilidad por oportunidad comprador-jugador. Un jugador contento
  * conserva una probabilidad residual visible. Lealtad, rol y protección de
  * promesas siguen modulando el interés, y una cláusula infravalorada lo eleva. */
-export function releaseClauseProbability(player: MarketPlayer, buyerClubId: string, date = "2026-07-01"): number {
+export function releaseClauseProbability(player: MarketPlayer, buyerClubId: string, date = "2026-07-01", buyerGroupCount?: number): number {
   if (player.transferListed || player.loanListed || player.contract.releaseClause <= 0) return 0;
   const desire = releaseClauseDesire(player, date);
   const wantsToLeave = wantsOut(player.id, date.slice(0, 7));
   const effectiveDesire = wantsToLeave ? Math.max(desire, 0.68) : desire;
   const buyer = getClubProfile(buyerClubId);
   const seller = player.clubId ? getClubProfile(player.clubId) : null;
-  const samePositionCount = getClubPlayers(buyerClubId).filter((candidate) => candidate.group === player.group).length;
+  const samePositionCount = buyerGroupCount ?? getClubPlayers(buyerClubId).filter((candidate) => candidate.group === player.group).length;
   // Una plantilla profunda reduce el interés, pero no lo anula: con el corte
   // anterior (>4) casi todos los clubes descartaban de golpe a defensas y
   // centrocampistas, dejando únicamente un puñado de candidatos.
@@ -340,8 +344,21 @@ export function attemptReleaseClause(input: {
   // Cuando el precio de rescisión es una ganga, el comprador interesado no
   // pierde tiempo negociando: ejecuta la cláusula directamente. La validación
   // económica, el límite de mercado y la aceptación del jugador siguen activos.
+  // Ritmo de ventana: un clausulazo caro tampoco se cierra el primer día
+  // saltándose la rampa de fichajes grandes (antes las cláusulas eran la
+  // vía rápida para cerrar bombazos el 2 de julio). Las gangas claras y el
+  // pago manual del usuario (forceChance) quedan fuera.
+  if (!input.forceChance && fee >= 20_000_000 && !isReleaseClauseBargain(player)) {
+    const capRatio = bigSigningSpendCapRatio(input.buyerClubId, input.date, {
+      deadlineDay: isDeadlineWindowDay(input.date),
+    });
+    if (fee > maxSpend(input.buyerClubId) * Math.max(capRatio, 0.35)) {
+      return { success: false, reason: "El club aún no compromete ese importe en una sola operación esta ventana." };
+    }
+  }
   if (!input.forceChance && !isReleaseClauseBargain(player) &&
-      Math.random() > releaseClauseProbability(player, input.buyerClubId, input.date)) {
+      seededUnit(input.buyerClubId, player.id, input.date, "clause-risk") >
+        releaseClauseProbability(player, input.buyerClubId, input.date)) {
     return { success: false, reason: "El club no considera asumible el riesgo de pagar la cláusula." };
   }
   const offer = createTransferOffer({

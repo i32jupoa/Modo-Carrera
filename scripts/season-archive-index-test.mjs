@@ -30,6 +30,6 @@ assert.deepEqual(getSeasonArchiveIndex('missing-career'), {
 const legacyArchive = getSeasonArchive('career-index-test', '2026/27');
 assert.deepEqual(legacyArchive?.leagues, [], 'legacy archive without tables gets a safe empty array');
 assert.deepEqual(legacyArchive?.topScorers, [], 'legacy archive without scorer data does not crash new history panels');
-assert.deepEqual(legacyArchive?.europeanChampions, { ucl: null, uel: null, uecl: null }, 'legacy archive without European champions gets safe defaults');
+assert.deepEqual(legacyArchive?.europeanChampions, { ucl: null, uel: null, uecl: null, libertadores: null, sudamericana: null, afc: null }, 'legacy archive without European champions gets safe defaults');
 assert.equal(listSeasonArchives('career-index-test').find((archive) => archive.season === '2026/27')?.retirements.length, 0, 'legacy archive without retirements remains readable');
 console.log('season-archive-index-test: OK');

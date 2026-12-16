@@ -1,4 +1,4 @@
-import { preserveUserWageBudget } from "../transfers/SalaryBudget";
+import { preserveUserWageBudget, wageReserveForBill } from "../transfers/SalaryBudget";
 /**
  * Núcleo determinista de economía de fin de temporada.
  * No importa React, el store ni APIs del navegador: recibe cifras explícitas
@@ -6,6 +6,18 @@ import { preserveUserWageBudget } from "../transfers/SalaryBudget";
  */
 
 export type EuropeanCompetitionId = "ucl" | "uel" | "uecl";
+export type ContinentalCompetitionId = "libertadores" | "sudamericana" | "afc";
+
+/**
+ * Premios continentales (LIB/SUD/AFC), idénticos a los que cobra el usuario
+ * en vivo (SOUTH_AMERICAN_PRIZES en southAmerica.ts y AFC_PRIZES en afc.ts).
+ * Se duplican aquí para que este núcleo siga siendo puro/headless.
+ */
+export const CONTINENTAL_PRIZES: Record<ContinentalCompetitionId, { participation: number; win: number; champion: number }> = {
+  libertadores: { participation: 3_000_000, win: 300_000, champion: 18_000_000 },
+  sudamericana: { participation: 1_200_000, win: 120_000, champion: 6_000_000 },
+  afc: { participation: 800_000, win: 80_000, champion: 4_000_000 },
+};
 export type FinanceMode = "user" | "ai";
 
 export type SeasonEconomyClubInput = {
@@ -29,6 +41,14 @@ export type SeasonEconomyClubInput = {
   europeanChampion?: EuropeanCompetitionId | null;
   /** The user's UCL milestone system already pays their European prizes. */
   userUclPrizeLedgerAlreadyPaid?: boolean;
+  /** Competición continental (LIB/SUD/AFC) jugada esta temporada, si alguna. */
+  continentalCompetition?: ContinentalCompetitionId | null;
+  /** Victorias en esa competición continental (premio por victoria). */
+  continentalWins?: number;
+  /** Campeón continental, si este club ganó LIB/SUD/AFC. */
+  continentalChampion?: ContinentalCompetitionId | null;
+  /** El usuario ya cobra los premios continentales en vivo (store.ts). */
+  continentalPrizeAlreadyPaid?: boolean;
 };
 
 export type SeasonEconomyBreakdown = {
@@ -37,8 +57,16 @@ export type SeasonEconomyBreakdown = {
   domesticCupPrize: number;
   europeanParticipationRevenue: number;
   europeanChampionPrize: number;
+  continentalParticipationRevenue: number;
+  continentalWinRevenue: number;
+  continentalChampionPrize: number;
   nextSeasonCommercialRevenue: number;
   totalRevenue: number;
+  /** Fase B (P1-1): gastos reales de la temporada. */
+  operatingExpenses: number;
+  wageServicingExpenses: number;
+  totalExpenses: number;
+  netRevenue: number;
 };
 
 export type SeasonEconomySettlement = {
@@ -78,8 +106,11 @@ type LeagueEconomyProfile = {
 
 const M = 1_000_000;
 const FINANCE_FLOOR = 500_000;
-const MAX_AI_BUDGET_MULTIPLE = 4;
-const MAX_USER_BUDGET_MULTIPLE = 3.5;
+// Fase B (P1-1): techo más bajo y gastos reales; antes todo club IA
+// saturaba el 4x en <=10 temporadas sin gastar.
+const MAX_AI_BUDGET_MULTIPLE = 2.5;
+const MAX_USER_BUDGET_MULTIPLE = 2.8;
+const SAUDI_LEAGUE_ID = "roshnsaudileague";
 
 const LEAGUE_PROFILES: Record<string, LeagueEconomyProfile> = {
   premier: { tierFactor: 1, broadcast: 18 * M, positionPool: 22 * M, cupPrize: 4 * M },
@@ -197,25 +228,69 @@ function calculateRevenue(input: SeasonEconomyClubInput, baseline: number): Seas
     europeanChampionPrize = 0;
   }
 
+  // Premios continentales LIB/SUD/AFC para clubes IA con los mismos importes
+  // que cobra el usuario en vivo; al usuario no se le duplican aquí.
+  const continental = input.continentalCompetition
+    ? CONTINENTAL_PRIZES[input.continentalCompetition]
+    : null;
+  const continentalAlreadyPaid = input.mode === "user" && input.continentalPrizeAlreadyPaid !== false;
+  const continentalParticipationRevenue = continental && !continentalAlreadyPaid
+    ? continental.participation : 0;
+  const continentalWinRevenue = continental && !continentalAlreadyPaid
+    ? continental.win * finiteNonNegative(input.continentalWins) : 0;
+  const continentalChampionPrize = input.continentalChampion && !continentalAlreadyPaid
+    ? CONTINENTAL_PRIZES[input.continentalChampion].champion : 0;
+
   // A small commercial uplift for the next campaign's European participation
   // is not UEFA prize money and does not replace the next season's milestones.
   const nextSeasonCommercialRevenue = input.nextEuropeanCompetition === "ucl" ? 2_500_000
     : input.nextEuropeanCompetition === "uel" ? 1_200_000
       : input.nextEuropeanCompetition === "uecl" ? 600_000 : 0;
 
-  // Low-budget clubs still receive the league's guaranteed broadcast share;
-  // the baseline is used only to keep exceptional mismatched data sensible.
-  const safeBroadcast = Math.min(broadcastRevenue, Math.max(1_000_000, baseline * 0.35));
-  const totalRevenue = safeBroadcast + leaguePositionPrize + domesticCupPrize
-    + europeanParticipationRevenue + europeanChampionPrize + nextSeasonCommercialRevenue;
+  // Fase B (P1-1): los ingresos domésticos escalan con el tamaño del club
+  // (antes un mediano de LaLiga cobraba casi como el Madrid en proporción
+  // a su presupuesto y saturaba el techo sin vender a nadie).
+  const clubScale = clamp(0.55 + (baseline / (baseline + 40 * M)) * 0.9, 0.55, 1.45);
+  const safeBroadcast = Math.round(
+    Math.min(broadcastRevenue, Math.max(1_000_000, baseline * 0.35)) * clubScale,
+  );
+  const scaledPositionPrize = Math.round(leaguePositionPrize * clubScale);
+  const scaledCupPrize = Math.round(domesticCupPrize * clubScale);
+  const totalRevenue = safeBroadcast + scaledPositionPrize + scaledCupPrize
+    + europeanParticipationRevenue + europeanChampionPrize
+    + continentalParticipationRevenue + continentalWinRevenue + continentalChampionPrize
+    + nextSeasonCommercialRevenue;
+
+  // Gastos reales, escalados a la economía del juego: los ingresos de
+  // liquidación son la parte de premios/TV, no la facturación completa del
+  // club, así que la masa salarial se carga a una tasa de servicio (12%)
+  // y no al 100%. Aun así, un club con masa desproporcionada pierde dinero
+  // cada año si no vende, y ninguno acumula sin límite.
+  const wageBill = finiteNonNegative(input.wageBill);
+  const expenseFactor = input.mode === "user" ? 0.85 : 1;
+  // La parte fija usa el presupuesto de referencia previo a la
+  // recalibración por ascenso/descenso, para no castigar al ascendido.
+  const expenseBaseline = finiteNonNegative(input.initialBudget, baseline);
+  const operatingExpenses = Math.round(
+    (totalRevenue * 0.55 + expenseBaseline * 0.025) * expenseFactor,
+  );
+  const wageServicingExpenses = Math.round(wageBill * 0.12 * expenseFactor);
+  const totalExpenses = operatingExpenses + wageServicingExpenses;
   return {
     broadcastRevenue: safeBroadcast,
-    leaguePositionPrize,
-    domesticCupPrize,
+    leaguePositionPrize: scaledPositionPrize,
+    domesticCupPrize: scaledCupPrize,
     europeanParticipationRevenue,
     europeanChampionPrize,
+    continentalParticipationRevenue,
+    continentalWinRevenue,
+    continentalChampionPrize,
     nextSeasonCommercialRevenue,
     totalRevenue: finiteNonNegative(totalRevenue),
+    operatingExpenses,
+    wageServicingExpenses,
+    totalExpenses,
+    netRevenue: Math.round(totalRevenue) - totalExpenses,
   };
 }
 
@@ -225,21 +300,34 @@ export function calculateSeasonEconomyForClub(input: SeasonEconomyClubInput): Se
   const initialBudget = recalculatedInitialBudget(input, previousInitialBudget);
   const breakdown = calculateRevenue(input, initialBudget);
   const maxMultiple = input.mode === "user" ? MAX_USER_BUDGET_MULTIPLE : MAX_AI_BUDGET_MULTIPLE;
-  const budget = clamp(currentBudget + breakdown.totalRevenue, FINANCE_FLOOR, initialBudget * maxMultiple);
+  // Suelo anti-quiebra en cascada: la liquidación nunca deja a un club a
+  // cero; la presión económica actúa vía tope salarial y necesidad de vender.
+  const floor = Math.max(FINANCE_FLOOR, Math.round(initialBudget * 0.03));
+  const budget = clamp(currentBudget + breakdown.netRevenue, floor, initialBudget * maxMultiple);
   const wageBill = finiteNonNegative(input.wageBill);
   const oldWageBudget = finiteNonNegative(input.wageBudget);
   let wageBudget: number;
   let totalBudget: number;
 
   if (input.mode === "user") {
-    wageBudget = preserveUserWageBudget(budget, wageBill, oldWageBudget || Math.round(budget * 0.20));
+    // Fase B (P0-2): cada temporada arranca con la reserva recalibrada
+    // sobre la masa real si esta creció por encima de la reserva anterior,
+    // sin dejar el dinero de fichajes bajo el suelo del 18% del total.
+    const recalibrated = Math.min(
+      wageReserveForBill(wageBill),
+      Math.round(budget * 0.82),
+    );
+    wageBudget = Math.max(
+      preserveUserWageBudget(budget, wageBill, oldWageBudget),
+      recalibrated,
+    );
     totalBudget = budget;
   } else {
-    // In the AI ledger, transfer and wage allocations are separate buckets.
-    const oldTotal = Math.max(1, currentBudget + oldWageBudget);
-    const wageRatio = clamp(oldWageBudget / oldTotal, 0.15, 0.5);
-    const targetWages = Math.round(budget * wageRatio / Math.max(0.01, 1 - wageRatio));
-    wageBudget = Math.max(wageBill, Math.min(initialBudget * 1.5, targetWages));
+    // Fase B (P1-1): tope salarial IA recalibrado cada temporada sobre la
+    // masa real (misma reserva que el usuario; Arabia con factor extra,
+    // pero con tope). Ya no se auto-expande hasta cubrir cualquier masa.
+    const saudiFactor = input.previousLeagueId === SAUDI_LEAGUE_ID ? 1.35 : 1;
+    wageBudget = Math.round(wageReserveForBill(wageBill) * saudiFactor);
     totalBudget = budget + wageBudget;
   }
 
@@ -250,7 +338,7 @@ export function calculateSeasonEconomyForClub(input: SeasonEconomyClubInput): Se
     previousInitialBudget,
     initialBudget,
     budget,
-    appliedRevenue: Math.max(0, budget - currentBudget),
+    appliedRevenue: budget - currentBudget,
     totalBudget,
     wageBudget,
     wageBill,

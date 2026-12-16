@@ -19,6 +19,7 @@ export type EuropeanClub = {
 
 export type EuropeanStanding = {
   teamId: string;
+  position?: number;
   points?: number;
   gd?: number;
   gf?: number;
@@ -45,6 +46,8 @@ export type EuropeanQualificationInput = {
   clubs: readonly EuropeanClub[];
   standings?: Readonly<Record<string, readonly EuropeanStanding[] | undefined>>;
   cupWinnersByAssociation?: Readonly<Record<string, string | null | undefined>>;
+  /** Ganador del playoff europeo doméstico (Austria/Dinamarca/Rumanía/Grecia): se queda la última plaza de su asociación. */
+  europeanPlayoffWinnersByAssociation?: Readonly<Record<string, string | null | undefined>>;
   champions?: { ucl?: string | null; uel?: string | null; uecl?: string | null };
   coefficientHistory?: readonly EuropeanCoefficientSeason[];
   results?: Readonly<Record<"ucl" | "uel" | "uecl", readonly EuropeanFixtureResult[] | undefined>>;
@@ -117,6 +120,9 @@ function rowsForAssociation(
     const ar = rowRank.get(a.id);
     const br = rowRank.get(b.id);
     if (ar && br) {
+      if (ar.row.position != null && br.row.position != null && ar.row.position !== br.row.position) {
+        return ar.row.position - br.row.position;
+      }
       const ap = Number(ar.row.points ?? 0);
       const bp = Number(br.row.points ?? 0);
       if (ap !== bp) return bp - ap;
@@ -314,7 +320,7 @@ function simulateQualifyingTies(
     if (roll < p0 * (1 + xg + (xg * xg) / 2 + (xg ** 3) / 6)) return 3;
     return 4;
   };
-  for (let i = 0; i < seeded.length / 2; i++) {
+  for (let i = 0; i < Math.floor(seeded.length / 2); i++) {
     const homeId = seeded[i];
     const awayId = seeded[seeded.length - 1 - i];
     const homeStrength = clubStrength(clubsById.get(homeId));
@@ -342,6 +348,11 @@ function simulateQualifyingTies(
       competition, round: "Playoff clasificatorio", homeId, awayId, leg1, leg2,
       winnerId, loserDestination,
     });
+  }
+  if (seeded.length % 2 === 1) {
+    // Pool impar (asociación ausente o plaza sin cubrir): el club central
+    // pasa por bye; no hay perdedor que caiga a la competición inferior.
+    winners.push(seeded[Math.floor(seeded.length / 2)]);
   }
   return { winners, losers, ties };
 }
@@ -402,6 +413,19 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
             used.delete(displaced);
           }
         }
+      }
+    }
+    // Playoff europeo doméstico: el ganador se queda la última plaza de la
+    // asociación (desplaza al club que la ocupaba por posición), salvo que
+    // ya tenga una plaza igual o mejor por liga/copa.
+    const playoffWinner = input.europeanPlayoffWinnersByAssociation?.[associationId];
+    if (playoffWinner && clubsById.has(playoffWinner) && associationEntrants.length > 0) {
+      const existing = associationEntrants.find((e) => e.teamId === playoffWinner);
+      const lastSlot = associationEntrants[associationEntrants.length - 1];
+      if (!existing && lastSlot.teamId !== playoffWinner) {
+        used.delete(lastSlot.teamId);
+        lastSlot.teamId = playoffWinner;
+        used.add(playoffWinner);
       }
     }
     entrants.push(...associationEntrants);
@@ -471,9 +495,40 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
   const uel = byStrength([...pool("uel", "direct"), ...uclQualifying.losers, ...uelQualifying.winners]);
   const uecl = byStrength([...pool("uecl", "direct"), ...uelQualifying.losers, ...ueclQualifying.winners]);
 
-  for (const [name, list] of [["ucl", ucl], ["uel", uel], ["uecl", uecl]] as const) {
+  // Degradar con relleno en vez de abortar el cierre de temporada: si faltan
+  // asociaciones (p. ej. una liga no disponible) o sobran plazas, cada
+  // competición se completa/recorta a 36 con los siguientes clubes por
+  // mérito (orden de asociación, luego posición en su liga) aún sin plaza.
+  const lists = { ucl, uel, uecl };
+  const selected = new Set([...ucl, ...uel, ...uecl]);
+  const meritQueue: Array<{ club: EuropeanClub; associationId: string; meritPosition: number }> = [];
+  const maxDepth = Math.max(0, ...ranking.map((id) => candidatesByAssociation.get(id)?.length ?? 0));
+  for (let depth = 0; depth < maxDepth; depth += 1) {
+    for (const associationId of ranking) {
+      const club = candidatesByAssociation.get(associationId)?.[depth];
+      if (club) meritQueue.push({ club, associationId, meritPosition: depth + 1 });
+    }
+  }
+  for (const competition of ["ucl", "uel", "uecl"] as const) {
+    const list = lists[competition];
+    if (list.length > 36) {
+      for (const dropped of list.splice(36)) selected.delete(dropped);
+    }
+    for (const candidate of meritQueue) {
+      if (list.length >= 36) break;
+      if (selected.has(candidate.club.id)) continue;
+      selected.add(candidate.club.id);
+      list.push(candidate.club.id);
+      entrants.push({
+        teamId: candidate.club.id,
+        associationId: candidate.associationId,
+        competition,
+        entry: "direct",
+        meritPosition: candidate.meritPosition,
+      });
+    }
     if (list.length !== 36 || new Set(list).size !== 36) {
-      throw new Error(`La clasificación europea (${name}) debe producir 36 clubes distintos; obtenidos ${list.length}.`);
+      throw new Error(`La clasificación europea (${competition}) debe producir 36 clubes distintos; obtenidos ${list.length}.`);
     }
   }
   const allSelected = [...ucl, ...uel, ...uecl];

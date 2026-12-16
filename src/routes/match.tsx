@@ -215,6 +215,33 @@ function promotionAggregateTiedAtScores(
   return (totals.get(fixture.homeId) ?? 0) === (totals.get(fixture.awayId) ?? 0);
 }
 
+/**
+ * F2: ¿este partido decide la eliminatoria y sigue empatada? Vuelta con
+ * global empatado o partido único empatado. La regla de desempate
+ * (ventaja deportiva / penaltis directos) decide qué viene después.
+ */
+function promotionTieLevelAtScores(
+  save: SaveGame | null | undefined,
+  fixture: Fixture | null | undefined,
+  homeGoals: number,
+  awayGoals: number,
+): boolean {
+  const metadata = fixture?.promotionPlayoff;
+  if (!save || !fixture || !metadata) return false;
+  if (metadata.leg === 2) {
+    return promotionAggregateTiedAtScores(save, fixture, homeGoals, awayGoals);
+  }
+  const hasSecondLeg = Object.values(save.cupFixtures ?? {})
+    .filter(Array.isArray)
+    .flat()
+    .some(
+      (candidate: Fixture) =>
+        candidate.promotionPlayoff?.tieId === metadata.tieId &&
+        candidate.promotionPlayoff?.leg === 2,
+    );
+  return !hasSecondLeg && homeGoals === awayGoals;
+}
+
 export const Route = createFileRoute("/match")({ component: MatchPage });
 
 
@@ -1085,7 +1112,7 @@ function MatchPage() {
       navigate({ to: "/season" });
     } catch (err) {
       console.error("Error al simular jornada:", err);
-      alert("Error al simular: " + (err instanceof Error ? err.message : String(err)));
+      toast.error("Error al simular: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsSimulating(false);
     }
@@ -1283,8 +1310,8 @@ function MatchPage() {
     // In a promotion/relegation playoff, extra time is adjudicated on the tie aggregate.
     const currentFixture = fixtureRef.current;
     const isLeg2 = currentFixture?.round?.endsWith("-Leg2");
-    if (currentFixture?.promotionPlayoff?.leg === 2) {
-      aggregateTied = promotionAggregateTiedAtScores(save, currentFixture, totalHomeScore, totalAwayScore);
+    if (currentFixture?.promotionPlayoff) {
+      aggregateTied = promotionTieLevelAtScores(save, currentFixture, totalHomeScore, totalAwayScore);
     } else if (isLeg2) {
       const aggregateFixtures = currentFixture?.europeanCompetition
         ? getEuropeanFixtureList(save, currentFixture.europeanCompetition)
@@ -1302,8 +1329,11 @@ function MatchPage() {
       }
     }
 
-    if (aggregateTied) {
-      // Go to penalties
+    const advantageRule =
+      currentFixture?.promotionPlayoff?.tiebreak === "advantage-after-extra-time" ||
+      currentFixture?.promotionPlayoff?.tiebreak === "advantage-no-extra-time";
+    if (aggregateTied && !advantageRule) {
+      // Go to penalties (con ventaja deportiva pasa el mejor clasificado)
       console.log("Scores are tied, going to penalties");
       handlePenaltyShootout();
     } else {
@@ -2137,14 +2167,18 @@ function MatchPage() {
     // Standard cup ties go to extra time on a draw. Promotion playoffs only
     // use ET after the return leg, and only when their aggregate is level.
     const isPromotionPlayoff = Boolean(fixture.promotionPlayoff);
-    const playoffAggregateTied = isPromotionPlayoff && promotionAggregateTiedAtScores(
+    const playoffTieLevel = isPromotionPlayoff && promotionTieLevelAtScores(
       newSave,
       fixture,
       fixture.result.homeGoals,
       fixture.result.awayGoals,
     );
+    const playoffTiebreak = fixture.promotionPlayoff?.tiebreak ?? "penalties";
     const isCupDraw = isCupMatch && (isPromotionPlayoff
-      ? fixture.promotionPlayoff?.leg === 2 && playoffAggregateTied
+      ? playoffTieLevel &&
+        (playoffTiebreak === "penalties" ||
+          playoffTiebreak === "advantage-after-extra-time" ||
+          playoffTiebreak === "penalties-no-extra-time")
       : fixture.result.homeGoals === fixture.result.awayGoals);
 
     if (!isCupDraw) {
@@ -6708,7 +6742,9 @@ function MatchPage() {
         ? `${europeanCompetitionOf(fixture) === "uel" ? "Europa League" : "Conference League"} · ${europeanRoundLabel(fixture.round, fixture.matchday)}`
         : matchType === "UCL"
           ? `Champions League · ${europeanRoundLabel(fixture.round, fixture.matchday)}`
-          : `Liga · Jornada ${fixture.matchday}`;
+          : fixture.phaseLabel && fixture.phaseId !== "regular"
+            ? `${fixture.phaseLabel} · Jornada ${fixture.matchday}`
+            : `Liga · Jornada ${fixture.matchday}`;
 
   const scorebarCompetitionKey = (() => {
     const key = String(currentMatchCompetition() ?? "league").toLowerCase();
@@ -7227,8 +7263,8 @@ function MatchPage() {
 
                     // Check the aggregate for promotion playoffs and UEFA two-legged ties.
                     let aggregateTied = false;
-                    if (fixtureRef.current?.promotionPlayoff?.leg === 2 && fixtureRef.current?.result) {
-                      aggregateTied = promotionAggregateTiedAtScores(
+                    if (fixtureRef.current?.promotionPlayoff && fixtureRef.current?.result) {
+                      aggregateTied = promotionTieLevelAtScores(
                         save,
                         fixtureRef.current,
                         fixtureRef.current.result.homeGoals,
@@ -7252,13 +7288,20 @@ function MatchPage() {
                     }
 
                     const isPromotionPlayoff = Boolean(fixtureRef.current?.promotionPlayoff);
+                    const playoffTiebreakRule =
+                      fixtureRef.current?.promotionPlayoff?.tiebreak ?? "penalties";
                     const shouldShowExtraTimeButtonForCup =
                       (isCupMatch || fixture?.competition === "cup") &&
                       (isPromotionPlayoff
-                        ? fixtureRef.current?.promotionPlayoff?.leg === 2 && aggregateTied
+                        ? aggregateTied &&
+                          (playoffTiebreakRule === "penalties" ||
+                            playoffTiebreakRule === "advantage-after-extra-time" ||
+                            playoffTiebreakRule === "penalties-no-extra-time")
                         : fixtureRef.current?.result?.homeGoals === fixtureRef.current?.result?.awayGoals) &&
                       !fixtureRef.current?.result?.extraTime &&
                       !fixtureRef.current?.result?.penalties;
+                    const directPenalties =
+                      isPromotionPlayoff && playoffTiebreakRule === "penalties-no-extra-time";
 
                     // For UCL knockout: show ET button only in leg2 when aggregate is tied, or in final when match is drawn
                     const shouldShowExtraTimeButtonForUCL =
@@ -7294,10 +7337,10 @@ function MatchPage() {
                           Editar alineación
                         </button>
                         <button
-                          onClick={handleGoToExtraTime}
+                          onClick={directPenalties ? handlePenaltyShootout : handleGoToExtraTime}
                           className="px-6 py-3 rounded-lg bg-primary text-primary-foreground font-black glow-neon hover:brightness-110 transition"
                         >
-                          Ir a la prorroga
+                          {directPenalties ? "Ir a penaltis" : "Ir a la prorroga"}
                         </button>
                       </div>
                     ) : (

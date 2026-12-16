@@ -15,6 +15,8 @@ export type SeasonCalendarOptions = {
   europeanTeamIds?: readonly string[];
   /** Earliest allowed date when migrating an already-started season. */
   notBeforeDate?: string;
+  /** Jornadas totales previstas aunque aún no existan fixtures de fases posteriores (split/playoff). */
+  plannedTotalRounds?: number;
 };
 
 export type SeasonCalendarAnchors = {
@@ -197,6 +199,23 @@ export function getDomesticPlayoffCalendar(seasonStartYear = INITIAL_SEASON_STAR
     latestLeagueFixture: leagueEnd,
     latestEarlyPlayoffFixture: leagueEnd,
     latestDomesticFixture: extendedPlayoffEnd,
+  };
+}
+
+/**
+ * Ventanas F2 de playoffs de mayo: preliminares/eliminatorias antes de las
+ * semifinales existentes, escalera Ligue 2 antes del barrage y finales en
+ * las ventanas ya usadas por España/Inglaterra. Todas las etapas de una
+ * misma eliminatoria quedan separadas por al menos tres días.
+ */
+export function getF2PlayoffCalendar(seasonStartYear = INITIAL_SEASON_START_YEAR) {
+  const base = getDomesticPlayoffCalendar(seasonStartYear);
+  return {
+    ...base,
+    preliminary: addIsoDays(base.semifinalLeg1, -4),
+    ladderLeg1: addIsoDays(base.survivalLeg1, -7),
+    ladderLeg2: addIsoDays(base.survivalLeg1, -3),
+    quarterFinal: addIsoDays(base.semifinalLeg1, -4),
   };
 }
 

@@ -24,12 +24,13 @@ const args = new Map(process.argv.slice(2).filter((arg) => arg.startsWith('--'))
 }));
 const SEASONS = Math.max(20, Math.min(250, Number(args.get('seasons') ?? process.env.SEASONS ?? 20) || 20));
 const INITIAL_SEED = Number(args.get('seed') ?? process.env.SEED ?? 20261014) >>> 0;
+// Perfiles fase C (src/lib/leagueMatchProfiles.ts): goles, paridad, local, rho.
 const LEAGUES = [
-  { id: 'laliga', label: 'LALIGA EA SPORTS', source: 'LALIGA EA SPORTS', teams: 20 },
-  { id: 'premier', label: 'Premier League', source: 'Premier League', teams: 20 },
-  { id: 'seriea', label: 'Serie A Enilive', source: 'Serie A Enilive', teams: 20 },
-  { id: 'bundesliga', label: 'Bundesliga', source: 'Bundesliga', teams: 18 },
-  { id: 'ligue1', label: "Ligue 1 McDonald's", source: "Ligue 1 McDonald's", teams: 18 },
+  { id: 'laliga', label: 'LALIGA EA SPORTS', source: 'LALIGA EA SPORTS', teams: 20, profile: { goals: 2.68, parity: 0.97, home: 2.2, rho: -0.08, concentration: 0.98 } },
+  { id: 'premier', label: 'Premier League', source: 'Premier League', teams: 20, profile: { goals: 2.95, parity: 1.06, home: 2.05, rho: -0.09, concentration: 0.92 } },
+  { id: 'seriea', label: 'Serie A Enilive', source: 'Serie A Enilive', teams: 20, profile: { goals: 2.58, parity: 1.08, home: 2.25, rho: -0.10, concentration: 1 } },
+  { id: 'bundesliga', label: 'Bundesliga', source: 'Bundesliga', teams: 18, profile: { goals: 3.15, parity: 1.08, home: 2.1, rho: -0.12, concentration: 0.92 } },
+  { id: 'ligue1', label: "Ligue 1 McDonald's", source: "Ligue 1 McDonald's", teams: 18, profile: { goals: 2.95, parity: 1.02, home: 2.1, rho: -0.09, concentration: 0.95 } },
 ];
 const POSITION_ALIASES = {
   GK: 'GK', POR: 'GK', PT: 'GK', CB: 'DFC', LCB: 'DFC', RCB: 'DFC', SW: 'DFC', DFC: 'DFC',
@@ -238,21 +239,24 @@ function scorerWeight(player) {
   if (player.positions.includes('GK')) return 0;
   const stats = player.shooting;
   const goalThreat = stats.finishing * 0.39 + stats.positioning * 0.25 + stats.shooting * 0.16 + stats.composure * 0.12 + stats.shotPower * 0.08;
-  const threatFactor = 0.44 + (goalThreat / 100) * 1.10;
+  const threatFactor = 0.55 + (goalThreat / 100) * 0.80;
   const ratingFactor = Math.max(0.50, player.rating / 84);
   const eliteRating = clamp((player.rating - 82) / 10, 0, 1);
   const eliteFinishing = clamp((stats.finishing - 78) / 22, 0, 1);
-  const eliteBoost = 1 + eliteRating * 1.20 + eliteFinishing * 1.15;
-  const positionFactor = player.positions.includes('DC') ? 14.5
-    : player.positions.some((position) => ['ED', 'EI'].includes(position)) ? 8.2
-      : player.positions.includes('MCO') ? 5.7
-        : player.positions.some((position) => ['MC', 'MD', 'MI', 'MCD'].includes(position)) ? 1.65 : 0.40;
-  return Math.max(0.05, positionFactor * threatFactor * Math.pow(ratingFactor, 2.90) * eliteBoost);
+  const eliteBoost = 1 + eliteRating * 0.50 + eliteFinishing * 0.42;
+  // Realismo 2026-12-16: manda la demarcación principal; las secundarias
+  // aportan con descuento por orden (réplica de positionFactorByOrder).
+  const factorFor = (pos) => ({ DC: 11.5, ED: 8.4, EI: 8.4, MCO: 5.0, MD: 4.7, MI: 4.7,
+    MC: 1.6, MCD: 1.1, LD: 0.8, LI: 0.8, DFC: 0.55 }[pos] ?? 0);
+  const discounts = [1, 0.65, 0.45, 0.35];
+  const positionFactor = Math.max(0, ...player.positions.map(
+    (pos, index) => factorFor(pos) * (discounts[index] ?? 0.3)));
+  return Math.max(0.05, positionFactor * threatFactor * Math.pow(ratingFactor, 1.52) * eliteBoost);
 }
-function weightedScorer(xi, random) {
+function weightedScorer(xi, random, concentration = 1) {
   const candidates = xi.filter((player) => !player.positions.includes('GK'));
   if (!candidates.length) return null;
-  const weights = candidates.map(scorerWeight);
+  const weights = candidates.map((player) => Math.pow(scorerWeight(player), concentration));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   let pick = random() * total;
   for (let i = 0; i < candidates.length; i += 1) {
@@ -277,15 +281,28 @@ function activeDefense(xi) {
   const groupAvg = (predicate) => average(xi.filter(predicate).map((player) => player.rating)) || overall;
   return groupAvg(defenders) * 0.6 + groupAvg(gk) * 0.25 + groupAvg(mids) * 0.15;
 }
-function expectedGoals(home, away, random) {
+function sampleScoreline(lh, la, rho, random) {
+  const pmf = (lambda) => { const out = [Math.exp(-lambda)]; for (let k = 1; k <= 10; k++) out.push(out[k - 1] * lambda / k); return out; };
+  const ph = pmf(Math.max(0.01, lh)), pa = pmf(Math.max(0.01, la));
+  const tau = (h, a) => h === 0 && a === 0 ? Math.max(0.05, 1 - lh * la * rho)
+    : h === 0 && a === 1 ? Math.max(0.05, 1 + lh * rho)
+    : h === 1 && a === 0 ? Math.max(0.05, 1 + la * rho)
+    : h === 1 && a === 1 ? Math.max(0.05, 1 - rho) : 1;
+  let total = 0; const weights = [];
+  for (let h = 0; h <= 10; h++) for (let a = 0; a <= 10; a++) { const w = ph[h] * pa[a] * tau(h, a); weights.push(w); total += w; }
+  let roll = random() * total;
+  for (let h = 0; h <= 10; h++) for (let a = 0; a <= 10; a++) { roll -= weights[h * 11 + a]; if (roll <= 0) return [h, a]; }
+  return [10, 10];
+}
+function expectedGoals(home, away, random, profile) {
   // ExpectedGoals in src/lib/simulation.ts: .80 XI, .12 attack, .08 defence; no static-club bonus.
   const homeXIOverall = average(home.xi.map((player) => player.rating));
   const awayXIOverall = average(away.xi.map((player) => player.rating));
   const homeStrength = homeXIOverall * 0.80 + activeAttack(home.xi) * 0.12 + activeDefense(home.xi) * 0.08;
   const awayStrength = awayXIOverall * 0.80 + activeAttack(away.xi) * 0.12 + activeDefense(away.xi) * 0.08;
-  const effectiveDiff = clamp(homeStrength - awayStrength, -30, 30) + 2.0;
-  const share = clamp(0.5 + 0.39 * Math.tanh(effectiveDiff / 7.5), 0.11, 0.89);
-  const totalXg = 2.95;
+  const effectiveDiff = clamp((homeStrength - awayStrength) * profile.parity, -30, 30) + profile.home;
+  const share = clamp(0.5 + 0.33 * Math.tanh(effectiveDiff / 10), 0.14, 0.86);
+  const totalXg = profile.goals;
   return {
     lh: clamp(totalXg * share * (0.97 + random() * 0.06), 0.22, 3.65),
     la: clamp(totalXg * (1 - share) * (0.97 + random() * 0.06), 0.20, 3.35),
@@ -329,9 +346,8 @@ function ensureScorer(state, player) {
 }
 function playFixture(state, fixture, random) {
   const { home, away } = fixture;
-  const xg = expectedGoals(home, away, random);
-  const homeGoals = poisson(xg.lh, random);
-  const awayGoals = poisson(xg.la, random);
+  const xg = expectedGoals(home, away, random, state.league.profile);
+  const [homeGoals, awayGoals] = sampleScoreline(xg.lh, xg.la, state.league.profile.rho, random);
   const homeRow = state.rows.get(home.id), awayRow = state.rows.get(away.id);
   homeRow.gf += homeGoals; homeRow.ga += awayGoals;
   awayRow.gf += awayGoals; awayRow.ga += homeGoals;
@@ -340,11 +356,11 @@ function playFixture(state, fixture, random) {
   else if (awayGoals > homeGoals) awayRow.points += 3;
   else { homeRow.points += 1; awayRow.points += 1; }
   for (let i = 0; i < homeGoals; i += 1) {
-    const scorer = weightedScorer(home.xi, random);
+    const scorer = weightedScorer(home.xi, random, state.league.profile.concentration);
     if (scorer) { const entry = ensureScorer(state, scorer); entry.goals += 1; entry.teamId = home.id; }
   }
   for (let i = 0; i < awayGoals; i += 1) {
-    const scorer = weightedScorer(away.xi, random);
+    const scorer = weightedScorer(away.xi, random, state.league.profile.concentration);
     if (scorer) { const entry = ensureScorer(state, scorer); entry.goals += 1; entry.teamId = away.id; }
   }
   state.goals = (state.goals ?? 0) + homeGoals + awayGoals;
@@ -428,17 +444,18 @@ const calendarTeamEnd = storeSource.indexOf('\nfunction isXIPositionallyCoherent
 const calendarTeamSource = storeSource.slice(calendarTeamStart, calendarTeamEnd);
 assert.match(simulationSource, /homeXIOverall \* 0\.80 \+ homeAttack \* 0\.12 \+ homeDefense \* 0\.08/);
 assert.doesNotMatch(simulationSource.slice(simulationSource.indexOf('const homeStrength ='), simulationSource.indexOf('// Las tácticas modifican')), /homeListedOverall|home\.att|home\.mid|home\.def/);
-assert.match(simulationSource, /const rawShare = 0\.5 \+ 0\.39 \* Math\.tanh\(effectiveDiff \/ 7\.5\)/);
-assert.match(simulationSource, /const totalXg = 2\.95/);
-assert.match(simulationSource, /export const ASSIST_PROBABILITY = 0\.88/);
+assert.match(simulationSource, /curveAmplitude: 0\.33/);
+assert.match(simulationSource, /curveScale: 10/);
+assert.match(simulationSource, /const totalXg = profile\.goalsPerMatch/);
+assert.match(simulationSource, /export const ASSIST_PROBABILITY = 0\.82/);
 assert.match(storeSource, /Math\.random\(\) <= ASSIST_PROBABILITY/);
-assert.match(storeSource, /const rawShare = 0\.5 \+ 0\.39 \* Math\.tanh\(effectiveDiff \/ 7\.5\)/);
-assert.match(storeSource, /const totalXg = 2\.95/);
+assert.match(storeSource, /MATCH_ENGINE_PARAMS\.curveAmplitude/);
+assert.match(storeSource, /resolveMatchProfile\(home\.league, away\.league\)/);
 assert.match(storeSource, /if \(!important && context\?\.isCongested\)/, 'La IA no debe rotar titulares solo por ser favorita');
 assert.match(storeSource, /best\.score - preferred\.score <= 4/, 'La formación preferida solo se conserva si el once queda cerca del óptimo');
 assert.match(storeSource, /FIVE_DEFENDER_TEAMS\.has\(team\.name\).*?\? 4 : 0/);
-assert.match(simulationSource, /Math\.pow\(ratingFactor, 2\.90\)/);
-assert.match(simulationSource, /const eliteBoost = 1 \+ eliteRating \* 1\.20 \+ eliteFinishing \* 1\.15/);
+assert.match(simulationSource, /Math\.pow\(ratingFactor, 1\.52\)/);
+assert.match(simulationSource, /const eliteBoost = 1 \+ eliteRating \* 0\.50 \+ eliteFinishing \* 0\.42/);
 assert.match(lineupSource, /isPlayerInjuredAtDate/);
 assert.match(lineupSource, /suspensionAppliesToCompetition/);
 assert.match(calendarTeamSource, /getStartersWithFormation/);
@@ -542,7 +559,7 @@ console.log(`ataque élite: ${fmt(dailyOverall.attackerTop10Pct, 1)}% de los 27 
 console.log(`puntos equivalentes a 38 partidos — campeón: ${fmt(dailyOverall.championPointsEquivalent38, 1)}; último: ${fmt(dailyOverall.lastPointsEquivalent38, 1)}`);
 console.log(`Equivalencia distributiva por liga dentro de tolerancias amplias (incluida la variación aleatoria en ventanas de 20 temporadas): ${allResults.length - comparisonFailures}/${allResults.length}`);
 console.log('\nDiagnóstico de código: ambas rutas usan simulateCalendarLeagueFixture -> getCalendarMatchTeamData -> getStartersWithFormation y simulateScheduleFixtureFastDetailed -> simulateMatchFast. El motor normal de partidos de liga también resuelve XI por getStartersWithFormation. Las lesiones/sanciones se filtran al construir el XI. Las medias att/mid/def se recalculan desde la plantilla al iniciar y cuando cambian los clubes.');
-console.log('Goleadores: el ranking global se limitará por defecto a las cinco grandes ligas, manteniendo un selector explícito de «Todas las ligas»; no se modifica el reparto de goles porque la prueba de catálogo deja el pichichi medio dentro del objetivo y conserva aleatoriedad.');
+console.log('Goleadores: el ranking global se limitará por defecto a las cinco grandes ligas, manteniendo un selector explícito de «Todas las ligas»; reparto recalibrado el 2026-12-16 (demarcación principal con descuento a secundarias, élite y concentración por liga); la réplica de este test sigue al motor.');
 
 // These are intentionally quality-of-diagnostic assertions, not claims that the
 // isolated model is a full end-to-end match sim. Wide tolerances avoid overfitting
@@ -553,7 +570,9 @@ assert.ok(dailyOverall.bestSquadWinPct >= 50 && dailyOverall.bestSquadWinPct <= 
 assert.ok(jumpOverall.bestSquadWinPct >= 50 && jumpOverall.bestSquadWinPct <= 90, `El salto queda fuera del rango calibrado para una mayor separación entre plantillas: ${jumpOverall.bestSquadWinPct.toFixed(1)}%`);
 assert.ok(dailyOverall.goalsPerMatch >= 2.4 && dailyOverall.goalsPerMatch <= 3.5, 'La media de goles por partido se ha salido de un rango razonable');
 assert.ok(dailyOverall.pichichi >= 18 && dailyOverall.pichichi <= 42, 'La distribución de pichichis está fuera del rango de diagnóstico');
-assert.ok(dailyOverall.championPointsEquivalent38 >= 80 && dailyOverall.championPointsEquivalent38 <= 100 && jumpOverall.championPointsEquivalent38 >= 80 && jumpOverall.championPointsEquivalent38 <= 100, 'La media ponderada de puntos equivalentes del campeón debe estar entre 80 y 100 por 38 partidos');
+// Fase C: banda estrechada de 80-100 a 82-94 (objetivo de calibración
+// 84-92 de media top-5; margen por variación de semilla en 20 temporadas).
+assert.ok(dailyOverall.championPointsEquivalent38 >= 82 && dailyOverall.championPointsEquivalent38 <= 94 && jumpOverall.championPointsEquivalent38 >= 82 && jumpOverall.championPointsEquivalent38 <= 94, 'La media ponderada de puntos equivalentes del campeón debe estar entre 82 y 94 por 38 partidos');
 assert.ok(dailyOverall.lastPointsEquivalent38 >= 20 && dailyOverall.lastPointsEquivalent38 <= 40 && jumpOverall.lastPointsEquivalent38 >= 20 && jumpOverall.lastPointsEquivalent38 <= 40, 'La media ponderada de puntos equivalentes del último debe estar entre 20 y 40 por 38 partidos');
 assert.ok(dailyOverall.deepOutsiderTop3Pct <= 15 && jumpOverall.deepOutsiderTop3Pct <= 15, 'Un equipo cuyo XI está entre los 8 más débiles no debe ocupar el podio con frecuencia');
 assert.ok(dailyOverall.attackerTop10Pct >= 25, 'Los delanteros de las plantillas fuertes deben estar suficientemente representados en el top 10 de goleadores');

@@ -19,6 +19,7 @@ import { MatchDayModal } from "@/components/MatchDayModal";
 import { usePlayersReady } from "@/components/PlayersLoading";
 import { MarketClock } from "@/hooks/useMarketClock";
 import { MarketNotifier } from "@/components/MarketNotifier";
+import { Toaster } from "@/components/ui/sonner";
 import { TransferCeremonyHost } from "@/components/market/TransferCeremony";
 import { useEffect, useState } from "react";
 import { cleanupOrphanedStorage } from "@/lib/safeStorage";
@@ -155,6 +156,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AppShell />
+      <Toaster position="bottom-right" richColors closeButton />
       <MarketClock />
       {!immersiveMatch && <MatchDayModal />}
     </QueryClientProvider>

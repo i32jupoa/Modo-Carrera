@@ -313,9 +313,9 @@ function buildProfile(team: Team): ClubProfile {
       1.6,
     ),
     buyingWillingness: clamp(
-      0.75 + financialPower * 0.5 + seededRange(-0.1, 0.15, seed, "buy"),
-      0.6,
-      1.4,
+      0.82 + financialPower * 0.48 + seededRange(-0.1, 0.15, seed, "buy"),
+      0.7,
+      1.45,
     ),
     country: LEAGUE_COUNTRY[team.league] ?? "",
     style: baseStyle(team, seed),

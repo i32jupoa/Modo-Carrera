@@ -243,9 +243,12 @@ export function MarketFeed({
         deal,
       }));
 
-    return [...rumorItems, ...dealItems].sort((a, b) =>
-      a.date === b.date ? 0 : a.date < b.date ? 1 : -1,
-    );
+    // Tope sólo de renderizado: el filtro ya se calculó sobre la ventana
+    // completa, así que filtrar por un club encuentra todas sus operaciones;
+    // pintar miles de filas (filtro por liga) sólo haría la página lenta.
+    return [...rumorItems, ...dealItems]
+      .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1))
+      .slice(0, 400);
   }, [filteredRumors, userDeals, teamId, scope, clubInScope]);
 
   const filteredSummary = useMemo(() => {
@@ -556,4 +559,7 @@ const RUMOR_KIND_LABEL: Record<string, string> = {
   searching: "Busca refuerzos",
   "bid-war": "Puja",
   renewal: "Renovación",
+  confirmed: "Oficial",
+  loan: "Cesión oficial",
+  clause: "Clausulazo",
 };

@@ -263,7 +263,7 @@ function standingsContext(save: SaveGame, fixture: Fixture, home: Team, away: Te
 
   let table: Standing[] = emptyStandings(fixture.league, { teamLeagueOverrides: save.teamLeagueOverrides });
   for (const item of leagueFixtures) if (item.result) table = applyResult(table, item);
-  table = sortStandings(table);
+  table = sortStandings(table, fixture.league, leagueFixtures);
   const positions = new Map(table.map((row, index) => [row.teamId, index + 1]));
   const homeRow = table.find((row) => row.teamId === home.id);
   const awayRow = table.find((row) => row.teamId === away.id);

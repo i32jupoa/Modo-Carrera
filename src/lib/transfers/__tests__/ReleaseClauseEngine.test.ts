@@ -9,6 +9,7 @@ vi.mock("../PlayerDecision", () => ({
   wantsOut: (id: string, key: string) => desire(id, key) >= 0.68,
   wageDemand: () => 2_000_000,
   expectedPlayingTime: () => 0.85,
+  preferredContractYears: () => 4,
 }));
 vi.mock("../MarketPlayerSignals", () => ({
   getMarketPlayerSquadRole: () => currentRole(),
@@ -99,13 +100,15 @@ describe("ReleaseClauseEngine", () => {
     const fair = { ...player, value: 200_000_000, contract: { ...player.contract, releaseClause: 300_000_000 } };
     expect(isReleaseClauseBargain(bargain)).toBe(true);
     expect(isReleaseClauseBargain(fair)).toBe(false);
-    expect(releaseClausePriceAttractivenessMultiplier(bargain)).toBe(2);
+    expect(releaseClausePriceAttractivenessMultiplier(bargain)).toBe(2.2);
     expect(releaseClausePriceAttractivenessMultiplier(bargain))
       .toBeGreaterThan(releaseClausePriceAttractivenessMultiplier(fair));
   });
 
-  it("configura volumen suficiente para 200+ clausulazos IA-IA en verano", () => {
-    expect(RELEASE_CLAUSE_RULES.maxAiGlobalByWindow.summer).toBeGreaterThanOrEqual(200);
+  it("mantiene los clausulazos IA-IA como noticia, no como vía normal de fichaje", () => {
+    // Antes el cupo era 280 y se agotaba siempre (~1,3 M€ de media).
+    expect(RELEASE_CLAUSE_RULES.maxAiGlobalByWindow.summer).toBeLessThanOrEqual(120);
+    expect(RELEASE_CLAUSE_RULES.maxAiGlobalByWindow.summer).toBeGreaterThanOrEqual(40);
     expect(RELEASE_CLAUSE_RULES.aiAttemptsPerClubDay.summer).toBeGreaterThan(1);
     expect(RELEASE_CLAUSE_RULES.maxPerClubPerWindow.summer).toBeGreaterThan(1);
     expect(RELEASE_CLAUSE_RULES.maxAiGlobalByWindow.winter).toBeLessThan(50);
@@ -261,7 +264,7 @@ describe("ReleaseClauseEngine", () => {
 
     restoreReleaseClauseState({
       windowCounts: [],
-      globalCounts: [["2026:winter", 24]],
+      globalCounts: [["2027:winter", 24]],
       dailyCounts: [],
     });
     expect(releaseClauseAiQuotaReason("buyer", "2027-01-10")).toContain("límite global");

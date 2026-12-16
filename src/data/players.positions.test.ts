@@ -57,7 +57,9 @@ describe("mejor alineación inicial por plantilla", () => {
       expect(candidate && playerPosCodes(candidate)).toContain(slotPosCode(slots[index]));
     });
     expect(selected.map((candidate) => candidate.name)).toContain("Lautaro Martínez");
-  });
+    // generateAllSquads recorre el catálogo completo (~25k jugadores):
+    // el timeout por defecto de 5 s lo hacía fallar bajo carga.
+  }, 180_000);
 
   it("deja vacíos los puestos sin especialista y prioriza cubrir el máximo de huecos", () => {
     const squad = [

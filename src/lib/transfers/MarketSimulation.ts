@@ -22,7 +22,7 @@ import {
   parseDateOnly,
   daysIntoTransferWindow,
 } from "../transferWindows";
-import { getMarketIndex, getClubPlayers } from "./PlayerIndex";
+import { getMarketIndex, getClubPlayers, getPlayer } from "./PlayerIndex";
 import {
   attemptReleaseClause,
   isAiReleaseClauseTimingAllowed,
@@ -34,7 +34,7 @@ import {
   hasUserReleaseClauseTargetBeenTried,
   markUserReleaseClauseTargetTried,
 } from "./ReleaseClauseEngine";
-import { listAllBids } from "./BidWar";
+import { dropInterest, listAllBids, registerInterest } from "./BidWar";
 import { getClubProfile } from "./ClubStrategy";
 import { shoppingRamp } from "./MarketPacing";
 import { getFinances, getUserClubId, maxSpend, needsToSell, refillForNewWindow } from "./BudgetManager";
@@ -44,6 +44,7 @@ import {
   clubWantsToActToday,
   forceSellSurplusPlayer,
   priorityNeeds,
+  processPendingAgreements,
   runClubOpportunisticCycle,
   runClubTransferCycle,
   signBestFreeAgent,
@@ -54,7 +55,22 @@ import { runClubContractCycle, advanceSeason } from "./ContractEngine";
 import { getContractRenewalPhase, getContractRenewalPhaseKey } from "./RenewalPolicy";
 import { runClubLoanCycle, resolveLoansDue, resolveLoansEndOfSeason } from "./LoanEngine";
 import { recordTransfers } from "./TransferHistory";
-import { rumorActiveBid, rumorBidWar, rumorConfirmedTransfer, rumorInterest, rumorRenewal } from "./RumorEngine";
+import {
+  isRelevantTransfer,
+  rumorActiveBid,
+  rumorBidWar,
+  rumorConfirmedTransfer,
+  rumorInterest,
+  rumorRenewal,
+  rumorTransferSaga,
+  rumorWantsOut,
+} from "./RumorEngine";
+import {
+  createStarSurprisePlans,
+  executeStarSurprise,
+  starRestlessness,
+  type StarSurprisePlan,
+} from "./StarSurprise";
 import {
   setLockWindow,
   windowDeficit,
@@ -70,7 +86,7 @@ import { reconcileAcademyLoans } from "@/lib/academy/academyLoanBridge";
 import { POSITION_GROUPS } from "./types";
 import { getLongTermInjuredPlayerIds } from "./MarketPlayerSignals";
 import { isSeasonRolloverInProgress, trackMarketBackgroundTask } from "../season/seasonRolloverLock";
-import type { MarketDayResult, MarketPlayer, MarketSimulationState, MarketWindow } from "./types";
+import type { MarketDayResult, MarketPlayer, MarketSimulationState, MarketWindow, TransferRecord } from "./types";
 
 // ============================================================================
 // CALENDARIO
@@ -186,6 +202,9 @@ interface SimulationInternals {
   windowKey: string;
   clubs: Map<string, ClubWindowState>;
   lastSeasonRolled: number;
+  /** Bombazos de estrella planificados para la ventana en curso. */
+  starPlans: StarSurprisePlan[];
+  starPlansWindowKey: string;
 }
 
 let internals: SimulationInternals | null = null;
@@ -222,11 +241,14 @@ function minSigningsFor(window: MarketWindow, clubId?: string, date?: string): n
 
   // Cada verano conserva una personalidad distinta. Las ventas grandes,
   // además, elevan de forma visible la intención de reinversión de un gigante.
+  // Objetivo medio ~1,2 altas/club (antes ~2,0): con 828 clubes, forzar
+  // dos fichajes a cada uno producía ~2.600 traspasos por verano y plantillas
+  // en rotación permanente. Los gigantes siguen pudiendo llegar a 5.
   let target =
-    roll < 0.12 ? 0 :
-    roll < 0.28 ? 1 :
-    roll < 0.75 ? 2 :
-    roll < 0.93 ? 3 :
+    roll < 0.32 ? 0 :
+    roll < 0.68 ? 1 :
+    roll < 0.93 ? 2 :
+    roll < 0.99 ? 3 :
     MARKET_VARIATION.summerTargetMax;
 
   if (elite) {
@@ -256,9 +278,21 @@ function unreplacedCoreGroupsFor(clubId: string): number {
 }
 
 
-/** Mínimo de ventas exigido a un club de la IA según la ventana (0 fuera de verano). */
-function minSalesFor(window: MarketWindow): number {
-  return window === "summer" ? MARKET_TIMING.minSalesPerWindowSummer : 0;
+/**
+ * Mínimo de ventas exigido a un club de la IA según la ventana (0 fuera de
+ * verano). Fase B (P1-8): antes 3 forzadas por club y verano (~2.500 en el
+ * mundo) frente a un objetivo de fichajes de ~1,9. Ahora la base es 1 y
+ * sube a 2 solo con plantilla larga o necesidad económica de vender.
+ */
+function minSalesFor(window: MarketWindow, clubId?: string): number {
+  if (window !== "summer") return 0;
+  if (!clubId) return MARKET_TIMING.minSalesPerWindowSummer;
+  const squadSize = getClubPlayers(clubId).length;
+  // Solo vende por obligación quien tiene plantilla larga o necesita caja:
+  // forzar una venta a los 828 clubes cada verano era rotación artificial.
+  if (squadSize >= 32 || (squadSize >= 30 && needsToSell(clubId))) return 2;
+  if (squadSize >= 29 || needsToSell(clubId)) return 1;
+  return 0;
 }
 
 /**
@@ -316,11 +350,20 @@ function selectReleaseClauseCandidates(
   seedKey: string,
 ): MarketPlayer[] {
   const buyerTransferRoom = maxSpend(buyerClubId);
+  // Conteo por demarcación del comprador una sola vez por ronda: la
+  // probabilidad de cada candidato lo necesita y recalcularlo por jugador
+  // (muestra de ~1.400) era uno de los costes dominantes del día de mercado.
+  const buyerGroupCounts = new Map<string, number>();
+  for (const p of getClubPlayers(buyerClubId)) {
+    buyerGroupCounts.set(p.group, (buyerGroupCounts.get(p.group) ?? 0) + 1);
+  }
   const eligible = players
     .map((player) => {
-      const probability = releaseClauseProbability(player, buyerClubId, date);
       const clause = Math.max(0, Math.round(player.contract.releaseClause));
       if (clause <= 0 || clause > buyerTransferRoom) return { player, priority: 0 };
+      const probability = releaseClauseProbability(
+        player, buyerClubId, date, buyerGroupCounts.get(player.group) ?? 0,
+      );
       // La IA no debe quedarse sólo con suplentes baratos. La probabilidad
       // sigue pesando, pero OVR y valor elevan moderadamente la prioridad de
       // titulares y jugadores de primer nivel cuando el comprador puede pagarlos.
@@ -413,13 +456,7 @@ function resolveAiReleaseClauseAgainstUser(
       if (incoming.success && incoming.transfer) {
         markUserReleaseClauseTargetTried(date, target.id, buyerClubId);
         result.transfers.push(incoming.transfer);
-        publishConfirmedTransferRumor(
-          result,
-          incoming.transfer.toClubId,
-          incoming.transfer.playerId,
-          incoming.transfer.fromClubId,
-          date,
-        );
+        publishConfirmedTransferRumor(result, incoming.transfer, date);
         return;
       }
       // Un fallo de presupuesto, capacidad de plantilla o tirada de riesgo
@@ -445,6 +482,14 @@ function resolveAiReleaseClauseOpportunities(
   result: MarketDayResult,
 ): void {
   if (!protectedClubId || buyerClubId === protectedClubId || !isAiReleaseClauseTimingAllowed(date)) return;
+  // No todo club activo sale cada día a clausular: la ronda tiene su propia
+  // tirada (más frecuente en clubes ricos/agresivos y cerca del cierre).
+  // Antes cada club activo evaluaba 28-48 plantillas a diario y el cupo de
+  // 280 clausulazos se agotaba siempre.
+  const buyerProfile = getClubProfile(buyerClubId);
+  const clauseRoundChance =
+    0.1 + buyerProfile.financialPower * 0.16 + buyerProfile.aggression * 0.1;
+  if (seededUnit(buyerClubId, date, "clause-round") >= clauseRoundChance) return;
 
   // Un comprador IA busca objetivos en varias plantillas IA. La muestra rota
   // por comprador y fecha para repartir los movimientos por toda la ventana.
@@ -468,7 +513,9 @@ function resolveAiReleaseClauseOpportunities(
     const interAi = attemptReleaseClause({ playerId: aiTarget.id, buyerClubId, date });
     if (interAi.success && interAi.transfer) {
       result.transfers.push(interAi.transfer);
-      publishConfirmedTransferRumor(result, interAi.transfer.toClubId, interAi.transfer.playerId, interAi.transfer.fromClubId, date);
+      clubWindowState(buyerClubId).signings += 1;
+      if (interAi.transfer.fromClubId) clubWindowState(interAi.transfer.fromClubId).sales += 1;
+      publishConfirmedTransferRumor(result, interAi.transfer, date);
       // Una sola llegada de cláusula por comprador y día.
       break;
     }
@@ -536,6 +583,8 @@ function openWindow(date: string): SimulationInternals {
     windowKey: key,
     clubs,
     lastSeasonRolled: internals?.lastSeasonRolled ?? seasonOf(date),
+    starPlans: [],
+    starPlansWindowKey: "",
   };
 }
 
@@ -571,6 +620,11 @@ export function markSeasonRolloverComplete(date: string): void {
 
   internals.state.lastSimulatedDate = date;
   internals.lastSeasonRolled = Math.max(internals.lastSeasonRolled, season);
+}
+
+/** Bombazos de estrella planificados en la ventana en curso (diagnóstico/tests). */
+export function starSurprisePlansSnapshot(): StarSurprisePlan[] {
+  return (internals?.starPlans ?? []).map((plan) => ({ ...plan }));
 }
 
 /** Estado actual, o null si aún no se ha inicializado. */
@@ -668,7 +722,7 @@ export function activeClubsForDate(date: string, state: MarketSimulationState): 
     ) return true;
     if (
       state.window === "summer" &&
-      window.sales < minSalesFor(state.window) &&
+      window.sales < minSalesFor(state.window, clubId) &&
       (state.deadlineDay || state.windowDay >= window.nextSalesAttempt)
     ) return true;
 
@@ -710,15 +764,7 @@ function publishPursuitRumors(
   // mismo día. Si la negociación venía viva de antes, además conserva todas
   // las actualizaciones de días anteriores.
   if (attempt.outcome === "signed" && attempt.record) {
-    const exploratory = rumorInterest(clubId, attempt.playerId, date, "exploratory");
-    if (exploratory) result.rumors.push(exploratory);
-    const confirmed = rumorConfirmedTransfer(
-      clubId,
-      attempt.playerId,
-      attempt.record.fromClubId,
-      date,
-    );
-    if (confirmed) result.rumors.push(confirmed);
+    publishConfirmedTransferRumor(result, attempt.record, date);
     return;
   }
 
@@ -744,19 +790,45 @@ function publishLiveBidRumors(result: MarketDayResult, date: string): void {
   }
 }
 
-/** Añade el rumor de una incorporación cerrada fuera del ciclo normal. */
+/**
+ * Publica la noticia de una operación cerrada, venga de la vía que venga
+ * (ciclo normal, oportunista, red de seguridad, venta forzada, salida de
+ * galáctico, cesión, cláusula, saga diferida u obligación de compra).
+ *
+ * Antes cada vía publicaba a su manera —o no publicaba: cesiones, ventas
+ * forzadas y salidas de galáctico no generaban noticia— y la oficialidad
+ * podía quedar bloqueada por el tope diario de rumores del club comprador,
+ * así que los fichajes de un gigante con muchas pujas vivas (el Barça de la
+ * partida de Álvaro) no aparecían en el feed. Ahora: toda operación cerrada
+ * genera oficialidad prioritaria y toda operación relevante (≥15 M€,
+ * OVR ≥80, clausulazo ≥10 M€ o cesión de promesa) garantiza además su saga.
+ */
 function publishConfirmedTransferRumor(
   result: MarketDayResult,
-  clubId: string,
-  playerId: string,
-  sellerClubId: string | null,
+  record: TransferRecord,
   date: string,
 ): void {
-  if (sellerClubId) {
-    const exploratory = rumorInterest(clubId, playerId, date, "exploratory");
-    if (exploratory) result.rumors.push(exploratory);
+  const player = getPlayer(record.playerId);
+  const options = {
+    fee: record.fee,
+    type: record.type,
+    isReleaseClause: record.isReleaseClause,
+    playerName: record.playerName,
+    ovr: player?.ovr,
+    age: player?.age,
+    potential: player?.potential,
+  };
+  if (isRelevantTransfer(options)) {
+    const saga = rumorTransferSaga(record.toClubId, record.playerId, record.fromClubId, date, options);
+    if (saga) result.rumors.push(saga);
   }
-  const confirmed = rumorConfirmedTransfer(clubId, playerId, sellerClubId, date);
+  const confirmed = rumorConfirmedTransfer(
+    record.toClubId,
+    record.playerId,
+    record.fromClubId,
+    date,
+    options,
+  );
   if (confirmed) result.rumors.push(confirmed);
 }
 
@@ -798,7 +870,7 @@ function runClubDay(
   if (
     window.loans < MARKET_TIMING.maxLoansPerWindow &&
     windowDeficit(clubId) < MARKET_TIMING.maxWindowDeficit &&
-    seededUnit(clubId, date, "loans") < 0.5 * shoppingRamp(date)
+    seededUnit(clubId, date, "loans") < 0.25 * shoppingRamp(date)
   ) {
     const loanCycle = runClubLoanCycle(clubId, { date, deadlineDay: state.deadlineDay });
     for (const loan of loanCycle.loans) {
@@ -808,6 +880,8 @@ function runClubDay(
       if (loan.record) {
         recordTransfers([loan.record]);
         result.transfers.push(loan.record);
+        // Las cesiones también son noticia (antes no generaban rumor alguno).
+        publishConfirmedTransferRumor(result, loan.record, date);
       }
     }
   }
@@ -879,11 +953,11 @@ function runClubDay(
       : window.signings < MARKET_TIMING.maxSigningsPerWindow) &&
     (state.window === "winter"
       ? (hasCriticalReactiveNeed || winterOpportunityRoll)
-      : (idleTooLong ||
-          hasCriticalReactiveNeed ||
+      : (hasCriticalReactiveNeed ||
           state.deadlineDay ||
           (rollsToShop &&
-            (belowMinimum || (!needsToSell(clubId) && !(window.dormant && !state.deadlineDay))))));
+            (belowMinimum || idleTooLong ||
+              (!needsToSell(clubId) && !(window.dormant && !state.deadlineDay))))));
   if (canBuy) {
     // Reponer siempre pesa más que esperar: un club que ha vendido sale a
     // fichar a varios jugadores el mismo día, como en la vida real. En
@@ -958,13 +1032,7 @@ function runClubDay(
       recordTransfers(cycle.transfers);
       result.transfers.push(...cycle.transfers);
       for (const transfer of cycle.transfers) {
-        publishConfirmedTransferRumor(
-          result,
-          transfer.toClubId,
-          transfer.playerId,
-          transfer.fromClubId,
-          date,
-        );
+        publishConfirmedTransferRumor(result, transfer, date);
         if (transfer.fromClubId) clubWindowState(transfer.fromClubId).sales += 1;
       }
     }
@@ -1003,13 +1071,7 @@ function runClubDay(
         recordTransfers(oppCycle.transfers);
         result.transfers.push(...oppCycle.transfers);
         for (const transfer of oppCycle.transfers) {
-          publishConfirmedTransferRumor(
-            result,
-            transfer.toClubId,
-            transfer.playerId,
-            transfer.fromClubId,
-            date,
-          );
+          publishConfirmedTransferRumor(result, transfer, date);
           if (transfer.fromClubId) clubWindowState(transfer.fromClubId).sales += 1;
         }
       }
@@ -1032,6 +1094,7 @@ function runClubDay(
       result.transfers.push(departure);
       window.sales += 1;
       clubWindowState(departure.toClubId).signings += 1;
+      publishConfirmedTransferRumor(result, departure, date);
     }
   }
 
@@ -1073,7 +1136,7 @@ function runClubDay(
       window.signings += 1;
       recordTransfers([record]);
       result.transfers.push(record);
-      publishConfirmedTransferRumor(result, record.toClubId, record.playerId, record.fromClubId, date);
+      publishConfirmedTransferRumor(result, record, date);
     }
   }
 
@@ -1083,7 +1146,7 @@ function runClubDay(
   // presupuesto a quedarse con el transferible más prescindible. Mismo
   // reparto por días y el mismo reintento periódico que en la red de
   // fichajes.
-  const requiredSales = minSalesFor(state.window);
+  const requiredSales = minSalesFor(state.window, clubId);
   if (
     window.sales < requiredSales &&
     (state.deadlineDay || state.windowDay >= window.nextSalesAttempt)
@@ -1098,9 +1161,85 @@ function runClubDay(
       recordTransfers([record]);
       result.transfers.push(record);
       if (record.toClubId) clubWindowState(record.toClubId).signings += 1;
+      publishConfirmedTransferRumor(result, record, date);
     }
   }
 
+}
+
+
+/**
+ * Bombazos de estrella de la ventana (ver `StarSurprise`): al abrir el
+ * mercado se planifican 0-2 oportunidades; la saga sale en rumores días
+ * antes (quiere salir + negociación/cláusula en ciernes + puja viva diaria)
+ * y el cierre se ejecuta en su fecha con noticia de oficialidad/clausulazo.
+ */
+function runStarSurpriseTick(date: string, result: MarketDayResult): void {
+  if (!internals) return;
+  const window = windowForDate(date);
+  if (window === "closed") return;
+  const key = windowKey(date);
+  if (internals.starPlansWindowKey !== key) {
+    internals.starPlans = createStarSurprisePlans(date, window, key);
+    internals.starPlansWindowKey = key;
+  }
+  const windowEnd = window === "winter" ? `${date.slice(0, 4)}-01-31` : `${date.slice(0, 4)}-09-01`;
+
+  for (const plan of internals.starPlans) {
+    if (plan.done) continue;
+    const player = getPlayer(plan.playerId);
+    if (!player || player.clubId !== plan.sellerClubId) {
+      // La estrella ya se movió por otra vía (o renovó y salió del plan):
+      // la saga se cae y se retira la puja registrada.
+      plan.done = true;
+      dropInterest(plan.playerId, plan.buyerClubId);
+      continue;
+    }
+
+    if (!plan.sagaPublished && date >= plan.sagaDate) {
+      if (starRestlessness(player, date) >= 0.45) {
+        const wantsOut = rumorWantsOut(plan.playerId, date);
+        if (wantsOut) result.rumors.push(wantsOut);
+      }
+      const saga = rumorTransferSaga(plan.buyerClubId, plan.playerId, plan.sellerClubId, date, {
+        fee: plan.feeEstimate,
+        type: "permanent",
+        isReleaseClause: plan.route === "clause",
+        playerName: player.name,
+        ovr: player.ovr,
+        age: player.age,
+        potential: player.potential,
+      });
+      if (saga) result.rumors.push(saga);
+      // Puja viva: actualizaciones diarias de la saga en el feed y presión
+      // real sobre el precio si otro club entra en la carrera.
+      registerInterest({
+        clubId: plan.buyerClubId,
+        playerId: plan.playerId,
+        amount: plan.feeEstimate,
+        wageOffer: Math.round(player.contract.wage * 1.3),
+        date,
+      });
+      plan.sagaPublished = true;
+    }
+
+    if (date >= plan.executionDate) {
+      plan.attempts += 1;
+      const outcome = executeStarSurprise(plan, date, key);
+      if (outcome) {
+        if (!outcome.alreadyRecorded) recordTransfers([outcome.record]);
+        result.transfers.push(outcome.record);
+        clubWindowState(outcome.record.toClubId).signings += 1;
+        if (outcome.record.fromClubId) clubWindowState(outcome.record.fromClubId).sales += 1;
+        publishConfirmedTransferRumor(result, outcome.record, date);
+        plan.done = true;
+      } else if (plan.attempts >= 6 || date >= windowEnd) {
+        // Saga caída: nadie pudo pagar o la estrella se quedó.
+        plan.done = true;
+        dropInterest(plan.playerId, plan.buyerClubId);
+      }
+    }
+  }
 }
 
 /** Simula un único día de mercado. */
@@ -1188,18 +1327,29 @@ export function simulateDay(date: string): MarketDayResult {
   for (const loanReturn of seasonLoanReturns) {
     if (loanReturn.purchase) {
       result.transfers.push(loanReturn.purchase);
-      publishConfirmedTransferRumor(
-        result,
-        loanReturn.purchase.toClubId,
-        loanReturn.purchase.playerId,
-        loanReturn.purchase.fromClubId,
-        date,
-      );
+      publishConfirmedTransferRumor(result, loanReturn.purchase, date);
     }
   }
 
   // Las negociaciones paradas caducan antes de que nadie abra otras nuevas.
   expireStaleNegotiations(date);
+
+  // Sagas: acuerdos grandes pactados días atrás que hoy se anuncian. Se
+  // cierran antes de la actividad del día para que el vendedor pueda salir
+  // a buscar sustituto esa misma jornada (cadena de fichajes).
+  if (state.window !== "closed") {
+    for (const record of processPendingAgreements(date)) {
+      recordTransfers([record]);
+      result.transfers.push(record);
+      clubWindowState(record.toClubId).signings += 1;
+      if (record.fromClubId) clubWindowState(record.fromClubId).sales += 1;
+      publishConfirmedTransferRumor(result, record, date);
+    }
+  }
+
+  // Bombazos de estrella: saga en rumores y cierre en su fecha, antes de la
+  // actividad normal para que el vendedor pueda buscar sustituto hoy mismo.
+  runStarSurpriseTick(date, result);
 
   // Primero contamos las negociaciones heredadas de días anteriores.
   publishLiveBidRumors(result, date);
@@ -1312,6 +1462,9 @@ export interface SimulationSnapshot {
   windowKey: string;
   lastSeasonRolled: number;
   clubs: Array<[string, ClubWindowState]>;
+  /** Bombazos de estrella planificados (saves antiguos: ausente). */
+  starPlans?: StarSurprisePlan[];
+  starPlansWindowKey?: string;
 }
 
 /** Instantánea de la simulación, o null si no está inicializada. */
@@ -1322,6 +1475,8 @@ export function snapshotSimulation(): SimulationSnapshot | null {
     windowKey: internals.windowKey,
     lastSeasonRolled: internals.lastSeasonRolled,
     clubs: Array.from(internals.clubs.entries()).map(([id, s]) => [id, { ...s }]),
+    starPlans: internals.starPlans.map((plan) => ({ ...plan })),
+    starPlansWindowKey: internals.starPlansWindowKey,
   };
 }
 
@@ -1333,6 +1488,8 @@ export function restoreSimulation(snapshot: SimulationSnapshot): MarketSimulatio
     windowKey: snapshot.windowKey,
     lastSeasonRolled: snapshot.lastSeasonRolled,
     clubs: new Map(snapshot.clubs.map(([id, s]) => [id, { ...s }])),
+    starPlans: (snapshot.starPlans ?? []).map((plan) => ({ ...plan })),
+    starPlansWindowKey: snapshot.starPlansWindowKey ?? "",
   };
   return internals.state;
 }

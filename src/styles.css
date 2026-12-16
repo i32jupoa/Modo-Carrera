@@ -4,6 +4,32 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Escudos de club (TeamLogo): el preflight pone `img { height: auto }`, así
+   que un escudo alto/estrecho (Granada, Las Palmas) desbordaba su caja y
+   tapaba texto vecino. La caja la fija el componente (size×size); esta regla
+   es la red de seguridad para cualquier contenedor con tamaño fijo. */
+img.team-logo {
+  object-fit: contain;
+  max-width: 100%;
+  max-height: 100%;
+}
+.ct-poster__crest,
+.ct-club__crest,
+.match-intro-crest,
+.match-final-crest,
+.mk-deal__crest {
+  overflow: hidden;
+}
+.ct-poster__crest > *,
+.ct-club__crest > *,
+.match-intro-crest > *,
+.match-final-crest > *,
+.mk-deal__crest > * {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

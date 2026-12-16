@@ -1563,11 +1563,20 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
 function rumorNews(ctx: Ctx, referenceDate: string): NewsItem[] {
   if (!referenceDate) return [];
   const currentRumors = filterStoriesByEntityCooldown(
-    listRumors(120).map((rumor) => ({
-      ...rumor,
-      type: rumor.kind,
-      entityId: rumor.playerId || null,
-    })),
+    listRumors(160)
+      // La oficialidad menor (cesión de un juvenil, fichaje de 1 M€) es
+      // noticia de feed de mercado, no portada: aquí sólo entran las
+      // operaciones relevantes y los clausulazos.
+      .filter((rumor) =>
+        rumor.kind !== "confirmed" && rumor.kind !== "loan"
+          ? true
+          : (rumor.fee ?? 0) >= 15_000_000 || (rumor.ovr ?? 0) >= 80,
+      )
+      .map((rumor) => ({
+        ...rumor,
+        type: rumor.kind,
+        entityId: rumor.playerId || null,
+      })),
     referenceDate,
     { windowDays: 30, cooldownDays: 5 },
   );
@@ -1598,6 +1607,12 @@ function rumorNews(ctx: Ctx, referenceDate: string): NewsItem[] {
             `La renovación de ${playerName ?? "un futbolista"} centra la atención`,
             `Conversaciones abiertas por el futuro de ${playerName ?? "un jugador"}`,
           ]);
+        case "clause":
+          return `¡Clausulazo! ${The(club)} se lleva a ${playerName ?? "una estrella"}`;
+        case "confirmed":
+          return `Oficial: ${playerName ?? "un jugador"} ficha por ${The(club)}`;
+        case "loan":
+          return `Cesión oficial: ${playerName ?? "un jugador"} jugará en ${The(club)}`;
         case "interest":
         default:
           return pick(rng, [
@@ -1617,7 +1632,9 @@ function rumorNews(ctx: Ctx, referenceDate: string): NewsItem[] {
       lead: target ? `${club} ↔ ${target}` : `Información de mercado · ${club}`,
       body: [
         rumor.text,
-        `Fiabilidad estimada del rumor: ${Math.round(reliability * 100)}%. No equivale a un fichaje cerrado.`,
+        rumor.kind === "confirmed" || rumor.kind === "loan" || rumor.kind === "clause"
+          ? "Operación cerrada y confirmada por los clubes."
+          : `Fiabilidad estimada del rumor: ${Math.round(reliability * 100)}%. No equivale a un fichaje cerrado.`,
       ],
       facts: [
         { label: "Club implicado", value: club },

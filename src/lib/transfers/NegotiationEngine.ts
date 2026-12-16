@@ -23,6 +23,7 @@ import {
   valuePlayer,
 } from "./MarketValuation";
 import { clamp, seededUnit } from "./random";
+import { dropInterest } from "./BidWar";
 import type {
   MarketValuation,
   Negotiation,
@@ -221,8 +222,10 @@ export function generateCounterOffer(
   maxCounterAmount?: number,
 ): number {
   const val = valuation ?? calculateMarketValuation({ marketValue: amount, age: 26, ovr: 75 });
-  const concession = Math.min(0.25, round * 0.07);
-  const targetWorth = val.idealPrice * (1 - concession);
+  const concession = Math.min(0.12, round * 0.04);
+  // Suelo en el precio esperado: el vendedor cede desde el ideal, pero ya
+  // no se desploma por debajo del valor como antes (0,75x ideal sin suelo).
+  const targetWorth = Math.max(val.expectedPrice, val.idealPrice * (1 - concession));
   const futureValue = expectedSellOnValue(val.playerId, sellOnPercent, val);
   const targetFixed = Math.max(0, targetWorth - futureValue);
   const counter = Math.min(val.maximumPrice, targetFixed);
@@ -248,7 +251,7 @@ export function processCounterOffer(
   const val =
     valuation ??
     (getPlayer(offer.playerId)
-      ? valuePlayer(offer.playerId, { cacheKey: offer.date })
+      ? valuePlayer(offer.playerId, { cacheKey: offer.date, buyerClubId: offer.buyerClubId })
       : calculateMarketValuation({
           playerId: offer.playerId,
           marketValue: offer.amount,
@@ -291,7 +294,9 @@ export function processCounterOffer(
   const rating = rateOffer(worth, val);
   const sellerUrgent = player?.clubId ? needsToSell(player.clubId) : false;
   const acceptable =
-    rating === "good" || rating === "excellent" || (sellerUrgent && worth >= val.minimumPrice);
+    rating === "good" ||
+    rating === "excellent" ||
+    (sellerUrgent && worth >= val.expectedPrice * 0.97);
   if (acceptable) {
     return {
       status: "accepted",
@@ -536,10 +541,13 @@ function daysBetween(from: string, to: string): number {
 export function expireStaleNegotiations(date: string): Negotiation[] {
   const expired: Negotiation[] = [];
   for (const negotiation of Array.from(negotiations.values())) {
+    // Una saga con fecha de cierre pactada no caduca antes de esa fecha.
+    if (negotiation.resumeDate && date < negotiation.resumeDate) continue;
     if (daysBetween(negotiation.lastUpdate, date) >= MARKET_TIMING.negotiationExpiryDays) {
       negotiation.offer.status = "expired";
       expired.push(negotiation);
       negotiations.delete(negotiation.offer.id);
+      dropInterest(negotiation.offer.playerId, negotiation.offer.buyerClubId);
     }
   }
   return expired;

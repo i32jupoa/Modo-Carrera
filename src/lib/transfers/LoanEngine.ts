@@ -13,7 +13,7 @@
  */
 
 import { teamById } from "@/data/teams";
-import { CONTRACT_RULES, LOAN_RULES, MARKET_TIMING, SQUAD_LIMITS, WAGE_RULES, WINTER_MARKET } from "./constants";
+import { CONTRACT_RULES, LOAN_RULES, MARKET_TIMING, SQUAD_LIMITS, WAGE_RULES, WINTER_MARKET, releaseClauseFor } from "./constants";
 import { getClubProfile } from "./ClubStrategy";
 import { getUserClubId, maxWageOffer, registerLoanOut, registerSale, registerSigning } from "./BudgetManager";
 import {
@@ -373,7 +373,7 @@ function executeLoanObligation(
     contract: {
       yearsLeft: contractYearsForAge(player.age),
       wage,
-      releaseClause: Math.round(Math.max(player.value, fee) * CONTRACT_RULES.releaseClauseFactor),
+      releaseClause: releaseClauseFor(Math.max(player.value, fee), player.ovr, teamById(borrowerClubId).league),
       signingBonus: Math.round(wage * CONTRACT_RULES.signingBonusShare),
     },
   });

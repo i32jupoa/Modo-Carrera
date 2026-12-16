@@ -47,17 +47,31 @@ function pearson(xs, ys) {
   return numerator / Math.sqrt(Math.max(1e-12, sumX * sumY));
 }
 
+function sampleScoreline(lh, la, random) {
+  const rho = -0.08;
+  const pmf = (lambda) => { const out = [Math.exp(-lambda)]; for (let k = 1; k <= 10; k++) out.push(out[k - 1] * lambda / k); return out; };
+  const ph = pmf(lh), pa = pmf(la);
+  const tau = (h, a) => h === 0 && a === 0 ? Math.max(0.05, 1 - lh * la * rho)
+    : h === 0 && a === 1 ? Math.max(0.05, 1 + lh * rho)
+    : h === 1 && a === 0 ? Math.max(0.05, 1 + la * rho)
+    : h === 1 && a === 1 ? Math.max(0.05, 1 - rho) : 1;
+  let total = 0; const weights = [];
+  for (let h = 0; h <= 10; h++) for (let a = 0; a <= 10; a++) { const w = ph[h] * pa[a] * tau(h, a); weights.push(w); total += w; }
+  let roll = random() * total;
+  for (let h = 0; h <= 10; h++) for (let a = 0; a <= 10; a++) { roll -= weights[h * 11 + a]; if (roll <= 0) return [h, a]; }
+  return [10, 10];
+}
 function expectedGoals(home, away, random) {
   // expectedGoals(): 80% actual XI, 12% attack, 8% defense; no fixed-club bonus.
   // The isolated benchmark assumes the same quality in those three inputs.
   const homeStrength = home * (0.80 + 0.12 + 0.08);
   const awayStrength = away * (0.80 + 0.12 + 0.08);
-  const effectiveDiff = clamp(homeStrength - awayStrength, -30, 30) + 2.0;
-  const share = clamp(0.5 + 0.39 * Math.tanh(effectiveDiff / 7.5), 0.11, 0.89);
+  const effectiveDiff = clamp((homeStrength - awayStrength) * 0.97, -30, 30) + 2.2;
+  const share = clamp(0.5 + 0.33 * Math.tanh(effectiveDiff / 10), 0.14, 0.86);
   const variation = () => 0.97 + random() * 0.06;
   return {
-    home: clamp(2.95 * share * variation(), 0.22, 3.65),
-    away: clamp(2.95 * (1 - share) * variation(), 0.20, 3.35),
+    home: clamp(2.68 * share * variation(), 0.22, 3.65),
+    away: clamp(2.68 * (1 - share) * variation(), 0.20, 3.35),
   };
 }
 function rankStandings(table) {
@@ -89,8 +103,7 @@ for (let season = 0; season < SEASONS; season++) {
         const home = ratings[homeIndex];
         const away = ratings[awayIndex];
         const xg = expectedGoals(home.overall, away.overall, random);
-        const homeGoals = poisson(xg.home, random);
-        const awayGoals = poisson(xg.away, random);
+        const [homeGoals, awayGoals] = sampleScoreline(xg.home, xg.away, random);
         const h = tableById.get(home.teamId);
         const a = tableById.get(away.teamId);
         h.gf += homeGoals; h.ga += awayGoals; h.gd += homeGoals - awayGoals;

@@ -13,7 +13,7 @@
  */
 
 import { teamById } from "@/data/teams";
-import { CONTRACT_RULES, POSITION_AGE_CURVE, SQUAD_LIMITS, WAGE_RULES } from "./constants";
+import { CONTRACT_RULES, POSITION_AGE_CURVE, SQUAD_LIMITS, WAGE_RULES, releaseClauseFor } from "./constants";
 import { getClubProfile } from "./ClubStrategy";
 import {
   getFinances,
@@ -195,7 +195,7 @@ function renewedContract(player: MarketPlayer, wage: number, years: number): Con
   return {
     yearsLeft: years,
     wage,
-    releaseClause: Math.round(player.value * CONTRACT_RULES.releaseClauseFactor),
+    releaseClause: releaseClauseFor(player.value, player.ovr, player.leagueId),
     signingBonus: Math.round(wage * CONTRACT_RULES.signingBonusShare),
   };
 }
@@ -284,7 +284,14 @@ export function attemptRenewal(clubId: string, playerId: string, cacheKey: strin
     Math.floor((transferRoom + player.contract.wage) / (1 + CONTRACT_RULES.signingBonusShare)) - player.contract.wage,
   );
   const affordableCeiling = player.contract.wage + Math.min(usableWageRoom, maxRaiseFromBudget);
-  const ceiling = Math.min(maxWageOffer(clubId), affordableCeiling);
+  // maxWageOffer es el margen para un salario NUEVO; en una renovación el
+  // techo es la ficha actual más el margen (affordableCeiling), con la
+  // cuota de un solo jugador como referencia blanda para no disparar la
+  // ficha de una estrella por encima de su nivel salarial actual.
+  const ceiling = Math.min(
+    affordableCeiling,
+    Math.max(maxWageOffer(clubId), Math.round(player.contract.wage * 1.3)),
+  );
   const ask = decideOnRenewal(playerId, cacheKey, undefined, date);
   let offeredWage = Math.min(ceiling, Math.round(player.contract.wage * CONTRACT_RULES.renewalRaise));
   let decision = decideOnRenewal(playerId, cacheKey, offeredWage, date);
@@ -383,7 +390,15 @@ export function saleReasonFor(
   if (report.surplus.includes(player.group) && player.ovr < report.startingRating) return "surplus";
   if (player.ovr <= report.startingRating - SQUAD_LIMITS.benchGapForSale) return "no-minutes";
   if (wantsOut(player.id, cacheKey) && player.ovr < report.startingRating) return "no-minutes";
-  if (needsToSell(clubId)) return "needs-cash";
+  // Necesitar caja no pone en venta a toda la plantilla: solo a quien no es
+  // titular claro. Antes cualquier club con la masa salarial sobre la bolsa
+  // listaba a todos sus no-clave, con descuento de transferible incluido.
+  if (
+    needsToSell(clubId) &&
+    player.ovr < report.startingRating - 2 &&
+    !(player.group === "GK" && player.ovr >= 82)
+  )
+    return "needs-cash";
   if (player.contract.yearsLeft <= 1) return "contract-ending";
   return null;
 }
@@ -487,7 +502,7 @@ export function runClubContractCycle(
           wage: outcome.wage,
           previousWage: outcome.previousWage ?? player.contract.wage,
           years: outcome.years,
-          releaseClause: Math.round(player.value * CONTRACT_RULES.releaseClauseFactor),
+          releaseClause: releaseClauseFor(player.value, player.ovr, player.leagueId),
           byUser: false,
         });
       }

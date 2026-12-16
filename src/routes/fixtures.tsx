@@ -4,13 +4,19 @@ import { useState, useEffect } from "react";
 
 import { ALL_LEAGUES, loadSave, SaveGame, getMatchdayFixtures } from "@/lib/store";
 
-import { LEAGUES, teamById, type LeagueId } from "@/data/teams";
+import { LEAGUES, leagueCountry, leagueDisplayName, teamById, type LeagueId } from "@/data/teams";
 
 import { usePlayersStore } from "@/store/playersStore";
 
 import { TeamLogo } from "@/components/TeamLogo";
 import { LeagueLogo } from "@/components/LeagueLogo";
 import { MatchStatsModal } from "@/components/MatchStatsModal";
+import {
+  LeaguePlayoffBracket,
+  LeaguePlayoffMatchPreview,
+  type PlayoffTieView,
+} from "@/components/LeaguePlayoffBracket";
+import { resolvePlayoffTieWinner } from "@/lib/season/promotionPlayoffs";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -96,7 +102,7 @@ function FixturesPage() {
 
   if (!save) return null;
 
-  const countryForLeague = LEAGUES[league]?.country;
+  const countryForLeague = leagueCountry(league);
   const leaguePlayoffFixtures = Object.values(save.cupFixtures ?? {})
     .filter((list): list is Fixture[] => Array.isArray(list))
     .flat()
@@ -104,6 +110,59 @@ function FixturesPage() {
   const fixtures = showPlayoffs
     ? leaguePlayoffFixtures.slice().sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? "")) || a.id.localeCompare(b.id))
     : getMatchdayFixtures(save, league, viewMd);
+
+  // Cuadro de playoffs (mismo que clasificación/Champions): eliminatorias
+  // agrupadas por ronda con global y partidos clicables.
+  const playoffTies: PlayoffTieView[] = (() => {
+    const byTie = new Map<string, Fixture[]>();
+    for (const fixture of leaguePlayoffFixtures) {
+      const tieId = fixture.promotionPlayoff!.tieId;
+      byTie.set(tieId, [...(byTie.get(tieId) ?? []), fixture]);
+    }
+    return [...byTie.entries()]
+      .map(([tieId, tieFixtures]) => ({
+        tieId,
+        fixtures: tieFixtures
+          .slice()
+          .sort((a, b) => (a.promotionPlayoff?.leg ?? 1) - (b.promotionPlayoff?.leg ?? 1)),
+        winnerId: resolvePlayoffTieWinner(tieFixtures as never),
+        label: tieFixtures[0]?.round?.replace(/ · (Ida|Vuelta)$/, "") ?? "Playoff",
+      }))
+      .sort(
+        (a, b) =>
+          String(a.fixtures[0]?.date ?? "").localeCompare(String(b.fixtures[0]?.date ?? "")) ||
+          a.tieId.localeCompare(b.tieId),
+      );
+  })();
+  const formFixtures = [
+    ...Object.values(save.fixtures ?? {}).filter(Array.isArray).flat(),
+    ...Object.values(save.cupFixtures ?? {}).filter(Array.isArray).flat(),
+  ] as Fixture[];
+  // Eliminatoria del partido seleccionado (para global/serie en la previa).
+  const selectedTie: PlayoffTieView | null = (() => {
+    if (!selectedFixture) return null;
+    const tieId =
+      selectedFixture.leaguePlayoff?.tieId ?? selectedFixture.promotionPlayoff?.tieId;
+    if (!tieId) return null;
+    const tieFixtures = formFixtures
+      .filter(
+        (f) => f.leaguePlayoff?.tieId === tieId || f.promotionPlayoff?.tieId === tieId,
+      )
+      .sort(
+        (a, b) =>
+          (a.leaguePlayoff?.leg ?? a.promotionPlayoff?.leg ?? 1) -
+          (b.leaguePlayoff?.leg ?? b.promotionPlayoff?.leg ?? 1),
+      );
+    if (tieFixtures.length === 0) return null;
+    return {
+      tieId,
+      fixtures: tieFixtures,
+      label:
+        selectedFixture.phaseLabel ??
+        selectedFixture.round?.replace(/ · (Ida|Vuelta)$/, "") ??
+        "Playoff",
+    };
+  })();
 
   const totalMd = (save.fixtures[league] ?? []).at(-1)?.matchday ?? 1;
 
@@ -118,11 +177,11 @@ function FixturesPage() {
           <DropdownMenuTrigger asChild>
             <button className="bg-secondary border border-border rounded px-3 py-1.5 text-sm flex items-center gap-2 hover:border-primary/60 transition">
               <LeagueLogo
-                league={LEAGUES[league].name}
+                league={leagueDisplayName(league)}
                 size="sm"
-                fallback={<span className="text-xs">{LEAGUES[league].flag}</span>}
+                fallback={<span className="text-xs">{LEAGUES[league]?.flag ?? "⚽"}</span>}
               />
-              {LEAGUES[league].name}
+              {leagueDisplayName(league)}
               <ChevronDown className="w-3 h-3" />
             </button>
           </DropdownMenuTrigger>
@@ -178,10 +237,19 @@ function FixturesPage() {
         )}
       </div>
 
+      {showPlayoffs ? (
+        fixtures.length === 0 ? (
+          <div className="panel px-5 py-10 text-center text-sm text-muted-foreground">Todavía no se han generado partidos de playoff para esta liga.</div>
+        ) : (
+          <LeaguePlayoffBracket
+            ties={playoffTies}
+            myTeamId={save.myTeamId}
+            formFixtures={formFixtures}
+          />
+        )
+      ) : (
       <div className="panel divide-y divide-border/40">
-        {showPlayoffs && fixtures.length === 0 ? (
-          <div className="px-5 py-10 text-center text-sm text-muted-foreground">Todavía no se han generado partidos de playoff para esta liga.</div>
-        ) : [...fixtures].sort((a, b) => {
+        {[...fixtures].sort((a, b) => {
           const aMine = a.homeId === save.myTeamId || a.awayId === save.myTeamId;
           const bMine = b.homeId === save.myTeamId || b.awayId === save.myTeamId;
           return aMine === bMine ? 0 : aMine ? -1 : 1;
@@ -200,8 +268,17 @@ function FixturesPage() {
           return (
             <div
               key={f.id}
-              className={`grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-3 ${isMine ? "bg-primary/10 border-l-4 border-primary ring-1 ring-inset ring-primary/20" : isFocus ? "bg-accent/10 ring-1 ring-inset ring-accent/40" : ""} ${f.result ? "cursor-pointer hover:bg-accent/20 transition" : ""}`}
-              onClick={() => f.result && setSelectedFixture(f)}
+              className={`grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-3 cursor-pointer hover:bg-accent/20 transition ${isMine ? "bg-primary/10 border-l-4 border-primary ring-1 ring-inset ring-primary/20" : isFocus ? "bg-accent/10 ring-1 ring-inset ring-accent/40" : ""}`}
+              onClick={() => setSelectedFixture(f)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setSelectedFixture(f);
+                }
+              }}
+              aria-label={`${home.name} contra ${away.name}${f.result ? ". Ver detalle" : ". Ver previa"}`}
             >
               <div className="flex items-center gap-3 justify-end min-w-0">
                 <span
@@ -217,6 +294,9 @@ function FixturesPage() {
                 {isMine && <span className="mb-1 rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-primary">Tu partido</span>}
                 {f.promotionPlayoff && (
                   <span className="mb-1 max-w-[220px] text-[10px] leading-tight text-muted-foreground">{f.round} · {f.date}</span>
+                )}
+                {!f.promotionPlayoff && f.phaseId && f.phaseId !== "regular" && (
+                  <span className="mb-1 max-w-[220px] text-[10px] leading-tight text-muted-foreground">{f.phaseLabel}</span>
                 )}
                 <div className="scoreline text-lg font-bold">
                 {f.competition === "cup" ? (
@@ -242,8 +322,19 @@ function FixturesPage() {
           );
         })}
       </div>
+      )}
 
-      <MatchStatsModal fixture={selectedFixture} onClose={() => setSelectedFixture(null)} />
+      {selectedFixture?.result ? (
+        <MatchStatsModal fixture={selectedFixture} onClose={() => setSelectedFixture(null)} />
+      ) : (
+        <LeaguePlayoffMatchPreview
+          fixture={selectedFixture}
+          tie={selectedTie}
+          formFixtures={formFixtures}
+          myTeamId={save.myTeamId}
+          onClose={() => setSelectedFixture(null)}
+        />
+      )}
     </div>
   );
 }

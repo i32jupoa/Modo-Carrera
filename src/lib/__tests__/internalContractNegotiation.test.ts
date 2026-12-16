@@ -122,7 +122,7 @@ describe("flujo de cierre tras aceptación", () => {
 });
 
 describe("presupuesto salarial de contratos internos", () => {
-  it("una renovación descuenta sólo el incremento salarial y la prima del presupuesto de fichajes", () => {
+  it("una renovación descuenta el incremento de la reserva salarial y sólo la prima del presupuesto de fichajes", () => {
     let budget = 200_000_000;
     let wageBudget = 40_000_000;
     setUserClubBridge({
@@ -146,11 +146,11 @@ describe("presupuesto salarial de contratos internos", () => {
     registerRenewal("club-test", 1_000_000, 20_000_000, 2_000_000);
     const finances = snapshotFinances().find((entry) => entry.clubId === "club-test")!;
 
-    expect(finances.budget).toBe(179_000_000);
+    expect(finances.budget).toBe(198_000_000);
     expect(finances.wageBudget).toBe(21_000_000);
     expect(finances.wageBill).toBe(119_000_000);
-    expect(finances.budget - finances.wageBudget).toBe(158_000_000);
-    expect(budget).toBe(179_000_000);
+    expect(finances.budget - finances.wageBudget).toBe(177_000_000);
+    expect(budget).toBe(198_000_000);
     expect(wageBudget).toBe(21_000_000);
 
     setUserClubBridge(null);

@@ -764,11 +764,12 @@ export function scoutPlayer(
       competition,
       cacheKey,
       deadlineDay: deadlineToday(date),
+      buyerClubId: userClubId,
     });
     return {
       playerId,
       valuation,
-      askingPrice: askingPrice(playerId, { competition, cacheKey }),
+      askingPrice: askingPrice(playerId, { competition, cacheKey, buyerClubId: userClubId }),
       available: isAvailable(playerId, cacheKey),
       competition,
       wageDemand: wageDemand(playerId, userClubId),
@@ -870,6 +871,7 @@ export function submitUserOffer(input: SubmitOfferInput): SubmitOfferResult {
     competition,
     cacheKey,
     deadlineDay: deadlineToday(input.date),
+    buyerClubId: input.userClubId,
   });
 
   const requestedType = input.type ?? "permanent";
@@ -1026,6 +1028,7 @@ export function startReleaseClauseNegotiation(input: {
     competition,
     cacheKey,
     deadlineDay: deadlineToday(input.date),
+    buyerClubId: input.userClubId,
   });
   const clause = Math.max(0, Math.round(player.contract.releaseClause));
   const requestedWage = releaseClauseWageDemand(player, input.userClubId, input.date);
@@ -1914,6 +1917,7 @@ function processIncomingResponse(deal: UserDeal, date: string): UserDealEvent[] 
     competition,
     cacheKey,
     deadlineDay: deadlineToday(date),
+    buyerClubId: deal.direction === "in" ? deal.userClubId : deal.otherClubId,
   });
 
   if (deal.stage === "player-terms") return processPlayerTerms(deal, date);
@@ -2899,6 +2903,7 @@ export function submitUserLoanOutOffer(input: {
   const valuation = valuePlayer(input.playerId, {
     cacheKey: input.date,
     deadlineDay: deadlineToday(input.date),
+    buyerClubId: input.borrowerClubId,
   });
 
   const destinationSharePercent = Math.round(clauses.wageShare * 100);
@@ -3110,9 +3115,13 @@ function generateOffersForUserPlayers(userClubId: string, date: string): UserDea
       if (hasOpenIncomingOfferFromClub(target.id, buyerId)) continue;
 
       const profile = getClubProfile(buyerId);
-      const valuation = valuePlayer(target.id, { cacheKey, deadlineDay: deadline });
+      const valuation = valuePlayer(target.id, {
+        cacheKey, deadlineDay: deadline, buyerClubId: buyerId,
+      });
       const t = clamp(profile.aggression * 0.5 + profile.financialPower * 0.5, 0, 1);
-      const base = valuation.minimumPrice + (valuation.idealPrice - valuation.minimumPrice) * t;
+      // Vender tu estrella debe ser lucrativo: la IA abre entre el precio
+      // esperado y el ideal (antes entre el mínimo y el ideal).
+      const base = valuation.expectedPrice + (valuation.idealPrice - valuation.expectedPrice) * t;
       const amount = Math.min(maxSpend(buyerId), Math.round(base / 100_000) * 100_000);
       if (amount <= 0) continue;
 
@@ -3294,7 +3303,9 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
         clauses: { ...clauses, loanDurationMonths: defaultLoanDuration(date) },
         date,
       });
-      const valuation = valuePlayer(player.id, { cacheKey, deadlineDay: deadlineToday(date) });
+      const valuation = valuePlayer(player.id, {
+        cacheKey, deadlineDay: deadlineToday(date), buyerClubId: borrowerId,
+      });
       const borrowerName = teamById(borrowerId).name;
       const deal: UserDeal = {
         id: nextDealId(),

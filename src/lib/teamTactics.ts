@@ -673,9 +673,15 @@ export function tacticsModifiers(
   const system = TACTICS_BALANCE.systems[t.system];
   const fit = calculateTacticalFit(t, xi);
   const fitRules = TACTICS_BALANCE.fit;
+  // Continuo y monótono: antes la banda 66-84 caía a ~0,98 (fit 66 rendía
+  // peor que fit 65). Ahora: penalización bajo 66 (cuadrática bajo 55),
+  // neutro 66-84 y bonus sobre 84.
   const fitPerformance = fit < fitRules.poorThreshold
     ? 1 - (fitRules.poorThreshold - fit) * fitRules.poorPenaltyPerPoint
-    : 1 + (fit - fitRules.goodThreshold) * fitRules.goodBonusPerPoint;
+      - Math.max(0, fitRules.severeThreshold - fit) ** 2 * fitRules.severeQuadratic
+    : fit > fitRules.goodThreshold
+      ? 1 + (fit - fitRules.goodThreshold) * fitRules.goodBonusPerPoint
+      : 1;
   let attack = system.attack * fitPerformance;
   let defense = system.defense * fitPerformance;
   let stamina = system.stamina;

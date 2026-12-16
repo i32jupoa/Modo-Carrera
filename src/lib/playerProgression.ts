@@ -107,17 +107,66 @@ export function normalizeDynamicStats(
 }
 
 function ageGrowthFactor(age: number): number {
-  // La edad es un modificador suave: el rendimiento de la temporada manda.
+  // Fase B (P0-1): la edad manda de verdad. El crecimiento positivo se
+  // apaga tras el pico (26-28) y a partir de ~30 el declive explícito de
+  // `ageDeclinePerMonth` domina salvo rendimiento excepcional.
   if (age <= 18) return 1.18;
   if (age <= 20) return 1.14;
-  if (age <= 22) return 1.10;
-  if (age <= 24) return 1.07;
-  if (age <= 27) return 1.03;
-  if (age <= 30) return 1.00;
-  if (age <= 32) return 0.97;
-  if (age <= 34) return 0.93;
-  if (age <= 36) return 0.87;
-  return 0.80;
+  if (age <= 22) return 1.08;
+  if (age <= 24) return 1.05;
+  if (age <= 26) return 0.94;
+  if (age <= 28) return 0.78;
+  if (age <= 30) return 0.50;
+  if (age <= 32) return 0.34;
+  if (age <= 34) return 0.20;
+  if (age <= 36) return 0.12;
+  return 0.07;
+}
+
+/**
+ * Declive mensual por edad (puntos de OVR/mes, antes de compensar por
+ * rendimiento). Empieza suave a los 29-30 y es fuerte desde los 34:
+ * anualizado (10 meses + cierre) ≈ -0,2 a los 30, -0,5 a los 32,
+ * -0,9 a los 34, -1,2 a los 35 y ≈ -2,0 a los 38.
+ * Los porteros envejecen ~3 años más tarde, los centrales ~1 y los
+ * extremos ~1 año antes.
+ */
+function ageDeclinePerMonth(age: number, positions: PosCode[]): number {
+  const role = roleFromPositions(positions);
+  const primary = positions[0];
+  const effectiveAge =
+    role === "GK" ? age - 3
+    : primary === "DFC" ? age - 1
+    : primary === "ED" || primary === "EI" ? age + 1
+    : age;
+  if (effectiveAge <= 28) return 0;
+  const table: Record<number, number> = {
+    29: 0.005, 30: 0.012, 31: 0.022, 32: 0.034, 33: 0.048,
+    34: 0.068, 35: 0.096, 36: 0.120, 37: 0.145, 38: 0.170, 39: 0.200,
+  };
+  return table[effectiveAge] ?? 0.230;
+}
+
+/** Techo duro de crecimiento: el potencial manda (con +1 de explosión
+ * juvenil si el rendimiento es excepcional). Nunca fuerza una bajada:
+ * si el jugador ya está por encima, simplemente deja de crecer. */
+function growthCeiling(stats: DynamicPlayerStats, age: number, performance: number): number {
+  // +1 general (el potencial es una estimación, no una cifra exacta) y
+  // +1 extra solo para la explosión juvenil excepcional.
+  const breakout = age <= 23 && performance >= 0.55 ? 1 : 0;
+  return Math.max(stats.currentOVR, stats.potentialOVR + 1 + breakout);
+}
+
+/** Amortiguación del crecimiento positivo según el margen hasta el
+ * potencial: pegado al techo se crece muy despacio. */
+function potentialGapDamping(stats: DynamicPlayerStats): number {
+  const gap = stats.potentialOVR - stats.currentOVR;
+  if (gap <= 0) return 0.25;
+  if (gap <= 1) return 0.50;
+  if (gap <= 2) return 0.68;
+  if (gap <= 4) return 0.85;
+  if (gap <= 6) return 0.95;
+  return 1;
 }
 
 function roleFromPositions(positions: PosCode[]): "GK" | "DEF" | "MID" | "FWD" {
@@ -279,7 +328,9 @@ function calculatePerformanceIndex(
   // 6.55 es una temporada discreta, 7.0 una campaña buena y 7.5+ una temporada
   // sobresaliente. La nota gana importancia para puestos defensivos, donde los
   // goles y asistencias no describen la mayor parte del trabajo.
-  const ratingPart = clamp((averageRating - 6.55) / 0.85, -1, 1);
+  // Fase B: 6,65 es la temporada neutra del titular medio (antes 6,55
+  // ya puntuaba positivo y empujaba a toda la población hacia arriba).
+  const ratingPart = clamp((averageRating - 6.65) / 0.80, -1, 1);
 
   const productionIndex = calculateProductionImpact(stats, positions, _context);
   const primary = positions[0];
@@ -291,13 +342,17 @@ function calculatePerformanceIndex(
   // de porterías a cero que históricamente solo se guardaba para el portero.
   // Para el MCD la producción ofensiva modesta es casi neutra; las campañas
   // excepcionales sí suman.
+  // Fase B: la producción de un titular normal (índice ≈0,55-1,0 según
+  // rol) debe ser aproximadamente neutra, no una prima automática.
   const productionPart = isDefender
-    ? clamp((productionIndex - 0.04) / 1.25, 0, 0.72)
+    ? clamp((productionIndex - 0.55) / 1.25, -0.30, 0.72)
     : isDefensiveMidfielder
-      ? clamp((productionIndex - 0.05) / 1.15, -0.05, 1)
+      ? clamp((productionIndex - 0.45) / 1.15, -0.25, 1)
       : role === "MID"
-        ? clamp((productionIndex - 0.28) / 1.10, -0.32, 1)
-        : clamp((productionIndex - 0.42) / 1.15, -0.60, 1);
+        ? clamp((productionIndex - 0.72) / 1.10, -0.45, 1)
+        : role === "GK"
+          ? clamp((productionIndex - 0.55) / 1.15, -0.35, 1)
+          : clamp((productionIndex - 0.78) / 1.15, -0.60, 1);
 
   const mvpRate = stats.seasonMVPs / Math.max(1, stats.seasonAppearances);
   const mvpPart = clamp((mvpRate - 0.02) / 0.12, 0, 1);
@@ -339,12 +394,14 @@ function calculatePerformanceIndex(
     availabilityWeight = 0.03;
   }
 
+  // Disponibilidad y minutos centrados: ser titular habitual es lo
+  // esperado, no un bonus; jugar poco sí resta.
   return clamp(
     ratingPart * ratingWeight +
       productionPart * productionWeight +
       mvpPart * mvpWeight +
-      availability * availabilityWeight +
-      minuteQuality * 0.02,
+      (availability - 0.75) * availabilityWeight +
+      (minuteQuality - 0.6) * 0.02,
     -1,
     1,
   );
@@ -382,6 +439,7 @@ function developmentHeadroomFactor(stats: DynamicPlayerStats): number {
   // El margen importa mucho más en un prospecto de media baja que en una
   // estrella que ya está en 87-91. Llegar al potencial no es automático:
   // cuanto más alto es el OVR actual, más exigente es la progresión.
+  if (gap <= 0) return 0.30;
   if (stats.currentOVR >= 88) return clamp(0.52 + gap / 16, 0.42, 0.88);
   if (stats.currentOVR >= 84) return clamp(0.64 + gap / 13, 0.52, 1.02);
   if (stats.currentOVR >= 80) return clamp(0.76 + gap / 11, 0.60, 1.18);
@@ -418,7 +476,7 @@ function exceptionalSeasonOutputBonus(stats: DynamicPlayerStats, positions: PosC
     // El umbral equivale aproximadamente a un delantero titular que marca
     // 15-18 goles de liga. Los 30-35 goles sí constituyen una temporada de
     // explosión y pueden aportar cerca de +0.4 a la progresión mensual.
-    goalBonus = clamp((goalsPer90 - 0.42) * 0.68, 0, 0.45);
+    goalBonus = clamp((goalsPer90 - 0.36) * 0.92, 0, 0.60);
     assistBonus = clamp((assistsPer90 - 0.25) * 0.38, 0, 0.12);
   } else if (role === "MID") {
     goalBonus = clamp((goalsPer90 - 0.18) * 0.27, 0, 0.11);
@@ -428,7 +486,7 @@ function exceptionalSeasonOutputBonus(stats: DynamicPlayerStats, positions: PosC
     assistBonus = clamp((assistsPer90 - 0.12) * 0.28, 0, 0.07);
   }
 
-  return clamp((goalBonus + assistBonus) * sample * quality, 0, 0.36);
+  return clamp((goalBonus + assistBonus) * sample * quality, 0, 0.54);
 }
 
 function isHighLevelYoungStar(stats: DynamicPlayerStats, age: number): boolean {
@@ -453,24 +511,31 @@ function updatePotentialEstimate(
   // El potencial es una previsión dinámica, no un techo. Una temporada enorme
   // permite descubrir que un jugador estaba infravalorado, aunque ya partiera
   // de una media alta o tuviera potencial inicial igual a su OVR.
+  // Fase B: el potencial ya no se infla mes a mes (antes +0,20/mes con
+  // buen rendimiento = +2/año para media población). Solo los jóvenes
+  // con rendimiento excepcional descubren techo nuevo, y despacio.
+  const youthFactor = age <= 21 ? 1 : age <= 24 ? 0.7 : age <= 27 ? 0.35 : 0.1;
   if (performance >= 0.70) {
-    delta += 0.10 + (performance - 0.70) * 0.10;
-    if (playingTime > 0.55) delta += 0.025;
-    if (trajectory > 0.20) delta += (trajectory - 0.20) * 0.03;
+    delta += (0.045 + (performance - 0.70) * 0.05) * youthFactor;
+    if (playingTime > 0.55) delta += 0.012 * youthFactor;
+    if (trajectory > 0.20) delta += (trajectory - 0.20) * 0.015 * youthFactor;
   } else if (performance >= 0.40) {
-    delta += performance * 0.08;
-    if (playingTime > 0.65 && age <= 24) delta += 0.03;
+    delta += performance * 0.035 * youthFactor;
+    if (playingTime > 0.65 && age <= 24) delta += 0.012;
   } else if (performance <= -0.45) {
-    delta += performance * 0.07;
+    delta += performance * 0.05;
   } else {
-    delta += performance * 0.025;
+    delta += performance * 0.012;
   }
+  if (age <= 23 && performance >= 0.20) delta += 0.008;
 
-  // Solo la juventud puede aportar un pequeño extra por proyección; nunca
-  // basta por sí sola para disparar el potencial.
-  if (age <= 23 && performance >= 0.20) delta += 0.02;
-
-  return clamp(potential + clamp(delta, -0.18, 0.20), 50, 99);
+  let next = potential + clamp(delta, -0.12, 0.07);
+  // Pasado el pico, el potencial converge hacia la media actual: un
+  // veterano no conserva un techo de juventud al que "volver".
+  if (age >= 30) {
+    next = Math.max(stats.currentOVR, next - ageDeclinePerMonth(age, ["MC"]) * 0.9);
+  }
+  return clamp(next, 50, 99);
 }
 
 function applyAttributeProgression(
@@ -521,13 +586,24 @@ export function calculateMonthlyProgression(
   if (prospect) {
     // La mayor parte del crecimiento se reparte entre los meses. Las promesas
     // que juegan regularmente y tienen margen progresan más que los suplentes.
-    delta = performance * 0.25;
-    delta += playingTime * 0.11 * headroomFactor;
-    delta += headroomFactor * 0.030;
+    // Fase B: sin minutos ni rendimiento no hay crecimiento "por potencial":
+    // el término base exige jugar y rendir al menos de forma neutra.
+    delta = performance >= 0 ? performance * 0.25 : performance * 0.06;
+    delta += playingTime * 0.12 * headroomFactor;
+    if (performance >= 0 && playingTime >= 0.35) delta += headroomFactor * 0.018;
     if (performance >= 0.55) delta += 0.050 * headroomFactor;
   } else {
-    delta = performance * 0.30;
-    delta += Math.max(0, performance - 0.30) * 0.065 * Math.max(0.70, headroomFactor);
+    // Curva convexa: el titular medio (performance ≈ 0) no crece; la
+    // temporada excepcional sí despega.
+    // Asimetría: rendir mal estanca (y la edad ya castiga); no hunde
+    // 1 punto/año a un suplente de 24 años.
+    delta = performance >= 0 ? performance * 0.26 : performance * 0.06;
+    delta += Math.max(0, performance - 0.20) * 0.46 * Math.max(0.70, headroomFactor);
+    // Desarrollo tardío: 24-28 años con margen y rendimiento no negativo
+    // aún madura un poco si juega (el factor de minutos lo modula después).
+    if (age >= 24 && age <= 28 && performance >= 0 && safe.potentialOVR - safe.currentOVR >= 4) {
+      delta += 0.014 * headroomFactor;
+    }
     if (performance >= 0.70) delta += 0.022;
   }
 
@@ -536,7 +612,6 @@ export function calculateMonthlyProgression(
   // de un delantero joven queden reducidos a un cambio casi invisible al verano.
   // La bonificación se modera por el margen de desarrollo, la edad y la media.
   const outputBonus = exceptionalSeasonOutputBonus(safe, positions);
-  delta += outputBonus * clamp(0.75 + headroomFactor * 0.22, 0.80, 1.10);
 
   // Los centrales y laterales deben poder progresar aunque no marquen. Un
   // titular defensivo con continuidad, minutos y notas decentes acumula margen
@@ -556,12 +631,22 @@ export function calculateMonthlyProgression(
     delta += 0.070 * defensiveAvailability * defensiveMinutes * defensiveForm * headroomFactor;
   }
 
-  // La edad afecta de forma gradual al crecimiento positivo. Las malas
-  // actuaciones y la falta de minutos también pueden provocar regresión.
-  if (delta > 0) delta *= clamp(ageGrowthFactor(age), 0.72, 1.18);
+  // Crecimiento ligado a minutos también fuera de la cantera: quien
+  // apenas juega (pocos minutos por aparición) no progresa como un titular.
+  if (delta > 0 && safe.seasonAppearances > 0) {
+    const minutesPerAppearance = safe.seasonMinutes / Math.max(1, safe.seasonAppearances);
+    const minutesFactor = clamp((minutesPerAppearance - 30) / 55, 0.25, 1);
+    delta *= prospect ? Math.max(0.55, minutesFactor) : minutesFactor;
+  }
 
-  if (age >= 31 && performance < -0.10) {
-    delta -= 0.012 * Math.min(3, age - 30) * Math.abs(performance);
+  // La edad apaga el crecimiento positivo y, desde ~30, impone un declive
+  // explícito que solo un rendimiento excepcional compensa en parte.
+  if (delta > 0) delta *= ageGrowthFactor(age);
+  const decline = ageDeclinePerMonth(age, positions);
+  if (decline > 0) {
+    const compensation = clamp(1 - Math.max(0, performance - 0.15) * 0.55, 0.40, 1);
+    const benchPenalty = safe.seasonAppearances < 6 ? 1.25 : 1;
+    delta -= decline * compensation * benchPenalty;
   }
 
   if (safe.seasonAppearances === 0) {
@@ -570,19 +655,35 @@ export function calculateMonthlyProgression(
     delta -= 0.015;
   }
 
-  if (performance < -0.20 && safe.seasonAppearances > 0) {
-    delta -= Math.min(0.085, (Math.abs(performance) - 0.20) * 0.14);
+  if (performance < -0.20 && safe.seasonAppearances > 0 && age >= 30) {
+    delta -= Math.min(0.040, (Math.abs(performance) - 0.20) * 0.07);
   }
 
   // Una buena nota y la continuidad son el motor mensual, pero una media alta
   // impone cada vez más exigencia: a 94 OVR el mismo rendimiento genera sólo
   // una fracción de la subida que tendría un jugador de 80.
-  if (delta > 0) delta *= overallGrowthFactor(safe.currentOVR);
+  if (delta > 0) delta *= overallGrowthFactor(safe.currentOVR) * potentialGapDamping(safe);
+  // La producción excepcional empuja hacia el techo sin la amortiguación
+  // por margen (el techo duro sigue aplicando al aplicar el delta), pero
+  // sí respeta edad y dificultad por media.
+  if (outputBonus > 0) {
+    delta +=
+      outputBonus *
+      clamp(0.75 + headroomFactor * 0.22, 0.80, 1.10) *
+      Math.sqrt(ageGrowthFactor(age)) *
+      overallGrowthFactor(safe.currentOVR) *
+      // Freno élite: a 94 la misma producción apenas mueve la media.
+      clamp((96 - safe.currentOVR) / 16, 0.25, 1);
+  }
 
+  // El suelo por rendimiento excepcional respeta edad y techo: un veterano
+  // en su potencial no tiene subida garantizada por jugar bien.
+  const exceptionalFloor =
+    overallGrowthFactor(safe.currentOVR) * potentialGapDamping(safe) * ageGrowthFactor(age);
   if (safe.seasonAppearances >= 8 && performance >= 0.65) {
-    delta = Math.max(delta, 0.085 * overallGrowthFactor(safe.currentOVR));
+    delta = Math.max(delta, 0.085 * exceptionalFloor - decline);
   } else if (safe.seasonAppearances >= 8 && performance >= 0.40) {
-    delta = Math.max(delta, 0.04 * overallGrowthFactor(safe.currentOVR));
+    delta = Math.max(delta, 0.04 * exceptionalFloor - decline);
   }
 
   if (injuryDaysRemaining >= 60) delta *= 0.45;
@@ -593,7 +694,7 @@ export function calculateMonthlyProgression(
   // campaña verdaderamente extraordinaria puede superar el antiguo techo de
   // +0.34; de esta forma el progreso se reparte durante el año en vez de caer
   // como una subida masiva en el cierre de temporada.
-  return clamp(delta, -0.30, 0.58);
+  return clamp(delta, -0.34, 0.68);
 }
 
 export function calculateSeasonEndProgression(
@@ -612,9 +713,11 @@ export function calculateSeasonEndProgression(
   // El cierre anual es un ajuste pequeño, no una segunda gran subida. La mejora
   // principal ya se ha acumulado durante la temporada mediante la progresión
   // mensual. La edad, los minutos y el rendimiento pueden inclinar el balance.
-  let delta = performance * 0.22;
+  let delta = performance >= 0 ? performance * 0.22 : performance * 0.08;
   if (prospect) {
-    delta += 0.055 * headroomFactor + 0.025 * playingTime;
+    // Sin minutos/rendimiento no hay prima de cierre por potencial.
+    if (performance >= 0 && playingTime >= 0.35) delta += 0.040 * headroomFactor;
+    delta += 0.025 * playingTime;
     if (performance >= 0.60) delta += 0.045 * headroomFactor;
   } else if (performance >= 0.30) {
     delta += (performance - 0.30) * 0.045 * Math.max(0.70, headroomFactor);
@@ -626,7 +729,7 @@ export function calculateSeasonEndProgression(
     delta -= 0.06;
   }
   if (performance < -0.20) {
-    delta -= Math.min(0.18, (Math.abs(performance) - 0.20) * 0.24);
+    delta -= Math.min(0.09, (Math.abs(performance) - 0.20) * 0.12);
   }
 
   const injuryDaysRemaining = Math.max(0, Number(context?.injuryDaysRemaining) || 0);
@@ -641,8 +744,12 @@ export function calculateSeasonEndProgression(
     else if (age <= 23) ageAdjustment = 0.035;
     else if (age <= 25) ageAdjustment = 0.015;
   }
-  if (age >= 30) {
-    ageAdjustment -= Math.min(0.24, (age - 29) * 0.035);
+  // Cierre de temporada: ~2 meses extra de declive por edad (el mensual
+  // ya aplicó 10), compensado en parte solo por rendimiento excepcional.
+  const decline = ageDeclinePerMonth(age, positions);
+  if (decline > 0) {
+    const compensation = clamp(1 - Math.max(0, performance - 0.15) * 0.55, 0.40, 1);
+    ageAdjustment -= decline * 2.2 * compensation;
   }
 
   // Ganar títulos también impulsa el desarrollo: el valor es pequeño pero
@@ -667,10 +774,21 @@ export function calculateSeasonEndProgression(
   // Para los jugadores de 90+ OVR sólo una campaña excepcional permite sumar
   // una fracción visible al cierre. Las bajadas por rendimiento, edad o falta
   // de continuidad no se maquillan con este factor.
-  if (delta > 0) delta *= overallGrowthFactor(safe.currentOVR);
+  if (delta > 0) {
+    delta *= overallGrowthFactor(safe.currentOVR) * potentialGapDamping(safe) * ageGrowthFactor(age);
+  }
+  // Reconocimiento de cierre a la producción excepcional de la campaña
+  // (fracción del bonus mensual, con los mismos frenos de edad/élite).
+  const outputBonus = exceptionalSeasonOutputBonus(safe, positions);
+  if (outputBonus > 0) {
+    delta +=
+      outputBonus * 0.70 * Math.sqrt(ageGrowthFactor(age)) *
+      overallGrowthFactor(safe.currentOVR) *
+      clamp((96 - safe.currentOVR) / 16, 0.25, 1);
+  }
   delta += ageAdjustment;
 
-  return clamp(delta, -0.48, 0.48);
+  return clamp(delta, -0.65, 0.48);
 }
 
 export function initializeDynamicStats(
@@ -795,7 +913,16 @@ export function applyMonthlyProgression(
   const oldProgressionOvr = Number.isFinite(Number(latestMonthlyOvr))
     ? Number(latestMonthlyOvr)
     : updated.currentOVR;
-  const rawNextOvr = clamp(oldProgressionOvr + change, 50, 99);
+  const ceiling = growthCeiling(
+    { ...updated, currentOVR: oldProgressionOvr },
+    age,
+    calculatePerformanceIndex(updated, positions, context),
+  );
+  const rawNextOvr = clamp(
+    change > 0 ? Math.min(oldProgressionOvr + change, ceiling) : oldProgressionOvr + change,
+    50,
+    99,
+  );
   const rawDelta = rawNextOvr - oldProgressionOvr;
   updated.currentOVR = Number(rawNextOvr.toFixed(3));
   updated.attributes = applyAttributeProgression(
@@ -862,7 +989,12 @@ export function applySeasonEndProgression(
 
   const change = calculateSeasonEndProgression(updated, age, positions, seasonNumber, context);
   const oldOvr = updated.currentOVR;
-  const rawNextOvr = clamp(oldOvr + change, 50, 99);
+  const ceiling = growthCeiling(updated, age, calculatePerformanceIndex(updated, positions, context));
+  const rawNextOvr = clamp(
+    change > 0 ? Math.min(oldOvr + change, ceiling) : oldOvr + change,
+    50,
+    99,
+  );
   const rawDelta = rawNextOvr - oldOvr;
 
   updated.currentOVR = Number(rawNextOvr.toFixed(3));

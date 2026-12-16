@@ -101,10 +101,27 @@ export function getLeagueSchedulingDeadline(
   seasonStartYear = 2026,
 ): string {
   let reserveDays = 0;
-  if (totalRounds >= 42 || ["laliga2", "championship", "leagueone", "leaguetwo", "serieb"].includes(leagueId)) {
+  if (["paraguayprimera", "ligabbvamx", "lpf", "ligabetplay", "uruguayprimera"].includes(leagueId)) {
+    // F3: la última jornada ya es el cierre (Clausura paraguayo / final de
+    // Liguilla mexicana); no hay playoff posterior que reservar y el
+    // calendario de 44/46 jornadas necesita todo el margen hasta el cierre
+    // doméstico, con continentales protegidas en Paraguay.
+    reserveDays = 0;
+  } else if (totalRounds >= 42 || ["laliga2", "championship", "leagueone", "leaguetwo", "serieb"].includes(leagueId)) {
     reserveDays = 15;
   } else if (["ligue1", "ligue2", "bundesliga", "bundesliga2"].includes(leagueId)) {
     reserveDays = 13;
+  } else if (
+    [
+      // F2: ligas con barrage/playoff posterior a la regular (incluidos
+      // splits con playoff de permanencia y Finals A-League / ISL Cup).
+      "ligaportugal", "eredivisie", "scottish", "bracksuperleague", "ceskaliga",
+      "superliga", "kleague1", "magyarliga", "sseairtricitypd", "allsvenskan",
+      "eliteserien", "ukrayinaliha", "ekstraklasa", "trendyolsperlig",
+      "j1league", "roshnsaudileague", "aleague", "isl", "seriea", "chileprimera",
+    ].includes(leagueId)
+  ) {
+    reserveDays = 12;
   }
   return addIsoDays(getDomesticSeasonEndDate(seasonStartYear), -reserveDays);
 }
@@ -319,7 +336,7 @@ export function rescheduleLeagueAroundSpecialFixtures(
 
   const seasonStartYear = options.seasonStartYear ?? 2026;
   const leagueScope = next[0]?.id.match(/^(.*)-r\d+-/)?.[1] ?? "league";
-  const totalRounds = Math.max(1, ...next.map((fixture) => Number(fixture.matchday) || 0));
+  const totalRounds = Math.max(1, ...next.map((fixture) => Number(fixture.matchday) || 0), options.plannedTotalRounds ?? 0);
   const allRaw = next.map((fixture) => ({ homeId: fixture.homeTeam, awayId: fixture.awayTeam }));
   const selection = dateSelectionOptions(leagueScope, totalRounds, seasonStartYear, options, allRaw);
   const roundTargets = getLeagueRoundTargetDates(
@@ -383,7 +400,7 @@ export function assignFixtureDates(
   const nextPlayed = new Map<string, string>();
   const matchdays = [...byMatchday.keys()].sort((a, b) => b - a);
   const leagueId = leagueIdFromFixtures(raw);
-  const totalRounds = Math.max(1, ...matchdays);
+  const totalRounds = Math.max(1, ...matchdays, options.plannedTotalRounds ?? 0);
   const seasonStartYear = options.seasonStartYear ?? 2026;
   const selection = dateSelectionOptions(leagueId, totalRounds, seasonStartYear, options, raw);
   const roundTargets = getLeagueRoundTargetDates(
@@ -435,6 +452,13 @@ export function rawToSchedule(
     awayScore: null,
     competition: "Liga" as const,
     matchday: fixture.matchday,
+    round: fixture.round,
+    phaseId: fixture.phaseId,
+    phaseLabel: fixture.phaseLabel,
+    groupId: fixture.groupId,
+    groupLabel: fixture.groupLabel,
+    countsForStandings: fixture.countsForStandings,
+    leaguePlayoff: fixture.leaguePlayoff,
   }));
 }
 

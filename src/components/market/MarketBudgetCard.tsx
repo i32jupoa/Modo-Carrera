@@ -126,7 +126,7 @@ export function MarketBudgetCard({
             />
             <div className="mk-adjust__ends">
               <span>← Más dinero para fichajes</span>
-              <span>Más margen salarial (máx. 30%) →</span>
+              <span>Más margen salarial →</span>
             </div>
           </div>
         )}

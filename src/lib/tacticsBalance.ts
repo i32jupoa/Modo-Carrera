@@ -15,6 +15,11 @@ export const TACTICS_BALANCE = {
     poorThreshold: 66,
     goodThreshold: 84,
     poorPenaltyPerPoint: 0.0022,
+    // Encaje muy pobre (<55): penalización cuadrática extra. Un once lento
+    // en gegenpress (fit ~48) debe rendir peor que el mismo once en un
+    // sistema neutro; con la penalización lineal sola seguía creando más.
+    severeThreshold: 55,
+    severeQuadratic: 0.0016,
     goodBonusPerPoint: 0.0011,
   },
   lateGame: {

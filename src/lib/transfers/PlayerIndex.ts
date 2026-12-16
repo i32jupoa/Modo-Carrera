@@ -13,7 +13,7 @@
 import rawPlayers from "@/data/playersData";
 import { getAllTeams, findTeamStrict, teamById, type Team } from "@/data/teams";
 import { marketValueFor } from "@/data/players";
-import { CONTRACT_RULES, SQUAD_LIMITS, WAGE_RULES } from "./constants";
+import { CONTRACT_RULES, SQUAD_LIMITS, WAGE_RULES, releaseClauseFor } from "./constants";
 import { estimateAnnualWage } from "./SalaryEngine";
 import { clamp, seededRange, seededUnit } from "./random";
 import { isBlockedUserMove } from "./MarketLocks";
@@ -61,7 +61,7 @@ export function positionGroupOf(position: string): PositionGroup {
 }
 
 /** Contrato inicial coherente con la edad y el valor del jugador. */
-function buildContract(value: number, age: number, ovr: number, seed: string): Contract {
+function buildContract(value: number, age: number, ovr: number, seed: string, leagueId = ""): Contract {
   const byAge = CONTRACT_RULES.yearsByAge.find((entry) => age <= entry.maxAge);
   const baseYears = byAge ? byAge.years : CONTRACT_RULES.minYears;
   // Al arrancar la partida casi nadie está en su último año: los contratos que
@@ -80,16 +80,25 @@ function buildContract(value: number, age: number, ovr: number, seed: string): C
   const eliteProtection = clamp((ovr - 75) / 18, 0, 1);
   const expiringChance = 0.12 * (1 - eliteProtection * 0.9);
   const roll = seededUnit(seed, "years");
-  const yearsLeft = clamp(
-    roll < expiringChance ? CONTRACT_RULES.minYears : Math.round(1 + roll * (baseYears - 1)),
+  // Sesgo hacia contratos largos: antes el reparto casi uniforme dejaba a
+  // la mayoría de veteranos y jugadores de 28-31 años con descuento de
+  // contrato ya aplicado al abrir la primera ventana.
+  let yearsLeft = clamp(
+    roll < expiringChance
+      ? CONTRACT_RULES.minYears
+      : baseYears - Math.floor(roll * roll * Math.max(0, baseYears - 1)),
     CONTRACT_RULES.minYears,
     CONTRACT_RULES.maxYears,
   );
+  // Una estrella en edad plena no arranca a punto de quedar libre.
+  if (ovr >= 84 && age <= 31) yearsLeft = Math.max(yearsLeft, 3);
+  else if (ovr >= 84) yearsLeft = Math.max(yearsLeft, 2);
+  else if (ovr >= 80 && age <= 29) yearsLeft = Math.max(yearsLeft, 2);
   const wage = Math.max(WAGE_RULES.minimumWage, estimateAnnualWage(value, age, ovr));
   return {
     yearsLeft,
     wage,
-    releaseClause: Math.round(value * CONTRACT_RULES.releaseClauseFactor),
+    releaseClause: releaseClauseFor(value, ovr, leagueId),
     signingBonus: Math.round(wage * CONTRACT_RULES.signingBonusShare),
   };
 }
@@ -262,7 +271,7 @@ function buildIndex(): MarketIndex {
       clubId: clubId || null,
       leagueId,
       value,
-      contract: buildContract(value, age, ovr, id),
+      contract: buildContract(value, age, ovr, id, leagueId),
       personality: buildPersonality(id, age, ovr),
       transferListed: false,
       listReason: null,
@@ -306,6 +315,38 @@ function buildIndex(): MarketIndex {
 
 let cached: MarketIndex | null = null;
 
+/**
+ * Jugadores por demarcación ordenados por OVR descendente (desempate por
+ * orden de catálogo, igual que el escaneo histórico por franjas de rating).
+ * `findCandidates` lo recorre y se detiene al llenar el límite: antes
+ * escaneaba miles de ids de varias franjas y ordenaba el resultado en cada
+ * necesidad de cada club activo, cada día de mercado.
+ */
+let groupSortedCache: Map<PositionGroup, MarketPlayer[]> | null = null;
+
+function invalidateGroupSortedCache(): void {
+  groupSortedCache = null;
+}
+
+function groupSortedPlayers(index: MarketIndex, group: PositionGroup): MarketPlayer[] {
+  if (!groupSortedCache) {
+    groupSortedCache = new Map();
+    const byGroup = new Map<PositionGroup, Array<{ player: MarketPlayer; seq: number }>>();
+    let seq = 0;
+    for (const player of index.byId.values()) {
+      const list = byGroup.get(player.group) ?? [];
+      list.push({ player, seq });
+      byGroup.set(player.group, list);
+      seq += 1;
+    }
+    for (const [g, list] of byGroup) {
+      list.sort((a, b) => b.player.ovr - a.player.ovr || a.seq - b.seq);
+      groupSortedCache.set(g, list.map((entry) => entry.player));
+    }
+  }
+  return groupSortedCache.get(group) ?? [];
+}
+
 function deactivateRetiredPlayer(index: MarketIndex, player: MarketPlayer): void {
   const id = String(player.id);
   retiredLedgerIds.add(id);
@@ -327,6 +368,7 @@ function deactivateRetiredPlayer(index: MarketIndex, player: MarketPlayer): void
   player.loanEndDate = null;
   player.minutesShare = 0;
   touched.add(id);
+  invalidateGroupSortedCache();
 }
 
 type RetiredPlayerIdentityRecord = string | number | {
@@ -377,6 +419,7 @@ function insertDynamicMarketPlayer(index: MarketIndex, player: MarketPlayer): vo
   addTo(index.byGroup, player.group, id);
   addTo(index.byLeague, player.leagueId, id);
   addTo(index.byRating, ratingBucket(player.ovr), id);
+  invalidateGroupSortedCache();
 }
 
 /** Devuelve los índices, construyéndolos la primera vez que se piden. */
@@ -392,6 +435,7 @@ export function getMarketIndex(): MarketIndex {
 export function resetMarketIndex(): void {
   cached = null;
   touched.clear();
+  invalidateGroupSortedCache();
 }
 
 
@@ -492,32 +536,28 @@ export function findCandidates(query: CandidateQuery): MarketPlayer[] {
   const maxOvr = query.maxOvr ?? 99;
   const excluded = new Set(query.excludeClubIds ?? []);
   const leagues = query.leagueIds ? new Set(query.leagueIds) : null;
-  const groupIds = index.byGroup.get(query.group) ?? new Set<string>();
 
+  // Recorrido en orden OVR descendente con parada al llenar el límite:
+  // mismo resultado que escanear las franjas de rating y ordenar después,
+  // sin tocar miles de jugadores que nunca entrarían en la lista corta.
   const candidates: MarketPlayer[] = [];
-  for (let bucket = ratingBucket(minOvr); bucket <= ratingBucket(maxOvr); bucket += 5) {
-    const ids = index.byRating.get(bucket);
-    if (!ids) continue;
-    for (const id of ids) {
-      if (!groupIds.has(id)) continue;
-      const player = index.byId.get(id);
-      if (!player || player.retired) continue;
-      if (player.ovr < minOvr || player.ovr > maxOvr) continue;
-      if (query.minAge !== undefined && player.age < query.minAge) continue;
-      if (query.maxAge !== undefined && player.age > query.maxAge) continue;
-      if (query.maxValue !== undefined && player.value > query.maxValue) continue;
-      if (player.clubId && excluded.has(player.clubId)) continue;
-      if (leagues && !leagues.has(player.leagueId)) continue;
-      // Athletic Club solo puede fichar jugadores españoles. Se aplica en el
-      // índice para que ningún buscador de candidatos de la IA pueda saltarse
-      // la regla por accidente.
-      if (query.clubId === "ath" && player.nation.trim().toLowerCase() !== "españa") continue;
-      candidates.push(player);
-    }
+  for (const player of groupSortedPlayers(index, query.group)) {
+    if (player.ovr < minOvr) break;
+    if (player.retired) continue;
+    if (player.ovr > maxOvr) continue;
+    if (query.minAge !== undefined && player.age < query.minAge) continue;
+    if (query.maxAge !== undefined && player.age > query.maxAge) continue;
+    if (query.maxValue !== undefined && player.value > query.maxValue) continue;
+    if (player.clubId && excluded.has(player.clubId)) continue;
+    if (leagues && !leagues.has(player.leagueId)) continue;
+    // Athletic Club solo puede fichar jugadores españoles. Se aplica en el
+    // índice para que ningún buscador de candidatos de la IA pueda saltarse
+    // la regla por accidente.
+    if (query.clubId === "ath" && player.nation.trim().toLowerCase() !== "españa") continue;
+    candidates.push(player);
+    if (query.limit && candidates.length >= query.limit) break;
   }
-
-  candidates.sort((a, b) => b.ovr - a.ovr);
-  return query.limit ? candidates.slice(0, query.limit) : candidates;
+  return candidates;
 }
 
 // ============================================================================
@@ -634,6 +674,7 @@ export function updatePlayer(
     removeFrom(index.byGroup, player.group, playerId);
     addTo(index.byGroup, patch.group, playerId);
   }
+  if (patch.ovr !== undefined || patch.group !== undefined) invalidateGroupSortedCache();
   Object.assign(player, patch);
   touched.add(playerId);
   return player;
@@ -752,8 +793,32 @@ export function restorePlayerDeltas(deltas: readonly PlayerDelta[]): void {
     if (player.clubId !== effectiveClubId || player.leagueId !== effectiveLeague) {
       reassignPlayerClub(delta.id, effectiveClubId, effectiveLeague, { force: true });
     }
+    // Migración de valoración: el delta no guarda `value`, así que al
+    // restaurar se recalcula con club/edad actuales y la cláusula guardada
+    // se eleva al nuevo mínimo si quedan 2+ años (las cláusulas antiguas
+    // eran gangas con la calibración anterior).
+    const restoredAge = delta.age ?? player.age;
+    const squad = effectiveClubId ? getClubPlayers(effectiveClubId) : [];
+    const clubAverage = squad.length
+      ? squad.reduce((sum, mate) => sum + mate.ovr, 0) / squad.length
+      : 72;
+    const refreshedValue = Math.round(
+      marketValueFor(
+        player.ovr, restoredAge, player.position,
+        effectiveClubId ?? "", effectiveLeague,
+        0, 0, 0, false, clubAverage, undefined, undefined, player.potential,
+      ).value * 1_000_000,
+    );
+    const contract = { ...delta.contract };
+    if (contract.yearsLeft >= 2 && effectiveClubId) {
+      contract.releaseClause = Math.max(
+        contract.releaseClause,
+        releaseClauseFor(refreshedValue, player.ovr, effectiveLeague),
+      );
+    }
     updatePlayer(delta.id, {
-      contract: { ...delta.contract },
+      value: refreshedValue,
+      contract,
       transferListed: delta.transferListed,
       listReason: delta.listReason,
       loanListed: delta.loanListed,

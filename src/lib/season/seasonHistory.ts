@@ -2,10 +2,32 @@ import { getSaveItem, listSaveKeys, setSaveItem, removeSaveItem, flushSaveStorag
 import type { SaveGame } from "../store";
 import type { RetiredPlayerRecord } from "./retirements";
 import type { PromotionRelegationResult } from "./promotionRelegationCore";
+import { getLeaguePlayoffWinner } from "../leagueFormats/playoffWinner.ts";
+import { isTotalTie } from "../leagueFormats/tiebreaks.ts";
+import {
+  getShortLeagueFormat,
+  getShortTournamentChampions,
+  hasShortTournamentFixtures,
+} from "../leagueFormats/shortTournaments.ts";
+import {
+  getMlsChampions,
+  getMlsFormat,
+  hasMlsFixtures,
+} from "../leagueFormats/mlsFormat.ts";
 
 export type SeasonHistoryLeague = {
   leagueId: string;
   championId: string | null;
+  /** Premiers Plate (A-League) / Shield (ISL): campeón de la fase regular. */
+  regularChampionId?: string | null;
+  /** Co-campeones J1 si el empate total persiste en la cima. */
+  coChampionIds?: string[];
+  /** Campeones de torneo corto F3 (Apertura/Clausura), títulos separados. */
+  tournamentChampions?: Array<{
+    tournamentId: string;
+    label: string;
+    championId: string | null;
+  }>;
   table: Array<{
     teamId: string;
     position: number;
@@ -375,14 +397,73 @@ export function buildSeasonArchive(input: {
   }
   const leagues: SeasonHistoryLeague[] = Object.entries(save.standings ?? {}).map(([leagueId, rows]) => {
     const sorted = [...(rows ?? [])].sort((a, b) =>
+      (a.position != null && b.position != null ? Number(a.position) - Number(b.position) : 0) ||
       Number(b.points ?? 0) - Number(a.points ?? 0) ||
       Number(b.gd ?? 0) - Number(a.gd ?? 0) ||
       Number(b.gf ?? 0) - Number(a.gf ?? 0) ||
       String(a.teamId).localeCompare(String(b.teamId)),
     );
+    // A-League: campeón es el ganador de la Grand Final, no el Premiers.
+    // ISL: el Shield (1º regular) es el campeón oficial y la ISL Cup va
+    // como título aparte. J1: co-campeones si hay empate total en la cima.
+    const grandFinalWinner =
+      leagueId === "aleague" ? getLeaguePlayoffWinner(save as never, "aleague-finals") : null;
+    const j1CoChampions =
+      leagueId === "j1league" &&
+      sorted.length >= 2 &&
+      sorted[0].played > 0 &&
+      isTotalTie(
+        { teamId: sorted[0].teamId, points: sorted[0].points, gd: sorted[0].gd, gf: sorted[0].gf, won: sorted[0].won },
+        { teamId: sorted[1].teamId, points: sorted[1].points, gd: sorted[1].gd, gf: sorted[1].gf, won: sorted[1].won },
+        "j1league",
+        save.fixtures?.j1league ?? [],
+      )
+        ? [sorted[0].teamId, sorted[1].teamId]
+        : undefined;
+    const shortFixtures = save.fixtures?.[leagueId as never] ?? [];
+    const shortFormat = getShortLeagueFormat(leagueId, sorted.length);
+    // F5 MLS: Supporters' Shield y MLS Cup como títulos separados (mismo
+    // mecanismo que Apertura/Clausura); championId queda el de la MLS Cup.
+    const mlsChampions =
+      getMlsFormat(leagueId, sorted.length) && hasMlsFixtures(shortFixtures)
+        ? getMlsChampions(
+            shortFixtures,
+            sorted.map((row) => row.teamId),
+          ).map((champion) => ({
+            tournamentId: champion.tournamentId,
+            label: champion.label,
+            championId: champion.championId,
+          }))
+        : undefined;
+    const tournamentChampions =
+      mlsChampions ??
+      (shortFormat && hasShortTournamentFixtures(shortFixtures)
+        ? getShortTournamentChampions(
+            shortFormat,
+            shortFixtures,
+            sorted.map((row) => row.teamId),
+          ).map((champion) => ({
+            tournamentId: champion.tournamentId,
+            label: champion.label,
+            championId: champion.championId,
+          }))
+        : undefined);
     return {
       leagueId,
-      championId: sorted[0]?.teamId ?? null,
+      // Torneos cortos: championId es el del Clausura (último título);
+      // el palmarés cuenta Apertura y Clausura por separado abajo. En MLS
+      // championId es el de la MLS Cup y el Shield va como título aparte.
+      championId:
+        grandFinalWinner ??
+        tournamentChampions?.[tournamentChampions.length - 1]?.championId ??
+        sorted[0]?.teamId ??
+        null,
+      tournamentChampions,
+      regularChampionId:
+        leagueId === "aleague" || leagueId === "isl"
+          ? sorted[0]?.teamId ?? null
+          : mlsChampions?.[0]?.championId ?? undefined,
+      coChampionIds: j1CoChampions,
       table: sorted.map((row, index) => ({
         teamId: row.teamId,
         position: index + 1,
@@ -412,7 +493,25 @@ export function buildSeasonArchive(input: {
     titles.push(title);
     titlesByClub.set(teamId, titles);
   };
-  for (const league of leagues) addTitle(league.championId, `Liga · ${league.leagueId}`);
+  for (const league of leagues) {
+    if (league.tournamentChampions?.length) {
+      for (const champion of league.tournamentChampions) {
+        addTitle(champion.championId, `${champion.label} · ${league.leagueId}`);
+      }
+    } else {
+      addTitle(league.championId, `Liga · ${league.leagueId}`);
+    }
+    for (const coChampionId of league.coChampionIds ?? []) {
+      if (coChampionId !== league.championId) addTitle(coChampionId, `Liga · ${league.leagueId}`);
+    }
+    if (league.leagueId === "aleague" && league.regularChampionId) {
+      addTitle(league.regularChampionId, "Premiers Plate · aleague");
+    }
+    if (league.leagueId === "isl" && league.regularChampionId) {
+      addTitle(league.regularChampionId, "Shield · isl");
+    }
+  }
+  addTitle(getLeaguePlayoffWinner(save as never, "isl-cup"), "ISL Cup · isl");
   for (const cup of domesticCupChampions) addTitle(cup.teamId, `Copa · ${cup.leagueId}`);
   addTitle(europeanChampions.ucl, "Champions League");
   addTitle(europeanChampions.uel, "Europa League");
@@ -618,8 +717,13 @@ export function buildClubPalmares(archives: readonly SeasonArchive[]): ClubPalma
   };
   for (const archive of archives) {
     for (const league of archive.leagues ?? []) {
-      if (league.championId) {
-        const entry = ensure(league.championId);
+      // Apertura y Clausura cuentan como títulos de liga separados (F3).
+      const championIds = league.tournamentChampions?.length
+        ? league.tournamentChampions.map((champion) => champion.championId)
+        : [league.championId];
+      for (const championId of championIds) {
+        if (!championId) continue;
+        const entry = ensure(championId);
         entry.leagueTitles += 1;
         if (!entry.seasons.includes(archive.season)) entry.seasons.push(archive.season);
       }

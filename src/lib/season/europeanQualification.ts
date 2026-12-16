@@ -20,6 +20,8 @@ import {
   type EuropeanQualificationInput,
   type EuropeanStanding,
 } from "./europeanQualificationCore";
+import { getEuropeanPlayoffWinner, getSplitLeagueFormat } from "@/lib/leagueFormats/splitFormats";
+import { getLeaguePlayoffWinner } from "@/lib/leagueFormats/playoffWinner";
 
 export type EuropeanCompetitionKey = "ucl" | "uel" | "uecl";
 
@@ -28,6 +30,7 @@ export type EuropeanQualificationSave = {
   season?: string;
   teamLeagueOverrides?: Record<string, string>;
   standings?: Record<string, readonly EuropeanStanding[] | undefined>;
+  fixtures?: Record<string, readonly any[] | undefined>;
   cupChampion?: Record<string, string | null | undefined>;
   /** Fixtures guardados de las copas domésticas; se usan como respaldo si falta cupChampion. */
   cupFixtures?: Record<string, readonly any[] | undefined>;
@@ -193,6 +196,25 @@ function buildQualificationInput(save: EuropeanQualificationSave = {}): European
     cupWinnersByAssociation[association.id] = winner;
   }
 
+  const europeanPlayoffWinnersByAssociation: Record<string, string | null> = {};
+  for (const association of associations) {
+    const format = getSplitLeagueFormat(association.topLeagueId);
+    const fixtures = save.fixtures?.[association.topLeagueId] ?? [];
+    if (!format?.europeanPlayoff || fixtures.length === 0) continue;
+    const teamIds = [...new Set(fixtures.flatMap((fixture: any) => [fixture.homeId, fixture.awayId]).filter(Boolean))];
+    europeanPlayoffWinnersByAssociation[association.id] = getEuropeanPlayoffWinner(
+      format,
+      fixtures,
+      teamIds,
+      cupWinnersByAssociation[association.id],
+    );
+  }
+  // Eredivisie: el ganador del playoff europeo 5º-8º se queda la plaza UECL.
+  const eredivisiePlayoffWinner = getLeaguePlayoffWinner(save as never, "eredivisie-europe");
+  if (eredivisiePlayoffWinner) {
+    europeanPlayoffWinnersByAssociation.eredivisie = eredivisiePlayoffWinner;
+  }
+
   const seasonStartYear = getSeasonStartYear(save.season);
   return {
     seasonStartYear,
@@ -200,6 +222,7 @@ function buildQualificationInput(save: EuropeanQualificationSave = {}): European
     clubs,
     standings: save.standings ?? {},
     cupWinnersByAssociation,
+    europeanPlayoffWinnersByAssociation,
     champions: {
       ucl: save.uclChampion ?? null,
       uel: save.uelChampion ?? null,

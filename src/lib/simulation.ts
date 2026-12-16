@@ -11,6 +11,7 @@ import { type PosCode } from "@/lib/positions";
 import { type FormationName } from "@/lib/formations";
 import { drainPerMinute, fatigueInjuryRisk, staminaPerformanceMultiplier } from "@/lib/liveMatch";
 import type { MatchPostReport } from "@/lib/matchReport";
+import { resolveMatchProfile, type LeagueMatchProfile } from "@/lib/leagueMatchProfiles";
 
 export type { MatchStats, PlayerRating };
 
@@ -38,7 +39,56 @@ function isAttacking(positions: PosCode[]): boolean {
  */
 export type SimTactics = Partial<TeamTactics>;
 
-export type MatchCompetitionProfile = "ucl" | "uel" | "uecl";
+export type MatchCompetitionProfile = "ucl" | "uel" | "uecl" | "cup";
+
+/**
+ * Parámetros centrales del motor de partido (fase C, C1+C2+C3).
+ *
+ * Antes: share = 0,5 + 0,39·tanh((diff+2)/7,5) con 2,95 xG fijos para
+ * todas las ligas -> campeón de LaLiga de ~97-99 pts, spread ~76, empates
+ * ~20 %, 48-50 % de victorias locales y el mismo ritmo goleador en Brasil
+ * que en la Premier. Calibrado con simulaciones de 10 temporadas x 13
+ * ligas + 600v600 + 1.000 de copa (antes/después en
+ * modo-carrera-data/fase-c/): la curva nueva aplana la conversión
+ * calidad->ocasiones sin que el favorito deje de serlo, y el ritmo, la
+ * igualdad, el peso local y los empates salen del perfil de cada liga
+ * (leagueMatchProfiles.ts).
+ */
+export const MATCH_ENGINE_PARAMS = {
+  /** Amplitud de la curva calidad -> cuota de xG (antes 0,39). */
+  curveAmplitude: 0.33,
+  /** Escala de la curva en puntos de media de once (antes 7,5). */
+  curveScale: 10,
+  shareMin: 0.14,
+  shareMax: 0.86,
+  /** Copa a partido único: la diferencia de calidad pesa menos (rotaciones,
+   *  campo del pequeño, eliminatoria a un partido). Sin esto la sorpresa
+   *  Málaga-Madrid quedaba en ~5-8 %; con 0,85 sale en la banda 12-22 %. */
+  cupQualityFactor: 0.85,
+  /** Champions: la élite se separa un poco más que en liga (antes 1,20,
+   *  excesivo sobre la curva nueva). */
+  uclQualityFactor: 1.08,
+  /** Cuánto del desplazamiento táctico de la cuota de xG sobrevive. Los
+   *  multiplicadores tácticos se apilan (fuerza, posesión, creación,
+   *  emparejamiento, riesgo) y sin amortiguar un sistema dominaba a otro
+   *  con onces iguales (posesión vs gegenpress: 33 % de puntos). Con 0,35
+   *  la táctica sigue importando (~±4 pp de cuota) sin ser el partido. */
+  tacticalShareDamping: 0.35,
+} as const;
+
+/**
+ * Clasificación de cada gol del marcador, idéntica en motor rápido y
+ * detallado (C3). Antes el detallado sumaba penaltis independientes encima
+ * del Poisson (12,9 % de los goles) y el rápido no tenía ni penaltis ni
+ * autogoles (0 %): la liga del usuario no era comparable con las de fondo.
+ * Ahora el marcador sale de una sola distribución y cada gol se etiqueta:
+ * ~10 % penalti, ~3 % autogol, ~4 % falta directa, resto jugada.
+ */
+export const GOAL_TYPE_SHARES = {
+  penalty: 0.1,
+  ownGoal: 0.03,
+  freeKick: 0.04,
+} as const;
 
 /** All modeled 2nd, 3rd and 4th divisions receive the same parity treatment. */
 export function isLowerTierFixture(home: Team, away: Team): boolean {
@@ -52,11 +102,14 @@ export function isLowerTierFixture(home: Team, away: Team): boolean {
  */
 export function moderateLowerTierGap(diff: number): number {
   const magnitude = Math.abs(diff);
+  // La curva general ya es mucho más plana desde la fase C; la moderación
+  // extra de las divisiones inferiores pasa de 0,48 a 0,78 para no aplanar
+  // dos veces (con 0,48 el campeón de LaLiga2 caía a ~70 pts eq.38).
   const factor = magnitude <= 10
-    ? 0.48
+    ? 0.78
     : magnitude <= 20
-      ? 0.48 + ((magnitude - 10) / 10) * 0.32
-      : 0.80 + Math.min(0.08, (magnitude - 20) * 0.004);
+      ? 0.78 + ((magnitude - 10) / 10) * 0.12
+      : 0.90 + Math.min(0.04, (magnitude - 20) * 0.002);
   return Math.sign(diff) * magnitude * factor;
 }
 
@@ -65,7 +118,9 @@ export function applyCompetitionQualityProfile(
   diff: number,
   competitionProfile?: MatchCompetitionProfile | null,
 ): number {
-  return competitionProfile === "ucl" ? diff * 1.2 : diff;
+  if (competitionProfile === "ucl") return diff * MATCH_ENGINE_PARAMS.uclQualityFactor;
+  if (competitionProfile === "cup") return diff * MATCH_ENGINE_PARAMS.cupQualityFactor;
+  return diff;
 }
 
 function rand(): number {
@@ -76,9 +131,12 @@ function effectivePlayerRating(player: Player): number {
   return Number(player.rating) * staminaPerformanceMultiplier(player.energy ?? 100);
 }
 
-// A high share of goals should have a credited assist, especially for creative
-// wide players. Keep this centralized so detailed and fast simulations agree.
-export const ASSIST_PROBABILITY = 0.88;
+// Probabilidad de asistencia en un gol de jugada (penaltis, autogoles y
+// faltas directas no llevan asistencia). Con las cuotas de GOAL_TYPE_SHARES
+// deja ~68 % de goles asistidos en ambos motores, en línea con el fútbol
+// real; antes era 0,88 sobre todos los goles del motor rápido (88 %
+// asistidos) frente a ~74 % en el detallado.
+export const ASSIST_PROBABILITY = 0.82;
 
 // Weighted scorer pick considering position and OVR for fast simulation
 function penaltyTakerScore(player: Player): number {
@@ -138,16 +196,52 @@ export function scorerGoalThreat(player: Player): number {
   );
 }
 
-function scorerPositionFactor(player: Player): number {
+// Peso de cada demarcación según su orden en la ficha del jugador. Antes
+// valía la mejor demarcación declarada sin descuento: Bellingham
+// (MCO/MC/MI/DC) remataba como un delantero centro, Pedri (MC/MCD/MCO)
+// como un mediapunta y cualquier lateral con MD/MI secundario asistía como
+// un extremo. En 30 temporadas x 5 grandes ligas (2026-12-16, datos en
+// modo-carrera-data/realismo/) eso dejaba a Mbappé en 17,2 goles/temporada,
+// el pichichi de LaLiga en 21,7 de media (con un MCO de 15 alguna vez) y a
+// los defensas firmando el 28-33 % de las asistencias. Ahora manda la
+// demarcación principal y las secundarias aportan con descuento: el
+// polivalente conserva amenaza sin heredar el rol entero de su segunda
+// posición.
+const POSITION_ORDER_DISCOUNT = [1, 0.65, 0.45, 0.35];
+function positionFactorByOrder(
+  player: Player,
+  factorFor: (pos: PosCode) => number,
+): number {
   const positions = player.positions ?? [];
-  // El delantero centro es el principal rematador. Los extremos y mediapuntas
-  // siguen teniendo una cuota importante, y un jugador polivalente no pierde
-  // amenaza por tener una segunda posición.
-  if (positions.includes("DC")) return 14.5;
-  if (positions.some((p) => ["ED", "EI"].includes(p))) return 8.2;
-  if (positions.includes("MCO")) return 5.7;
-  if (positions.some((p) => ["MC", "MD", "MI", "MCD"].includes(p))) return 1.65;
-  return 0.40;
+  let best = 0;
+  positions.forEach((pos, index) => {
+    const discount = POSITION_ORDER_DISCOUNT[index] ?? 0.3;
+    best = Math.max(best, factorFor(pos) * discount);
+  });
+  return best;
+}
+
+function scorerPositionFactor(player: Player): number {
+  // El delantero centro es el principal rematador; extremos y mediapuntas
+  // siguen con cuota importante y los interiores de banda (MD/MI, donde la
+  // base de datos coloca a muchos extremos reales) rematan más que un MC.
+  // Fase C bajó la concentración (DC 14,5 -> 10,5) para que el pichichi de
+  // J1/Brasileirão no saliera a 33-35; esas ligas ya reparten con su
+  // scorerConcentration < 1, así que el DC sube a 11,5 sin reabrir aquello
+  // (verificado en la re-simulación de realismo).
+  return positionFactorByOrder(player, (pos) => {
+    switch (pos) {
+      case "DC": return 11.5;
+      case "ED": case "EI": return 8.4;
+      case "MCO": return 5.0;
+      case "MD": case "MI": return 4.7;
+      case "MC": return 1.6;
+      case "MCD": return 1.1;
+      case "LD": case "LI": return 0.8;
+      case "DFC": return 0.55;
+      default: return 0;
+    }
+  });
 }
 
 export function goalScorerWeight(player: Player): number {
@@ -155,7 +249,7 @@ export function goalScorerWeight(player: Player): number {
 
   const goalThreat = scorerGoalThreat(player);
   const shooting = getPlayerShootingStats(player.id, player.attributes);
-  const threatFactor = 0.44 + (goalThreat / 100) * 1.10;
+  const threatFactor = 0.55 + (goalThreat / 100) * 0.80;
   const ratingFactor = Math.max(0.50, effectivePlayerRating(player) / 84);
 
   // Los goleadores de élite deben concentrar una parte importante de los goles
@@ -168,13 +262,17 @@ export function goalScorerWeight(player: Player): number {
   // Las estrellas con nivel y definición de élite concentran más ocasiones
   // convertidas a lo largo de una temporada. La ventaja es probabilística:
   // no fuerza goles y sigue dependiendo del volumen colectivo de ocasiones.
-  const eliteBoost = 1 + eliteRating * 1.20 + eliteFinishing * 1.15;
+  // Realismo 2026-12-16: con 0,45/0,40 el 9 del mejor equipo se quedaba en
+  // 17-22 goles/temporada (Mbappé 17,2; Haaland 21,8; Kane 19,9 en 34
+  // jornadas) frente a los 26-36 reales de ese perfil. La élite concentra
+  // más sin tocar el marcador: solo cambia quién firma los goles.
+  const eliteBoost = 1 + eliteRating * 0.50 + eliteFinishing * 0.42;
 
   return Math.max(
     0.05,
     scorerPositionFactor(player) *
       threatFactor *
-      Math.pow(ratingFactor, 2.90) *
+      Math.pow(ratingFactor, 1.52) *
       eliteBoost,
   );
 }
@@ -188,27 +286,36 @@ export function assistCreatorWeight(player: Player): number {
     creative.crossing * 0.18 +
     creative.dribbling * 0.10 +
     creative.ballControl * 0.08;
-  const positions = player.positions ?? [];
-  const positionFactor = positions.includes("MCO")
-    ? 4.3
-    : positions.some((p) => ["ED", "EI", "MD", "MI"].includes(p))
-      ? 4.2
-      : positions.some((p) => ["MC", "MCD"].includes(p))
-        ? 2.8
-        : positions.includes("DC")
-          ? 1.70
-          : 0.85;
+  // Mismo descuento por orden de demarcación que en el gol: un lateral con
+  // MD/MI secundario ya no asiste como un extremo (los defensas firmaban el
+  // 28-33 % de las asistencias y lideraban la tabla en LaLiga/Ligue 1 en la
+  // simulación de realismo de 2026-12-16). El lateral ofensivo conserva una
+  // cuota real (1,3, y 2,6 si además es interior de banda declarado).
+  const positionFactor = positionFactorByOrder(player, (pos) => {
+    switch (pos) {
+      case "MCO": case "ED": case "EI": return 4.6;
+      case "MD": case "MI": return 4.0;
+      case "MC": return 2.6;
+      case "MCD": case "DC": return 1.9;
+      case "LD": case "LI": return 1.3;
+      case "DFC": return 0.5;
+      default: return 0;
+    }
+  });
   const rating = effectivePlayerRating(player);
   const ratingFactor = Math.max(0.55, rating / 82);
   // Premia la visión, el pase y el nivel de los creadores de élite. Esto hace
   // que perfiles como Olise, Vinícius o Lamine generen más asistencias sin
   // convertir a todo extremo en un pasador de 20 asistencias cada temporada.
+  // Realismo 2026-12-16: el máximo asistente salía a 10-12 por liga y el
+  // mejor creador agregaba 5-8/temporada, frente a los 13-19 reales; la
+  // élite creadora concentra más (sigue sin tocar el marcador).
   const eliteCreation = Math.max(0, Math.min(1, (creation - 78) / 20));
   const eliteRating = Math.max(0, Math.min(1, (rating - 83) / 12));
-  const creatorBoost = 1 + eliteCreation * 0.70 + eliteRating * 0.35;
+  const creatorBoost = 1 + eliteCreation * 0.95 + eliteRating * 0.50;
   return Math.max(
     0.05,
-    positionFactor * (0.50 + creation / 100) * Math.pow(ratingFactor, 1.65) * creatorBoost,
+    positionFactor * (0.50 + creation / 100) * Math.pow(ratingFactor, 1.90) * creatorBoost,
   );
 }
 
@@ -257,6 +364,53 @@ function poisson(lambda: number): number {
     p *= rand();
   } while (p > L);
   return k - 1;
+}
+
+/**
+ * Marcador de un partido a partir de los xG de cada equipo, con corrección
+ * Dixon-Coles de marcadores bajos: dos Poisson independientes dejan los
+ * empates en ~20 %; la corrección (rho negativo según la liga) sube el
+ * 0-0 y el 1-1 hasta la banda real del 23-27 % sin tocar la media de
+ * goles. Es la única vía de generar marcadores en el motor rápido, el
+ * detallado y la prórroga, para que no vuelvan a divergir (C3).
+ */
+export function sampleScoreline(
+  lh: number,
+  la: number,
+  drawRho: number,
+): { homeGoals: number; awayGoals: number } {
+  const MAX_GOALS = 10;
+  const poissonPmf = (lambda: number) => {
+    const pmf = [Math.exp(-lambda)];
+    for (let k = 1; k <= MAX_GOALS; k++) pmf.push((pmf[k - 1] * lambda) / k);
+    return pmf;
+  };
+  const ph = poissonPmf(Math.max(0.01, lh));
+  const pa = poissonPmf(Math.max(0.01, la));
+  const tau = (h: number, a: number) => {
+    if (h === 0 && a === 0) return Math.max(0.05, 1 - lh * la * drawRho);
+    if (h === 0 && a === 1) return Math.max(0.05, 1 + lh * drawRho);
+    if (h === 1 && a === 0) return Math.max(0.05, 1 + la * drawRho);
+    if (h === 1 && a === 1) return Math.max(0.05, 1 - drawRho);
+    return 1;
+  };
+  let total = 0;
+  const weights: number[] = [];
+  for (let h = 0; h <= MAX_GOALS; h++) {
+    for (let a = 0; a <= MAX_GOALS; a++) {
+      const w = ph[h] * pa[a] * tau(h, a);
+      weights.push(w);
+      total += w;
+    }
+  }
+  let roll = rand() * total;
+  for (let h = 0; h <= MAX_GOALS; h++) {
+    for (let a = 0; a <= MAX_GOALS; a++) {
+      roll -= weights[h * (MAX_GOALS + 1) + a];
+      if (roll <= 0) return { homeGoals: h, awayGoals: a };
+    }
+  }
+  return { homeGoals: MAX_GOALS, awayGoals: MAX_GOALS };
 }
 
 
@@ -319,6 +473,7 @@ function tacticalImpactSummary(
       system,
       mentality: tactics?.mentality ?? tactics?.style ?? "balanced",
       gameStyle: tactics?.gameStyle ?? "balanced",
+      fit: own.tacticalFit,
       highRecoveries: Math.max(0, Math.round(4 + own.highRecoveries * 18)),
       counterAttacks: Math.max(0, Math.round(1.5 + own.counterThreat * 16)),
       crosses: Math.max(0, Math.round(4 + own.crossThreat * 19)),
@@ -341,7 +496,7 @@ export function expectedGoals(
   homeTactics?: SimTactics | null,
   awayTactics?: SimTactics | null,
   competitionProfile?: MatchCompetitionProfile | null,
-): { lh: number; la: number } {
+): { lh: number; la: number; drawRho: number; profile: LeagueMatchProfile } {
   // El resultado de una liga debe depender de forma clara de la calidad de los
   // onces, pero sin convertir cada partido en una victoria automática del
   // favorito. La versión anterior daba demasiado peso a pequeñas diferencias
@@ -379,23 +534,37 @@ export function expectedGoals(
   // ganador casi automático: el rival conserva opciones reales de sorpresa.
   const possessionDiff = (hMod.possession - aMod.possession) * 14;
   const rawQualityDiff = homeTacticalStrength - awayTacticalStrength + possessionDiff;
+  const profile = resolveMatchProfile(home.league, away.league, competitionProfile);
   const moderatedQualityDiff = isLowerTierFixture(home, away)
     ? moderateLowerTierGap(rawQualityDiff)
     : rawQualityDiff;
-  const competitionAdjustedDiff = applyCompetitionQualityProfile(moderatedQualityDiff, competitionProfile);
+  // La igualdad de la liga escala cuánto pesa la diferencia de calidad:
+  // en la MLS/J1 el favorito manda menos que en Portugal/Escocia.
+  const parityAdjustedDiff = moderatedQualityDiff * profile.parity;
+  const competitionAdjustedDiff = applyCompetitionQualityProfile(parityAdjustedDiff, competitionProfile);
   const qualityDiff = Math.max(-30, Math.min(30, competitionAdjustedDiff));
-  const HOME_MATCH_ADVANTAGE = 2.0;
-  const effectiveDiff = qualityDiff + HOME_MATCH_ADVANTAGE;
+  const effectiveDiff = qualityDiff + profile.homeAdvantage;
 
-  // Curva más pronunciada: las plantillas claramente mejores deben crear
-  // muchas más ocasiones a lo largo de una temporada. El rival mantiene una
-  // posibilidad pequeña pero real de sorprender en un partido aislado.
-  const rawShare = 0.5 + 0.39 * Math.tanh(effectiveDiff / 7.5);
-  const share = Math.max(0.11, Math.min(0.89, rawShare));
+  // Curva fase C (antes 0,39·tanh(diff/7,5) con local fijo +2,0): con onces
+  // iguales el local se queda ~57 % del xG (ratio ~1,33, antes 1,51) y una
+  // brecha de 10 puntos de media ya no convierte el partido en trámite.
+  const rawShare = 0.5 + MATCH_ENGINE_PARAMS.curveAmplitude * Math.tanh(effectiveDiff / MATCH_ENGINE_PARAMS.curveScale);
+  const share = Math.max(MATCH_ENGINE_PARAMS.shareMin, Math.min(MATCH_ENGINE_PARAMS.shareMax, rawShare));
 
-  // Unos 2.95 xG de base mantiene una media de goles cercana a la de una liga
-  // moderna, antes de presión, estilo, contraataques y creación de ocasiones.
-  const totalXg = 2.95;
+  // Cuota pura calidad+localía (sin táctica), referencia de la
+  // amortiguación táctica del final: la táctica desplaza desde aquí.
+  const pureDiff = isLowerTierFixture(home, away)
+    ? moderateLowerTierGap(homeStrength - awayStrength)
+    : homeStrength - awayStrength;
+  const pureEffectiveDiff = Math.max(-30, Math.min(30,
+    applyCompetitionQualityProfile(pureDiff * profile.parity, competitionProfile),
+  )) + profile.homeAdvantage;
+  const baseShare = Math.max(MATCH_ENGINE_PARAMS.shareMin, Math.min(MATCH_ENGINE_PARAMS.shareMax,
+    0.5 + MATCH_ENGINE_PARAMS.curveAmplitude * Math.tanh(pureEffectiveDiff / MATCH_ENGINE_PARAMS.curveScale),
+  ));
+
+  // Ritmo goleador de la liga (antes 2,95 fijos de LaLiga a la ISL).
+  const totalXg = profile.goalsPerMatch;
 
   let lh = totalXg * share;
   let la = totalXg * (1 - share);
@@ -447,11 +616,16 @@ export function expectedGoals(
   // el bloque estrecho protege el área a cambio de conceder espacio exterior.
   if (homeStyle.attackingWidth === "wide" && awayStyle.width === "narrow") lh *= 1.025;
   if (awayStyle.attackingWidth === "wide" && homeStyle.width === "narrow") la *= 1.025;
-  lh *= 1 + (hMod.defensiveRisk - 1) * 0.38;
-  la *= 1 + (aMod.defensiveRisk - 1) * 0.38;
+  // El riesgo defensivo propio abre el partido para el rival (espacios a la
+  // espalda) y solo un poco para uno mismo. Antes se aplicaba entero sobre
+  // el xG propio: el bloque bajo pagaba dos veces (chanceCreation baja y
+  // defensiveRisk bajo) y perdía ~63 % de los puntos ante presión media
+  // con onces iguales (test:tactics-balance).
+  lh *= 1 + (hMod.defensiveRisk - 1) * 0.12 + (aMod.defensiveRisk - 1) * 0.30;
+  la *= 1 + (aMod.defensiveRisk - 1) * 0.12 + (hMod.defensiveRisk - 1) * 0.30;
 
   // Los sistemas redistribuyen el peligro entre equipos; el volumen total se
-  // mantiene cerca del objetivo histórico (≈2,95 xG) y evita tácticas dominantes.
+  // mantiene cerca del ritmo de la liga y evita tácticas dominantes.
   const tacticalTotal = Math.max(0.1, lh + la);
   const targetTotal = totalXg * Math.max(0.97, Math.min(1.03,
     1 + ((hMod.setPieceThreat + aMod.setPieceThreat) * 0.012) +
@@ -460,19 +634,28 @@ export function expectedGoals(
   lh *= targetTotal / tacticalTotal;
   la *= targetTotal / tacticalTotal;
 
+  // Amortiguación táctica: la cuota final se acerca a la cuota base de
+  // calidad+localía; el volumen total (ritmo de la liga) no cambia.
+  const tacticalShare = lh / Math.max(0.1, lh + la);
+  const dampedShare = baseShare + (tacticalShare - baseShare) * MATCH_ENGINE_PARAMS.tacticalShareDamping;
+  lh = targetTotal * dampedShare;
+  la = targetTotal * (1 - dampedShare);
+
   // Un toque pequeño de variación por partido evita que el mismo emparejamiento
   // se repita siempre con el mismo xG, pero la aleatoriedad ya no domina el
   // resultado.
   const lowerTierFixture = isLowerTierFixture(home, away);
   const championsFixture = competitionProfile === "ucl";
-  const noiseBase = lowerTierFixture ? 0.90 : championsFixture ? 0.985 : 0.97;
-  const noiseRange = lowerTierFixture ? 0.20 : championsFixture ? 0.03 : 0.06;
+  const noiseBase = lowerTierFixture ? 0.94 : championsFixture ? 0.985 : 0.97;
+  const noiseRange = lowerTierFixture ? 0.12 : championsFixture ? 0.03 : 0.06;
   lh *= noiseBase + rand() * noiseRange;
   la *= noiseBase + rand() * noiseRange;
 
   return {
     lh: Math.max(0.22, Math.min(3.65, lh)),
     la: Math.max(0.20, Math.min(3.35, la)),
+    drawRho: profile.drawRho,
+    profile,
   };
 }
 
@@ -631,10 +814,13 @@ export type SimResult = {
   matchStatsApplied?: boolean;
 };
 
-function pickScorer(xi: Player[]): Player {
+function pickScorer(xi: Player[], scorerConcentration = 1): Player {
   const candidates = xi.filter((p) => !isGoalkeeper(p.positions));
   if (candidates.length === 0) return xi[0];
-  return weightedPick(candidates, candidates.map(goalScorerWeight));
+  return weightedPick(
+    candidates,
+    candidates.map((p) => Math.pow(goalScorerWeight(p), scorerConcentration)),
+  );
 }
 
 function pickAssister(xi: Player[], scorerId: string): Player | null {
@@ -901,8 +1087,10 @@ export function generateTacticalSubs(
     let minute: number;
     
     if (i === 0) {
-      // Primera ventana: 45-70 minutos
-      minute = 45 + Math.floor(rand() * 26);
+      // Primera ventana: 52-70 minutos (antes 45-70: el titular tipo salía
+      // demasiado pronto y el 9 franquicia perdía los goles del tramo
+      // final; el primer cambio real ronda el 60-65).
+      minute = 52 + Math.floor(rand() * 19);
     } else if (i === 1) {
       // Segunda ventana: después de la primera ventana + 5-15 minutos
       const minMinute = windowMinutes[0] + 5;
@@ -963,7 +1151,15 @@ function addSub(
   const playerOut = outPool.filter((p) => !usedOut.has(p.id)).sort((a, b) => {
     const pa = seededNoise(`${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${a.id}`);
     const pb = seededNoise(`${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${b.id}`);
-    return (b.rating * 0.08 + pb) - (a.rating * 0.08 + pa);
+    // El crack aguanta en el campo: con rating*0,08 el ruido (0-1) dominaba
+    // y Mbappé/Haaland salían sustituidos como un titular más, perdiendo
+    // los goles del tramo final (17-22 goles/temporada en la simulación de
+    // realismo). Atacantes rotan antes que defensas, como en la realidad.
+    const stayScore = (p: Player, noise: number) =>
+      p.rating * 0.14 + noise * 0.8
+      - (isAttacking(p.positions) ? 0.5 : 0)
+      + (isDefensive(p.positions) ? 0.4 : 0);
+    return stayScore(a, pa) - stayScore(b, pb);
   })[0];
   if (!playerOut) return false;
   
@@ -1455,6 +1651,261 @@ function buildFastMatchMomentumHistory(
   return history;
 }
 
+/**
+ * Tarjetas compartidas por el motor rápido y el detallado (C1+C3).
+ *
+ * Antes: ~1,6-2,0 amarillas/partido (real ~3,2-4,5) con base por bloque
+ * posicional y tope 0,20. Ahora la base es por demarcación principal —un
+ * pivote o un central amonesta mucho más que un extremo— escalada por el
+ * estilo (presión/agresividad vía tacticsModifiers) y por la dureza
+ * arbitral de la liga. Las rojas se mantienen en su rango anterior
+ * (~0,14-0,18/partido): al duplicar amarillas, la segunda amarilla baja
+ * de coeficiente 0,10 a 0,05 y la roja directa de 0,0035 a 0,0032 por
+ * jugador. Con ~3,8 amarillas/partido, un central titular acumula ~7-8
+ * por temporada y cumple un ciclo de sanción, como en el fútbol real.
+ */
+const YELLOW_BASE_BY_POSITION: Record<string, number> = {
+  GK: 0.03,
+  DFC: 0.235,
+  LD: 0.195,
+  LI: 0.195,
+  MCD: 0.255,
+  MC: 0.185,
+  MD: 0.15,
+  MI: 0.15,
+  MCO: 0.125,
+  ED: 0.105,
+  EI: 0.105,
+  DC: 0.115,
+};
+
+const CARD_REASONS_SHARED = [
+  "entrada dura",
+  "juego peligroso",
+  "protestar",
+  "cortar un contragolpe",
+  "agarrón",
+  "perder tiempo",
+  "falta táctica",
+];
+const RED_REASONS_SHARED = ["entrada muy dura", "mano en el área", "última falta", "conducta violenta"];
+
+function simulateTeamCardsShared(
+  xi: Player[],
+  bench: Player[],
+  team: "home" | "away",
+  tactics: SimTactics | null,
+  substitutions: SubstitutionEvent[],
+  yellowMultiplier: number,
+): CardEvent[] {
+  const cards: CardEvent[] = [];
+  const mods = tacticsModifiers(tactics, xi);
+  const aggression = mods.aggression * mods.foulRisk;
+  for (const player of [...xi, ...bench]) {
+    const primary = player.positions?.[0] ?? "MC";
+    const base = Math.min(
+      0.36,
+      (YELLOW_BASE_BY_POSITION[primary] ?? 0.15) * aggression * yellowMultiplier,
+    );
+
+    // Roja directa: rara, disponible en cualquier competición/modo.
+    if (rand() < 0.0032) {
+      const minute = 15 + Math.floor(rand() * 80);
+      const active = activePlayersAt(xi, bench, substitutions, new Map(), team, minute);
+      if (!active.some((p) => p.id === player.id)) continue;
+      cards.push({
+        minute,
+        team,
+        playerId: player.id,
+        playerName: player.name,
+        cardType: "red",
+        isSecondYellow: false,
+        reason: RED_REASONS_SHARED[Math.floor(rand() * RED_REASONS_SHARED.length)],
+      });
+      continue;
+    }
+
+    if (rand() >= base) continue;
+
+    const firstMinute = 8 + Math.floor(rand() * 87);
+    const activeAtFirst = activePlayersAt(xi, bench, substitutions, new Map(), team, firstMinute);
+    if (!activeAtFirst.some((p) => p.id === player.id)) continue;
+    cards.push({
+      minute: firstMinute,
+      team,
+      playerId: player.id,
+      playerName: player.name,
+      cardType: "yellow",
+      isSecondYellow: false,
+      reason: CARD_REASONS_SHARED[Math.floor(rand() * CARD_REASONS_SHARED.length)],
+    });
+
+    // Segunda amarilla contextual: más probable cuanto antes llegó la
+    // primera y para perfiles defensivos (pivote/central/lateral).
+    const timeLeft = Math.max(0, 94 - firstMinute) / 94;
+    const defensiveProfile = ["DFC", "LD", "LI", "MCD"].includes(primary) ? 1.35 : 1;
+    const secondYellowChance = 0.05 * timeLeft * defensiveProfile;
+    if (rand() < secondYellowChance) {
+      const secondMinute = Math.min(
+        94,
+        firstMinute + 5 + Math.floor(rand() * Math.max(1, 94 - firstMinute)),
+      );
+      const activeAtSecond = activePlayersAt(xi, bench, substitutions, new Map(), team, secondMinute);
+      if (activeAtSecond.some((p) => p.id === player.id)) {
+        cards.push({
+          minute: secondMinute,
+          team,
+          playerId: player.id,
+          playerName: player.name,
+          cardType: "red",
+          isSecondYellow: true,
+          reason: "doble amarilla",
+        });
+      }
+    }
+  }
+  return cards;
+}
+
+const PENALTY_FOUL_REASONS = ["derriba", "hace falta sobre", "agarra a", "pisa a", "comete mano ante"];
+
+/**
+ * Construye el evento de un gol ya incluido en el marcador, con la misma
+ * clasificación en motor rápido, detallado y prórroga (GOAL_TYPE_SHARES).
+ * El marcador nunca depende de esta clasificación: solo se etiqueta quién
+ * y cómo lo marcó, así que ambos motores comparten distribución exacta.
+ */
+function buildGoalEventShared(params: {
+  minute: number;
+  team: "home" | "away";
+  attackActive: Player[];
+  defendActive: Player[];
+  tactics: SimTactics | null;
+  scorerConcentration?: number;
+}): MatchEvent | null {
+  const { minute, team, attackActive, defendActive, tactics } = params;
+  if (attackActive.length === 0) return null;
+  const roll = rand();
+
+  if (roll < GOAL_TYPE_SHARES.ownGoal && defendActive.length > 0) {
+    const defenders = defendActive.filter((p) => isDefensive(p.positions));
+    const keeper = defendActive.find((p) => isGoalkeeper(p.positions));
+    const pool = defenders.length > 0 ? defenders : defendActive;
+    const unlucky = keeper && rand() < 0.12
+      ? keeper
+      : pool[Math.floor(rand() * pool.length)];
+    return { minute, team, type: "own_goal", scorerId: unlucky.id, scorerName: unlucky.name };
+  }
+
+  if (roll < GOAL_TYPE_SHARES.ownGoal + GOAL_TYPE_SHARES.penalty) {
+    const taker = selectPenaltyTaker(attackActive, tactics?.penaltyTakerId);
+    if (taker) {
+      const foulPool = defendActive.filter((p) => !isGoalkeeper(p.positions));
+      const offender = foulPool[Math.floor(rand() * Math.max(1, foulPool.length))];
+      const foulVerb = PENALTY_FOUL_REASONS[Math.floor(rand() * PENALTY_FOUL_REASONS.length)];
+      return {
+        minute,
+        team,
+        type: "penalty_goal",
+        scorerId: taker.id,
+        scorerName: taker.name,
+        detail: offender ? `Penalti: ${offender.name} ${foulVerb} ${taker.name}` : "Penalti señalado",
+      };
+    }
+  }
+
+  if (roll < GOAL_TYPE_SHARES.ownGoal + GOAL_TYPE_SHARES.penalty + GOAL_TYPE_SHARES.freeKick) {
+    const shooter = selectDeadBallTaker(attackActive, tactics?.freekickTakerId, "freekick")
+      ?? pickScorer(attackActive);
+    if (shooter) {
+      return {
+        minute,
+        team,
+        type: "free_kick_goal",
+        scorerId: shooter.id,
+        scorerName: shooter.name,
+        setPieceTakerId: shooter.id,
+        setPieceTakerName: shooter.name,
+        detail: "Falta directa",
+      };
+    }
+  }
+
+  const scorer = pickScorer(attackActive, params.scorerConcentration ?? 1);
+  const assister = pickAssister(attackActive, scorer.id);
+  const fromCorner = !!assister && rand() < 0.15;
+  return {
+    minute,
+    team,
+    type: "goal",
+    scorerId: scorer.id,
+    scorerName: scorer.name,
+    assistId: assister?.id,
+    assistName: assister?.name,
+    setPieceTakerId: fromCorner ? assister?.id : undefined,
+    setPieceTakerName: fromCorner ? assister?.name : undefined,
+    detail: fromCorner ? "A la salida de un córner" : undefined,
+  };
+}
+
+/**
+ * Penalti fallado como highlight (no mueve el marcador: los penaltis
+ * convertidos ya están dentro de la clasificación de goles). Misma
+ * frecuencia en ambos motores; escala con el dominio atacante.
+ */
+function maybeMissedPenaltyHighlight(params: {
+  team: "home" | "away";
+  attackActiveAt: (minute: number) => Player[];
+  defendActiveAt: (minute: number) => Player[];
+  tactics: SimTactics | null;
+  attackShare: number;
+}): HighlightEvent | null {
+  const chance = 0.025 + 0.035 * Math.max(0, Math.min(1, params.attackShare));
+  if (rand() >= chance) return null;
+  const minute = 8 + Math.floor(rand() * 81);
+  const attackActive = params.attackActiveAt(minute);
+  const taker = selectPenaltyTaker(attackActive, params.tactics?.penaltyTakerId);
+  if (!taker) return null;
+  const keeper = params.defendActiveAt(minute).find((p) => isGoalkeeper(p.positions));
+  return {
+    minute,
+    team: params.team,
+    type: "penalty_missed",
+    playerId: taker.id,
+    playerName: taker.name,
+    detail: keeper
+      ? `Penalti señalado — lo falla, para ${keeper.name}`
+      : "Penalti señalado — lo falla",
+  };
+}
+
+/**
+ * Gol anulado por el VAR como highlight independiente. Antes el motor
+ * detallado anulaba el 7 % de los goles del Poisson (y el rápido ninguno),
+ * otra fuente de divergencia; ahora es un lance extra que no consume
+ * goles del marcador y aparece igual en ambos motores.
+ */
+function maybeVarDisallowedHighlight(params: {
+  homeActiveAt: (minute: number) => Player[];
+  awayActiveAt: (minute: number) => Player[];
+}): HighlightEvent | null {
+  if (rand() >= 0.09) return null;
+  const team = rand() < 0.5 ? "home" : "away";
+  const minute = 5 + Math.floor(rand() * 88);
+  const pool = (team === "home" ? params.homeActiveAt(minute) : params.awayActiveAt(minute))
+    .filter((p) => !isGoalkeeper(p.positions));
+  if (pool.length === 0) return null;
+  const player = pool[Math.floor(rand() * pool.length)];
+  return {
+    minute,
+    team,
+    type: "var_disallowed",
+    playerId: player.id,
+    playerName: player.name,
+    detail: rand() < 0.6 ? "Gol anulado por fuera de juego (VAR)" : "Gol anulado por falta previa (VAR)",
+  };
+}
+
 export function simulateMatchFast(
   home: Team,
   away: Team,
@@ -1574,102 +2025,13 @@ export function simulateMatchFast(
   }
   substitutions.sort((a, b) => a.minute - b.minute);
 
-  // Lightweight cards for fast/background matches. This engine is used by
-  // background leagues, so it must support the same disciplinary outcomes as
-  // the detailed engine: yellow, second yellow -> red and direct red.
-  const cards: CardEvent[] = [];
-  const CARD_REASONS = [
-    "entrada dura",
-    "juego peligroso",
-    "protestar",
-    "cortar un contragolpe",
-    "agarrón",
-    "perder tiempo",
-    "falta táctica",
+  // Tarjetas con el generador compartido con el motor detallado: misma
+  // distribución disciplinaria juegues tú el partido o lo simule la IA.
+  const matchProfile = resolveMatchProfile(home.league, away.league, opts.competitionProfile);
+  const cards: CardEvent[] = [
+    ...simulateTeamCardsShared(homeXI, homeBench, "home", homeTactics, substitutions, matchProfile.yellowMultiplier),
+    ...simulateTeamCardsShared(awayXI, awayBench, "away", awayTactics, substitutions, matchProfile.yellowMultiplier),
   ];
-  const RED_REASONS = ["entrada muy dura", "mano en el área", "última falta", "conducta violenta"];
-
-  function simulateTeamCardsFast(xi: Player[], bench: Player[], team: "home" | "away") {
-    const mods = tacticsModifiers(team === "home" ? homeTactics : awayTactics, xi);
-    const aggression = mods.aggression * mods.foulRisk;
-
-    for (const player of [...xi, ...bench]) {
-      const base = Math.min(0.20,
-        (isGoalkeeper(player.positions)
-          ? 0.02
-          : isDefensive(player.positions)
-            ? 0.115
-            : isMidfield(player.positions)
-              ? 0.095
-              : 0.055) * aggression,
-      );
-
-      // Direct red: rare, but available in every competition/match mode.
-      if (rand() < 0.0035) {
-        const minute = 15 + Math.floor(rand() * 80);
-        const active = activePlayersAt(xi, bench, substitutions, new Map(), team, minute);
-        if (!active.some((p) => p.id === player.id)) continue;
-        cards.push({
-          minute,
-          team,
-          playerId: player.id,
-          playerName: player.name,
-          cardType: "red",
-          isSecondYellow: false,
-          reason: RED_REASONS[Math.floor(rand() * RED_REASONS.length)],
-        });
-        continue;
-      }
-
-      if (rand() >= base) continue;
-
-      const firstMinute = 8 + Math.floor(rand() * 87);
-      const activeAtFirst = activePlayersAt(xi, bench, substitutions, new Map(), team, firstMinute);
-      if (!activeAtFirst.some((p) => p.id === player.id)) continue;
-
-      cards.push({
-        minute: firstMinute,
-        team,
-        playerId: player.id,
-        playerName: player.name,
-        cardType: "yellow",
-        isSecondYellow: false,
-        reason: CARD_REASONS[Math.floor(rand() * CARD_REASONS.length)],
-      });
-
-      // A booked player can later receive a second yellow and be sent off.
-      const timeLeft = Math.max(0, 94 - firstMinute) / 94;
-      const secondYellowChance = 0.1 * timeLeft * (isDefensive(player.positions) ? 1.4 : 1);
-      if (rand() < secondYellowChance) {
-        const secondMinute = Math.min(
-          94,
-          firstMinute + 5 + Math.floor(rand() * Math.max(1, 94 - firstMinute)),
-        );
-        const activeAtSecond = activePlayersAt(
-          xi,
-          bench,
-          substitutions,
-          new Map(),
-          team,
-          secondMinute,
-        );
-        if (activeAtSecond.some((p) => p.id === player.id)) {
-          cards.push({
-            minute: secondMinute,
-            team,
-            playerId: player.id,
-            playerName: player.name,
-            cardType: "red",
-            isSecondYellow: true,
-            reason: "doble amarilla",
-          });
-        }
-      }
-    }
-  }
-
-  simulateTeamCardsFast(homeXI, homeBench, "home");
-  simulateTeamCardsFast(awayXI, awayBench, "away");
   cards.sort((a, b) => a.minute - b.minute);
 
   // A red card immediately reduces the team to 10. Remove any tactical
@@ -1727,7 +2089,7 @@ export function simulateMatchFast(
   substitutions.sort((a, b) => a.minute - b.minute);
 
 
-  const { lh: baseHomeLambda, la: baseAwayLambda } = expectedGoals(
+  const { lh: baseHomeLambda, la: baseAwayLambda, drawRho } = expectedGoals(
     home, away, homeXI, awayXI, homeTactics, awayTactics, opts.competitionProfile,
   );
 
@@ -1747,52 +2109,47 @@ export function simulateMatchFast(
   const lh = Math.max(0.05, baseHomeLambda * Math.max(0.55, 1 - homeRedExposure * 0.24 + awayRedExposure * 0.10));
   const la = Math.max(0.05, baseAwayLambda * Math.max(0.55, 1 - awayRedExposure * 0.24 + homeRedExposure * 0.10));
 
-  // Poisson keeps the goal distribution realistic, and cards are generated
-  // before this draw so an early dismissal impacts the score probability.
-  const homeGoals = poisson(lh);
-  const awayGoals = poisson(la);
+  // Marcador Dixon-Coles compartido con el motor detallado; las tarjetas se
+  // generan antes para que una expulsión temprana pese en el marcador.
+  const { homeGoals, awayGoals } = sampleScoreline(lh, la, drawRho);
 
-  // Minimal events - with weighted scorer selection and assists
-  // Stats are recorded later by applyMatchToStats to avoid duplicates
+  // Eventos mínimos pero con la misma clasificación de gol que el
+  // detallado (penaltis, autogoles, faltas directas, asistencias).
   const events: MatchEvent[] = [];
-
-  // Home team goals
-  for (let i = 0; i < homeGoals; i++) {
-    const minute = goalMinute();
-    const active = activePlayersAt(homeXI, homeBench, substitutions, fastHomeRedCardedPlayers, "home", minute, injuries);
-    const scorer = fastPickScorerWeighted(active);
-    if (!scorer) continue;
-    const assister = fastPickAssister(active, scorer.id);
-
-    events.push({
-      minute,
-      team: "home",
-      type: "goal",
-      scorerId: scorer.id,
-      scorerName: scorer.name,
-      assistId: assister?.id,
-      assistName: assister?.name,
-    });
-  }
-
-  // Away team goals
-  for (let i = 0; i < awayGoals; i++) {
-    const minute = goalMinute();
-    const active = activePlayersAt(awayXI, awayBench, substitutions, fastAwayRedCardedPlayers, "away", minute, injuries);
-    const scorer = fastPickScorerWeighted(active);
-    if (!scorer) continue;
-    const assister = fastPickAssister(active, scorer.id);
-
-    events.push({
-      minute,
-      team: "away",
-      type: "goal",
-      scorerId: scorer.id,
-      scorerName: scorer.name,
-      assistId: assister?.id,
-      assistName: assister?.name,
-    });
-  }
+  const buildFastGoals = (team: "home" | "away", count: number) => {
+    for (let i = 0; i < count; i++) {
+      const minute = goalMinute();
+      const attackActive = activePlayersAt(
+        team === "home" ? homeXI : awayXI,
+        team === "home" ? homeBench : awayBench,
+        substitutions,
+        team === "home" ? fastHomeRedCardedPlayers : fastAwayRedCardedPlayers,
+        team,
+        minute,
+        injuries,
+      );
+      const defendActive = activePlayersAt(
+        team === "home" ? awayXI : homeXI,
+        team === "home" ? awayBench : homeBench,
+        substitutions,
+        team === "home" ? fastAwayRedCardedPlayers : fastHomeRedCardedPlayers,
+        team === "home" ? "away" : "home",
+        minute,
+        injuries,
+      );
+      const event = buildGoalEventShared({
+        minute,
+        team,
+        attackActive,
+        defendActive,
+        tactics: team === "home" ? homeTactics : awayTactics,
+        scorerConcentration: matchProfile.scorerConcentration,
+      });
+      if (event) events.push(event);
+    }
+  };
+  buildFastGoals("home", homeGoals);
+  buildFastGoals("away", awayGoals);
 
   // Keep the scoreboard and chronicle coherent even if a player becomes
   // unavailable between the Poisson score draw and scorer selection.
@@ -1831,6 +2188,7 @@ export function simulateMatchFast(
   // If the original scorer was dismissed before his goal, remap it to a player
   // who was actually on the pitch at that minute.
   for (const event of events) {
+    if (event.type === "own_goal") continue;
     const redAt = fastRedCardedPlayers[event.team].get(event.scorerId);
     if (redAt === undefined || event.minute <= redAt) continue;
 
@@ -1856,6 +2214,33 @@ export function simulateMatchFast(
   // A couple of saves and the occasional woodwork, so the chronicle of
   // non-user matches has more than just goals.
   const highlights: HighlightEvent[] = [];
+
+  const fastActiveAt = (team: "home" | "away") => (minute: number) =>
+    activePlayersAt(
+      team === "home" ? homeXI : awayXI,
+      team === "home" ? homeBench : awayBench,
+      substitutions,
+      team === "home" ? fastHomeRedCardedPlayers : fastAwayRedCardedPlayers,
+      team,
+      minute,
+      injuries,
+    );
+  const totalLambda = Math.max(0.1, lh + la);
+  for (const team of ["home", "away"] as const) {
+    const missed = maybeMissedPenaltyHighlight({
+      team,
+      attackActiveAt: fastActiveAt(team),
+      defendActiveAt: fastActiveAt(team === "home" ? "away" : "home"),
+      tactics: team === "home" ? homeTactics : awayTactics,
+      attackShare: (team === "home" ? lh : la) / totalLambda,
+    });
+    if (missed) highlights.push(missed);
+  }
+  const varHighlight = maybeVarDisallowedHighlight({
+    homeActiveAt: fastActiveAt("home"),
+    awayActiveAt: fastActiveAt("away"),
+  });
+  if (varHighlight) highlights.push(varHighlight);
 
   const addFastSaves = (xi: Player[], bench: Player[], team: "home" | "away") => {
     const count = 1 + Math.floor(rand() * 3);
@@ -2078,110 +2463,15 @@ export function simulateMatch(
   ].sort((a, b) => a.minute - b.minute);
 
   // -------------------------------------------------------------------------
-  // 1. Cards. Rates are per-player and per-match, calibrated so a typical game
-  //    ends with ~2-4 yellows in total and a red card only now and then.
+  // 1. Tarjetas: mismo generador que el motor rápido (posición principal,
+  //    estilo y dureza arbitral de la liga), para que la disciplina no
+  //    dependa de si el usuario juega el partido o lo simula la IA.
   // -------------------------------------------------------------------------
-  const cards: CardEvent[] = [];
-  let homeRedCards = 0;
-  let awayRedCards = 0;
-
-  const CARD_REASONS = [
-    "entrada dura",
-    "juego peligroso",
-    "protestar",
-    "cortar un contragolpe",
-    "agarrón",
-    "perder tiempo",
-    "falta táctica",
+  const matchProfile = resolveMatchProfile(home.league, away.league, opts.competitionProfile);
+  const cards: CardEvent[] = [
+    ...simulateTeamCardsShared(homeXI, homeBench, "home", homeTactics, substitutions, matchProfile.yellowMultiplier),
+    ...simulateTeamCardsShared(awayXI, awayBench, "away", awayTactics, substitutions, matchProfile.yellowMultiplier),
   ];
-  const RED_REASONS = ["entrada muy dura", "mano en el área", "última falta", "conducta violenta"];
-
-  function simulateTeamCards(xi: Player[], bench: Player[], team: "home" | "away"): number {
-    let reds = 0;
-    // A high press produces more fouls, a low block fewer.
-    const cardMods = team === "home" ? homeMods : awayMods;
-    const aggression = cardMods.aggression * cardMods.foulRisk;
-    for (const player of [...xi, ...bench]) {
-      // Defenders and defensive midfielders commit more fouls than keepers.
-      const base = Math.min(0.20,
-        (isGoalkeeper(player.positions)
-          ? 0.02
-          : isDefensive(player.positions)
-            ? 0.115
-            : isMidfield(player.positions)
-              ? 0.095
-              : 0.055) * aggression,
-      );
-
-      // Direct red card: rare (~0.35% per player => ~4% per team per match).
-      if (rand() < 0.0035) {
-        const minute = 15 + Math.floor(rand() * 80);
-        const active = activePlayersAt(xi, bench, substitutions, new Map(), team, minute);
-        if (!active.some((p) => p.id === player.id)) continue;
-        reds++;
-        cards.push({
-          minute,
-          team,
-          playerId: player.id,
-          playerName: player.name,
-          cardType: "red",
-          isSecondYellow: false,
-          reason: RED_REASONS[Math.floor(rand() * RED_REASONS.length)],
-        });
-        continue;
-      }
-
-      if (rand() >= base) continue;
-
-      const firstMinute = 8 + Math.floor(rand() * 87);
-      const activeAtFirst = activePlayersAt(xi, bench, substitutions, new Map(), team, firstMinute);
-      if (!activeAtFirst.some((p) => p.id === player.id)) continue;
-      cards.push({
-        minute: firstMinute,
-        team,
-        playerId: player.id,
-        playerName: player.name,
-        cardType: "yellow",
-        isSecondYellow: false,
-        reason: CARD_REASONS[Math.floor(rand() * CARD_REASONS.length)],
-      });
-
-      // Contextual second yellow: only booked players can get one, it becomes
-      // more likely the earlier the first yellow arrived and for defenders.
-      const timeLeft = Math.max(0, 94 - firstMinute) / 94;
-      const secondYellowChance = 0.1 * timeLeft * (isDefensive(player.positions) ? 1.4 : 1);
-      if (rand() < secondYellowChance) {
-        const secondMinute = Math.min(
-          94,
-          firstMinute + 5 + Math.floor(rand() * Math.max(1, 94 - firstMinute)),
-        );
-        const activeAtSecond = activePlayersAt(
-          xi,
-          bench,
-          substitutions,
-          new Map(),
-          team,
-          secondMinute,
-        );
-        if (activeAtSecond.some((p) => p.id === player.id)) {
-          reds++;
-          cards.push({
-            minute: secondMinute,
-            team,
-            playerId: player.id,
-            playerName: player.name,
-            cardType: "red",
-            isSecondYellow: true,
-            reason: "doble amarilla",
-          });
-        }
-      }
-    }
-    return reds;
-  }
-
-  homeRedCards = simulateTeamCards(homeXI, homeBench, "home");
-  awayRedCards = simulateTeamCards(awayXI, awayBench, "away");
   cards.sort((a, b) => a.minute - b.minute);
 
   // Map of red-carded players -> expulsion minute.
@@ -2197,18 +2487,6 @@ export function simulateMatch(
   replaceDismissedGoalkeepers(homeXI, homeBench, "home", homeRedCardedPlayers, substitutions);
   replaceDismissedGoalkeepers(awayXI, awayBench, "away", awayRedCardedPlayers, substitutions);
 
-  // Time-weighted strength: an expelled player only contributes the fraction of
-  // the match he actually played.
-  function timeWeightedXI(xi: Player[], redCarded: Map<string, number>): Player[] {
-    return xi.map((p) => {
-      const expulsionMinute = redCarded.get(p.id);
-      if (expulsionMinute !== undefined) {
-        return { ...p, rating: p.rating * (expulsionMinute / 90) };
-      }
-      return p;
-    });
-  }
-
   /** The designated captain lifts the side slightly while he is on the pitch. */
   function withCaptainBoost(xi: Player[], tactics: SimTactics | null): Player[] {
     const captainId = tactics?.captainId;
@@ -2216,21 +2494,18 @@ export function simulateMatch(
     return xi.map((p) => ({ ...p, rating: p.rating * (p.id === captainId ? 1.03 : 1.008) }));
   }
 
-  const adjustedHomeXI = withCaptainBoost(
-    timeWeightedXI(homeXI, homeRedCardedPlayers),
-    homeTactics,
-  );
-  const adjustedAwayXI = withCaptainBoost(
-    timeWeightedXI(awayXI, awayRedCardedPlayers),
-    awayTactics,
-  );
+  // La expulsión ya penaliza vía redExposure sobre los lambda (igual que en
+  // el motor rápido); antes el detallado además ponderaba el XI por minutos
+  // jugados, contando la roja dos veces solo en este motor.
+  const adjustedHomeXI = withCaptainBoost(homeXI, homeTactics);
+  const adjustedAwayXI = withCaptainBoost(awayXI, awayTactics);
 
   // -------------------------------------------------------------------------
-  // 2. Goals. `expectedGoals` already carries its own variance, so we sample a
-  //    plain Poisson here instead of multiplying the lambda a second time
-  //    (which used to flatten every result towards a random draw).
+  // 2. Goles: marcador Dixon-Coles compartido con el motor rápido. Los
+  //    penaltis ya no se suman encima del marcador (antes +0,23 goles/p
+  //    solo en este motor): cada gol se clasifica con GOAL_TYPE_SHARES.
   // -------------------------------------------------------------------------
-  const { lh: baseHomeLambda, la: baseAwayLambda } = expectedGoals(
+  const { lh: baseHomeLambda, la: baseAwayLambda, drawRho } = expectedGoals(
     home,
     away,
     adjustedHomeXI,
@@ -2260,8 +2535,11 @@ export function simulateMatch(
   const lh = homeLambda;
   const la = awayLambda;
 
-  const homeGoalsRaw = poisson(homeLambda);
-  const awayGoalsRaw = poisson(awayLambda);
+  const { homeGoals: homeGoalsRaw, awayGoals: awayGoalsRaw } = sampleScoreline(
+    homeLambda,
+    awayLambda,
+    drawRho,
+  );
 
   const events: MatchEvent[] = [];
   const highlights: HighlightEvent[] = [];
@@ -2376,194 +2654,63 @@ export function simulateMatch(
   const finalAwayGoalMinutes: number[] = [];
   const penaltiesMissed: Array<{ playerId: string }> = [];
 
-  const FOUL_REASONS = ["derriba", "hace falta sobre", "agarra a", "pisa a", "comete mano ante"];
-
-  function buildGoal(
-    minute: number,
-    team: "home" | "away",
-    attackXI: Player[],
-    defendXI: Player[],
-  ): boolean {
-    if (attackXI.length === 0) return false;
-    const tactics = team === "home" ? homeTactics : awayTactics;
-
-    // 6% of goals are actually own goals by a defender of the other team.
-    if (defendXI.length > 0 && rand() < 0.06) {
-      const defenders = defendXI.filter(
-        (p) => isDefensive(p.positions) || isGoalkeeper(p.positions),
-      );
-      const pool = defenders.length > 0 ? defenders : defendXI;
-      const unlucky = pool[Math.floor(rand() * pool.length)];
-      events.push({
-        minute,
-        team,
-        type: "own_goal",
-        scorerId: unlucky.id,
-        scorerName: unlucky.name,
-      });
-      return true;
-    }
-
-    // Penalties are generated independently below. Goals must not be the only
-    // route into a penalty, otherwise long stretches without goals almost
-    // automatically become stretches without penalties.
-
-    // VAR reviews happen AFTER the provisional goal is shown in the live
-    // chronicle. The goal is still excluded from the official score unless
-    // the review is cleared later.
-    const varReview = rand() < 0.07;
-
-    // 6% direct free kicks, taken by the designated free-kick specialist.
-    const fkTaker = pickDeadBallTaker(attackXI, tactics, "freekickTakerId");
-    if (rand() < 0.06) {
-      const shooter = fkTaker ?? pickScorer(attackXI);
-      events.push({
-        minute,
-        team,
-        type: "free_kick_goal",
-        scorerId: shooter.id,
-        scorerName: shooter.name,
-        setPieceTakerId: shooter.id,
-        setPieceTakerName: shooter.name,
-        detail: "Falta directa",
-      });
-      return true;
-    }
-
-    const scorer = pickScorer(attackXI);
-    // Roughly a fifth of open-play goals come from a corner / dead ball, and
-    // those are delivered by the designated corner taker.
-    const cornerTaker = pickDeadBallTaker(attackXI, tactics, "cornerTakerId");
-    const fromCorner = !!cornerTaker && cornerTaker.id !== scorer.id && rand() < 0.22;
-    const assister = fromCorner ? cornerTaker : pickAssister(attackXI, scorer.id);
-    events.push({
-      minute,
-      team,
-      type: "goal",
-      scorerId: scorer.id,
-      scorerName: scorer.name,
-      assistId: assister?.id,
-      assistName: assister?.name,
-      setPieceTakerId: fromCorner ? cornerTaker?.id : undefined,
-      setPieceTakerName: fromCorner ? cornerTaker?.name : undefined,
-      detail: fromCorner ? "A la salida de un córner" : undefined,
-    });
-
-    if (varReview) {
-      highlights.push({
-        minute,
-        team,
-        type: "var_disallowed",
-        playerId: scorer.id,
-        playerName: scorer.name,
-        detail:
-          rand() < 0.6
-            ? "Gol anulado por fuera de juego (VAR)"
-            : "Gol anulado por falta previa (VAR)",
-      });
-      return false;
-    }
-    return true;
-  }
-
-  const penaltyRating = (player: Player): number => {
-    const stats = getPlayerShootingStats(player.id, player.attributes);
-    const direct = Number((player as any).penaltyRating ?? (player as any).penalties ?? 0);
-    const penalties = direct || stats.penalties;
-    // La elección del lanzador no depende solo de "Penalties": también
-    // ponderamos remate, definición y compostura para aproximar la calidad
-    // real de tiro del futbolista.
-    return (penalties * 0.45) + (stats.finishing * 0.22) +
-      (stats.shooting * 0.13) + (stats.composure * 0.10) +
-      (stats.shotPower * 0.05) + (stats.volleys * 0.03) +
-      (stats.longShots * 0.02);
-  };
-
-  const pickDeadBallTaker = (
-    xi: Player[],
-    tactics: SimTactics | null,
-    key: "freekickTakerId" | "cornerTakerId",
-  ): Player | undefined => selectDeadBallTaker(
-    xi,
-    tactics?.[key],
-    key === "cornerTakerId" ? "corner" : "freekick",
-  );
-
-  const pickPenaltyTaker = (xi: Player[], tactics: SimTactics | null): Player | undefined =>
-    selectPenaltyTaker(xi, tactics?.penaltyTakerId);
-
-  const pickAvailableMinute = (team: "home" | "away") => {
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const minute = 8 + Math.floor(rand() * 81);
-      const occupied = events.some((e) => e.minute === minute && e.team === team) ||
-        highlights.some((h) => h.minute === minute && h.team === team && ["big_chance", "woodwork", "injury"].includes(h.type));
-      if (!occupied) return minute;
-    }
-    return goalMinute(8, 88);
-  };
-
-  const generatePenaltyForTeam = (team: "home" | "away", xi: Player[], bench: Player[], defendXI: Player[], defendReds: Map<string, number>, tactics: SimTactics | null, attackStrength: number, defendStrength: number, isHome: boolean) => {
-    const strengthGap = attackStrength - defendStrength;
-    const style = tactics?.style ?? "balanced";
-    const styleBoost = style === "offensive" ? 0.018 : style === "defensive" ? -0.012 : 0;
-    const homeBoost = isHome ? 0.012 : 0;
-    const awardChance = Math.max(0.13, Math.min(0.40, 0.22 + strengthGap * 0.006 + styleBoost + homeBoost));
-    if (rand() >= awardChance) return false;
-
-    const minute = pickAvailableMinute(team);
-    const attackReds = team === "home" ? homeRedCardedPlayers : awayRedCardedPlayers;
-    const attackActive = activePlayersAt(xi, bench, substitutions, attackReds, team, minute, injuries);
-    const defendActive = activePlayersAt(
-      defendXI,
-      team === "home" ? awayBench : homeBench,
-      substitutions,
-      defendReds,
-      team === "home" ? "away" : "home",
-      minute,
-      injuries,
-    );
-    const taker = pickPenaltyTaker(attackActive, tactics);
-    if (!taker) return false;
-
-    const foulPool = defendActive.filter((p) => !isGoalkeeper(p.positions));
-    const offender = foulPool[Math.floor(rand() * Math.max(1, foulPool.length))];
-    const foulVerb = FOUL_REASONS[Math.floor(rand() * FOUL_REASONS.length)];
-    const conceded = offender
-      ? `Penalti: ${offender.name} ${foulVerb} ${taker.name}`
-      : "Penalti señalado";
-    const scored = rand() < Math.min(0.91, Math.max(0.68, 0.78 + (penaltyRating(taker) - 75) * 0.005));
-
-    if (scored) {
-      events.push({ minute, team, type: "penalty_goal", scorerId: taker.id, scorerName: taker.name, detail: conceded });
-      if (team === "home") finalHomeGoalMinutes.push(minute);
-      else finalAwayGoalMinutes.push(minute);
-    } else {
-      penaltiesMissed.push({ playerId: taker.id });
-      const keeper = defendActive.find((p) => isGoalkeeper(p.positions));
-      highlights.push({ minute, team, type: "penalty_missed", playerId: taker.id, playerName: taker.name, detail: keeper ? `${conceded} — lo falla, para ${keeper.name}` : `${conceded} — lo falla` });
-    }
-    return true;
-  };
-
   for (const minute of homeGoalMinutes) {
-    const attack = activeAt(homeXI, homeRedCardedPlayers, minute, "home");
-    const defend = activeAt(awayXI, awayRedCardedPlayers, minute, "away");
-    if (buildGoal(minute, "home", attack, defend)) finalHomeGoalMinutes.push(minute);
+    const event = buildGoalEventShared({
+      minute,
+      team: "home",
+      attackActive: activeAt(homeXI, homeRedCardedPlayers, minute, "home"),
+      defendActive: activeAt(awayXI, awayRedCardedPlayers, minute, "away"),
+      tactics: homeTactics,
+      scorerConcentration: matchProfile.scorerConcentration,
+    });
+    if (event) {
+      events.push(event);
+      finalHomeGoalMinutes.push(minute);
+    }
   }
   for (const minute of awayGoalMinutes) {
-    const attack = activeAt(awayXI, awayRedCardedPlayers, minute, "away");
-    const defend = activeAt(homeXI, homeRedCardedPlayers, minute, "home");
-    if (buildGoal(minute, "away", attack, defend)) finalAwayGoalMinutes.push(minute);
+    const event = buildGoalEventShared({
+      minute,
+      team: "away",
+      attackActive: activeAt(awayXI, awayRedCardedPlayers, minute, "away"),
+      defendActive: activeAt(homeXI, homeRedCardedPlayers, minute, "home"),
+      tactics: awayTactics,
+      scorerConcentration: matchProfile.scorerConcentration,
+    });
+    if (event) {
+      events.push(event);
+      finalAwayGoalMinutes.push(minute);
+    }
   }
 
-  // Penalty incidents are independent from goal generation, so penalty
-  // frequency reflects attacking dominance rather than “would-be goals”.
-  const homeAttStrength = calculateAttackStrength(adjustedHomeXI);
-  const awayAttStrength = calculateAttackStrength(adjustedAwayXI);
-  const homeDefStrength = calculateDefenseStrength(adjustedHomeXI);
-  const awayDefStrength = calculateDefenseStrength(adjustedAwayXI);
-  generatePenaltyForTeam("home", homeXI, homeBench, awayXI, awayRedCardedPlayers, homeTactics, homeAttStrength, awayDefStrength, true);
-  generatePenaltyForTeam("away", awayXI, awayBench, homeXI, homeRedCardedPlayers, awayTactics, awayAttStrength, homeDefStrength, false);
+  // Penaltis fallados y gol anulado por VAR: highlights con la misma
+  // frecuencia que en el motor rápido, sin mover el marcador.
+  const detailedActiveAt = (team: "home" | "away") => (minute: number) =>
+    activeAt(
+      team === "home" ? homeXI : awayXI,
+      team === "home" ? homeRedCardedPlayers : awayRedCardedPlayers,
+      minute,
+      team,
+    );
+  const totalLambda = Math.max(0.1, lh + la);
+  for (const team of ["home", "away"] as const) {
+    const missed = maybeMissedPenaltyHighlight({
+      team,
+      attackActiveAt: detailedActiveAt(team),
+      defendActiveAt: detailedActiveAt(team === "home" ? "away" : "home"),
+      tactics: team === "home" ? homeTactics : awayTactics,
+      attackShare: (team === "home" ? lh : la) / totalLambda,
+    });
+    if (missed) {
+      highlights.push(missed);
+      penaltiesMissed.push({ playerId: missed.playerId });
+    }
+  }
+  const varHighlight = maybeVarDisallowedHighlight({
+    homeActiveAt: detailedActiveAt("home"),
+    awayActiveAt: detailedActiveAt("away"),
+  });
+  if (varHighlight) highlights.push(varHighlight);
 
   const homeGoals = finalHomeGoalMinutes.length;
   const awayGoals = finalAwayGoalMinutes.length;
@@ -2795,7 +2942,7 @@ export function simulateExtraTime(
 
   const extraTimeHomeTactics = resolveMatchTactics(opts.homeTactics ?? null, activeHome90, home.id, { minute: 90 });
   const extraTimeAwayTactics = resolveMatchTactics(opts.awayTactics ?? null, activeAway90, away.id, { minute: 90 });
-  const { lh, la } = expectedGoals(
+  const { lh, la, drawRho } = expectedGoals(
     home,
     away,
     activeHome90.map((p) => ({ ...p, rating: p.rating * 0.96 })),
@@ -2807,39 +2954,45 @@ export function simulateExtraTime(
   const etXGHome = Math.max(0.03, lh * (0.34 + Math.min(0.10, activeHome90.length * 0.005) + Math.max(0, etHomeAvg - 75) * 0.001));
   const etXGAway = Math.max(0.03, la * (0.34 + Math.min(0.10, activeAway90.length * 0.005) + Math.max(0, etAwayAvg - 75) * 0.001));
 
-  const homeGoals = poisson(etXGHome);
-  const awayGoals = poisson(etXGAway);
+  // Misma distribución de marcador y clasificación de gol que en los 90'.
+  const { homeGoals, awayGoals } = sampleScoreline(etXGHome, etXGAway, drawRho);
   const events: MatchEvent[] = [];
 
-  const pickETScorer = (team: "home" | "away", minute: number) => {
-    const active = activePlayersAt(
-      team === "home" ? homeXI : awayXI,
-      team === "home" ? homeBench : awayBench,
-      allSubs,
-      team === "home" ? homeRedCards : awayRedCards,
-      team,
-      minute,
-      regularInjuries,
-    ).filter((p) => !isGoalkeeper(p.positions));
-    return active.length > 0 ? fastPickScorerWeighted(active) : undefined;
+  const buildETGoals = (team: "home" | "away", count: number) => {
+    for (let i = 0; i < count; i++) {
+      const minute = 91 + Math.floor(rand() * 30);
+      const attackActive = activePlayersAt(
+        team === "home" ? homeXI : awayXI,
+        team === "home" ? homeBench : awayBench,
+        allSubs,
+        team === "home" ? homeRedCards : awayRedCards,
+        team,
+        minute,
+        regularInjuries,
+      );
+      const defendActive = activePlayersAt(
+        team === "home" ? awayXI : homeXI,
+        team === "home" ? awayBench : homeBench,
+        allSubs,
+        team === "home" ? awayRedCards : homeRedCards,
+        team === "home" ? "away" : "home",
+        minute,
+        regularInjuries,
+      );
+      const event = buildGoalEventShared({
+        minute,
+        team,
+        attackActive,
+        defendActive,
+        tactics: team === "home" ? extraTimeHomeTactics : extraTimeAwayTactics,
+        scorerConcentration: resolveMatchProfile(home.league, away.league, opts.competitionProfile)
+          .scorerConcentration,
+      });
+      if (event) events.push(event);
+    }
   };
-
-  for (let i = 0; i < homeGoals; i++) {
-    const minute = 91 + Math.floor(rand() * 30);
-    const scorer = pickETScorer("home", minute);
-    if (!scorer) continue;
-    const active = activePlayersAt(homeXI, homeBench, allSubs, homeRedCards, "home", minute, regularInjuries).filter((p) => !isGoalkeeper(p.positions));
-    const assister = active.find((p) => p.id !== scorer.id) ?? null;
-    events.push({ minute, team: "home", type: "goal", scorerId: scorer.id, scorerName: scorer.name, assistId: assister?.id, assistName: assister?.name });
-  }
-  for (let i = 0; i < awayGoals; i++) {
-    const minute = 91 + Math.floor(rand() * 30);
-    const scorer = pickETScorer("away", minute);
-    if (!scorer) continue;
-    const active = activePlayersAt(awayXI, awayBench, allSubs, awayRedCards, "away", minute, regularInjuries).filter((p) => !isGoalkeeper(p.positions));
-    const assister = active.find((p) => p.id !== scorer.id) ?? null;
-    events.push({ minute, team: "away", type: "goal", scorerId: scorer.id, scorerName: scorer.name, assistId: assister?.id, assistName: assister?.name });
-  }
+  buildETGoals("home", homeGoals);
+  buildETGoals("away", awayGoals);
   events.sort((a, b) => a.minute - b.minute);
 
   return { homeGoals, awayGoals, events, substitutions };
@@ -2996,8 +3149,10 @@ export function simulateCupMatch(
     competitionProfile?: MatchCompetitionProfile;
   } = {},
 ): SimResult {
-  // Simulate regular time (90 minutes)
-  const regularResult = simulateMatch(home, away, homeXI, awayXI, opts);
+  // Copa a partido único: perfil "cup" (diferencia de calidad comprimida)
+  // salvo que el llamador pida explícitamente otro perfil continental.
+  const cupOpts = { ...opts, competitionProfile: opts.competitionProfile ?? ("cup" as const) };
+  const regularResult = simulateMatch(home, away, homeXI, awayXI, cupOpts);
 
   // Check if it's a draw - if so, go to extra time
   if (regularResult.homeGoals === regularResult.awayGoals) {
@@ -3010,7 +3165,7 @@ export function simulateCupMatch(
       regularInjuries: regularResult.injuries ?? [],
       homeTactics: opts.homeTactics ?? null,
       awayTactics: opts.awayTactics ?? null,
-      competitionProfile: opts.competitionProfile,
+      competitionProfile: cupOpts.competitionProfile,
     });
     const totalHome = regularResult.homeGoals + extraTimeResult.homeGoals;
     const combinedSubstitutions = [...regularSubstitutions, ...(extraTimeResult.substitutions ?? [])].sort((a, b) => a.minute - b.minute);

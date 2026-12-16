@@ -2,9 +2,9 @@ import { teamById } from "@/data/teams";
 
 import { assignUCLPots } from "@/data/ucl";
 
-import { Fixture } from "@/lib/season";
+import type { Fixture } from "@/lib/season";
 
-import { uclCalendarForSeason, uclStartForSeason, UCLBracketSlot, UCLPhase } from "@/data/ucl";
+import { uclCalendarForSeason, uclStartForSeason, type UCLBracketSlot, type UCLPhase } from "@/data/ucl";
 import { addIsoDays } from "@/lib/season/calendarFactory";
 import { PLAYOFF_INDEX_TO_R16_SLOT } from "@/lib/uclBracketLayout";
 export { PLAYOFF_INDEX_TO_R16_SLOT } from "@/lib/uclBracketLayout";

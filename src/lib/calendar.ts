@@ -1,4 +1,4 @@
-import { Fixture } from "@/lib/season";
+import type { Fixture } from "@/lib/season";
 import { getSeasonCalendarAnchors, INITIAL_SEASON_START_YEAR } from "@/lib/season/calendarFactory";
 import { getCupFixtureDateIso, getEuropeanFixtureDateIso } from "@/lib/fixtureDates";
 

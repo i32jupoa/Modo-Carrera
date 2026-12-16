@@ -18,7 +18,7 @@ describe("market valuation club and league context", () => {
   });
 
 
-  it("keeps Málaga selectable in Primera and its high-potential player below €10M", () => {
+  it("keeps Málaga selectable in Primera and its high-potential player at prospect money", () => {
     const malagaLeague = teamById("malaga").league;
     expect(malagaLeague).toBe("laliga");
     expect(teamById("malaga").name).toBe("Málaga CF");
@@ -40,13 +40,20 @@ describe("market valuation club and league context", () => {
       85,
     ).value;
 
-    expect(chupeAtMalaga).toBeLessThan(10);
+    // Un delantero de 21 años con potencial 85 en Primera vale dinero de
+    // promesa (~12 M€), no de estrella: el guardarraíl es que no se infle.
+    expect(chupeAtMalaga).toBeLessThan(15);
+    expect(chupeAtMalaga).toBeGreaterThan(5);
   });
 
-  it("halves values for modest first-division clubs like Elche versus a European-level club", () => {
+  it("discounts modest clubs like Elche, but a star keeps most of his value", () => {
+    // Antes un 82 en un club modesto valía <0,65x que en el Villarreal por el
+    // triple descuento (calidad x accesibilidad x club modesto): así salían
+    // Kubo/Mitoma por <20 M€. El descuento existe, ya no es un desplome.
     const elche = marketValueFor(82, 24, "ST", "elc", "laliga", 0, 0, 0, false, 70, undefined, undefined, 86).value;
     const villarreal = marketValueFor(82, 24, "ST", "vil", "laliga", 0, 0, 0, false, 77, undefined, undefined, 86).value;
-    expect(elche).toBeLessThan(villarreal * 0.65);
+    expect(elche).toBeLessThan(villarreal);
+    expect(elche).toBeGreaterThan(villarreal * 0.7);
   });
 
   it("does not reduce the existing market values of elite forwards", () => {

@@ -54,7 +54,7 @@ import {
   daysRemainingForInjury,
 } from "@/store/playersStore";
 import { assignFixtureDates, getLeagueRoundTargetDates, rescheduleLeagueAroundSpecialFixtures } from "@/lib/fixtureScheduler";
-import { getLeagueCupProtectedDates } from "@/lib/leagueSchedule";
+import { getLeagueCupProtectedDates, getLeagueProtectedDates } from "@/lib/leagueSchedule";
 
 import {
   applyResult,
@@ -75,7 +75,7 @@ import { applySeasonEndProgressionToPlayer } from "@/lib/progressionHelper";
 import { applyMonthlyProgressionToPlayer } from "@/lib/progressionHelper";
 import { normalizeDynamicStats } from "@/lib/playerProgression";
 import type { DynamicPlayerStats } from "@/types/playerStats";
-import { invalidateSquadsCache, generateAllSquads } from "@/data/players";
+import { invalidateSquadsCache } from "@/data/players";
 
 import {
   simulateMatch,
@@ -94,7 +94,10 @@ import {
   weightedPlayerPick,
   rollInjuryDurationDays,
   rollInjuryProfile,
+  MATCH_ENGINE_PARAMS,
+  sampleScoreline,
 } from "@/lib/simulation";
+import { resolveMatchProfile } from "@/lib/leagueMatchProfiles";
 import { loadTactics } from "@/lib/teamTactics";
 import { drainPerMinute, fatigueInjuryRisk } from "@/lib/liveMatch";
 
@@ -141,7 +144,11 @@ import {
 } from "@/data/europeanCompetitions";
 import { getCupFixtureDateIso, getEuropeanFixtureDateIso } from "@/lib/fixtureDates";
 import { getBackgroundLeagueSlotSide } from "@/lib/backgroundLeagueSchedule";
+import { addCommittedFixtureStats, hasCommittedFixtureStats, normalizeStatsLedger } from "@/lib/statsLedger";
 import { ensurePromotionPlayoffFixtures } from "@/lib/season/promotionPlayoffs";
+import { ensureAllLeaguePhaseFixtures, ensureLeaguePhaseFixtures } from "@/lib/leagueFormats/ensurePhases";
+import { getPlannedLeagueTotalRounds, getShortLeagueFormat, seedParallelHistory, SHORT_LEAGUE_IDS, type ParallelHistoryState } from "@/lib/leagueFormats/shortTournaments";
+import { hasMlsFixtures } from "@/lib/leagueFormats/mlsFormat";
 import { getEuropeanParticipantsForSave, getInitialEuropeanQualification } from "@/lib/season/europeanQualification";
 import {
   advanceSouthAmerican,
@@ -352,12 +359,10 @@ function applyMonthlyProgressionToAllPlayers(currentMonth: number, currentYear: 
   }
 
   if (changed) usePlayersStore.setState({ stats: nextStats });
+  // Solo invalidar: regenerar todas las plantillas aquí (generateAllSquads)
+  // era cuadrático y su resultado se descartaba; quien las necesite las
+  // regenerará bajo demanda con la caché ya invalidada.
   invalidateSquadsCache();
-  try {
-    generateAllSquads(usePlayersStore.getState().stats ?? {});
-  } catch (error) {
-    console.warn("[monthly progression] no se pudo regenerar la caché de plantillas; se continúa la simulación", error);
-  }
 }
 
 
@@ -920,6 +925,7 @@ export function fixCupDraws(save: SaveGame): SaveGame {
           regularSubstitutions: f.result.substitutions ?? [],
           regularCards: f.result.cards ?? [],
           regularInjuries: f.result.injuries ?? [],
+          competitionProfile: "cup",
         });
         mutableResult.substitutions = [
           ...(mutableResult.substitutions ?? []),
@@ -1012,7 +1018,7 @@ export type SaveGame = {
   /** Último partido cuyas alertas de lesión/expulsión ya se han leído en Central. */
   matchAlertsReadFixtureId?: string;
 
-  /** Fixture IDs whose player statistics have been committed; JSON-safe idempotency ledger. */
+  /** Claves `temporada::fixtureId` ya contabilizadas; ledger JSON-safe, reseteado en el rollover. */
   statsCommittedFixtureIds?: string[];
 
   season: string;
@@ -1160,6 +1166,8 @@ export type SaveGame = {
   seasonNotifications?: SeasonInboxNotice[];
   /** Players at the user's club whose contracts will expire at the end of the current campaign. */
   pendingUserContractRenewals?: Array<{ playerId: string; playerName: string; yearsLeft: number; wage: number; expiresAt: string; season: string }>;
+  /** Historial de tablas paralelas F3 (promedios Paraguay / cociente México). */
+  leagueParallelTables?: Record<string, ParallelHistoryState>;
 };
 
 const STORAGE_KEY = "fcsim:save:v2";
@@ -1540,9 +1548,37 @@ function loadSaveImpl(): SaveGame | null {
     // New idempotency ledger is optional in the public save format so older
     // careers remain readable. Persist its empty initial value through the
     // existing migration-save mechanism.
-    if (!Array.isArray((parsed as any).statsCommittedFixtureIds)) {
-      (parsed as any).statsCommittedFixtureIds = [];
-      needsMigrationSave = true;
+    {
+      // Ledger segmentado por temporada: descartar claves de temporadas
+      // anteriores y legacy sin temporada que no correspondan a un partido
+      // ya jugado de esta temporada (contaminación que bloqueaba stats).
+      const playedFixtureIds = new Set<string>();
+      const collectPlayed = (list: unknown) => {
+        if (!Array.isArray(list)) return;
+        for (const fixture of list) {
+          if (fixture?.result && typeof fixture.id === "string") playedFixtureIds.add(fixture.id);
+        }
+      };
+      for (const list of Object.values((parsed as any).fixtures ?? {})) collectPlayed(list);
+      for (const list of Object.values((parsed as any).cupFixtures ?? {})) collectPlayed(list);
+      collectPlayed((parsed as any).uclFixtures);
+      collectPlayed((parsed as any).uelFixtures);
+      collectPlayed((parsed as any).ueclFixtures);
+      collectPlayed((parsed as any).libertadoresFixtures);
+      collectPlayed((parsed as any).sudamericanaFixtures);
+      collectPlayed((parsed as any).afcFixtures);
+      const normalizedLedger = normalizeStatsLedger(
+        (parsed as any).statsCommittedFixtureIds,
+        (parsed as any).season,
+        playedFixtureIds,
+      );
+      const previousLedger = (parsed as any).statsCommittedFixtureIds;
+      if (!Array.isArray(previousLedger)
+        || previousLedger.length !== normalizedLedger.length
+        || previousLedger.some((entry: unknown, index: number) => entry !== normalizedLedger[index])) {
+        (parsed as any).statsCommittedFixtureIds = normalizedLedger;
+        needsMigrationSave = true;
+      }
     }
 
 
@@ -1700,6 +1736,11 @@ function loadSaveImpl(): SaveGame | null {
         seed: Number(parsed.calendarSeed) || 1,
         teamLeagueOverrides: parsed.teamLeagueOverrides,
         europeanTeamIds: migratedEuropeanTeamIds,
+        plannedTotalRounds:
+          leagueFixtures.some((fixture: any) => fixture?.phaseId) &&
+          (leagueId !== "mls" || hasMlsFixtures(leagueFixtures))
+            ? getPlannedLeagueTotalRounds(leagueId, new Set(leagueFixtures.flatMap((fixture: any) => [fixture.homeId, fixture.awayId])).size)
+            : undefined,
       });
       parsed.fixtures[leagueId] = leagueFixtures.map((fixture: any) =>
         fixture.date ? fixture : { ...fixture, date: dateMap.get(fixture.id) },
@@ -1735,6 +1776,11 @@ function loadSaveImpl(): SaveGame | null {
             teamLeagueOverrides: parsed.teamLeagueOverrides,
             europeanTeamIds: migratedEuropeanTeamIds,
             notBeforeDate: currentDate ?? undefined,
+            plannedTotalRounds:
+              leagueFixtures.some((fixture: any) => fixture?.phaseId) &&
+              (leagueId !== "mls" || hasMlsFixtures(leagueFixtures))
+                ? getPlannedLeagueTotalRounds(leagueId, new Set(leagueFixtures.flatMap((fixture: any) => [fixture.homeId, fixture.awayId])).size)
+                : undefined,
           });
           const datesById = new Map(migratedSchedule.map((fixture) => [fixture.id, fixture.date]));
           parsed.fixtures[leagueId] = leagueFixtures.map((fixture: any) =>
@@ -2046,6 +2092,11 @@ function loadSaveImpl(): SaveGame | null {
       raw,
       authoritative: false,
     };
+
+    // Ligas con split: si la fase regular ya acabó (p. ej. cierre por una
+    // ruta que no generó la siguiente fase), crearla al cargar y refrescar
+    // la clasificación bloqueada. Saves antiguos sin metadatos: no toca nada.
+    if (ensureAllLeaguePhaseFixtures(save).length > 0) needsMigrationSave = true;
 
     // Persist only actual migrations. Ordinary reads must stay read-only so
     // loading the career is cheap even when the save contains a large season.
@@ -2662,11 +2713,15 @@ export function newSave(myTeamId: string): SaveGame {
 
   for (const lg of allLeagues) {
     const rawFixtures = generateLeagueFixtures(lg, { seasonStartYear: 2026, seed: calendarSeed });
-    const cupReservations = getLeagueCupProtectedDates(lg, 2026);
+    const cupReservations = getLeagueProtectedDates(lg, 2026);
     const dateMap = assignFixtureDates(rawFixtures, cupReservations, {
       seasonStartYear: 2026,
       seed: calendarSeed,
       europeanTeamIds,
+      plannedTotalRounds: getPlannedLeagueTotalRounds(
+        lg,
+        new Set(rawFixtures.flatMap((fixture) => [fixture.homeId, fixture.awayId])).size,
+      ),
     });
     fixtures[lg] = rawFixtures.map((fixture) => ({ ...fixture, date: dateMap.get(fixture.id) }));
 
@@ -2698,6 +2753,12 @@ export function newSave(myTeamId: string): SaveGame {
         round: (sf as any).round ?? raw?.round,
         matchday: sf.matchday,
         date: sf.date,
+        phaseId: (sf as any).phaseId ?? raw?.phaseId,
+        phaseLabel: (sf as any).phaseLabel ?? raw?.phaseLabel,
+        groupId: (sf as any).groupId ?? raw?.groupId,
+        groupLabel: (sf as any).groupLabel ?? raw?.groupLabel,
+        countsForStandings: (sf as any).countsForStandings ?? raw?.countsForStandings,
+        leaguePlayoff: (sf as any).leaguePlayoff ?? raw?.leaguePlayoff,
       };
     });
   }
@@ -2753,6 +2814,22 @@ export function newSave(myTeamId: string): SaveGame {
   }
 
   const ucl: import("@/lib/season").Fixture[] = []; // UCL fixtures generated on draw day, not at init
+
+  // F3: promedios (Paraguay) y cociente (México) sembrados por fuerza para
+  // que el primer descenso y las primeras multas ya tengan sentido.
+  const leagueParallelTables: Record<string, ParallelHistoryState> = {};
+  for (const leagueId of SHORT_LEAGUE_IDS) {
+    const teams = teamsByLeague(leagueId as LeagueId);
+    const format = getShortLeagueFormat(leagueId, teams.length);
+    if (!format) continue;
+    leagueParallelTables[leagueId] = seedParallelHistory(
+      format,
+      teams.map((club) => ({
+        id: club.id,
+        rating: ((club.att || 0) + (club.mid || 0) + (club.def || 0)) / 3,
+      })),
+    );
+  }
 
   const initialSave: SaveGame = {
     version: 2,
@@ -2824,6 +2901,7 @@ export function newSave(myTeamId: string): SaveGame {
     afcChampion: null,
     afcPrizesAwarded: [],
     mailbox: createEmptyMailbox(),
+    leagueParallelTables,
   };
 
   // El premio de participación se acredita al arrancar la campaña (1 de julio),
@@ -3632,7 +3710,7 @@ function applyMatchToStats(
   // A fixture can pass through more than one simulation/commit path during
   // long advances and live-match reconciliation. Once its match bookkeeping
   // is applied, never count the same player appearance/statistics twice.
-  if (r.matchStatsApplied || (save.statsCommittedFixtureIds ?? []).includes(fixture.id)) return save;
+  if (r.matchStatsApplied || hasCommittedFixtureStats(save, fixture.id)) return save;
 
 
   const statsCompetition = fixtureStatsCompetition(fixture) as never;
@@ -4068,7 +4146,7 @@ function applyMatchToStats(
   }
 
   r.matchStatsApplied = true;
-  updatedSave.statsCommittedFixtureIds = [...new Set([...(updatedSave.statsCommittedFixtureIds ?? []), fixture.id])];
+  addCommittedFixtureStats(updatedSave, fixture.id);
   return updatedSave;
 }
 
@@ -4489,7 +4567,11 @@ function simulateFixtureInline(
   isCup = false,
 ): Fixture {
   const competitionProfile = fixture.europeanCompetition
-    ?? (fixture.competition === "ucl" ? "ucl" : undefined);
+    ?? (fixture.competition === "ucl"
+      ? "ucl"
+      : isCup || fixture.competition === "cup"
+        ? "cup"
+        : undefined);
 
   // Apply monthly progression for league matches (only once per month)
   if (fixture.competition === "league") {
@@ -4603,9 +4685,37 @@ function simulateFixtureInline(
       ? getCupSimulationBench(save, fixture.awayId, awayXI, disciplineCompetition)
       : getBenchForTeam(save, fixture.awayId, awayXI, disciplineCompetition);
 
+  const leaguePlayoff = fixture.leaguePlayoff;
+  // MLS F5: cada partido de playoff tiene ganador (sin global): Wild Card
+  // y primera ronda van directos a penaltis; desde semifinales de
+  // conferencia hay prórroga y penaltis.
+  const isMlsPlayoff = leaguePlayoff?.kind === "mls-playoff";
+  const mlsPlayoffDecisive = Boolean(
+    isMlsPlayoff &&
+      fixture.homeId !== save.myTeamId &&
+      fixture.awayId !== save.myTeamId,
+  );
+  const leaguePlayoffDecisive = Boolean(
+    leaguePlayoff &&
+      !isMlsPlayoff &&
+      fixture.homeId !== save.myTeamId &&
+      fixture.awayId !== save.myTeamId &&
+      (leaguePlayoff.leg === 2 ||
+        !(save.fixtures[fixture.league] ?? []).some(
+          (candidate) =>
+            candidate.leaguePlayoff?.tieId === leaguePlayoff.tieId &&
+            candidate.leaguePlayoff.leg === 2,
+        )),
+  );
+  // Liguilla mexicana: cuartos/semifinales no juegan prórroga (empate global
+  // avanza el mejor de la regular) y la final resuelve por global con
+  // prórroga/penaltis en el bloque posterior; en ambos casos el partido se
+  // simula como uno de liga, sin la prórroga automática de copa.
+  const isLiguilla = leaguePlayoff?.kind === "liguilla";
   let result: any;
   try {
-    result = isCup
+    result = isCup || (leaguePlayoffDecisive && !isLiguilla) ||
+      (mlsPlayoffDecisive && leaguePlayoff?.tiebreak === "penalties")
       ? simulateCupMatch(home, away, homeXI, awayXI, {
           homeBench: homeBenchForSim,
           awayBench: awayBenchForSim,
@@ -4672,6 +4782,90 @@ function simulateFixtureInline(
     }
   }
 
+  if (
+    leaguePlayoffDecisive &&
+    result &&
+    !result.penalties &&
+    leaguePlayoff?.tiebreak !== "advantage"
+  ) {
+    const goals = new Map<string, number>([
+      [fixture.homeId, result.homeGoals + (result.extraTime?.homeGoals ?? 0)],
+      [fixture.awayId, result.awayGoals + (result.extraTime?.awayGoals ?? 0)],
+    ]);
+    if (leaguePlayoff!.leg === 2) {
+      const leg1 = (save.fixtures[fixture.league] ?? []).find(
+        (candidate) =>
+          candidate.leaguePlayoff?.tieId === leaguePlayoff!.tieId &&
+          candidate.leaguePlayoff.leg === 1,
+      );
+      if (leg1?.result) {
+        goals.set(leg1.homeId, (goals.get(leg1.homeId) ?? 0) + leg1.result.homeGoals);
+        goals.set(leg1.awayId, (goals.get(leg1.awayId) ?? 0) + leg1.result.awayGoals);
+      }
+    }
+    if ((goals.get(fixture.homeId) ?? 0) === (goals.get(fixture.awayId) ?? 0)) {
+      if (!result.extraTime) {
+        const extraTime = simulateExtraTime(home, away, homeXI, awayXI, {
+          homeBench: homeBenchForSim,
+          awayBench: awayBenchForSim,
+          regularSubstitutions: result.substitutions ?? [],
+          regularCards: result.cards ?? [],
+          regularInjuries: result.injuries ?? [],
+          homeTactics: loadTactics(fixture.homeId),
+          awayTactics: loadTactics(fixture.awayId),
+          competitionProfile: "cup",
+        });
+        result = {
+          ...result,
+          extraTime: {
+            homeGoals: extraTime.homeGoals,
+            awayGoals: extraTime.awayGoals,
+            events: extraTime.events,
+            substitutions: extraTime.substitutions,
+          },
+          substitutions: [...(result.substitutions ?? []), ...(extraTime.substitutions ?? [])].sort(
+            (a: any, b: any) => a.minute - b.minute,
+          ),
+        };
+        goals.set(fixture.homeId, (goals.get(fixture.homeId) ?? 0) + extraTime.homeGoals);
+        goals.set(fixture.awayId, (goals.get(fixture.awayId) ?? 0) + extraTime.awayGoals);
+      }
+      if ((goals.get(fixture.homeId) ?? 0) === (goals.get(fixture.awayId) ?? 0)) {
+        const finalHome = getActivePlayersAtMinute(homeXI, homeBenchForSim, result.substitutions ?? [], result.cards ?? [], "home", 120, result.injuries ?? []);
+        const finalAway = getActivePlayersAtMinute(awayXI, awayBenchForSim, result.substitutions ?? [], result.cards ?? [], "away", 120, result.injuries ?? []);
+        const penalties = simulatePenaltyShootout(finalHome, finalAway, {
+          injuries: result.injuries ?? [],
+          homePenaltyTakerId: loadTactics(fixture.homeId).penaltyTakerId,
+          awayPenaltyTakerId: loadTactics(fixture.awayId).penaltyTakerId,
+        });
+        result = {
+          ...result,
+          penalties: { homeGoals: penalties.homeGoals, awayGoals: penalties.awayGoals, shootout: penalties.shootout },
+        };
+      }
+    }
+  }
+
+  if (
+    mlsPlayoffDecisive &&
+    result &&
+    !result.penalties &&
+    result.homeGoals + (result.extraTime?.homeGoals ?? 0) ===
+      result.awayGoals + (result.extraTime?.awayGoals ?? 0)
+  ) {
+    const finalHome = getActivePlayersAtMinute(homeXI, homeBenchForSim, result.substitutions ?? [], result.cards ?? [], "home", 120, result.injuries ?? []);
+    const finalAway = getActivePlayersAtMinute(awayXI, awayBenchForSim, result.substitutions ?? [], result.cards ?? [], "away", 120, result.injuries ?? []);
+    const penalties = simulatePenaltyShootout(finalHome, finalAway, {
+      injuries: result.injuries ?? [],
+      homePenaltyTakerId: loadTactics(fixture.homeId).penaltyTakerId,
+      awayPenaltyTakerId: loadTactics(fixture.awayId).penaltyTakerId,
+    });
+    result = {
+      ...result,
+      penalties: { homeGoals: penalties.homeGoals, awayGoals: penalties.awayGoals, shootout: penalties.shootout },
+    };
+  }
+
   return { ...fixture, result };
 }
 
@@ -4733,13 +4927,29 @@ export function simulatePromotionPlayoffsThroughDate(
       let result = simulated.result as SimResult | undefined;
       if (!result) { processed.add(fixture.id); continue; }
 
-      const isEnglishSingleLegFinal =
-        fixture.promotionPlayoff?.country === "Inglaterra" &&
-        fixture.promotionPlayoff.stage === "final" &&
-        fixture.promotionPlayoff.leg === 1;
-      const needsExtraTime = isEnglishSingleLegFinal
-        ? result.homeGoals === result.awayGoals
-        : fixture.promotionPlayoff?.leg === 2 && promotionAggregateAfter90(next, fixture, result);
+      // F2: la regla de desempate manda. Ventaja deportiva española/italiana
+      // no va a penaltis; la escalera Ligue 2 va a penaltis directos; el
+      // resto juega prórroga y penaltis. Partido decisivo = vuelta o
+      // eliminatoria a partido único (sin fixture de vuelta).
+      const tiebreakRule = fixture.promotionPlayoff?.tiebreak ?? "penalties";
+      const hasSecondLeg = Object.values(next.cupFixtures ?? {})
+        .filter(Array.isArray)
+        .flat()
+        .some(
+          (candidate: Fixture) =>
+            candidate.promotionPlayoff?.tieId === fixture.promotionPlayoff?.tieId &&
+            candidate.promotionPlayoff?.leg === 2,
+        );
+      const isDecisiveLeg = fixture.promotionPlayoff?.leg === 2 || !hasSecondLeg;
+      const tieLevelAfter90 = !isDecisiveLeg
+        ? false
+        : fixture.promotionPlayoff?.leg === 2
+          ? promotionAggregateAfter90(next, fixture, result)
+          : result.homeGoals === result.awayGoals;
+      const needsExtraTime =
+        tieLevelAfter90 &&
+        (tiebreakRule === "penalties" || tiebreakRule === "advantage-after-extra-time");
+      const needsDirectPenalties = tieLevelAfter90 && tiebreakRule === "penalties-no-extra-time";
       if (needsExtraTime) {
         const home = teamById(fixture.homeId);
         const away = teamById(fixture.awayId);
@@ -4762,6 +4972,7 @@ export function simulatePromotionPlayoffsThroughDate(
             regularInjuries: result.injuries ?? [],
             homeTactics: loadTactics(fixture.homeId),
             awayTactics: loadTactics(fixture.awayId),
+            competitionProfile: "cup",
           });
           result = {
             ...result,
@@ -4778,10 +4989,11 @@ export function simulatePromotionPlayoffsThroughDate(
             homeGoals: result.homeGoals + extraTime.homeGoals,
             awayGoals: result.awayGoals + extraTime.awayGoals,
           };
-          const aggregateAfterET = isEnglishSingleLegFinal
-            ? resultAfterExtraTime.homeGoals === resultAfterExtraTime.awayGoals
-            : promotionAggregateAfter90(next, fixture, resultAfterExtraTime);
-          if (aggregateAfterET) {
+          const aggregateAfterET =
+            fixture.promotionPlayoff?.leg === 2
+              ? promotionAggregateAfter90(next, fixture, resultAfterExtraTime)
+              : resultAfterExtraTime.homeGoals === resultAfterExtraTime.awayGoals;
+          if (aggregateAfterET && tiebreakRule === "penalties") {
             const finalHome = getActivePlayersAtMinute(homeXI, homeBench, result.substitutions ?? [], result.cards ?? [], "home", 120, result.injuries ?? []);
             const finalAway = getActivePlayersAtMinute(awayXI, awayBench, result.substitutions ?? [], result.cards ?? [], "away", 120, result.injuries ?? []);
             const penalties = simulatePenaltyShootout(finalHome, finalAway, {
@@ -4791,6 +5003,26 @@ export function simulatePromotionPlayoffsThroughDate(
             });
             result.penalties = { homeGoals: penalties.homeGoals, awayGoals: penalties.awayGoals, shootout: penalties.shootout };
           }
+        }
+      }
+
+      if (needsDirectPenalties && !result.penalties) {
+        const homeData = getStartersWithFormation(next, fixture.homeId, {
+          fixture: { fixtureId: fixture.id, opponentId: fixture.awayId, isHome: true, competition: "cup", matchday: fixture.matchday, date: (fixture as any).date },
+        });
+        const awayData = getStartersWithFormation(next, fixture.awayId, {
+          fixture: { fixtureId: fixture.id, opponentId: fixture.homeId, isHome: false, competition: "cup", matchday: fixture.matchday, date: (fixture as any).date },
+        });
+        if (homeData.players.length === 11 && awayData.players.length === 11) {
+          const penalties = simulatePenaltyShootout(homeData.players, awayData.players, {
+            injuries: result.injuries ?? [],
+            homePenaltyTakerId: loadTactics(fixture.homeId).penaltyTakerId,
+            awayPenaltyTakerId: loadTactics(fixture.awayId).penaltyTakerId,
+          });
+          result = {
+            ...result,
+            penalties: { homeGoals: penalties.homeGoals, awayGoals: penalties.awayGoals, shootout: penalties.shootout },
+          };
         }
       }
 
@@ -5463,6 +5695,7 @@ export async function simulateCupMatchdayLayered(
           awayTactics: loadTactics(fixture.awayId),
           homeFormation: homeData.formation,
           awayFormation: awayData.formation,
+          competitionProfile: "cup",
         });
 
         if (result.homeGoals === result.awayGoals) {
@@ -5474,6 +5707,7 @@ export async function simulateCupMatchdayLayered(
             regularInjuries: result.injuries ?? [],
             homeTactics: loadTactics(fixture.homeId),
             awayTactics: loadTactics(fixture.awayId),
+            competitionProfile: "cup",
           });
           result.substitutions = [
             ...(result.substitutions ?? []),
@@ -5517,7 +5751,7 @@ export async function simulateCupMatchdayLayered(
           "cup",
           fixture.date,
           fixture.id,
-          (next.statsCommittedFixtureIds ??= []),
+          next,
         );
         next = consumeSuspensionsForFixture(
           next,
@@ -5738,6 +5972,7 @@ export async function simulateRemainingCupMatches(
             awayTactics: getCachedCupTactics(f.awayId),
             homeFormation: homeData.formation,
             awayFormation: awayData.formation,
+            competitionProfile: "cup",
           });
 
           // Handle cup draws: extra time and penalties
@@ -5755,6 +5990,7 @@ export async function simulateRemainingCupMatches(
               regularInjuries: result.injuries ?? [],
               homeTactics: getCachedCupTactics(f.homeId),
               awayTactics: getCachedCupTactics(f.awayId),
+              competitionProfile: "cup",
             });
 
             result.substitutions = [
@@ -5824,6 +6060,7 @@ export async function simulateRemainingCupMatches(
           awayTactics: getCachedCupTactics(f.awayId),
           homeFormation: homeData.formation,
           awayFormation: awayData.formation,
+          competitionProfile: "cup",
         });
 
         // Handle cup draws: extra time and penalties for background countries
@@ -5839,6 +6076,7 @@ export async function simulateRemainingCupMatches(
             regularInjuries: result.injuries ?? [],
             homeTactics: getCachedCupTactics(f.homeId),
             awayTactics: getCachedCupTactics(f.awayId),
+            competitionProfile: "cup",
           });
           result.substitutions = [
             ...(result.substitutions ?? []),
@@ -6234,6 +6472,7 @@ export function playSpecificFixture(
       if (!isUserMatch) {
         next.standings[next.myLeague] = applyResult(next.standings[next.myLeague], simmed);
         next = applyMatchToStats(next, simmed);
+        ensureLeaguePhaseFixtures(next, next.myLeague);
       }
     }
 
@@ -6480,6 +6719,7 @@ export function commitLiveFixtureResult(save: SaveGame, fixtureId: string, resul
     }
   }
 
+  ensureAllLeaguePhaseFixtures(next);
   next = ensurePromotionPlayoffFixtures(next, next.currentDate);
   saveSaveWithRetry(next);
   return next;
@@ -6583,6 +6823,7 @@ export function commitCalendarScheduleResults(
     }
   }
 
+  ensureAllLeaguePhaseFixtures(next);
   next = ensurePromotionPlayoffFixtures(next, usePlayersStore.getState().currentDate);
   saveSaveWithRetry(next);
   return next;
@@ -6676,7 +6917,8 @@ export function repairPlaceholderCalendarResults(save: SaveGame): { save: SaveGa
     for (const fixture of next.fixtures[league] ?? []) {
       if (fixture.result) standings = applyResult(standings, fixture);
     }
-    next.standings[league] = sortStandings(standings);
+    next.standings[league] = sortStandings(standings, league, next.fixtures[league] ?? []);
+    ensureLeaguePhaseFixtures(next, league);
     let matchday = 1;
     while (true) {
       const round = (next.fixtures[league] ?? []).filter((fixture) => Number(fixture.matchday) === matchday);
@@ -6706,6 +6948,7 @@ export function playMyNextMatch(save: SaveGame): { save: SaveGame; fixture: Fixt
   next.standings[next.myLeague] = applyResult(next.standings[next.myLeague], simmed);
 
   next = applyMatchToStats(next, simmed);
+  ensureLeaguePhaseFixtures(next, next.myLeague);
 
   return { save: next, fixture: simmed };
 }
@@ -6747,6 +6990,7 @@ export function playMyNextCupMatch(save: SaveGame): { save: SaveGame; fixture: F
   if (idx >= 0) next.cupFixtures[targetLeague][idx] = simmed;
 
   next = applyMatchToStats(next, simmed);
+  ensureLeaguePhaseFixtures(next, next.myLeague);
 
   return { save: next, fixture: simmed };
 }
@@ -6795,45 +7039,28 @@ export function finishMatchdayFast(save: SaveGame, leaguesToSim?: LeagueId[]): S
     advanceUCL(next);
   }
 
+  ensureAllLeaguePhaseFixtures(next);
   return next;
 }
 
 // ULTRA-FAST: Generate fake but realistic match result (no squad lookup, O(1))
-
+// Fase C: usa los mismos parámetros centrales y perfil de liga que el motor
+// real; antes replicaba la curva vieja (0,39/7,5, 2,95 fijos) y habría
+// quedado desalineado con el resto de partidos.
 function generateFakeMatchResult(home: Team, away: Team): SimResult {
   const homeOvr = (home.att + home.mid + home.def) / 3;
   const awayOvr = (away.att + away.mid + away.def) / 3;
-  const diff = Math.max(-30, Math.min(30, homeOvr - awayOvr));
-  const effectiveDiff = diff + 2.0;
-
-  const rawShare = 0.5 + 0.39 * Math.tanh(effectiveDiff / 7.5);
-  const share = Math.max(0.11, Math.min(0.89, rawShare));
-  const totalXg = 2.95;
-
-  let homeXg = totalXg * share;
-  let awayXg = totalXg * (1 - share);
-
-  // Small background-only noise keeps repeated pairings from being identical.
-  homeXg *= 0.94 + Math.random() * 0.12;
-  awayXg *= 0.94 + Math.random() * 0.12;
-
-  const poisson = (lambda: number) => {
-    const L = Math.exp(-lambda);
-    let k = 0;
-    let p = 1;
-    do {
-      k++;
-      p *= Math.random();
-    } while (p > L);
-    return k - 1;
-  };
-
-  const homeGoals = Math.min(7, poisson(homeXg));
-  const awayGoals = Math.min(6, poisson(awayXg));
-
+  const profile = resolveMatchProfile(home.league, away.league);
+  const diff = Math.max(-30, Math.min(30, (homeOvr - awayOvr) * profile.parity));
+  const effectiveDiff = diff + profile.homeAdvantage;
+  const rawShare = 0.5 + MATCH_ENGINE_PARAMS.curveAmplitude * Math.tanh(effectiveDiff / MATCH_ENGINE_PARAMS.curveScale);
+  const share = Math.max(MATCH_ENGINE_PARAMS.shareMin, Math.min(MATCH_ENGINE_PARAMS.shareMax, rawShare));
+  const homeXg = profile.goalsPerMatch * share * (0.97 + Math.random() * 0.06);
+  const awayXg = profile.goalsPerMatch * (1 - share) * (0.97 + Math.random() * 0.06);
+  const { homeGoals, awayGoals } = sampleScoreline(homeXg, awayXg, profile.drawRho);
   return {
-    homeGoals,
-    awayGoals,
+    homeGoals: Math.min(7, homeGoals),
+    awayGoals: Math.min(6, awayGoals),
     events: [],
     cards: [],
     injuries: [],
@@ -7476,11 +7703,11 @@ function recordFakeMatchStats(
   competition: "league" | "cup" | "ucl" | "uel" | "uecl" = "league",
   matchDate?: string,
   fixtureId?: string,
-  committedFixtureIds?: string[],
+  ledgerSave?: SaveGame,
 ) {
-  // Fixture ID is the durable idempotency token; the result flag is retained
-  // for backwards compatibility with saves created before the ledger existed.
-  if (result.matchStatsApplied || (fixtureId && (committedFixtureIds ?? []).includes(fixtureId))) return;
+  // La clave temporada+fixture es el token durable de idempotencia; el flag
+  // del resultado se conserva por compatibilidad con saves anteriores.
+  if (result.matchStatsApplied || hasCommittedFixtureStats(ledgerSave, fixtureId)) return;
   // Fast-simulated matches already contain the same authoritative events as
   // detailed matches. Never generate a second, random set of scorers/cards:
   // that could credit a player who had already been substituted.
@@ -7682,9 +7909,7 @@ function recordFakeMatchStats(
       : undefined);
   if (motmId) store.recordMotm(motmId, competition);
   result.matchStatsApplied = true;
-  if (fixtureId && committedFixtureIds && !committedFixtureIds.includes(fixtureId)) {
-    committedFixtureIds.push(fixtureId);
-  }
+  addCommittedFixtureStats(ledgerSave, fixtureId);
 }
 
 // Shared helper: select 11 match players from a squad
@@ -7961,6 +8186,7 @@ function processScheduledBackgroundSimsImpl(
             awayTactics: getScheduledTactics(f.awayId),
             homeFormation: homeData.formation,
             awayFormation: awayData.formation,
+            competitionProfile: "cup",
           });
 
           if (result.homeGoals === result.awayGoals) {
@@ -7972,6 +8198,7 @@ function processScheduledBackgroundSimsImpl(
               regularInjuries: result.injuries ?? [],
               homeTactics: getScheduledTactics(f.homeId),
               awayTactics: getScheduledTactics(f.awayId),
+              competitionProfile: "cup",
             });
             result.substitutions = [
               ...(result.substitutions ?? []),
@@ -8018,7 +8245,7 @@ function processScheduledBackgroundSimsImpl(
               "cup",
               simulatedDate,
               f.id,
-              (next.statsCommittedFixtureIds ??= []),
+              next,
             );
             next = consumeSuspensionsForFixture(next, [f.homeId, f.awayId], f.competition);
             if (result.cards?.length) {
@@ -8114,14 +8341,96 @@ function processScheduledBackgroundSimsImpl(
           }
           const homeBench = getCupSimulationBench(next, f.homeId, homePlayers, f.competition);
           const awayBench = getCupSimulationBench(next, f.awayId, awayPlayers, f.competition);
-          const result = simulateMatchFast(home, away, homePlayers, awayPlayers, {
+          let result = simulateMatchFast(home, away, homePlayers, awayPlayers, {
             homeBench,
             awayBench,
             homeTactics: getScheduledTactics(f.homeId),
             awayTactics: getScheduledTactics(f.awayId),
             homeFormation: homeData.formation,
             awayFormation: awayData.formation,
+            competitionProfile: "cup",
           });
+
+          // Eliminatorias de liga (playoff europeo / grupo medio checo / final
+          // de Liguilla): prórroga y penaltis si el global queda empatado.
+          // Cuartos/semifinales de Liguilla no: avanza el mejor de la regular.
+          if (f.leaguePlayoff && f.leaguePlayoff.tiebreak !== "advantage") {
+            // MLS: cada partido decide por sí mismo, sin global; Wild Card
+            // y primera ronda sin prórroga, directos a penaltis.
+            const isMlsPlayoff = f.leaguePlayoff.kind === "mls-playoff";
+            const decisive =
+              isMlsPlayoff ||
+              f.leaguePlayoff.leg === 2 ||
+              !leagueFixtures.some(
+                (candidate) =>
+                  candidate.leaguePlayoff?.tieId === f.leaguePlayoff!.tieId &&
+                  candidate.leaguePlayoff.leg === 2,
+              );
+            if (decisive) {
+              const goals = new Map<string, number>([
+                [f.homeId, result.homeGoals],
+                [f.awayId, result.awayGoals],
+              ]);
+              if (!isMlsPlayoff && f.leaguePlayoff.leg === 2) {
+                const leg1 = leagueFixtures.find(
+                  (candidate) =>
+                    candidate.leaguePlayoff?.tieId === f.leaguePlayoff!.tieId &&
+                    candidate.leaguePlayoff.leg === 1,
+                );
+                if (leg1?.result) {
+                  goals.set(leg1.homeId, (goals.get(leg1.homeId) ?? 0) + leg1.result.homeGoals);
+                  goals.set(leg1.awayId, (goals.get(leg1.awayId) ?? 0) + leg1.result.awayGoals);
+                }
+              }
+              if ((goals.get(f.homeId) ?? 0) === (goals.get(f.awayId) ?? 0)) {
+                const etResult = f.leaguePlayoff.tiebreak === "penalties-no-extra-time"
+                  ? { homeGoals: 0, awayGoals: 0, events: [], substitutions: [] }
+                  : simulateExtraTime(home, away, homePlayers, awayPlayers, {
+                  homeBench,
+                  awayBench,
+                  regularSubstitutions: result.substitutions ?? [],
+                  regularCards: result.cards ?? [],
+                  regularInjuries: result.injuries ?? [],
+                  homeTactics: getScheduledTactics(f.homeId),
+                  awayTactics: getScheduledTactics(f.awayId),
+                  competitionProfile: "cup",
+                });
+                if (f.leaguePlayoff.tiebreak !== "penalties-no-extra-time") {
+                  result = {
+                    ...result,
+                    extraTime: {
+                      homeGoals: etResult.homeGoals,
+                      awayGoals: etResult.awayGoals,
+                      events: etResult.events,
+                      substitutions: etResult.substitutions,
+                    },
+                    substitutions: [...(result.substitutions ?? []), ...(etResult.substitutions ?? [])].sort(
+                      (a, b) => a.minute - b.minute,
+                    ),
+                  };
+                }
+                goals.set(f.homeId, (goals.get(f.homeId) ?? 0) + etResult.homeGoals);
+                goals.set(f.awayId, (goals.get(f.awayId) ?? 0) + etResult.awayGoals);
+                if ((goals.get(f.homeId) ?? 0) === (goals.get(f.awayId) ?? 0)) {
+                  const penaltyHome = getActivePlayersAtMinute(homePlayers, homeBench, result.substitutions ?? [], result.cards ?? [], "home", 120, result.injuries ?? []);
+                  const penaltyAway = getActivePlayersAtMinute(awayPlayers, awayBench, result.substitutions ?? [], result.cards ?? [], "away", 120, result.injuries ?? []);
+                  const penaltyResult = simulatePenaltyShootout(penaltyHome, penaltyAway, {
+                    injuries: result.injuries ?? [],
+                    homePenaltyTakerId: getScheduledTactics(f.homeId).penaltyTakerId,
+                    awayPenaltyTakerId: getScheduledTactics(f.awayId).penaltyTakerId,
+                  });
+                  result = {
+                    ...result,
+                    penalties: {
+                      homeGoals: penaltyResult.homeGoals,
+                      awayGoals: penaltyResult.awayGoals,
+                      shootout: penaltyResult.shootout,
+                    },
+                  };
+                }
+              }
+            }
+          }
 
           const idx = leagueFixtureIndex.get(league)?.get(f.id) ?? -1;
           if (idx < 0) entrySucceeded = false;
@@ -8143,7 +8452,7 @@ function processScheduledBackgroundSimsImpl(
               "league",
               simulatedDate,
               f.id,
-              (next.statsCommittedFixtureIds ??= []),
+              next,
             );
             next = consumeSuspensionsForFixture(next, [f.homeId, f.awayId], f.competition);
             if (result.cards?.length) {
@@ -8191,6 +8500,7 @@ function processScheduledBackgroundSimsImpl(
       return !processedKeys.has(key);
     });
 
+    ensureAllLeaguePhaseFixtures(next);
     return next;
 }
 
@@ -8398,7 +8708,7 @@ export async function advanceMatchdayLayered(
             "league",
             fixture.date,
             fixture.id,
-            (next.statsCommittedFixtureIds ??= []),
+            next,
           );
           next = consumeSuspensionsForFixture(
             next,
@@ -8514,6 +8824,7 @@ export async function advanceMatchdayLayered(
       processCupDrawsOnly(next, cupLg);
     }
 
+    ensureAllLeaguePhaseFixtures(next);
     return next;
   });
 }
@@ -8942,7 +9253,7 @@ function advanceUCL(save: SaveGame) {
  * ============================================================ */
 
 export function getSortedStandings(save: SaveGame, league: LeagueId): Standing[] {
-  return sortStandings(save.standings[league]);
+  return sortStandings(save.standings[league] ?? [], league, save.fixtures?.[league] ?? []);
 }
 
 export function getMyRecentResults(save: SaveGame, limit = 5): Fixture[] {
@@ -10226,7 +10537,7 @@ function applyEuropeanFastResult(
     europeanCompetition,
     simmed.date,
     simmed.id,
-    (next.statsCommittedFixtureIds ??= []),
+    next,
   );
 
   next.currentMatchday = { ...next.currentMatchday };
@@ -11270,7 +11581,7 @@ export function recordContinentalMatchStats(save: SaveGame, fixtures: Fixture[],
     // Fondo: registro ligero (PJ/goles/asistencias/portería/MVP/tarjetas)
     // sin re-resolver onces completos; applyMatchToStats es demasiado caro
     // para 250 partidos continentales en un salto de calendario.
-    if (result.matchStatsApplied) continue;
+    if (result.matchStatsApplied || hasCommittedFixtureStats(save, fixture.id)) continue;
     const competition = fixtureStatsCompetition(fixture) as never;
     const xiOf = (teamId: string, lineup: any) => {
       const ids = Array.isArray(lineup) ? lineup.map((pl: any) => pl.id).filter(Boolean) : [];
@@ -11298,7 +11609,7 @@ export function recordContinentalMatchStats(save: SaveGame, fixtures: Fixture[],
       ?? homeXI[0];
     if (motmId) store.recordMotm(motmId, competition);
     result.matchStatsApplied = true;
-    save.statsCommittedFixtureIds = [...new Set([...(save.statsCommittedFixtureIds ?? []), fixture.id])];
+    addCommittedFixtureStats(save, fixture.id);
   }
 }
 

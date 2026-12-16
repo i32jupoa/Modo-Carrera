@@ -105,7 +105,7 @@ export function escalatedPrice(playerId: string, clubId: string, floor: number):
   const profile = getClubProfile(clubId);
   const rival = bestBid(playerId);
   const base = Math.max(floor, rival && rival.clubId !== clubId ? rival.amount : floor);
-  const overbid = 1 + clamp(0.02 + profile.aggression * 0.12 - profile.patience * 0.04, 0.01, 0.15);
+  const overbid = 1 + clamp(0.02 + profile.aggression * 0.08 - profile.patience * 0.03, 0.01, 0.1);
   return Math.round((base * overbid) / 100_000) * 100_000;
 }
 

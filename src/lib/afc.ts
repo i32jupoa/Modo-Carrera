@@ -13,6 +13,8 @@
 import { getAllTeams, teamById, type Team } from "@/data/teams";
 import type { Fixture, Standing } from "@/lib/season";
 import type { SimResult } from "@/lib/simulation";
+import { AFC_INELIGIBLE_TEAM_IDS } from "@/lib/leagueFormats/playoffFormats";
+import { getLeaguePlayoffWinner } from "@/lib/leagueFormats/playoffWinner";
 
 export type AfcState = {
   phase: "groups" | "r16" | "qf" | "sf" | "final" | "done";
@@ -45,6 +47,7 @@ type SaveLike = {
   cupChampion?: Record<string, string | null | undefined>;
   teamLeagueOverrides?: Record<string, string>;
   afcQualification?: { seasonStartYear: number; participants: string[] };
+  cupFixtures?: Record<string, unknown>;
 };
 
 function leagueMeritOrder(save: SaveLike, leagueId: string, teams: Team[]): string[] {
@@ -52,16 +55,31 @@ function leagueMeritOrder(save: SaveLike, leagueId: string, teams: Team[]): stri
   const played = table.some((r) => (r.played ?? 0) > 0);
   const byId = new Map(teams.map((t) => [t.id, t]));
   if (!played) {
-    return [...teams].sort((a, b) => teamStrength(b) - teamStrength(a) || a.id.localeCompare(b.id)).map((t) => t.id);
+    return [...teams]
+      .filter((team) => leagueId !== "aleague" || !AFC_INELIGIBLE_TEAM_IDS.has(team.id))
+      .sort((a, b) => teamStrength(b) - teamStrength(a) || a.id.localeCompare(b.id))
+      .map((t) => t.id);
   }
   const ordered = [...table]
-    .sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf)
+    .sort((a, b) =>
+      (a.position != null && b.position != null ? a.position - b.position : 0) ||
+      b.points - a.points || b.gd - a.gd || b.gf - a.gf)
     .map((r) => r.teamId)
     .filter((id) => byId.has(id));
   const rest = teams.filter((t) => !ordered.includes(t.id))
     .sort((a, b) => teamStrength(b) - teamStrength(a)).map((t) => t.id);
   const cupWinner = save.cupChampion?.[leagueId];
-  const all = [...ordered, ...rest];
+  let all = [...ordered, ...rest];
+  if (leagueId === "aleague") {
+    // Premiers Plate y campeón de la Grand Final encabezan el mérito AFC;
+    // Auckland/Wellington son inelegibles y la plaza corre al siguiente.
+    const grandFinalWinner = getLeaguePlayoffWinner(save as never, "aleague-finals");
+    const premiers = ordered[0];
+    const head = [premiers, grandFinalWinner].filter(
+      (id): id is string => Boolean(id) && all.includes(id as string),
+    );
+    all = [...new Set([...head, ...all])].filter((id) => !AFC_INELIGIBLE_TEAM_IDS.has(id));
+  }
   if (cupWinner && all.includes(cupWinner)) {
     return [cupWinner, ...all.filter((id) => id !== cupWinner)];
   }

@@ -33,6 +33,7 @@ import {
   type LeagueId,
   type Team,
   LEAGUES_BY_COUNTRY,
+  leagueDisplayName,
 } from "@/data/teams";
 import { europeanCalendar } from "@/data/europeanCompetitions";
 import { formatMatchMinuteWithMark } from "@/lib/matchTime";
@@ -343,7 +344,7 @@ function SeasonPage() {
 
   function handlePlayMatch(fixture: Fixture) {
     if (!save || !isLineupComplete) {
-      alert(
+      toast.error(
         "La alineación no está completa. Debes tener 11 jugadores titulares para jugar el partido.",
       );
       return;
@@ -522,7 +523,7 @@ function SeasonPage() {
     } catch (err) {
       console.error("Error al simular jornada:", err);
 
-      alert("Error al simular: " + (err instanceof Error ? err.message : String(err)));
+      toast.error("Error al simular: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsSimulating(false);
 
@@ -578,7 +579,7 @@ function SeasonPage() {
     } catch (err) {
       console.error("Error al simular temporada:", err);
 
-      alert("Error al simular: " + (err instanceof Error ? err.message : String(err)));
+      toast.error("Error al simular: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsSimulating(false);
     }
@@ -679,7 +680,7 @@ function SeasonPage() {
                     <p className="ct-eyebrow">Temporada finalizada</p>
                     <h2 className="ct-finale__title">¡Liga completada!</h2>
                     <p className="ct-finale__text">
-                      Posición final: <strong>{myLeaguePos}º</strong> en {LEAGUES[save.myLeague].name}
+                      Posición final: <strong>{myLeaguePos}º</strong> en {leagueDisplayName(save.myLeague)}
                     </p>
                   </section>
                 ) : null}
@@ -750,8 +751,8 @@ function SeasonPage() {
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button type="button" className="ct-select" aria-label="Cambiar de liga">
-                            <LeagueLogo league={LEAGUES[viewLeague].name} size="sm" fallback={<span className="text-xs">{LEAGUES[viewLeague].flag}</span>} />
-                            <span className="truncate">{LEAGUES[viewLeague].name}</span>
+                            <LeagueLogo league={leagueDisplayName(viewLeague)} size="sm" fallback={<span className="text-xs">{LEAGUES[viewLeague]?.flag ?? "⚽"}</span>} />
+                            <span className="truncate">{leagueDisplayName(viewLeague)}</span>
                             <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           </button>
                         </DropdownMenuTrigger>
@@ -841,11 +842,13 @@ function SeasonSummaryModal({
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 md:p-6">
           <section>
             <div className="mb-3 flex items-end justify-between gap-3"><div><h3 className="text-lg font-black">Campeones de liga</h3><p className="text-xs text-muted-foreground">Todos los campeones domésticos archivados.</p></div><span className="text-xs text-muted-foreground">{archive.leagues.filter((league) => league.championId).length} ligas</span></div>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{archive.leagues.filter((league) => league.championId).map((league) => {
-              const team = teamById(league.championId!);
-              const known = team.id === league.championId;
-              const leagueName = LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId;
-              return <div key={league.leagueId} className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/60 p-3"><div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Trophy className="h-4 w-4" /></div>{known && <TeamLogo teamName={team.name} leagueName={getLeagueName(team.league)} size={28} />}<div className="min-w-0"><div className="truncate text-[0.62rem] font-black uppercase tracking-wider text-muted-foreground">{leagueName}</div><div className="truncate text-sm font-black">{known ? team.name : league.championId}</div></div></div>;
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{archive.leagues.flatMap((league) => league.tournamentChampions?.length
+              ? league.tournamentChampions.filter((champion) => champion.championId).map((champion) => ({ league, championId: champion.championId!, suffix: ` · ${champion.label}` }))
+              : league.championId ? [{ league, championId: league.championId, suffix: "" }] : []).map(({ league, championId, suffix }) => {
+              const team = teamById(championId);
+              const known = team.id === championId;
+              const leagueName = (LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId) + suffix;
+              return <div key={`${league.leagueId}${suffix}`} className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/60 p-3"><div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Trophy className="h-4 w-4" /></div>{known && <TeamLogo teamName={team.name} leagueName={getLeagueName(team.league)} size={28} />}<div className="min-w-0"><div className="truncate text-[0.62rem] font-black uppercase tracking-wider text-muted-foreground">{leagueName}</div><div className="truncate text-sm font-black">{known ? team.name : championId}</div></div></div>;
             })}</div>
           </section>
           <section>

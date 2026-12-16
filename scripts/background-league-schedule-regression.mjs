@@ -109,14 +109,17 @@ const routes = ['fixtures.tsx', 'standings.tsx', 'teams.tsx', 'season.tsx']
   .map((file) => readFileSync(new URL(`../src/routes/${file}`, import.meta.url), 'utf8'))
   .join('\n');
 
-assert.match(store, /getBackgroundLeagueSimulationSlots\(/,
+assert.match(store, /getBackgroundLeagueSlotSide\(/,
   'El avance diario debe programar las ligas secundarias alrededor del partido del usuario.');
 assert.match(store, /processScheduledBackgroundSims\(/,
   'Las jornadas programadas deben resolverse desde la cola automática del calendario.');
-assert.match(store, /getBackgroundLeagueOverflowRoundDueDate\(/,
-  'Las jornadas por encima del máximo de la liga del usuario deben activarse por sus fechas propias.');
-assert.match(store, /firstIncompleteMatchday > userLeagueMaxMatchday/,
-  'El scheduler debe reconocer expresamente las jornadas posteriores al final de la liga controlada.');
+// Mecanismo actual: cada jornada de fondo se encola en pendingBackgroundSims
+// con su fecha oficial (dueDate), incluidas las que superan el máximo de la
+// liga del usuario; ya no se usa getBackgroundLeagueOverflowRoundDueDate aquí.
+assert.match(store, /newScheduledSims\.push\(\{ league, matchday, isCup: false, date: dueDate \}\)/,
+  'Las jornadas de fondo deben encolarse con su fecha propia.');
+assert.match(store, /next\.pendingBackgroundSims = newScheduledSims/,
+  'La cola reconstruida debe persistirse en el save.');
 assert.match(players, /simulatePromotionPlayoffsThroughDate\(currentSave, nextDate, false\)/,
   'Los playoffs de ascenso deben seguir procesándose automáticamente tras completar la liga regular.');
 assert.doesNotMatch(players, /ensureStatsForLeague|generateRealisticStatsForO1Leagues/,

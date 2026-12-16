@@ -175,22 +175,34 @@ function potentialFor(
   facility: 1 | 2 | 3 | 4 | 5,
 ): number {
   const roll = seededUnit(seed, "potential");
+  // Fase B (P1-6): cola élite escasa y muy escalada por calidad de
+  // cantera/liga. Un club modesto casi nunca genera un 82+; una cantera
+  // top con instalaciones de nivel 5 llega a ~6-8% de altas.
   const highChance = clamp(
     ACADEMY_LIMITS.highPotentialChance
-      + developmentQuality * 0.14
-      + (academyFocus - 0.5) * 0.05
-      + (facility - 3) * 0.025,
-    0.04,
-    0.36,
+      + developmentQuality * developmentQuality * 0.05
+      + (academyFocus - 0.5) * 0.02
+      + (facility - 1) * 0.006,
+    0.003,
+    0.08,
   );
-  if (roll < highChance) return seededInt(82, ACADEMY_LIMITS.maxPotential, seed, "elite-potential");
+  const facilityPotentialBonus = ACADEMY_FACILITIES.potentialBonusByLevel[facility] ?? 0;
+  if (roll < highChance) {
+    // Dentro de la élite, 82-84 es lo normal y 87-88 una rareza.
+    const elite = 82 + Math.floor(Math.pow(seededUnit(seed, "elite-shape"), 1.7) * 7);
+    return clamp(elite + facilityPotentialBonus, 82, ACADEMY_LIMITS.maxPotential);
+  }
 
   // Incluso fuera del grupo de talentos excepcionales, las mejores canteras
   // tienen una distribución de potencial algo más alta que los clubes humildes.
   const low = ACADEMY_LIMITS.minPotential;
-  const high = Math.round(74 + developmentQuality * 7);
+  const high = Math.round(73 + developmentQuality * 7);
   const shaped = Math.pow(seededUnit(seed, "potential-shape"), 1.55);
-  return Math.round(low + shaped * (high - low));
+  return clamp(
+    Math.round(low + shaped * (high - low)) + facilityPotentialBonus,
+    ACADEMY_LIMITS.minPotential,
+    ACADEMY_LIMITS.maxPotential,
+  );
 }
 
 function growthProfile(seed: string, potential: number): AcademyGrowthProfile {

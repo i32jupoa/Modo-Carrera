@@ -1,6 +1,7 @@
 import playersData from "./playersData";
 import { getClubBrandColors } from "./clubBrandColors";
 import newClubMetaRaw from "./newClubMeta.json";
+import { POOL_TEAMS, poolDivisionFor } from "@/lib/leagueFormats/poolClubs";
 
 type NewClubMeta = { city?: string; short?: string; color?: string; secondaryColor?: string };
 const NEW_CLUB_META = newClubMetaRaw as Record<string, NewClubMeta>;
@@ -1870,11 +1871,54 @@ export function getAllTeams(context?: TeamLeagueContext): Team[] {
   return teams.map((team) => withEffectiveLeague(team, { teamLeagueOverrides: overrides }));
 }
 
+/**
+ * Clubes pool de segunda división (F2). No forman parte de `getAllTeams`
+ * para no contaminar mercado, cantera ni el catálogo de clubes con equipos
+ * sin plantilla completa; se resuelven por id (`teamById`/`findTeamById`),
+ * aparecen en `teamsByLeague` cuando un override los asigna a una liga
+ * jugable o a su división pool, y el motor de movimientos los incluye
+ * explícitamente con `getAllTeamsIncludingPool`.
+ */
+export function getPoolTeams(context?: TeamLeagueContext): Team[] {
+  const overrides = resolveTeamLeagueContext(context)?.teamLeagueOverrides;
+  const pool = POOL_TEAMS as unknown as Team[];
+  if (!overrides || Object.keys(overrides).length === 0) return pool.slice();
+  return pool.map((team) => withEffectiveLeague(team, { teamLeagueOverrides: overrides }));
+}
+
+export function getAllTeamsIncludingPool(context?: TeamLeagueContext): Team[] {
+  return [...getAllTeams(context), ...getPoolTeams(context)];
+}
+
+/** Nombre visible de una liga jugable o de una división pool simulada. */
+export function leagueDisplayName(leagueId: string | undefined | null): string {
+  if (!leagueId) return "Liga";
+  const league = LEAGUES[leagueId];
+  if (league) return league.name;
+  if (leagueId.startsWith("pool-")) {
+    const division = poolDivisionFor(leagueId.slice("pool-".length));
+    if (division) return division.divisionName;
+  }
+  return leagueId;
+}
+
+/** País de una liga jugable o de una división pool simulada. */
+export function leagueCountry(leagueId: string | undefined | null): string | undefined {
+  if (!leagueId) return undefined;
+  const league = LEAGUES[leagueId];
+  if (league) return league.country;
+  if (leagueId.startsWith("pool-")) {
+    return poolDivisionFor(leagueId.slice("pool-".length))?.country;
+  }
+  return undefined;
+}
+
 function getTeamsMap(): Map<string, Team> {
   if (!_allTeamsMap) {
     _allTeamsMap = new Map();
     for (const t of TEAMS) _allTeamsMap.set(t.id.toLowerCase(), t);
     for (const t of getDynamicTeams()) _allTeamsMap.set(t.id.toLowerCase(), t);
+    for (const t of POOL_TEAMS) _allTeamsMap.set(t.id.toLowerCase(), t as unknown as Team);
   }
   return _allTeamsMap;
 }
@@ -2076,11 +2120,10 @@ export function getTeamLeagueId(teamOrId: Team | string | null | undefined, cont
 /** Returns clubs in the requested league using the career-specific assignments. */
 export function teamsByLeague(league: LeagueId, context?: TeamLeagueContext): Team[] {
   const resolvedContext = resolveTeamLeagueContext(context);
-  const overrides = resolvedContext?.teamLeagueOverrides;
-  if (!overrides || Object.keys(overrides).length === 0) {
-    return getAllTeams(resolvedContext).filter((t) => t.league === league);
-  }
-  return getAllTeams(resolvedContext).filter((team) => team.league === league);
+  const real = getAllTeams(resolvedContext).filter((team) => team.league === league);
+  // Clubes pool ascendidos a esta liga (o miembros de la división pool).
+  const pool = getPoolTeams(resolvedContext).filter((team) => team.league === league);
+  return pool.length > 0 ? [...real, ...pool] : real;
 }
 
 export function overall(t: Team): number {
@@ -2117,6 +2160,7 @@ const LEAGUE_TIER: Record<string, number> = {
  * la categoría efectiva de la carrera activa (o el contexto explícito).
  */
 export function getLeagueTier(leagueIdOrTeamId: string, context?: TeamLeagueContext): number {
+  if (leagueIdOrTeamId.startsWith("pool-")) return 2;
   let leagueId = leagueIdOrTeamId;
   if (LEAGUE_TIER[leagueId] === undefined) {
     leagueId = getTeamLeagueId(leagueIdOrTeamId, context) ?? leagueIdOrTeamId;

@@ -5,10 +5,39 @@ import {
 } from "@/data/teams";
 import type { SaveGame } from "@/lib/store";
 import { selectEuropeanParticipants } from "./europeanQualification";
-import { DEFAULT_PROMOTION_PYRAMIDS } from "./promotionRelegationCore";
-import { getPlayedPromotionPlayoffWinners } from "./promotionPlayoffs";
+import {
+  boundariesForLowerLeague,
+  boundariesForUpperLeague,
+  AFC_INELIGIBLE_TEAM_IDS,
+} from "@/lib/leagueFormats/playoffFormats";
+import { getLeaguePlayoffWinner, getPlayedTieWinners } from "./promotionPlayoffs";
 import { LIBERTADORES_QUOTAS, SUDAMERICANA_QUOTAS } from "@/lib/southAmerica";
 import { AFC_QUOTAS } from "@/lib/afc";
+import { getEuropeanPlayoffWinner, getSplitLeagueFormat } from "@/lib/leagueFormats/splitFormats";
+import {
+  argentinaContinentalMeritOrder,
+  argentinaRelegatedTeamIds,
+  colombiaContinentalMeritOrder,
+  computeAccumulatedStandings,
+  computeParallelCurrentRows,
+  computeReclassificationStandings,
+  computeParallelTable,
+  computeTournamentStandings,
+  ecuadorContinentalMeritOrder,
+  getShortLeagueFormat,
+  getShortTournamentChampions,
+  hasShortTournamentFixtures,
+  paraguayContinentalMeritOrder,
+  seedParallelHistory,
+  uruguayChampionAndRunnerUp,
+  uruguayContinentalMeritOrder,
+} from "@/lib/leagueFormats/shortTournaments";
+import { teamById } from "@/data/teams";
+import {
+  computeMlsStandings,
+  getMlsFormat,
+  hasMlsFixtures,
+} from "@/lib/leagueFormats/mlsFormat";
 
 export type LeagueZoneKind =
   | "champions"
@@ -24,7 +53,12 @@ export type LeagueZoneKind =
   | "afc"
   | "champions-qualifier"
   | "europa-qualifier"
-  | "conference-qualifier";
+  | "conference-qualifier"
+  | "premiers"
+  | "finals"
+  | "shield"
+  | "liguilla"
+  | "european-playoff";
 
 export const LEAGUE_ZONE_PRESENTATION: Record<LeagueZoneKind, {
   label: string;
@@ -131,9 +165,49 @@ export const LEAGUE_ZONE_PRESENTATION: Record<LeagueZoneKind, {
     badgeClass: "bg-emerald-300/15 text-emerald-200",
     dotClass: "bg-emerald-300",
   },
+  premiers: {
+    label: "Premiers Plate",
+    shortLabel: "Premiers",
+    borderClass: "border-l-amber-400",
+    badgeClass: "bg-amber-400/15 text-amber-300",
+    dotClass: "bg-amber-400",
+  },
+  finals: {
+    label: "Finals Series / Playoffs",
+    shortLabel: "Finals",
+    borderClass: "border-l-violet-500",
+    badgeClass: "bg-violet-500/15 text-violet-300",
+    dotClass: "bg-violet-500",
+  },
+  shield: {
+    label: "Shield",
+    shortLabel: "Shield",
+    borderClass: "border-l-amber-400",
+    badgeClass: "bg-amber-400/15 text-amber-300",
+    dotClass: "bg-amber-400",
+  },
+  liguilla: {
+    label: "Liguilla",
+    shortLabel: "Liguilla",
+    borderClass: "border-l-violet-500",
+    badgeClass: "bg-violet-500/15 text-violet-300",
+    dotClass: "bg-violet-500",
+  },
+  "european-playoff": {
+    label: "Playoff europeo (plaza UECL)",
+    shortLabel: "PO UECL",
+    borderClass: "border-l-violet-500",
+    badgeClass: "bg-violet-500/15 text-violet-300",
+    dotClass: "bg-violet-500",
+  },
 };
 
 const ZONE_ORDER: LeagueZoneKind[] = [
+  "premiers",
+  "shield",
+  "finals",
+  "liguilla",
+  "european-playoff",
   "champions",
   "champions-qualifier",
   "libertadores",
@@ -150,7 +224,7 @@ const ZONE_ORDER: LeagueZoneKind[] = [
   "relegation",
 ];
 
-type StandingTeam = { teamId: string };
+type StandingTeam = { teamId: string; position?: number };
 export type LeaguePositionZoneMap = Map<string, LeagueZoneKind[]>;
 
 function addZone(zones: LeaguePositionZoneMap, teamId: string, kind: LeagueZoneKind): void {
@@ -177,19 +251,75 @@ export function getLeaguePositionZones(
   const primaryLeague = league?.country ? getPrimaryLeagueForCountry(league.country) : undefined;
   // Ligas sudamericanas: plazas Libertadores/Sudamericana por cuota de la liga.
   if (league && primaryLeague === leagueId && LIBERTADORES_QUOTAS[leagueId]) {
-    let position = 0;
     const libCount = LIBERTADORES_QUOTAS[leagueId] ?? 0;
     const sudCount = SUDAMERICANA_QUOTAS[leagueId] ?? 0;
-    for (let i = 0; i < Math.min(libCount, rankedIds.length); i += 1) {
-      addZone(zones, rankedIds[position++], "libertadores");
+    // F3: cascada real paraguaya (campeones + copa + acumulativa) y cupos
+    // ecuatorianos solo desde la fase final 6/4/6.
+    let meritOrder = rankedIds;
+    const leagueFixtures = save.fixtures?.[leagueId as never] ?? [];
+    const shortFormat = getShortLeagueFormat(leagueId, rankedIds.length);
+    if (shortFormat && hasShortTournamentFixtures(leagueFixtures)) {
+      const champions = getShortTournamentChampions(shortFormat, leagueFixtures, rankedIds);
+      const championOf = (id: string) =>
+        champions.find((c) => c.tournamentId === id)?.championId ?? null;
+      const cupChampionId = save.cupChampion?.[leagueId as never] ?? null;
+      const accumulatedIds = computeAccumulatedStandings(
+        shortFormat, leagueFixtures, rankedIds,
+      ).map((row) => row.teamId);
+      meritOrder =
+        shortFormat.kind === "argentina"
+          ? argentinaContinentalMeritOrder({
+              aperturaChampionId: championOf("apertura"),
+              clausuraChampionId: championOf("clausura"),
+              cupChampionId,
+              annualTeamIds: accumulatedIds,
+            })
+          : shortFormat.kind === "colombia"
+            ? colombiaContinentalMeritOrder({
+                aperturaChampionId: championOf("apertura"),
+                clausuraChampionId: championOf("clausura"),
+                cupChampionId,
+                reclassificationTeamIds: computeReclassificationStandings(
+                  shortFormat, leagueFixtures, rankedIds,
+                ).map((row) => row.teamId),
+              })
+            : shortFormat.kind === "uruguay"
+              ? uruguayContinentalMeritOrder({
+                  ...uruguayChampionAndRunnerUp(shortFormat, leagueFixtures, rankedIds),
+                  intermedioChampionId: championOf("intermedio"),
+                  aperturaChampionId: championOf("apertura"),
+                  clausuraChampionId: championOf("clausura"),
+                  cupChampionId,
+                  annualTeamIds: accumulatedIds,
+                })
+              : paraguayContinentalMeritOrder({
+                  aperturaChampionId: championOf("apertura"),
+                  clausuraChampionId: championOf("clausura"),
+                  cupChampionId,
+                  accumulatedTeamIds: accumulatedIds,
+                });
+    } else if (leagueId === "ligaproecuador") {
+      meritOrder = ecuadorContinentalMeritOrder({
+        finalTeamIds: rankedIds,
+        cupChampionId: save.cupChampion?.[leagueId as never] ?? null,
+      });
     }
-    for (let i = 0; i < Math.min(sudCount, rankedIds.length - position); i += 1) {
-      addZone(zones, rankedIds[position++], "sudamericana");
+    let position = 0;
+    for (let i = 0; i < Math.min(libCount, meritOrder.length); i += 1) {
+      addZone(zones, meritOrder[position++], "libertadores");
+    }
+    for (let i = 0; i < Math.min(sudCount, meritOrder.length - position); i += 1) {
+      addZone(zones, meritOrder[position++], "sudamericana");
     }
   } else if (league && primaryLeague === leagueId && AFC_QUOTAS[leagueId]) {
     const afcCount = AFC_QUOTAS[leagueId] ?? 0;
-    for (let i = 0; i < Math.min(afcCount, rankedIds.length); i += 1) {
-      addZone(zones, rankedIds[i], "afc");
+    let assigned = 0;
+    for (const teamId of rankedIds) {
+      if (assigned >= afcCount) break;
+      // Auckland/Wellington inelegibles AFC: la plaza corre al siguiente.
+      if (leagueId === "aleague" && AFC_INELIGIBLE_TEAM_IDS.has(teamId)) continue;
+      addZone(zones, teamId, "afc");
+      assigned += 1;
     }
   } else if (league && primaryLeague === leagueId) {
     try {
@@ -224,9 +354,27 @@ export function getLeaguePositionZones(
         ["conference", participantsForLeague(european.uecl)],
       ];
       let position = 0;
+      const totalEuropeanSlots = counts.reduce((sum, [, count]) => sum + count, 0);
+      const splitFormat = getSplitLeagueFormat(leagueId);
+      const playoffWinner = splitFormat?.europeanPlayoff
+        ? getEuropeanPlayoffWinner(
+            splitFormat,
+            save.fixtures?.[leagueId] ?? [],
+            rankedIds,
+            save.cupChampion?.[leagueId] ?? null,
+          )
+        : leagueId === "eredivisie"
+          ? getLeaguePlayoffWinner(save, "eredivisie-europe")
+          : null;
       for (const [kind, count] of counts) {
         for (let i = 0; i < Math.min(count, rankedIds.length - position); i += 1) {
-          addZone(zones, rankedIds[position++], kind);
+          const isLastEuropeanSlot = position === totalEuropeanSlots - 1;
+          const teamId =
+            isLastEuropeanSlot && playoffWinner && !rankedIds.slice(0, position).includes(playoffWinner)
+              ? playoffWinner
+              : rankedIds[position];
+          addZone(zones, teamId, kind);
+          position += 1;
         }
       }
     } catch (error) {
@@ -234,56 +382,137 @@ export function getLeaguePositionZones(
     }
   }
 
-  const pyramid = DEFAULT_PROMOTION_PYRAMIDS.find((entry) => entry.leagueIds.includes(leagueId));
-  if (!pyramid || rankedIds.length === 0) return zones;
+  // Ligas con split (F1): zonas de descenso y playoff de permanencia reales.
+  const splitFormat = getSplitLeagueFormat(leagueId);
+  if (splitFormat) {
+    standings.forEach((row, index) => {
+      const position = row.position ?? index + 1;
+      if (splitFormat.relegationPositions.includes(position)) addZone(zones, row.teamId, "relegation");
+      if (splitFormat.relegationPlayoffPositions.includes(position)) {
+        addZone(zones, row.teamId, "relegation-playoff");
+      }
+    });
+  }
 
-  const pyramidIndex = pyramid.leagueIds.indexOf(leagueId);
-  // In a lower tier, the first two go up directly. The following places are
-  // playoff positions; Germany/France use 3rd place against the upper-tier
-  // survival-playoff club instead of a four-team promotion playoff.
-  if (pyramidIndex > 0) {
-    const directPromotionCount = Math.min(2, rankedIds.length);
-    for (let index = 0; index < directPromotionCount; index += 1) {
-      addZone(zones, rankedIds[index], "promotion");
+  // Fronteras F2: ascensos, playoffs y descensos reales de cada liga
+  // (incluida la división pool simulada si el usuario juega en ella).
+  const tieWinners = getPlayedTieWinners(save);
+  for (const boundary of boundariesForLowerLeague(leagueId)) {
+    for (let position = 1; position <= boundary.directUp; position += 1) {
+      if (rankedIds[position - 1]) addZone(zones, rankedIds[position - 1], "promotion");
     }
-
-    const playoffCount = pyramid.mode === "promotion-playoff"
-      ? Math.min(pyramid.playoffCandidates ?? 4, Math.max(0, rankedIds.length - directPromotionCount))
-      : Math.min(1, Math.max(0, rankedIds.length - directPromotionCount));
-    for (let index = directPromotionCount; index < directPromotionCount + playoffCount; index += 1) {
-      addZone(zones, rankedIds[index], "promotion-playoff");
+    for (const position of boundary.promotionPlayoff?.candidatePositions ?? []) {
+      if (rankedIds[position - 1]) addZone(zones, rankedIds[position - 1], "promotion-playoff");
     }
-
-    // A played promotion/survival playoff overrides the projected zone: the
-    // team that actually won the tie must remain visibly promoted in the
-    // final league table, even though it finished outside the top two.
-    const playoffCountryByLowerLeague: Record<string, "España" | "Inglaterra" | "Francia" | "Alemania"> = {
-      laliga2: "España",
-      championship: "Inglaterra",
-      ligue2: "Francia",
-      bundesliga2: "Alemania",
-    };
-    const playoffCountry = playoffCountryByLowerLeague[leagueId];
-    if (playoffCountry) {
-      const playoffWinnerId = getPlayedPromotionPlayoffWinners(save)[playoffCountry];
-      if (playoffWinnerId && rankedIds.includes(playoffWinnerId)) {
-        addZone(zones, playoffWinnerId, "promotion-playoff-winner");
+    for (const tie of boundary.survivalTies ?? []) {
+      if (tie.lowerPosition && rankedIds[tie.lowerPosition - 1]) {
+        addZone(zones, rankedIds[tie.lowerPosition - 1], "promotion-playoff");
+      }
+    }
+    const winnerId = tieWinners[`${boundary.id}:promotion`];
+    if (winnerId && rankedIds.includes(winnerId)) {
+      addZone(zones, winnerId, "promotion-playoff-winner");
+    }
+  }
+  for (const boundary of boundariesForUpperLeague(leagueId)) {
+    // Paraguay F3: la zona de descenso es la de promedios, no la acumulativa.
+    if (!["paraguayprimera-pool", "lpf-pool", "ligabetplay-pool", "uruguayprimera-pool"].includes(boundary.id)) {
+      for (let index = 0; index < boundary.directDown; index += 1) {
+        const teamId = rankedIds[rankedIds.length - 1 - index];
+        if (teamId) addZone(zones, teamId, "relegation");
+      }
+    }
+    for (const tie of boundary.survivalTies ?? []) {
+      const teamId = rankedIds[tie.upperPosition - 1];
+      if (teamId) addZone(zones, teamId, "relegation-playoff");
+    }
+    if (boundary.internalRelegationPlayoff && !boundary.internalRelegationPlayoff.onlyIfLevelOnPoints) {
+      for (const position of boundary.internalRelegationPlayoff.positions) {
+        const teamId = rankedIds[position - 1];
+        if (teamId) addZone(zones, teamId, "relegation-playoff");
       }
     }
   }
 
-  // For divisions that feed a lower tier, mirror the configured actual movement
-  // rules: three automatic relegations in Spain/England/Italy, and two plus a
-  // survival playoff in Germany/France.
-  if (pyramidIndex < pyramid.leagueIds.length - 1) {
-    const directRelegationCount = pyramid.mode === "promotion-playoff" ? 3 : 2;
-    const relegationStart = Math.max(0, rankedIds.length - directRelegationCount);
-    for (let index = relegationStart; index < rankedIds.length; index += 1) {
-      addZone(zones, rankedIds[index], "relegation");
+  // Playoffs internos de liga.
+  if (leagueId === "aleague" && rankedIds.length >= 6) {
+    addZone(zones, rankedIds[0], "premiers");
+    for (let position = 1; position <= 6; position += 1) {
+      addZone(zones, rankedIds[position - 1], "finals");
     }
-    if (pyramid.mode === "relegation-playoff" && rankedIds.length >= 3) {
-      addZone(zones, rankedIds[rankedIds.length - 3], "relegation-playoff");
+  }
+  if (leagueId === "isl" && rankedIds.length >= 6) {
+    addZone(zones, rankedIds[0], "shield");
+    for (let position = 1; position <= 6; position += 1) {
+      addZone(zones, rankedIds[position - 1], "finals");
     }
+  }
+  // Torneos cortos F3: descenso por promedios (Paraguay) y Liguilla (México).
+  const shortLeagueFixtures = save.fixtures?.[leagueId as never] ?? [];
+  const shortLeagueFormat = getShortLeagueFormat(leagueId, rankedIds.length);
+  if (shortLeagueFormat && hasShortTournamentFixtures(shortLeagueFixtures)) {
+    const accumulated = computeAccumulatedStandings(
+      shortLeagueFormat,
+      shortLeagueFixtures,
+      rankedIds,
+    );
+    const history = seedParallelHistory(
+      shortLeagueFormat,
+      rankedIds.map((teamId) => {
+        const team = teamById(teamId, {
+          teamLeagueOverrides: save.teamLeagueOverrides ?? {},
+        } as never);
+        return {
+          id: teamId,
+          rating: ((team.att || 0) + (team.mid || 0) + (team.def || 0)) / 3,
+        };
+      }),
+      save.leagueParallelTables?.[leagueId],
+    );
+    const parallel = computeParallelTable(
+      shortLeagueFormat,
+      history,
+      computeParallelCurrentRows(shortLeagueFormat, shortLeagueFixtures, rankedIds),
+    );
+    if (shortLeagueFormat.parallelTable.kind === "promedios") {
+      const relegated =
+        shortLeagueFormat.kind === "argentina"
+          ? argentinaRelegatedTeamIds(accumulated, parallel)
+          : parallel.slice(-shortLeagueFormat.relegationCount).map((row) => row.teamId);
+      for (const teamId of relegated) addZone(zones, teamId, "relegation");
+    } else {
+      // Liguilla del torneo en curso: ocho primeros sin el último del
+      // cociente (su plaza corre al siguiente).
+      const excludedId = parallel[parallel.length - 1]?.teamId;
+      const clausuraStarted = shortLeagueFixtures.some(
+        (fixture) => fixture.phaseId === "clausura" && fixture.result,
+      );
+      const table = computeTournamentStandings(
+        shortLeagueFormat,
+        shortLeagueFixtures,
+        rankedIds,
+        clausuraStarted ? "clausura" : "apertura",
+      );
+      for (const row of table.filter((entry) => entry.teamId !== excludedId).slice(0, 8)) {
+        addZone(zones, row.teamId, "liguilla");
+      }
+    }
+  }
+  // MLS F5: Shield al líder general y playoffs al top-9 de cada
+  // conferencia (no al top-18 general). Sin descenso.
+  const mlsFixtures = save.fixtures?.[leagueId as never] ?? [];
+  if (getMlsFormat(leagueId, rankedIds.length) && hasMlsFixtures(mlsFixtures)) {
+    if (rankedIds[0]) addZone(zones, rankedIds[0], "shield");
+    for (const conference of ["east", "west"] as const) {
+      for (const row of computeMlsStandings(mlsFixtures, rankedIds, conference).slice(0, 9)) {
+        addZone(zones, row.teamId, "finals");
+      }
+    }
+  }
+  if (leagueId === "eredivisie" && rankedIds.length >= 8) {
+    const cupChampion = save.cupChampion?.eredivisie ?? null;
+    const candidates = rankedIds.slice(4).filter((teamId) => teamId !== cupChampion).slice(0, 4);
+    for (const teamId of candidates) addZone(zones, teamId, "european-playoff");
   }
 
   return zones;
@@ -298,11 +527,16 @@ export function orderedLeagueZoneKinds(zones: LeaguePositionZoneMap): LeagueZone
 /** The most important row edge when a team qualifies for one place but is also in a movement zone. */
 export function primaryLeagueZone(kinds: readonly LeagueZoneKind[]): LeagueZoneKind | null {
   const priority: LeagueZoneKind[] = [
+    "premiers",
+    "shield",
     "relegation",
     "relegation-playoff",
     "promotion-playoff-winner",
     "promotion",
     "promotion-playoff",
+    "finals",
+    "liguilla",
+    "european-playoff",
     "champions",
     "champions-qualifier",
     "libertadores",

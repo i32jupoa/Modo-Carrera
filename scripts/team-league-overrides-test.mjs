@@ -37,7 +37,7 @@ assert.match(cups, /getAllTeams\(context\)/);
 assert.match(domestic, /export function calculateSavePromotionRelegation/);
 assert.match(domestic, /teamLeagueOverrides,/);
 assert.match(domestic, /generateLeagueFixtures\(leagueId, \{[\s\S]*teamLeagueOverrides,/);
-assert.match(domestic, /emptyStandings\(leagueId, teamContext\)/);
+assert.match(domestic, /emptyStandings\(leagueId, teamContext(?: as never)?\)/);
 assert.match(domestic, /initCup\(country, seasonStartYear, teamContext\)/);
 
 console.log("OK: persistencia y migración de overrides, resolución por carrera y propagación a liga/tabla/copa/calendario");

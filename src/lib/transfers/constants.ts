@@ -13,19 +13,28 @@ import type { PositionGroup } from "./types";
 // ============================================================================
 
 /**
- * Reparto original del presupuesto total del usuario: 20% inicial para
- * salarios, con un deslizador entre 5% y 30%. La masa salarial real se muestra
- * por separado y no puede invertir automáticamente la distribución de caja.
+ * Fase B (P0-2): la bolsa salarial del usuario se calibra sobre la masa
+ * salarial real de su plantilla (antes 20-30% del presupuesto, con margen
+ * de -134 M€ en el Real Madrid). El presupuesto total es la envolvente
+ * fichajes + reserva salarial; al crear partida el total incluye la
+ * reserva para no comerse el dinero de traspasos inicial.
  */
 export const USER_WAGE_BUDGET_RULES = {
-  /** Asignación salarial objetivo inicial sobre el presupuesto total. */
+  /** Cuota heredada que los llamadores antiguos pasan como "por defecto":
+   * al recibirla, SalaryBudget asigna la reserva sobre la masa real. */
   defaultShare: 0.20,
   /** Por encima de este porcentaje se interpreta como la antigua bolsa de fichajes invertida. */
   legacyTransferAllocationThreshold: 0.55,
-  /** Suelo habitual del deslizador. */
-  minimumShare: 0.05,
-  /** Techo habitual del deslizador cuando la plantilla es económica. */
-  standardMaximumShare: 0.30,
+  /** Colchón de la reserva sobre la masa según tamaño de masa salarial. */
+  headroomElite: 1.12,
+  headroomLarge: 1.18,
+  headroomMedium: 1.24,
+  headroomSmall: 1.32,
+  /** Suelo de dinero de fichajes al recalibrar la reserva (fracción del total). */
+  minimumTransferShare: 0.18,
+  /** Deslizador: mínimo/máximo de la reserva como múltiplo de la masa. */
+  sliderMinimumBillShare: 0.85,
+  sliderMaximumBillShare: 1.45,
 } as const;
 
 // ============================================================================
@@ -34,7 +43,7 @@ export const USER_WAGE_BUDGET_RULES = {
 
 export const MARKET_TIMING = {
   /** Porcentaje de clubes que actúan cada día de mercado. */
-  dailyActiveClubShare: 0.42,
+  dailyActiveClubShare: 0.26,
   /** Porcentaje de clubes activos durante el deadline day. */
   deadlineActiveClubShare: 0.85,
   /** Días finales de ventana considerados deadline day. */
@@ -44,7 +53,7 @@ export const MARKET_TIMING = {
   /** Rondas máximas antes del rechazo definitivo. */
   maxNegotiationRounds: 4,
   /** Días que una negociación puede quedarse parada antes de expirar. */
-  negotiationExpiryDays: 7,
+  negotiationExpiryDays: 14,
   /** Máximo de propuestas del usuario durante la negociación directa con el jugador. */
   maxPlayerNegotiationRounds: 5,
   /**
@@ -53,7 +62,7 @@ export const MARKET_TIMING = {
    * — nada realista ni siquiera para los clubes más activos del mercado. 10
    * ya cubre holgadamente hasta las ventanas de reconstrucción más locas.
    */
-  maxSigningsPerWindow: 18,
+  maxSigningsPerWindow: 7,
   /** Mínimo de fichajes en invierno: 0, salvo una necesidad real. */
   minSigningsPerWindow: 0,
   /**
@@ -77,9 +86,9 @@ export const MARKET_TIMING = {
    * otros los reclamaban y no reponer nunca por su cuenta, o al revés:
    * fichar sin soltar lastre. En la vida real todo equipo mueve salidas.
    */
-  minSalesPerWindowSummer: 3,
+  minSalesPerWindowSummer: 1,
   /** Máximo de ventas por club y ventana. */
-  maxSalesPerWindow: 18,
+  maxSalesPerWindow: 8,
   /**
    * Máximo de cesiones por club y ventana. Antes reutilizaba
    * `maxSalesPerWindow` (12), demasiado alto: un club real cede a un puñado
@@ -88,7 +97,7 @@ export const MARKET_TIMING = {
    * su nivel de plantilla se desplome y acabe "necesitando" fichar
    * cualquier cosa para tapar agujeros.
    */
-  maxLoansPerWindow: 8,
+  maxLoansPerWindow: 4,
   /**
    * Saldo negativo máximo de una ventana: un club no puede terminar el
    * mercado con más de estas salidas por encima de sus llegadas. Sin este
@@ -113,14 +122,14 @@ export const MARKET_TIMING = {
    * rango más amplio (hasta mediados de agosto), la actividad se nota más
    * a lo largo de toda la ventana en vez de agotarse de golpe al principio.
    */
-  safetyNetWindow: { minDay: 8, maxDay: 58 },
+  safetyNetWindow: { minDay: 14, maxDay: 60 },
   /**
    * Si la red de seguridad no encuentra con quién cerrar el cupo, no se
    * reintenta al día siguiente (casi siempre inútil y caro de comprobar):
    * se espera este número de días antes de volver a probar. El deadline day
    * salta esta espera y siempre da un último empujón.
    */
-  safetyNetRetryGapDays: 4,
+  safetyNetRetryGapDays: 6,
   /**
    * Diferencia máxima de media (OVR) que la red de seguridad de fichajes
    * tolera entre el techo de plantilla del club (`startingRating`) y el
@@ -181,7 +190,7 @@ export const KEY_PLAYER_MARKET = {
    * que el bombazo siga siendo la excepción y no la norma.
    * Aumentado para permitir más fichajes de estrellas.
    */
-  approachChance: 0.5,
+  approachChance: 0.35,
 } as const;
 
 /**
@@ -197,12 +206,50 @@ export const KEY_PLAYER_MARKET = {
 export const ELITE_EXIT = {
   /** Reputación mínima (0-1) del club vendedor para que aplique este evento. */
   reputationThreshold: 0.85,
-  /** Probabilidad diaria, sólo en verano y fuera de deadline day. */
-  dailyChance: 0.035,
+  /** Probabilidad diaria, sólo en verano y fuera de deadline day. Baja al
+   * introducir `STAR_SURPRISE`: el bombazo de estrella pasa a ser un evento
+   * de ventana calibrado (0-1 típico) y no la suma de dos loterías diarias. */
+  dailyChance: 0.008,
   /** Poder financiero mínimo (0-1) que necesita el club comprador. */
-  minBuyerFinancialPower: 0.5,
+  minBuyerFinancialPower: 0.65,
   /** Diferencia máxima de reputación admitida entre vendedor y comprador. */
-  maxReputationGap: 0.4,
+  maxReputationGap: 0.3,
+} as const;
+
+/**
+ * Sorpresa de estrella (petición de Álvaro): de vez en cuando una estrella se
+ * va fichada o le pagan la cláusula; no cada ventana, pero a lo largo de
+ * 5-10 temporadas la mayoría de estrellas 85+ ha cambiado de club alguna vez
+ * (entre este evento, el mercado normal, fin de contrato y bajada de nivel).
+ *
+ * Es un plan de ventana, no una lotería diaria por club: al abrir el mercado
+ * se sortea cuántas oportunidades de bombazo hay (verano: muchas ventanas 0,
+ * la típica 0-1, alguna 2; invierno casi siempre 0) y cada una elige a la
+ * estrella más "inquieta" (ambición, contrato en últimos 2 años, club por
+ * debajo de su nivel, lealtad baja) y a un comprador gigante que puede pagar
+ * precio pleno o una cláusula alcanzable. La saga se publica en rumores días
+ * antes del cierre. Nunca toca al club del usuario: sus estrellas sólo salen
+ * por las vías que él ya controla (ofertas/cláusulas entrantes normales).
+ */
+export const STAR_SURPRISE = {
+  /** Media mínima para ser protagonista del bombazo. */
+  minOvr: 86,
+  /** Edad máxima: una leyenda de 36 no protagoniza un clausulazo. */
+  maxAge: 32,
+  /** Oportunidades por ventana de verano según tirada sembrada [0, 1, 2]. */
+  summerOpportunities: [0.38, 0.44, 0.18] as readonly number[],
+  /** Invierno: casi siempre sin bombazo. */
+  winterOpportunities: [0.85, 0.15, 0] as readonly number[],
+  /** Poder financiero mínimo del comprador gigante. */
+  minBuyerFinancialPower: 0.72,
+  /** El comprador puede estar algo por debajo en reputación si paga. */
+  maxReputationGap: 0.32,
+  /** Cláusula alcanzable: múltiplo máximo sobre el valor para pagarla. */
+  maxClauseValueRatio: 2.85,
+  /** Probabilidad de vía cláusula cuando es alcanzable y el contrato aprieta. */
+  clauseRouteChance: 0.7,
+  /** Días de saga en rumores antes del cierre. */
+  sagaDays: 6,
 } as const;
 
 /**
@@ -222,15 +269,15 @@ export const BIG_SIGNING_PACING = {
   startRatio: 0.12,
   /** Igual, pero para una necesidad crítica (agujero grave de plantilla):
    *  un club real también tapa urgencias de verdad más rápido. */
-  startRatioCritical: 0.28,
+  startRatioCritical: 0.35,
   /**
    * Rango, como fracción de la duración total de la ventana, en el que un
    * club deja de tener restricción de gasto por operación. Es un rango
    * amplio a propósito: unos clubes "se lanzan" pronto y otros esperan casi
    * hasta el final, así los grandes anuncios no llegan todos el mismo día.
    */
-  rampFractionMin: 0.22,
-  rampFractionMax: 0.82,
+  rampFractionMin: 0.18,
+  rampFractionMax: 0.88,
 } as const;
 
 /**
@@ -249,9 +296,9 @@ export const BIG_SIGNING_PACING = {
  */
 export const BIG_DEAL_DAILY_LIMIT = {
   /** Ficha a partir de la cual una operación cuenta como "bombazo". */
-  minFee: 60_000_000,
+  minFee: 50_000_000,
   /** Máximo de bombazos que se anuncian el mismo día en todo el mercado. */
-  maxPerDay: 3,
+  maxPerDay: 2,
 } as const;
 
 /**
@@ -299,10 +346,11 @@ export const SQUAD_LIMITS = {
   /** Tamaño mínimo de plantilla antes de bloquear ventas. */
   minSquadSize: 18,
   /**
-   * Las plantillas no tienen un límite máximo de jugadores.
-   * Se conserva la clave para compatibilidad con la lógica existente.
+   * Fase B (P1-8): máximo de plantilla registrable. Antes era infinito y
+   * los clubes acumulaban jugadores sin coste. 34 deja margen sobre las
+   * plantillas iniciales grandes (33) sin permitir acaparar.
    */
-  maxSquadSize: Number.POSITIVE_INFINITY,
+  maxSquadSize: 34,
   /** Edad a partir de la cual un jugador se considera veterano. */
   veteranAge: 32,
   /** Edad máxima para considerarse joven promesa. */
@@ -365,7 +413,7 @@ export const DECISION_ACCURACY = {
    * City-Liverpool...); no se bloquea del todo porque alguna vez ocurre
    * (Figo al Madrid en 2000), pero se hace muy improbable.
    */
-  domesticRivalScorePenalty: 0.55,
+  domesticRivalScorePenalty: 0.38,
   /**
    * Ruido de "ojeador" añadido a la puntuación final (0..1) de cada pareja
    * club-jugador, estable durante toda la partida (no cambia día a día) pero
@@ -425,7 +473,7 @@ export const SCORE_WEIGHTS = {
 
 export const SEARCH_LIMITS = {
   /** Candidatos evaluados por necesidad (tras filtrar por índices). */
-  candidatesPerNeed: 60,
+  candidatesPerNeed: 40,
   /** Tamaño de la lista corta final. */
   shortlistSize: 5,
   /** Puntuación mínima para intentar el fichaje. */
@@ -438,9 +486,9 @@ export const SEARCH_LIMITS = {
 
 export const PRICE_MULTIPLIERS = {
   /** Descuento si al jugador le queda un año de contrato. */
-  lastYearDiscount: 0.7,
+  lastYearDiscount: 0.78,
   /** Descuento en deadline day para clubes que necesitan vender. */
-  deadlineDiscount: 0.85,
+  deadlineDiscount: 0.9,
 } as const;
 
 export const STAR_THRESHOLD = 88;
@@ -497,6 +545,14 @@ export const WAGE_RULES = {
   maxShareSingle: 0.18,
   /** Tope salarial como múltiplo del presupuesto inicial de fichajes. */
   wageBudgetFactor: 1.1,
+  /**
+   * Fase B (P1-1): Arabia conserva ventaja salarial pero con tope: su
+   * reserva es la masa x headroom x este factor, y un solo jugador no
+   * puede superar `saudiMaxShareSingle` de la reserva. Antes el resto de
+   * clubes IA no tenía tope (MAX_SAFE_INTEGER).
+   */
+  saudiReserveFactor: 1.35,
+  saudiMaxShareSingle: 0.30,
 } as const;
 
 export const BUDGET_RULES = {
@@ -504,8 +560,13 @@ export const BUDGET_RULES = {
   saleReinvestment: 0.85,
   /** Reserva que ningún club gasta (colchón). */
   reserveShare: 0.1,
-  /** Ingresos por premios al reiniciar la ventana, sobre el presupuesto. */
-  windowRefill: 0.35,
+  /**
+   * Fase B (P1-1): ya no hay refill del 35% por ventana (doble ingreso con
+   * la liquidación de temporada). Solo liquidez de patrocinadores del 2%
+   * del presupuesto inicial, y únicamente si la caja está por debajo del
+   * presupuesto inicial.
+   */
+  windowRefill: 0.02,
   /** Presupuesto mínimo garantizado por club. */
   floor: 500_000,
   /**
@@ -523,7 +584,7 @@ export const BUDGET_RULES = {
    * límite. Sólo aplica a clubes de la IA: el presupuesto del club del
    * usuario lo gestiona la partida y nunca se recorta aquí.
    */
-  maxBudgetMultiple: 4,
+  maxBudgetMultiple: 2.5,
 } as const;
 
 // ============================================================================
@@ -577,7 +638,11 @@ export const CONTRACT_RULES = {
   /** Cláusula de rescisión como múltiplo del valor: se paga para cerrar un
    *  fichaje al instante sin negociar. Con el valor de mercado ya realista
    *  (techo global 220M), 1.6x es una prima disuasoria pero no fantasiosa. */
-  releaseClauseFactor: 1.6,
+  releaseClauseFactor: 2.3,
+  /** Fase B (P1-8): factores por liga; ver releaseClauseFor(). */
+  releaseClauseFactorTopLeague: 2.7,
+  releaseClauseFactorNewLeague: 3.1,
+  releaseClauseFactorOtherLeague: 2.9,
   /** Prima de fichaje como fracción del salario anual. */
   signingBonusShare: 0.25,
   /** Edad máxima para renovar salvo excepción (leyenda del club). */
@@ -618,20 +683,31 @@ export const LOAN_RULES = {
 // ============================================================================
 
 export const RUMOR_RULES = {
-  /** Histórico amplio: el feed puede mostrar la actividad de toda la ventana. */
-  maxStored: 20000,
+  /** Histórico amplio: el feed puede mostrar la actividad de toda la ventana
+   * (verano + invierno) sin que las operaciones de julio desaparezcan del
+   * filtro por club al llegar agosto. */
+  maxStored: 26000,
+  /** Operación relevante: siempre genera saga + oficialidad en el feed. */
+  relevantFee: 15_000_000,
+  relevantOvr: 80,
+  /** Clausulazo relevante aunque el jugador no llegue a estrella. */
+  relevantClauseFee: 10_000_000,
+  /** Cesión de promesa relevante: joven con nivel o potencial de primer equipo. */
+  loanProspectMaxAge: 23,
+  loanProspectOvr: 72,
+  loanProspectPotential: 82,
   /** Rumores secundarios que nacen de señales reales del mercado. */
-  publishChance: 0.32,
+  publishChance: 0.18,
   /** Tanteos reales: la mayoría merece aparecer como rumor. */
-  exploratoryInterestPublishChance: 0.84,
+  exploratoryInterestPublishChance: 0.38,
   /** Negociaciones abiertas/avanzadas: alta visibilidad. */
-  strongInterestPublishChance: 0.96,
+  strongInterestPublishChance: 0.72,
   /** Actualizaciones de una puja que sigue viva al día siguiente. */
-  activeInterestPublishChance: 0.76,
+  activeInterestPublishChance: 0.4,
   /** Guerras de ofertas: si existen, suelen aparecer en prensa. */
-  bidWarPublishChance: 0.96,
+  bidWarPublishChance: 0.85,
   /** Un club puede tener varias historias distintas en una misma jornada. */
-  maxPerClubPerDay: 8,
+  maxPerClubPerDay: 4,
   /** Un rumor de una negociación sigue siendo útil durante un mes. */
   freshnessDays: 30,
 } as const;
@@ -665,7 +741,7 @@ export const BALANCE = {
    * el resto del año (más clubes activos cada día y más operaciones por
    * ciclo, ver `MarketSimulation.runClubDay`).
    */
-  summerFactor: 1.18,
+  summerFactor: 1.05,
   /**
    * Multiplicador sobre el número de fichajes que un club puede intentar
    * cerrar en un mismo ciclo diario durante el verano. En invierno no se
@@ -730,13 +806,13 @@ export const RELEASE_CLAUSE_RULES = {
    * cuando cada comprador entra en la rotación diaria. La satisfacción sigue
    * aplicando un freno fuerte mediante happyPlayerProbabilityFloor y desireExponent.
    */
-  maxProbability: 0.65,
-  baseProbability: 0.50,
+  maxProbability: 0.5,
+  baseProbability: 0.24,
   desireExponent: 2.0,
   /** Los clubes pueden interesarse también por jugadores satisfechos, sobre todo si la cláusula es una ganga. */
-  happyPlayerProbabilityFloor: 0.025,
+  happyPlayerProbabilityFloor: 0.012,
   /** Probabilidad mínima por intento antes de aplicar el descuento específico de promesas. */
-  happyPlayerMinimumAttemptChance: { star: 0.035, starter: 0.050, rotation: 0.065, secondary: 0.075, prospect: 0.025 },
+  happyPlayerMinimumAttemptChance: { star: 0.02, starter: 0.03, rotation: 0.04, secondary: 0.045, prospect: 0.015 },
   /** Las cláusulas IA-IA empiezan el segundo día; las rondas contra el usuario tienen su propio calendario aleatorio. */
   minimumWindowDay: 2,
   /** En invierno la actividad de cláusulas es mucho menos frecuente. */
@@ -796,19 +872,56 @@ export const RELEASE_CLAUSE_RULES = {
   /** Máximos específicos de salidas del club del usuario: 2 en verano y 1 en invierno. */
   maxUserIncomingByWindow: { summer: 2, winter: 1 },
   /**
-   * Volumen IA-IA: objetivo aproximado de 200+ operaciones en verano, con
-   * margen de seguridad hasta 280. No se garantiza una cifra fija: presupuesto,
+   * Volumen IA-IA: pagar una cláusula es noticia, no rutina. Antes el
+   * cupo era 280/verano y se agotaba siempre (280 clausulazos a 1,3 M€ de
+   * media en simulación): ahora el techo es 90 y manda la probabilidad. No se garantiza una cifra fija: presupuesto,
    * plantilla mínima, necesidad, cláusula y aceptación siguen siendo filtros.
    */
-  maxPerClubPerWindow: { summer: 3, winter: 1 },
-  maxAiGlobalByWindow: { summer: 280, winter: 24 },
-  maxGlobalPerDay: { summer: 12, winter: 2 },
+  maxPerClubPerWindow: { summer: 2, winter: 1 },
+  maxAiGlobalByWindow: { summer: 60, winter: 12 },
+  maxGlobalPerDay: { summer: 4, winter: 2 },
   /** Candidatos distintos evaluados por comprador y día activo de mercado. */
-  aiAttemptsPerClubDay: { summer: 5, winter: 2 },
+  aiAttemptsPerClubDay: { summer: 3, winter: 2 },
   /** Universo vendedor muestreado por comprador y día para encontrar objetivos diversos. */
-  aiSellerSampleSize: 48,
+  aiSellerSampleSize: 28,
   /** Oferta máxima de salario de la IA como múltiplo de la demanda calculada. */
   aiMaximumWageMultiplier: 3.25,
   /** El jugador recién llegado queda protegido salvo que quiera salir. */
   protectionUntilNextWindow: true,
 } as const;
+
+/** Ligas nuevas de las fases 1-5: su talento salía por cláusula de calderilla. */
+const NEW_LEAGUE_IDS = new Set([
+  "brasileirao", "ligabbvamx", "hellasliga", "ceskaliga", "ukrayinaliha",
+  "ligahrvatska", "ligacyprus", "magyarliga", "sseairtricitypd",
+  "ligabetplay", "chileprimera", "ligaproecuador", "uruguayprimera",
+  "paraguayprimera", "j1league", "kleague1", "csl", "aleague", "isl",
+]);
+
+/**
+ * Cláusula de rescisión según liga y nivel (Fase B, P1-8).
+ * España conserva el factor menor (cláusulas obligatorias) pero ya no
+ * es una ganga: 2,3x. Fuera, donde la cláusula es excepcional, el factor
+ * es mayor, y en las ligas nuevas aún más para que un titular no salga
+ * por calderilla (Ajorque al PSG por 10,7 M€ en la partida de Álvaro). Suelo por OVR para que el
+ * talento de ligas con multiplicador de valor bajo no sea gratis.
+ */
+export function releaseClauseFor(value: number, ovr: number, leagueId: string): number {
+  const league = String(leagueId ?? "").toLowerCase();
+  const factor =
+    league === "laliga" || league === "laliga2"
+      ? CONTRACT_RULES.releaseClauseFactor
+      : ["premier", "seriea", "bundesliga", "ligue1"].includes(league)
+        ? CONTRACT_RULES.releaseClauseFactorTopLeague
+        : NEW_LEAGUE_IDS.has(league)
+          ? CONTRACT_RULES.releaseClauseFactorNewLeague
+          : CONTRACT_RULES.releaseClauseFactorOtherLeague;
+  const floor =
+    ovr >= 85 ? 30_000_000
+    : ovr >= 82 ? 20_000_000
+    : ovr >= 79 ? 12_000_000
+    : ovr >= 76 ? 7_000_000
+    : ovr >= 73 ? 3_500_000
+    : 0;
+  return Math.round(Math.max(Math.max(0, value) * factor, floor));
+}

@@ -44,6 +44,10 @@ export interface ValuationContext {
   needsToSell?: boolean;
   /** Estamos en los últimos días de la ventana. */
   deadlineDay?: boolean;
+  /** Demarcación: un portero élite es escaso y se paga como tal. */
+  group?: string;
+  /** Puntos de OVR por encima de la media del once de su club (franquicia). */
+  franchiseGap?: number;
 }
 
 /**
@@ -72,19 +76,27 @@ function negotiationIntensity(
 
   // Contrato: cuanto más le queda, más fuerte negocia el vendedor.
   const yearsLeft = ctx.contractYearsLeft ?? 3;
-  if (yearsLeft >= 4) score += 0.18;
-  else if (yearsLeft >= 3) score += 0.08;
+  if (yearsLeft >= 4) score += 0.22;
+  else if (yearsLeft >= 3) score += 0.1;
 
   // Competencia entre clubes: cada rival adicional presiona el precio al
   // alza, con rendimientos decrecientes.
   const rivals = Math.max(0, ctx.competition ?? 0);
-  score += Math.min(rivals, 6) * 0.07;
+  score += Math.min(rivals, 6) * 0.09;
 
   // Estatus del jugador.
-  if (isStar) score += 0.22;
-  else if (isWorldClass) score += 0.1;
+  if (isStar) score += 0.28;
+  else if (isWorldClass) score += 0.16;
 
-  if (ctx.keyPlayer) score += 0.15;
+  if (ctx.keyPlayer) score += 0.2;
+  // Franquicia: el jugador que sostiene a su club no sale a precio de
+  // rotación aunque su OVR absoluto no sea de superestrella mundial.
+  if ((ctx.franchiseGap ?? 0) >= 3) score += 0.14;
+  else if ((ctx.franchiseGap ?? 0) >= 2) score += 0.08;
+  // Portero élite: hay muy pocos y todos los grandes los necesitan a la
+  // vez; el mercado real los paga caros y rara vez se mueven.
+  if (ctx.group === "GK" && ctx.ovr >= 84) score += 0.18;
+  else if (ctx.group === "GK" && ctx.ovr >= 82) score += 0.1;
 
   return clamp(score, 0, 1);
 }
@@ -129,10 +141,14 @@ export function calculateMarketValuation(
   // "Valor de mercado" que el usuario ve en el buscador. Ni en el escenario
   // más extremo (jugador estrella, varios clubes pujando, contrato largo)
   // el techo debe acercarse al doble del valor mostrado.
-  let minimumMult = 0.9 + intensity * 0.1; // 0.90x – 1.00x
-  let expectedMult = 1.0 + intensity * 0.12; // 1.00x – 1.12x
-  let idealMult = 1.08 + intensity * 0.17; // 1.08x – 1.25x
-  let maximumMult = 1.15 + intensity * 0.25; // 1.15x – 1.40x
+  // Recalibrada (mercado con alma): antes el precio de cierre caía a
+  // 0,62-0,85x el valor mostrado por descuentos apilados y contraofertas
+  // sin suelo. Ahora el mínimo ya parte cerca del valor y una estrella con
+  // contrato largo y competencia se negocia claramente por encima.
+  let minimumMult = 0.97 + intensity * 0.13; // 0.97x – 1.10x
+  let expectedMult = 1.05 + intensity * 0.15; // 1.05x – 1.20x
+  let idealMult = 1.15 + intensity * 0.2; // 1.15x – 1.35x
+  let maximumMult = 1.25 + intensity * 0.35; // 1.25x – 1.60x
 
   // Descuentos que sí deben notarse: contrato a punto de expirar, jugador
   // transferible o club que necesita liquidez. Se aplican sobre la propia
@@ -141,14 +157,14 @@ export function calculateMarketValuation(
   let discount = 1;
   if (yearsLeft <= 0) discount *= 0.3;
   else if (yearsLeft <= 1) discount *= PRICE_MULTIPLIERS.lastYearDiscount;
-  else if (yearsLeft <= 2) discount *= 0.92;
+  else if (yearsLeft <= 2) discount *= 0.96;
 
-  if (ctx.transferListed) discount *= 0.85;
-  if (ctx.needsToSell) discount *= 0.9;
+  if (ctx.transferListed) discount *= 0.9;
+  if (ctx.needsToSell) discount *= 0.94;
   if (ctx.deadlineDay && (ctx.needsToSell || ctx.transferListed)) {
     discount *= PRICE_MULTIPLIERS.deadlineDiscount;
   }
-  discount = clamp(discount, 0.22, 1);
+  discount = clamp(discount, yearsLeft <= 0 ? 0.22 : 0.45, 1);
 
   minimumMult *= discount;
   expectedMult *= discount;
@@ -202,6 +218,8 @@ export function rateOffer(
 export interface PlayerValuationOptions {
   /** Clubes interesados además del comprador. */
   competition?: number;
+  /** Club comprador: rival directo y liga rica pagan prima (ver abajo). */
+  buyerClubId?: string;
   /** Últimos días de la ventana. */
   deadlineDay?: boolean;
   /** Clave de caché de informes de plantilla (normalmente la fecha). */
@@ -220,7 +238,14 @@ export function isKeyPlayer(playerId: string, cacheKey = "static"): boolean {
   const report = getSquadReport(player.clubId, cacheKey);
   const aboveSquad = player.ovr >= report.startingRating + 1;
   const scarce = report.countByGroup[player.group] <= 2;
-  return aboveSquad || (scarce && player.ovr >= report.startingRating - 1);
+  // Portero titular de nivel: aunque haya tres porteros en plantilla, el
+  // número uno élite es pieza clave (antes el carrusel movía a 10 de los 19
+  // porteros 84+ en un solo verano).
+  const eliteGoalkeeper =
+    player.group === "GK" && player.ovr >= 84 && player.ovr >= report.startingRating - 1;
+  const establishedStar = player.ovr >= 86 && player.ovr >= report.startingRating - 1;
+  return aboveSquad || eliteGoalkeeper || establishedStar ||
+    (scarce && player.ovr >= report.startingRating - 1);
 }
 
 /**
@@ -240,6 +265,9 @@ export function valuePlayer(
   const cacheKey = options.cacheKey ?? "static";
   const keyPlayer = isKeyPlayer(playerId, cacheKey);
   const sellerNeedsCash = player.clubId ? needsToSell(player.clubId) : false;
+  const franchiseGap = player.clubId
+    ? player.ovr - getSquadReport(player.clubId, cacheKey).startingRating
+    : 0;
 
   const valuation = calculateMarketValuation({
     playerId: player.id,
@@ -253,6 +281,8 @@ export function valuePlayer(
     transferListed: player.transferListed,
     needsToSell: sellerNeedsCash,
     deadlineDay: options.deadlineDay,
+    group: player.group,
+    franchiseGap,
   });
 
   // Dureza negociadora del club vendedor: mueve el precio dentro de la
@@ -260,41 +290,63 @@ export function valuePlayer(
   // respecto a 1 para que un club "duro" presione el precio al alza sin
   // que la interfaz muestre un salto brusco respecto al valor de mercado.
   const rawToughness = player.clubId ? getClubProfile(player.clubId).sellingToughness : 0.9;
-  const toughness = clamp(1 + (clamp(rawToughness, 0.7, 1.6) - 1) * 0.15, 0.95, 1.09);
+  const toughness = clamp(1 + (clamp(rawToughness, 0.7, 1.6) - 1) * 0.25, 0.94, 1.12);
+
+  // Prima según quién compra: a un rival directo se le cobra mucho más (o
+  // no se le vende, ver disponibilidad), la Premier paga el impuesto
+  // Premier y Arabia paga prima de destino exótico. Sin esto, Iñaki
+  // Williams salía del Athletic a la Real Sociedad por 11,5 M€.
+  let buyerPremium = 1;
+  if (options.buyerClubId && player.clubId && options.buyerClubId !== player.clubId) {
+    const buyer = getClubProfile(options.buyerClubId);
+    const seller = getClubProfile(player.clubId);
+    if (buyer.leagueId === seller.leagueId) {
+      buyerPremium *= buyer.reputation >= 0.72 && seller.reputation >= 0.72 ? 1.25 : 1.1;
+    } else if (buyer.leagueId === "premier") {
+      buyerPremium *= 1.12;
+    }
+    if (buyer.leagueId === "roshnsaudileague") buyerPremium *= 1.18;
+    else if (buyer.financialPower >= 0.88 && seller.reputation <= buyer.reputation - 0.15) {
+      buyerPremium *= 1.06;
+    }
+    buyerPremium = clamp(buyerPremium, 1, 1.35);
+  }
   const hardCeiling = GLOBAL_MAX_VALUE_M * 1_000_000;
   const scale = (n: number) =>
-    Math.min(Math.max(50_000, Math.round((n * toughness) / 50_000) * 50_000), hardCeiling);
+    Math.min(
+      Math.max(50_000, Math.round((n * toughness * buyerPremium) / 50_000) * 50_000),
+      hardCeiling,
+    );
 
   const scaled: MarketValuation = {
     ...valuation,
     minimumPrice: scale(valuation.minimumPrice),
     expectedPrice: scale(valuation.expectedPrice),
     idealPrice: scale(valuation.idealPrice),
-    // Techo absoluto: como mucho 1.5x el valor de mercado mostrado (y nunca
-    // por encima del techo global del juego), pase lo que pase con la
-    // competencia, la dureza del club o el estatus del jugador.
+    // Techo absoluto respecto al valor mostrado, más holgado en la élite:
+    // un bombazo real (estrella joven, contrato largo, puja) sí puede
+    // acercarse al doble del valor; un jugador de rotación, no.
     maximumPrice: Math.min(
       scale(valuation.maximumPrice),
       Math.round(
         player.value *
-          (player.ovr >= 92 ? 2.2 : player.ovr >= 88 ? 1.9 : player.ovr >= 84 ? 1.7 : 1.5),
+          (player.ovr >= 92 ? 2.1 : player.ovr >= 88 ? 1.85 : player.ovr >= 84 ? 1.6 : 1.45),
       ),
       hardCeiling,
     ),
     listPrice: scale(valuation.listPrice),
   };
 
-  // La cláusula de rescisión siempre cierra el trato.
+  // La cláusula de rescisión siempre cierra el trato: marca el techo, pero
+  // ya no comprime proporcionalmente todos los escalones (eso convertía una
+  // cláusula baja en precio esperado también bajo). Cada escalón se recorta
+  // como mucho a la cláusula.
   const clause = player.contract.releaseClause;
   if (clause > 0 && scaled.maximumPrice > clause) {
-    // Se comprimen todos los escalones de forma proporcional para que el techo
-    // sea la cláusula sin aplanar la horquilla de negociación.
-    const ratio = clause / scaled.maximumPrice;
-    const squeeze = (n: number) => Math.max(50_000, Math.round((n * ratio) / 50_000) * 50_000);
-    scaled.minimumPrice = squeeze(scaled.minimumPrice);
-    scaled.expectedPrice = squeeze(scaled.expectedPrice);
-    scaled.idealPrice = squeeze(scaled.idealPrice);
-    scaled.listPrice = squeeze(scaled.listPrice);
+    scaled.minimumPrice = Math.min(scaled.minimumPrice, clause);
+    scaled.expectedPrice = Math.min(scaled.expectedPrice, clause);
+    scaled.idealPrice = Math.min(scaled.idealPrice, clause);
+    scaled.listPrice = Math.min(scaled.listPrice, clause);
     scaled.maximumPrice = clause;
   }
 
@@ -357,15 +409,29 @@ export function isAvailable(
   //     su cláusula de rescisión al contado y, alguna vez, se atreve a
   //     intentarlo — el bombazo puntual, no la costumbre.
   if (wantsOut(playerId, cacheKey)) return true;
-  if (
-    buyerContext &&
-    buyerContext.critical &&
+  if (!buyerContext) return false;
+  // Vía bombazo: un gigante con caja para pagar precio de estrella (no solo
+  // la cláusula) puede tentar a un jugador clave alguna vez. La rareza la
+  // marca la tirada diaria y el precio que luego exige la negociación; el
+  // portero élite es todavía más intocable.
+  const buyer = getClubProfile(buyerContext.clubId);
+  const seller = getClubProfile(player.clubId);
+  const directRival =
+    buyer.leagueId === seller.leagueId && buyer.reputation >= 0.72 && seller.reputation >= 0.72;
+  const canPayStarPrice = buyerContext.spendCeiling >= player.value * 1.2;
+  const canPayClause =
     player.contract.releaseClause > 0 &&
-    buyerContext.spendCeiling >= player.contract.releaseClause &&
-    seededUnit(buyerContext.clubId, playerId, cacheKey, "key-player-approach") <
-      KEY_PLAYER_MARKET.approachChance
-  ) {
-    return true;
-  }
-  return false;
+    buyerContext.spendCeiling >= player.contract.releaseClause;
+  if (!canPayStarPrice && !canPayClause) return false;
+  if (directRival && !canPayClause) return false;
+  let chance = buyerContext.critical
+    ? KEY_PLAYER_MARKET.approachChance
+    : buyer.reputation >= 0.82 && buyer.financialPower >= 0.7
+      ? 0.14
+      : 0.05;
+  if (player.group === "GK" && player.ovr >= 84) chance *= 0.35;
+  if (directRival) chance *= 0.4;
+  return (
+    seededUnit(buyerContext.clubId, playerId, cacheKey, "key-player-approach") < chance
+  );
 }

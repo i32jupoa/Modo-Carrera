@@ -13,6 +13,18 @@ import { beginSeasonRollover, endSeasonRollover, waitForMarketBackgroundTasks } 
 import { buildSeasonArchive, getSeasonArchive, persistSeasonArchive, type PlayerSeasonArchiveRecord, type SeasonArchive } from "./seasonHistory";
 import { selectSouthAmericanParticipants } from "@/lib/southAmerica";
 import { selectAfcParticipants } from "../afc";
+import { ensureAllLeaguePhaseFixtures, ensureParallelTables } from "@/lib/leagueFormats/ensurePhases";
+import {
+  appendSeasonToParallelHistory,
+  computeAccumulatedStandings,
+  computeParallelTable,
+  getCocienteSanctions,
+  getShortLeagueFormat,
+  hasShortTournamentFixtures,
+  SHORT_LEAGUE_IDS,
+  type CocienteSanction,
+  type ParallelHistoryState,
+} from "@/lib/leagueFormats/shortTournaments";
 
 const BACKUP_PREFIX = "fcsim:season-transition-backup:v1:";
 const JOURNAL_PREFIX = "fcsim:season-transition-journal:v1:";
@@ -531,11 +543,11 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
   if (typeof window === "undefined") throw new Error("El cambio de temporada solo puede ejecutarse en el navegador.");
   const { initSaveStorage, getSaveItem, setSaveItem, removeSaveItem, flushSaveStorage } = await import("../saveStorage");
   const { getCurrentSaveId, persistCurrentSave, restorePlayersStoreState } = await import("../savedGames");
-  const { loadSave, saveSave, applySeasonEndProgressionToAllPlayers, recalculateUserSquadRoles, initializeEuropeanCompetition, initializeChampionsCompetition, grantEuropeanParticipationAtSeasonStart, initializeSouthAmericanCompetitions, grantSouthAmericanParticipation, initializeAfcCompetition, grantAfcParticipation } = await import("../store");
+  const { loadSave, saveSave, simulatePromotionPlayoffsThroughDate, applySeasonEndProgressionToAllPlayers, recalculateUserSquadRoles, initializeEuropeanCompetition, initializeChampionsCompetition, grantEuropeanParticipationAtSeasonStart, initializeSouthAmericanCompetitions, grantSouthAmericanParticipation, initializeAfcCompetition, grantAfcParticipation } = await import("../store");
   const { usePlayersStore, defaultStats } = await import("@/store/playersStore");
   const { invalidateSquadsCache } = await import("@/data/players");
   const { getAllTeams, getTeamLeagueId, setActiveTeamLeagueOverrides, teamById } = await import("@/data/teams");
-  const { calculateSavePromotionRelegation, prepareNextSeasonDomesticState } = await import("./promotionRelegation");
+  const { calculateSavePromotionRelegation, prepareNextSeasonDomesticState, refreshSaveStandingsOrder } = await import("./promotionRelegation");
   const { prepareEuropeanQualificationForNextSeason } = await import("./europeanQualification");
   const { getClubPlayers, getMarketIndex, getFreeAgents, reassignPlayerClub, updatePlayer, snapshotAllPlayerDeltas, resetMarketIndex } = await import("../transfers/PlayerIndex");
   const { loadTransferSave, applyTransferSnapshot, snapshotTransferSystem, saveTransferSystem } = await import("../transfers/Persistence");
@@ -644,6 +656,49 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     await yieldToUi();
 
     usePlayersStore.setState({ currentDate: dates.endDate } as any);
+    // Ligas con split: generar la fase que falte y refrescar clasificaciones
+    // bloqueadas antes de premios, plazas continentales, economía e historial.
+    ensureAllLeaguePhaseFixtures(current);
+    // Playoffs F2/legacy pendientes al cierre (ascenso, barrages, Finals
+    // A-League, ISL Cup, playoff europeo Eredivisie, spareggio/definición):
+    // se generan y simulan antes de premios, plazas, movimientos e
+    // historial, para que campeón y ascensos salgan del cuadro jugado.
+    Object.assign(
+      current,
+      simulatePromotionPlayoffsThroughDate(current, dates.endDate, true),
+    );
+    // Desempates reales por liga (F2) y spareggio/definición: la posición
+    // final que leen premios, plazas continentales, movimientos e historial.
+    refreshSaveStandingsOrder(current);
+    // F3: cerrar tablas paralelas (promedios Paraguay / cociente México):
+    // la temporada terminada entra en el historial persistido y las multas
+    // del cociente se calculan sobre la ventana completa de 6 torneos.
+    ensureParallelTables(current);
+    let nextLeagueParallelTables: Record<string, ParallelHistoryState> = {
+      ...(current.leagueParallelTables ?? {}),
+    };
+    let cocienteSanctions: CocienteSanction[] = [];
+    for (const leagueId of SHORT_LEAGUE_IDS) {
+      const leagueFixtures = current.fixtures?.[leagueId as never] ?? [];
+      if (!hasShortTournamentFixtures(leagueFixtures)) continue;
+      const teamIds = [...new Set(leagueFixtures.flatMap((f: any) => [f.homeId, f.awayId]))];
+      const format = getShortLeagueFormat(leagueId, teamIds.length);
+      if (!format) continue;
+      const history = nextLeagueParallelTables[leagueId] ?? { entriesByTeam: {} };
+      if (format.parallelTable.kind === "cociente") {
+        const accumulated = computeAccumulatedStandings(format, leagueFixtures, teamIds);
+        cocienteSanctions = getCocienteSanctions(
+          computeParallelTable(format, history, accumulated),
+        );
+      }
+      nextLeagueParallelTables[leagueId] = appendSeasonToParallelHistory(
+        format,
+        history,
+        dates.seasonStartYear,
+        leagueFixtures,
+        teamIds,
+      );
+    }
     const awardsSnapshot = getAwardsSnapshot(current);
     const awards = awardsForArchive(awardsSnapshot);
     const awardWinners = awardWinnersForArchive(awardsSnapshot);
@@ -680,14 +735,14 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     const southAmericanQualification = {
       seasonStartYear: dates.nextSeasonStartYear,
       ...selectSouthAmericanParticipants(
-        { standings: current.standings, cupChampion: current.cupChampion, teamLeagueOverrides: current.teamLeagueOverrides } as never,
+        { standings: current.standings, fixtures: current.fixtures, cupChampion: current.cupChampion, cupFixtures: current.cupFixtures, teamLeagueOverrides: current.teamLeagueOverrides } as never,
         dates.nextSeasonStartYear,
       ),
     };
     const afcQualification = {
       seasonStartYear: dates.nextSeasonStartYear,
       participants: selectAfcParticipants(
-        { standings: current.standings, cupChampion: current.cupChampion, teamLeagueOverrides: current.teamLeagueOverrides } as never,
+        { standings: current.standings, fixtures: current.fixtures, cupChampion: current.cupChampion, cupFixtures: current.cupFixtures, teamLeagueOverrides: current.teamLeagueOverrides } as never,
         dates.nextSeasonStartYear,
       ),
     };
@@ -917,6 +972,7 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       const rankedByLeague = new Map<string, Array<{ teamId: string }>>();
       for (const [leagueId, rows] of Object.entries(current.standings ?? {})) {
         const ranked = [...(rows ?? [])].sort((a: any, b: any) =>
+          (a.position != null && b.position != null ? Number(a.position) - Number(b.position) : 0) ||
           Number(b.points ?? 0) - Number(a.points ?? 0) ||
           Number(b.gd ?? 0) - Number(a.gd ?? 0) ||
           Number(b.gf ?? 0) - Number(a.gf ?? 0) ||
@@ -948,6 +1004,29 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
           : nextTeamIdsByCompetition.uel.has(teamId) ? "uel"
             : nextTeamIdsByCompetition.uecl.has(teamId) ? "uecl" : null;
       const currentCupWinners = new Set(Object.values(current.cupChampion ?? {}).filter((id): id is string => typeof id === "string" && id.length > 0));
+      // Premios continentales LIB/SUD/AFC en la liquidación: la IA cobra lo
+      // mismo que el usuario cobra en vivo (participación + victoria + título).
+      const continentalByTeam = new Map<string, { competition: "libertadores" | "sudamericana" | "afc"; wins: number }>();
+      for (const [competition, state, fixtures] of [
+        ["libertadores", current.libertadores, current.libertadoresFixtures],
+        ["sudamericana", current.sudamericana, current.sudamericanaFixtures],
+        ["afc", current.afc, current.afcFixtures],
+      ] as const) {
+        for (const teamId of state?.participants ?? []) {
+          if (!continentalByTeam.has(teamId)) continentalByTeam.set(teamId, { competition, wins: 0 });
+        }
+        for (const fixture of fixtures ?? []) {
+          if (!fixture.result) continue;
+          const winner = fixture.result.homeGoals > fixture.result.awayGoals ? fixture.homeId
+            : fixture.result.awayGoals > fixture.result.homeGoals ? fixture.awayId : null;
+          const entry = winner ? continentalByTeam.get(winner) : undefined;
+          if (entry && entry.competition === competition) entry.wins += 1;
+        }
+      }
+      const continentalChampionFor = (teamId: string) =>
+        current.libertadoresChampion === teamId || current.libertadores?.champion === teamId ? "libertadores" as const
+          : current.sudamericanaChampion === teamId || current.sudamericana?.champion === teamId ? "sudamericana" as const
+            : current.afcChampion === teamId || current.afc?.champion === teamId ? "afc" as const : null;
       const movementsByTeam = new Map(movement.movements.map((entry) => [entry.teamId, entry] as const));
       const financeInputs = allTeams.map((team) => {
         const finance = currentFinancialsBeforeLeagueChanges.get(team.id) ?? getFinances(team.id);
@@ -956,7 +1035,7 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
         const nextLeagueId = String(resolveTeamLeague(team.id, { teamLeagueOverrides: domestic.teamLeagueOverrides }) ?? team.league);
         const finalPosition = positionByTeam.get(team.id);
         const movementForTeam = movementsByTeam.get(team.id);
-        const euroChampion = current.uclChampion === team.id ? "ucl"
+        const euroChampion: "ucl" | "uel" | "uecl" | null = current.uclChampion === team.id ? "ucl"
           : current.uelChampion === team.id ? "uel"
             : current.ueclChampion === team.id ? "uecl" : null;
         return {
@@ -979,6 +1058,11 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
           nextEuropeanCompetition: nextEuropeanFor(team.id),
           europeanChampion: euroChampion,
           userUclPrizeLedgerAlreadyPaid: (current.uclPrizesAwarded ?? []).includes("participation"),
+          continentalCompetition: continentalByTeam.get(team.id)?.competition ?? null,
+          continentalWins: continentalByTeam.get(team.id)?.wins ?? 0,
+          continentalChampion: continentalChampionFor(team.id),
+          // El usuario ya cobró en vivo vía ledger de premios continentales.
+          continentalPrizeAlreadyPaid: team.id === current.myTeamId,
         };
       });
       lastRolloverStage = "economy:calculate";
@@ -1057,6 +1141,40 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       }
     }
 
+    // Multas del cociente mexicano (F3): los tres últimos pagan; el último
+    // además queda excluido de la Liguilla (se aplica al generar el cuadro).
+    let cocienteFineNotice: { amount: number; message: string } | undefined;
+    if (cocienteSanctions.length > 0) {
+      try {
+        const { getFinances: getFinancesNow, setFinances: setFinancesNow } =
+          await import("../transfers/BudgetManager");
+        for (const sanction of cocienteSanctions) {
+          const finance = getFinancesNow(sanction.teamId);
+          setFinancesNow({
+            ...finance,
+            clubId: sanction.teamId,
+            budget: Math.max(0, finance.budget - sanction.fine),
+            totalBudget: Math.max(0, (finance.totalBudget ?? finance.budget) - sanction.fine),
+            spent: (finance.spent ?? 0) + sanction.fine,
+          });
+          if (sanction.teamId === current.myTeamId) {
+            const state = usePlayersStore.getState();
+            usePlayersStore.setState({
+              budget: Math.max(0, (state.budget ?? 0) - sanction.fine),
+            } as any);
+            cocienteFineNotice = {
+              amount: sanction.fine,
+              message: sanction.excludedFromLiguilla
+                ? "Últimos del cociente: multa económica y exclusión de la Liguilla hasta salir del fondo de la tabla de cociente."
+                : "Multa económica por acabar entre los tres últimos del cociente de la Liga MX.",
+            };
+          }
+        }
+      } catch (fineError) {
+        console.error("[season-rollover] No se pudieron aplicar las multas del cociente.", fineError);
+      }
+    }
+
     await yieldToUi();
 
     lastRolloverStage = "next-save:assemble";
@@ -1072,6 +1190,20 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
           teamId: current.myTeamId,
           amount: userFinanceIncomeNotice.amount,
           category: "Liquidación económica anual",
+        },
+      ));
+    }
+    if (cocienteFineNotice) {
+      notifications.push(notification(
+        "financial_income",
+        dates.toSeason,
+        dates.nextStartDate,
+        cocienteFineNotice.message,
+        {
+          id: `${dates.toSeason}:cociente-fine:${current.myTeamId}`,
+          teamId: current.myTeamId,
+          amount: cocienteFineNotice.amount,
+          category: "Multa del cociente",
         },
       ));
     }
@@ -1123,6 +1255,9 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       lineups: nextLineups,
       substitutes: nextSubstitutes,
       suspensions: {},
+      // Ledger de stats por temporada: reset al cambiar de campaña para que
+      // IDs repetidos (continentales) no bloqueen la nueva temporada.
+      statsCommittedFixtureIds: [],
       pendingBackgroundSims: [],
       ucl: null,
       uel: null,
@@ -1148,6 +1283,7 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       retiredPlayers: [...(current.retiredPlayers ?? []), ...retirements].slice(-5000),
       seasonNotifications: [...(current.seasonNotifications ?? []), ...movementNotifications].slice(-250),
       pendingUserContractRenewals: pendingRenewals,
+      leagueParallelTables: nextLeagueParallelTables,
       squadRoleRecalculationKey: undefined,
       academyEvents: current.academyEvents ?? [],
     };

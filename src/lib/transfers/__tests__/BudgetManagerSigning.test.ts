@@ -140,7 +140,7 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     expect(getFinances("user").budget - getFinances("user").wageBudget).toBe(135_000_000);
   });
 
-  it("mantiene el tope salarial original del 30% aunque la masa real sea mayor", () => {
+  it("permite una bolsa salarial sobre la masa real (Fase B, P0-2)", () => {
     let budget = 200_000_000;
     let wageBudget = 40_000_000;
     playersByClub.set("user", [{ contract: { wage: 145_000_000 } }]);
@@ -159,7 +159,9 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     syncWageBill("user");
     setClubWageBudget("user", 160_000_000);
 
-    expect(wageBudget).toBe(60_000_000);
+    // Antes el tope del 30% dejaba la bolsa en 60 M€ con masa de 145 M€
+    // (margen -85 M€). Ahora el deslizador llega al 145% de la masa.
+    expect(wageBudget).toBe(160_000_000);
     expect(getFinances("user").wageBill).toBe(145_000_000);
   });
 

@@ -17,7 +17,9 @@ function seasonEndLabel(archive: SeasonArchive) {
 export function SeasonOverviewPanel({ archive }: { archive: SeasonArchive }) {
   const awards = getSeasonArchiveAwards(archive);
   const trophies = [
-    ...(archive.leagues ?? []).filter((league) => league.championId).map((league) => ({ key: `liga-${league.leagueId}`, type: "Liga", title: LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId, teamId: league.championId, leagueId: league.leagueId, Icon: Trophy, comp: undefined, country: undefined })),
+    ...(archive.leagues ?? []).flatMap((league) => league.tournamentChampions?.length
+      ? league.tournamentChampions.filter((champion) => champion.championId).map((champion) => ({ key: `liga-${league.leagueId}-${champion.tournamentId}`, type: "Liga", title: `${LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId} · ${champion.label}`, teamId: champion.championId, leagueId: league.leagueId, Icon: Trophy, comp: undefined, country: undefined }))
+      : league.championId ? [{ key: `liga-${league.leagueId}`, type: "Liga", title: LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId, teamId: league.championId, leagueId: league.leagueId, Icon: Trophy, comp: undefined, country: undefined }] : []),
     ...(archive.domesticCupChampions ?? []).map((cup) => ({ key: `copa-${cup.leagueId}`, type: "Copa", title: LEAGUES[cup.leagueId as LeagueId]?.name ?? cup.leagueId, teamId: cup.teamId, leagueId: cup.leagueId, Icon: Medal, comp: "cup", country: LEAGUES[cup.leagueId as LeagueId]?.country })),
     ...(archive.europeanChampions?.ucl ? [{ key: "ucl", comp: "ucl", country: undefined, type: "Europa", title: "Champions League", teamId: archive.europeanChampions.ucl, leagueId: null, Icon: Crown }] : []),
     ...(archive.europeanChampions?.uel ? [{ key: "uel", comp: "uel", country: undefined, type: "Europa", title: "Europa League", teamId: archive.europeanChampions.uel, leagueId: null, Icon: Trophy }] : []),
@@ -99,7 +101,9 @@ export function MyClubHistoryPanel({ archives, selected }: { archives: SeasonArc
     const clubInThatSeason = archive.myTeamId ?? teamId;
     if (!clubInThatSeason) return [];
     return [
-      ...(archive.leagues ?? []).filter((league) => league.championId === clubInThatSeason).map((league) => ({ season: archive.season, title: `Liga · ${LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId}` })),
+      ...(archive.leagues ?? []).flatMap((league) => league.tournamentChampions?.length
+        ? league.tournamentChampions.filter((champion) => champion.championId === clubInThatSeason).map((champion) => ({ season: archive.season, title: `${champion.label} · ${LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId}` }))
+        : league.championId === clubInThatSeason ? [{ season: archive.season, title: `Liga · ${LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId}` }] : []),
       ...(archive.domesticCupChampions ?? []).filter((cup) => cup.teamId === clubInThatSeason).map((cup) => ({ season: archive.season, title: `Copa · ${LEAGUES[cup.leagueId as LeagueId]?.name ?? cup.leagueId}` })),
       ...(archive.europeanChampions?.ucl === clubInThatSeason ? [{ season: archive.season, title: "Champions League" }] : []),
       ...(archive.europeanChampions?.uel === clubInThatSeason ? [{ season: archive.season, title: "Europa League" }] : []),

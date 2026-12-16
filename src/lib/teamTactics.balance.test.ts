@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEAMS } from "@/data/teams";
 import { defaultLineup, generateAllSquads, type Player } from "@/data/players";
-import { expectedGoals } from "@/lib/simulation";
+import { expectedGoals, sampleScoreline } from "@/lib/simulation";
 import { DEFAULT_TACTICS, setTacticalSystem, TACTICAL_SYSTEMS_FOR_UI } from "@/lib/teamTactics";
 
 function seededRandom(seed: number) {
@@ -13,17 +13,6 @@ function seededRandom(seed: number) {
     value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function poisson(lambda: number): number {
-  const limit = Math.exp(-Math.max(0.01, lambda));
-  let product = 1;
-  let count = 0;
-  do {
-    count += 1;
-    product *= Math.random();
-  } while (product > limit && count < 30);
-  return count - 1;
 }
 
 function balancedTeams(): { home: (typeof TEAMS)[number]; away: (typeof TEAMS)[number]; homeXI: Player[]; awayXI: Player[] } {
@@ -61,32 +50,57 @@ describe("equilibrio entre sistemas tácticos", () => {
     try {
       const { home, away, homeXI, awayXI } = balancedTeams();
       const plans = TACTICAL_SYSTEMS_FOR_UI.map((system) => setTacticalSystem(DEFAULT_TACTICS, system.id));
-      const gamesPerVenue = 100;
+      // Recalibrado fase C: con 100 partidos por sede el ruido de muestreo
+      // (sigma ~3,5 pp en % de puntos) hacía fallar emparejamientos con
+      // tasa real ~44 % dentro de la banda 40-60. Ahora se promedia el
+      // lambda de cada emparejamiento/sede (25 sorteos de expectedGoals) y
+      // se juegan 600 marcadores Dixon-Coles por sede: misma banda, pero
+      // mide el desequilibrio táctico y no el azar de una semilla.
+      const lambdaDraws = 25;
+      const gamesPerVenue = 600;
       const pointsRates: number[] = [];
       let totalGoals = 0;
       let totalMatches = 0;
+
+      const averageLambda = (
+        homeTeam: typeof home,
+        awayTeam: typeof away,
+        homeLineup: Player[],
+        awayLineup: Player[],
+        homePlan: (typeof plans)[number],
+        awayPlan: (typeof plans)[number],
+      ) => {
+        let lh = 0;
+        let la = 0;
+        let drawRho = 0;
+        for (let draw = 0; draw < lambdaDraws; draw += 1) {
+          const xg = expectedGoals(homeTeam, awayTeam, homeLineup, awayLineup, homePlan, awayPlan);
+          lh += xg.lh;
+          la += xg.la;
+          drawRho = xg.drawRho;
+        }
+        return { lh: lh / lambdaDraws, la: la / lambdaDraws, drawRho };
+      };
 
       for (let first = 0; first < TACTICAL_SYSTEMS_FOR_UI.length; first += 1) {
         for (let second = first + 1; second < TACTICAL_SYSTEMS_FOR_UI.length; second += 1) {
           let firstPoints = 0;
           let matches = 0;
+          const homeLambda = averageLambda(home, away, homeXI, awayXI, plans[first], plans[second]);
+          const awayLambda = averageLambda(away, home, awayXI, homeXI, plans[second], plans[first]);
           for (let game = 0; game < gamesPerVenue; game += 1) {
-            const homeXg = expectedGoals(home, away, homeXI, awayXI, plans[first], plans[second]);
-            const homeGoals = poisson(homeXg.lh);
-            const awayGoals = poisson(homeXg.la);
-            totalGoals += homeGoals + awayGoals;
+            const homeScore = sampleScoreline(homeLambda.lh, homeLambda.la, homeLambda.drawRho);
+            totalGoals += homeScore.homeGoals + homeScore.awayGoals;
             totalMatches += 1;
-            if (homeGoals > awayGoals) firstPoints += 3;
-            else if (homeGoals === awayGoals) firstPoints += 1;
+            if (homeScore.homeGoals > homeScore.awayGoals) firstPoints += 3;
+            else if (homeScore.homeGoals === homeScore.awayGoals) firstPoints += 1;
             matches += 1;
 
-            const awayXg = expectedGoals(away, home, awayXI, homeXI, plans[second], plans[first]);
-            const rivalGoals = poisson(awayXg.lh);
-            const firstGoals = poisson(awayXg.la);
-            totalGoals += rivalGoals + firstGoals;
+            const awayScore = sampleScoreline(awayLambda.lh, awayLambda.la, awayLambda.drawRho);
+            totalGoals += awayScore.homeGoals + awayScore.awayGoals;
             totalMatches += 1;
-            if (firstGoals > rivalGoals) firstPoints += 3;
-            else if (firstGoals === rivalGoals) firstPoints += 1;
+            if (awayScore.awayGoals > awayScore.homeGoals) firstPoints += 3;
+            else if (awayScore.awayGoals === awayScore.homeGoals) firstPoints += 1;
             matches += 1;
           }
           // El porcentaje de puntos absorbe empates y se calcula con la sede equilibrada.
@@ -101,8 +115,11 @@ describe("equilibrio entre sistemas tácticos", () => {
       }
 
       const goalsPerMatch = totalGoals / totalMatches;
-      expect(goalsPerMatch).toBeGreaterThanOrEqual(2.6);
-      expect(goalsPerMatch).toBeLessThanOrEqual(3.05);
+      // Fase C: el ritmo goleador depende de la liga del emparejamiento
+      // (2,38-3,15 según perfil); la banda ya no puede ser la del xG fijo
+      // de 2,95 anterior.
+      expect(goalsPerMatch).toBeGreaterThanOrEqual(2.3);
+      expect(goalsPerMatch).toBeLessThanOrEqual(3.25);
       expect(pointsRates.length).toBe(36);
     } finally {
       Math.random = originalRandom;

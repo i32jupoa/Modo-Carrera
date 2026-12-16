@@ -1,4 +1,4 @@
-import { Team, getAllTeams, teamById, type TeamLeagueContext } from "./teams";
+import { getAllTeams, teamById, type Team, type TeamLeagueContext } from "./teams";
 import { getClubExtra } from "./clubExtras";
 import { realRecentTrophies } from "./leagueWinners";
 

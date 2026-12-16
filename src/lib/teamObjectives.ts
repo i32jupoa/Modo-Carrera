@@ -6,6 +6,28 @@ import { getAllTeams, getLeagueTier, LEAGUES, overall, type Team, type TeamLeagu
  * de esa misma competición. OVR no es el único criterio: la división cambia
  * de forma importante las expectativas de ascenso, consolidación y permanencia.
  */
+/**
+ * Ligas con descenso real en el juego (pirámides de
+ * season/promotionRelegationCore: solo España, Inglaterra, Italia,
+ * Alemania y Francia tienen divisiones modeladas, y la última división
+ * de cada pirámide no desciende). Fase B (P1-8): antes se pedía
+ * "asegurar la permanencia" también en ligas cerradas sin descenso.
+ */
+const LEAGUES_WITH_RELEGATION = new Set([
+  "laliga", "premier", "championship", "leagueone",
+  "seriea", "bundesliga", "bundesliga2", "ligue1",
+  // F3: Paraguay baja por promedios y Ecuador por el hexagonal descenso.
+  // México no desciende (cociente con multa y exclusión de Liguilla).
+  "paraguayprimera", "ligaproecuador", "lpf", "ligabetplay", "uruguayprimera",
+]);
+
+/** Ligas de torneos cortos: el objetivo de título es por torneo (F3). */
+const SHORT_TOURNAMENT_LEAGUES = new Set(["paraguayprimera", "ligabbvamx", "lpf", "ligabetplay", "uruguayprimera"]);
+
+export function leagueHasRelegation(leagueId: string): boolean {
+  return LEAGUES_WITH_RELEGATION.has(String(leagueId).toLowerCase());
+}
+
 export function getRealisticTeamObjectives(team: Team, context?: TeamLeagueContext): string[] {
   const teamRating = overall(team);
   const tier = getLeagueTier(team.league);
@@ -28,13 +50,31 @@ export function getRealisticTeamObjectives(team: Team, context?: TeamLeagueConte
   let primaryGoal: string;
   if (tier === 1) {
     if (relativePosition <= 0.10 || (teamRating >= 88 && relativePosition <= 0.22)) {
-      primaryGoal = "Pelear por el título de liga";
+      primaryGoal = String(team.league) === "mls"
+        ? "Pelear por la MLS Cup (y el Supporters' Shield)"
+        : String(team.league) === "uruguayprimera"
+        ? "Pelear por el Campeonato Uruguayo"
+        : String(team.league) === "ligabetplay"
+          ? "Pelear por el Apertura y la Finalización"
+          : SHORT_TOURNAMENT_LEAGUES.has(String(team.league))
+            ? "Pelear por el Apertura y el Clausura"
+        : "Pelear por el título de liga";
     } else if (relativePosition <= 0.30) {
-      primaryGoal = "Clasificarse para competiciones europeas o continentales";
+      primaryGoal = String(team.league) === "mls"
+        ? "Clasificarse para los playoffs de la MLS Cup"
+        : "Clasificarse para competiciones europeas o continentales";
     } else if (relativePosition <= 0.62) {
       primaryGoal = "Consolidarse en la mitad superior de la clasificación";
     } else {
-      primaryGoal = `Asegurar la permanencia en ${leagueName}`;
+      primaryGoal = ["paraguayprimera", "ligabetplay", "uruguayprimera"].includes(String(team.league))
+        ? "Asegurar la permanencia saliendo del fondo de los promedios"
+        : String(team.league) === "lpf"
+          ? "Asegurar la permanencia por promedios y tabla anual"
+        : String(team.league) === "ligabbvamx"
+          ? "Salir del fondo del cociente y evitar la multa"
+          : leagueHasRelegation(team.league)
+            ? `Asegurar la permanencia en ${leagueName}`
+            : `Evitar los últimos puestos y consolidarse en ${leagueName}`;
     }
   } else if (tier === 2) {
     if (relativePosition <= 0.12) {
@@ -44,7 +84,9 @@ export function getRealisticTeamObjectives(team: Team, context?: TeamLeagueConte
     } else if (relativePosition <= 0.55) {
       primaryGoal = "Terminar en la mitad superior y consolidar el proyecto";
     } else {
-      primaryGoal = `Asegurar la permanencia en ${leagueName}`;
+      primaryGoal = leagueHasRelegation(team.league)
+        ? `Asegurar la permanencia en ${leagueName}`
+        : `Consolidarse en ${leagueName} y alejarse de la zona baja`;
     }
   } else {
     if (relativePosition <= 0.15) {
@@ -54,7 +96,9 @@ export function getRealisticTeamObjectives(team: Team, context?: TeamLeagueConte
     } else if (relativePosition <= 0.68) {
       primaryGoal = "Consolidarse en la categoría y acercarse a la zona alta";
     } else {
-      primaryGoal = `Asegurar la permanencia en ${leagueName}`;
+      primaryGoal = leagueHasRelegation(team.league)
+        ? `Asegurar la permanencia en ${leagueName}`
+        : `Consolidarse en ${leagueName} y alejarse de la zona baja`;
     }
   }
 

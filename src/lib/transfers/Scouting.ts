@@ -102,17 +102,20 @@ const DETECTED_FIELD_COUNT: Record<number, number> = {
 
 const STORAGE_PREFIX = "fcsim:scouting:v2:";
 
+// Fase B (P1-8): antes un ojeador 5★ costaba 20-22,5 M€ y uno de 3★
+// 7,5-9 M€, inasumible para el 90% de clubes. Bandas ~x0,22: el 5★ sigue
+// siendo un lujo de club grande (4,4-5 M€) y el 3★ es viable en un mediano.
 const PRICE_BANDS: Record<ScoutRating, readonly [number, number]> = {
-  0.5: [350_000, 700_000],
-  1: [800_000, 1_000_000],
-  1.5: [1_500_000, 3_000_000],
-  2: [3_500_000, 4_500_000],
-  2.5: [5_000_000, 6_500_000],
-  3: [7_500_000, 9_000_000],
-  3.5: [9_500_000, 12_000_000],
-  4: [12_500_000, 15_000_000],
-  4.5: [16_500_000, 18_500_000],
-  5: [20_000_000, 22_500_000],
+  0.5: [80_000, 150_000],
+  1: [180_000, 220_000],
+  1.5: [330_000, 660_000],
+  2: [770_000, 990_000],
+  2.5: [1_100_000, 1_430_000],
+  3: [1_650_000, 1_980_000],
+  3.5: [2_090_000, 2_640_000],
+  4: [2_750_000, 3_300_000],
+  4.5: [3_630_000, 4_070_000],
+  5: [4_400_000, 4_950_000],
 };
 
 const NAME_POOL: Array<{ name: string; country: string }> = [
@@ -182,14 +185,14 @@ function seededPick<T>(items: T[], seed: string): T {
   return items[seededInt(seed, 0, items.length - 1)];
 }
 
-function detectedFieldsForAssignment(rating: ScoutRating, _seed: string): ScoutField[] {
+function detectedFieldsForAssignment(rating: ScoutRating, seed: string): ScoutField[] {
   const count = DETECTED_FIELD_COUNT[CAPABILITIES[rating].fieldsDetected] ?? CAPABILITIES[rating].fieldsDetected;
   const pool = [...ALL_SCOUT_FIELDS];
 
-  // Fisher-Yates no determinista: cada nuevo ojeo obtiene una combinación
-  // independiente de campos. El resultado se guarda en la asignación.
+  // Fisher-Yates determinista por semilla (antes Math.random pese al
+  // comentario de determinismo del módulo): mismo ojeo, mismos campos.
   for (let index = pool.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
+    const swapIndex = seededInt(`${seed}:detected-fields:${index}`, 0, index);
     [pool[index], pool[swapIndex]] = [pool[swapIndex], pool[index]];
   }
 

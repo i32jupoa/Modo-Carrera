@@ -40,6 +40,7 @@ export interface CoreFixture {
 
 export interface CoreStanding {
   teamId: string;
+  position?: number;
   played: number;
   points: number;
   gd: number;
@@ -295,7 +296,9 @@ export function snapshotStandings(standings: Record<string, CoreStanding[]>): Re
   for (const [leagueId, rows] of Object.entries(standings)) {
     const active = rows.filter((row) => row.played > 0 || row.points !== 0 || row.gd !== 0);
     if (active.length === 0) continue;
-    const sorted = [...active].sort((a, b) => b.points - a.points || b.gd - a.gd);
+    const sorted = [...active].sort((a, b) =>
+      (a.position != null && b.position != null ? a.position - b.position : 0) ||
+      b.points - a.points || b.gd - a.gd);
     snapshot[leagueId] = sorted.map((row, index) => ({ teamId: row.teamId, position: index + 1, points: row.points, gd: row.gd }));
   }
   return snapshot;
