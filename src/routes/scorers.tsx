@@ -74,33 +74,41 @@ const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "reds", label: "Rojas", icon: ShieldX },
 ];
 
-export const Route = createFileRoute("/scorers")({ component: ScorersPage });
+export const Route = createFileRoute("/scorers")({
+  // ?tab=assisters llega desde la antigua /assists (redirigida aquí).
+  validateSearch: (search: Record<string, unknown>): { tab?: Tab } => ({
+    tab: TABS.some((tab) => tab.id === search.tab) ? (search.tab as Tab) : undefined,
+  }),
+  component: ScorersPage,
+});
 
 function ScorersPage() {
   const navigate = useNavigate();
   const { loading, ready } = usePlayersReady();
   const [save, setSave] = useState<SaveGame | null>(null);
-  const [tab, setTab] = useState<Tab>("scorers");
+  const { tab: tabParam } = Route.useSearch();
+  const [tab, setTab] = useState<Tab>(tabParam ?? "scorers");
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [rankingPage, setRankingPage] = useState(0);
   const selectedPlayerStats = usePlayersStore((state) =>
     selectedPlayerId ? state.stats[selectedPlayerId] : undefined,
   );
-  const [competition, setCompetition] = useState<"all" | "league" | "cup" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc">("all");
+  const [competition, setCompetition] = useState<
+    "all" | "league" | "cup" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc"
+  >("all");
   const [league, setLeague] = useState<LeagueId | "all" | "big5">("big5");
   const [cupCountry, setCupCountry] = useState<string>("all");
 
   useEffect(() => {
     const s = loadSave();
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     rebuildEuropeanRankingStats(s);
     rebuildCupRankingStats(s);
     setSave(s);
   }, [navigate]);
-
 
   const allCountries = useMemo(() => {
     const all = Object.keys(LEAGUES_BY_COUNTRY);
@@ -113,15 +121,25 @@ function ScorersPage() {
   // El ranking global evita mezclar ligas de 20 jornadas con las grandes ligas por defecto.
   // El usuario puede cambiar a «Todas las ligas» o elegir una liga concreta.
   const leagueArg =
-    competition !== "cup" && !["libertadores","sudamericana","afc"].includes(competition) && league !== "all" ? (league as LeagueId | "big5") : undefined;
+    competition !== "cup" &&
+    !["libertadores", "sudamericana", "afc"].includes(competition) &&
+    league !== "all"
+      ? (league as LeagueId | "big5")
+      : undefined;
   const cupCountryArg = competition === "cup" && cupCountry !== "all" ? cupCountry : undefined;
 
   const scorers = useMemo(
-    () => (save && ready ? selectTopScorers(leagueArg, RANKING_MAX_PLAYERS, competition, cupCountryArg) : []),
+    () =>
+      save && ready
+        ? selectTopScorers(leagueArg, RANKING_MAX_PLAYERS, competition, cupCountryArg)
+        : [],
     [save, ready, competition, leagueArg, cupCountryArg],
   );
   const assisters = useMemo(
-    () => (save && ready ? selectTopAssisters(leagueArg, RANKING_MAX_PLAYERS, competition, cupCountryArg) : []),
+    () =>
+      save && ready
+        ? selectTopAssisters(leagueArg, RANKING_MAX_PLAYERS, competition, cupCountryArg)
+        : [],
     [save, ready, competition, leagueArg, cupCountryArg],
   );
   const cleansheets = useMemo(
@@ -135,43 +153,100 @@ function ScorersPage() {
   const yellows = useMemo(
     () =>
       save && ready
-        ? selectTopYellowCards((competition === "all" || competition === "league" || competition === "cup") && league !== "all" ? (league as LeagueId | "big5") : undefined, RANKING_MAX_PLAYERS, competition)
+        ? selectTopYellowCards(
+            (competition === "all" || competition === "league" || competition === "cup") &&
+              league !== "all"
+              ? (league as LeagueId | "big5")
+              : undefined,
+            RANKING_MAX_PLAYERS,
+            competition,
+          )
         : [],
     [save, ready, league, competition],
   );
   const reds = useMemo(
     () =>
       save && ready
-        ? selectTopRedCards((competition === "all" || competition === "league" || competition === "cup") && league !== "all" ? (league as LeagueId | "big5") : undefined, RANKING_MAX_PLAYERS, competition)
+        ? selectTopRedCards(
+            (competition === "all" || competition === "league" || competition === "cup") &&
+              league !== "all"
+              ? (league as LeagueId | "big5")
+              : undefined,
+            RANKING_MAX_PLAYERS,
+            competition,
+          )
         : [],
     [save, ready, league, competition],
   );
 
   const currentTab = TABS.find((t) => t.id === tab)!;
   const activeRankingPlayers =
-    tab === "scorers" ? scorers
-      : tab === "assisters" ? assisters
-        : tab === "cleansheets" ? cleansheets
-          : tab === "motm" ? motm
-            : tab === "yellows" ? yellows
+    tab === "scorers"
+      ? scorers
+      : tab === "assisters"
+        ? assisters
+        : tab === "cleansheets"
+          ? cleansheets
+          : tab === "motm"
+            ? motm
+            : tab === "yellows"
+              ? yellows
               : reds;
-  const rankingConfig = tab === "scorers"
-    ? { valueKey: "goals", valueLabel: "goles", secondaryKey: "assists", secondaryLabel: "asist.", emptyMsg: "Aún no hay goles registrados." }
-    : tab === "assisters"
-      ? { valueKey: "assists", valueLabel: "asistencias", secondaryKey: "goals", secondaryLabel: "goles", emptyMsg: "Aún no hay asistencias registradas." }
-      : tab === "cleansheets"
-        ? { valueKey: "cleanSheets", valueLabel: "porterías a 0", secondaryKey: "", secondaryLabel: "", emptyMsg: "Aún no hay porterías a 0 registradas." }
-        : tab === "motm"
-          ? { valueKey: "motm", valueLabel: "MVP", secondaryKey: "", secondaryLabel: "", emptyMsg: "Aún no hay MVPs registrados." }
-          : tab === "yellows"
-            ? { valueKey: "yellowCards", valueLabel: "amarillas", secondaryKey: "redCards", secondaryLabel: "rojas", emptyMsg: "Aún no hay tarjetas amarillas registradas." }
-            : tab === "reds"
-              ? { valueKey: "redCards", valueLabel: "rojas", secondaryKey: "yellowCards", secondaryLabel: "amarillas", emptyMsg: "Aún no hay tarjetas rojas registradas." }
-              : null;
+  const rankingConfig =
+    tab === "scorers"
+      ? {
+          valueKey: "goals",
+          valueLabel: "goles",
+          secondaryKey: "assists",
+          secondaryLabel: "asist.",
+          emptyMsg: "Aún no hay goles registrados.",
+        }
+      : tab === "assisters"
+        ? {
+            valueKey: "assists",
+            valueLabel: "asistencias",
+            secondaryKey: "goals",
+            secondaryLabel: "goles",
+            emptyMsg: "Aún no hay asistencias registradas.",
+          }
+        : tab === "cleansheets"
+          ? {
+              valueKey: "cleanSheets",
+              valueLabel: "porterías a 0",
+              secondaryKey: "",
+              secondaryLabel: "",
+              emptyMsg: "Aún no hay porterías a 0 registradas.",
+            }
+          : tab === "motm"
+            ? {
+                valueKey: "motm",
+                valueLabel: "MVP",
+                secondaryKey: "",
+                secondaryLabel: "",
+                emptyMsg: "Aún no hay MVPs registrados.",
+              }
+            : tab === "yellows"
+              ? {
+                  valueKey: "yellowCards",
+                  valueLabel: "amarillas",
+                  secondaryKey: "redCards",
+                  secondaryLabel: "rojas",
+                  emptyMsg: "Aún no hay tarjetas amarillas registradas.",
+                }
+              : tab === "reds"
+                ? {
+                    valueKey: "redCards",
+                    valueLabel: "rojas",
+                    secondaryKey: "yellowCards",
+                    secondaryLabel: "amarillas",
+                    emptyMsg: "Aún no hay tarjetas rojas registradas.",
+                  }
+                : null;
   const selectedRankIndex = selectedPlayerId
     ? activeRankingPlayers.findIndex((player) => String(player.id) === selectedPlayerId)
     : -1;
-  const selectedRankingPlayer = selectedRankIndex >= 0 ? activeRankingPlayers[selectedRankIndex] : null;
+  const selectedRankingPlayer =
+    selectedRankIndex >= 0 ? activeRankingPlayers[selectedRankIndex] : null;
   const competitionLabel = {
     all: "Todas las competiciones",
     league: "Liga",
@@ -183,21 +258,34 @@ function ScorersPage() {
     sudamericana: "Copa Sudamericana",
     afc: "AFC Champions League Elite",
   }[competition];
-  const scopeLabel = competition === "cup"
-    ? (cupCountry === "all" ? "Todos los países" : cupCountry)
-    : league === "big5" ? "5 grandes ligas" : league === "all" ? "Todas las ligas" : LEAGUES[league]?.name ?? "Todas las ligas";
+  const scopeLabel =
+    competition === "cup"
+      ? cupCountry === "all"
+        ? "Todos los países"
+        : cupCountry
+      : league === "big5"
+        ? "5 grandes ligas"
+        : league === "all"
+          ? "Todas las ligas"
+          : (LEAGUES[league]?.name ?? "Todas las ligas");
   const selectedMetricValue = selectedRankingPlayer
     ? (selectedRankingPlayer as unknown as Record<string, unknown>)[rankingConfig?.valueKey ?? ""]
     : 0;
-  const rankingContext = rankingConfig && selectedRankingPlayer
-    ? {
-        label: `${competitionLabel} · ${scopeLabel}`,
-        value: `${selectedMetricValue ?? 0} ${rankingConfig.valueLabel}`,
-      }
-    : undefined;
+  const rankingContext =
+    rankingConfig && selectedRankingPlayer
+      ? {
+          label: `${competitionLabel} · ${scopeLabel}`,
+          value: `${selectedMetricValue ?? 0} ${rankingConfig.valueLabel}`,
+        }
+      : undefined;
   const selectedDialogPlayer = useMemo<FcPlayer | null>(() => {
     if (!selectedPlayerId) return null;
-    return usePlayersStore.getState().getRawPlayers().find((player) => String(player.ID) === selectedPlayerId) ?? null;
+    return (
+      usePlayersStore
+        .getState()
+        .getRawPlayers()
+        .find((player) => String(player.ID) === selectedPlayerId) ?? null
+    );
   }, [selectedPlayerId, selectedPlayerStats]);
   const selectedPlayerClub = selectedPlayerId ? resolveCurrentPlayerClub(selectedPlayerId) : null;
   const moveInRanking = (delta: number) => {
@@ -259,11 +347,22 @@ function ScorersPage() {
       {/* Filters row */}
       <div className="sc-ranking-filters flex flex-wrap gap-3">
         {/* Competition filter */}
-        {(
+        {
           <Select
             value={competition}
             onValueChange={(v) => {
-              setCompetition(v as "all" | "league" | "cup" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc");
+              setCompetition(
+                v as
+                  | "all"
+                  | "league"
+                  | "cup"
+                  | "ucl"
+                  | "uel"
+                  | "uecl"
+                  | "libertadores"
+                  | "sudamericana"
+                  | "afc",
+              );
               setCupCountry("all");
               setSelectedPlayerId(null);
               setRankingPage(0);
@@ -275,20 +374,62 @@ function ScorersPage() {
             <SelectContent>
               <SelectItem value="all">Todas las competiciones</SelectItem>
               <SelectItem value="league">Liga</SelectItem>
-              <SelectItem value="cup"><span className="flex items-center gap-2"><CompetitionLogo competition="cup" className="h-5 w-5" />Copa nacional</span></SelectItem>
-              <SelectItem value="ucl"><span className="flex items-center gap-2"><CompetitionLogo competition="ucl" className="h-5 w-5" />Champions League</span></SelectItem>
-              <SelectItem value="uel"><span className="flex items-center gap-2"><CompetitionLogo competition="uel" className="h-5 w-5" />Europa League</span></SelectItem>
-              <SelectItem value="uecl"><span className="flex items-center gap-2"><CompetitionLogo competition="uecl" className="h-5 w-5" />Conference League</span></SelectItem>
-              <SelectItem value="libertadores"><span className="flex items-center gap-2"><CompetitionLogo competition="libertadores" className="h-5 w-5" />Copa Libertadores</span></SelectItem>
-              <SelectItem value="sudamericana"><span className="flex items-center gap-2"><CompetitionLogo competition="sudamericana" className="h-5 w-5" />Copa Sudamericana</span></SelectItem>
-              <SelectItem value="afc"><span className="flex items-center gap-2"><CompetitionLogo competition="afc" className="h-5 w-5" />AFC Champions League Elite</span></SelectItem>
+              <SelectItem value="cup">
+                <span className="flex items-center gap-2">
+                  <CompetitionLogo competition="cup" className="h-5 w-5" />
+                  Copa nacional
+                </span>
+              </SelectItem>
+              <SelectItem value="ucl">
+                <span className="flex items-center gap-2">
+                  <CompetitionLogo competition="ucl" className="h-5 w-5" />
+                  Champions League
+                </span>
+              </SelectItem>
+              <SelectItem value="uel">
+                <span className="flex items-center gap-2">
+                  <CompetitionLogo competition="uel" className="h-5 w-5" />
+                  Europa League
+                </span>
+              </SelectItem>
+              <SelectItem value="uecl">
+                <span className="flex items-center gap-2">
+                  <CompetitionLogo competition="uecl" className="h-5 w-5" />
+                  Conference League
+                </span>
+              </SelectItem>
+              <SelectItem value="libertadores">
+                <span className="flex items-center gap-2">
+                  <CompetitionLogo competition="libertadores" className="h-5 w-5" />
+                  Copa Libertadores
+                </span>
+              </SelectItem>
+              <SelectItem value="sudamericana">
+                <span className="flex items-center gap-2">
+                  <CompetitionLogo competition="sudamericana" className="h-5 w-5" />
+                  Copa Sudamericana
+                </span>
+              </SelectItem>
+              <SelectItem value="afc">
+                <span className="flex items-center gap-2">
+                  <CompetitionLogo competition="afc" className="h-5 w-5" />
+                  AFC Champions League Elite
+                </span>
+              </SelectItem>
             </SelectContent>
           </Select>
-        )}
+        }
 
         {/* League filter — available for every ranking except national-cup views, which use country */}
         {competition !== "cup" && (
-          <Select value={league} onValueChange={(v) => { setLeague(v as LeagueId | "all" | "big5"); setSelectedPlayerId(null); setRankingPage(0); }}>
+          <Select
+            value={league}
+            onValueChange={(v) => {
+              setLeague(v as LeagueId | "all" | "big5");
+              setSelectedPlayerId(null);
+              setRankingPage(0);
+            }}
+          >
             <SelectTrigger className="w-[210px]">
               <SelectValue placeholder="Todas las ligas" />
             </SelectTrigger>
@@ -309,7 +450,14 @@ function ScorersPage() {
 
         {/* Country filter — only for cup competition */}
         {competition === "cup" && (
-          <Select value={cupCountry} onValueChange={(value) => { setCupCountry(value); setSelectedPlayerId(null); setRankingPage(0); }}>
+          <Select
+            value={cupCountry}
+            onValueChange={(value) => {
+              setCupCountry(value);
+              setSelectedPlayerId(null);
+              setRankingPage(0);
+            }}
+          >
             <SelectTrigger className="w-[210px]">
               <SelectValue placeholder="Todos los países" />
             </SelectTrigger>
@@ -356,8 +504,16 @@ function ScorersPage() {
         myTeamId={save.myTeamId}
         showMorale={false}
         onPrev={selectedRankIndex > 0 ? () => moveInRanking(-1) : undefined}
-        onNext={selectedRankIndex >= 0 && selectedRankIndex < activeRankingPlayers.length - 1 ? () => moveInRanking(1) : undefined}
-        navLabel={selectedRankIndex >= 0 ? `${selectedRankIndex + 1} de ${activeRankingPlayers.length}` : undefined}
+        onNext={
+          selectedRankIndex >= 0 && selectedRankIndex < activeRankingPlayers.length - 1
+            ? () => moveInRanking(1)
+            : undefined
+        }
+        navLabel={
+          selectedRankIndex >= 0
+            ? `${selectedRankIndex + 1} de ${activeRankingPlayers.length}`
+            : undefined
+        }
       />
     </div>
   );
@@ -425,7 +581,9 @@ function RankingsList({
             aria-label={`Ver ficha de ${player.name}, puesto ${absoluteIndex + 1}`}
             title={`Ver ficha de ${player.name}`}
           >
-            <span className="sc-ranking-position" data-place={place}>{absoluteIndex + 1}</span>
+            <span className="sc-ranking-position" data-place={place}>
+              {absoluteIndex + 1}
+            </span>
             <RankFace id={playerId} cardImage={player.cardImage} name={player.name} />
             <PlayerClubCrest playerId={playerId} size={28} />
             <span className="sc-ranking-player">
@@ -435,11 +593,18 @@ function RankingsList({
               </span>
               <span className="sc-ranking-club">
                 {currentClub.teamName}
-                {secondaryValue != null && <> · {secondaryValue} {secondaryLabel}</>}
+                {secondaryValue != null && (
+                  <>
+                    {" "}
+                    · {secondaryValue} {secondaryLabel}
+                  </>
+                )}
               </span>
             </span>
             <span className="sc-ranking-appearances">{player.appearances} PJ</span>
-            <span className="sc-ranking-value" data-place={place}>{player[valueKey] ?? 0}</span>
+            <span className="sc-ranking-value" data-place={place}>
+              {player[valueKey] ?? 0}
+            </span>
           </button>
         );
       })}
@@ -456,7 +621,9 @@ function RankingsList({
         </button>
         <span className="sc-ranking-page-status" aria-live="polite">
           <strong>{`Puestos ${startIndex + 1}–${endIndex} de ${totalPlayers}`}</strong>
-          <span>Página {currentPage + 1} de {totalPages}</span>
+          <span>
+            Página {currentPage + 1} de {totalPages}
+          </span>
         </span>
         <button
           type="button"

@@ -6,7 +6,20 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", ".output", ".vinxi", "src/routeTree.gen.ts"] },
+  {
+    // Generado (routeTree, catálogo) y notas históricas: no se lintean ni
+    // se reformatean; ver .prettierignore.
+    ignores: [
+      "dist",
+      ".output",
+      ".vinxi",
+      ".tanstack",
+      "docs/**",
+      "public/**",
+      "src/routeTree.gen.ts",
+      "src/data/generatedTeamCatalog.ts",
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
@@ -32,13 +45,21 @@ export default tseslint.config(
           ],
         },
       ],
+      // Fase M: reglas reales activadas sin avalancha. Medido antes de
+      // activar: exhaustive-deps 73, only-export-components 34,
+      // ban-ts-comment 6 (los @ts-nocheck de los gigantes, que se retiran
+      // troceando esos ficheros), no-empty 6 (todos catch vacíos legítimos).
+      // Quedan en warn como resto documentado; los errores son cero.
+      "react-hooks/exhaustive-deps": "warn",
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
+      "@typescript-eslint/ban-ts-comment": "warn",
+      "no-empty": ["error", { allowEmptyCatch: true }],
+      // Siguen desactivadas a propósito (fase M, medido): no-explicit-any
+      // daría 1.462 avisos y no-unused-vars 351; activarlas ahora es una
+      // avalancha que tapa el resto. Se activan cuando el troceo/tipado de
+      // los gigantes (store/match/playersStore) baje esos números.
       "@typescript-eslint/no-unused-vars": "off",
       "@typescript-eslint/no-explicit-any": "off",
-      "@typescript-eslint/ban-ts-comment": "off",
-      "no-empty": "off",
-      "react-hooks/exhaustive-deps": "off",
-      "react-refresh/only-export-components": "off",
     },
   },
   eslintPluginPrettier,

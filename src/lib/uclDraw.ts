@@ -4,7 +4,12 @@ import { assignUCLPots } from "@/data/ucl";
 
 import type { Fixture } from "@/lib/season";
 
-import { uclCalendarForSeason, uclStartForSeason, type UCLBracketSlot, type UCLPhase } from "@/data/ucl";
+import {
+  uclCalendarForSeason,
+  uclStartForSeason,
+  type UCLBracketSlot,
+  type UCLPhase,
+} from "@/data/ucl";
 import { addIsoDays } from "@/lib/season/calendarFactory";
 import { PLAYOFF_INDEX_TO_R16_SLOT } from "@/lib/uclBracketLayout";
 export { PLAYOFF_INDEX_TO_R16_SLOT } from "@/lib/uclBracketLayout";
@@ -21,7 +26,7 @@ export { PLAYOFF_INDEX_TO_R16_SLOT } from "@/lib/uclBracketLayout";
 
 // ============================================================
 
-type Opponent = { teamId: string; isHome: boolean };
+export type Opponent = { teamId: string; isHome: boolean };
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];

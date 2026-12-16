@@ -8,7 +8,10 @@ function notifyListeners(): void {
     try {
       listener(isSeasonRolloverInProgress());
     } catch (error) {
-      console.error("[season-rollover] No se pudo notificar el estado del reloj de mercado:", error);
+      console.error(
+        "[season-rollover] No se pudo notificar el estado del reloj de mercado:",
+        error,
+      );
     }
   }
 }
@@ -39,6 +42,7 @@ export function endSeasonRollover(): void {
 /** Track async market work that could otherwise persist over a rollover checkpoint/rollback. */
 export function trackMarketBackgroundTask<T>(task: Promise<T>): Promise<T> {
   let tracked: Promise<T>;
+  // eslint-disable-next-line prefer-const -- el finally se referencia a sí mismo
   tracked = task.finally(() => marketTasks.delete(tracked));
   marketTasks.add(tracked);
   return tracked;

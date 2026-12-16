@@ -172,8 +172,10 @@ export function getLeagueFormat(teamCount: number): LeagueFormat {
   ) {
     legs += 1;
   }
-  const kind: LeagueFormatKind = legs === 3 ? "triple" : legs === 4 ? "quadruple" : "double-plus-extra-rounds";
-  const labelBase = legs === 3 ? "Triple vuelta" : legs === 4 ? "Cuádruple vuelta" : `${legs} vueltas`;
+  const kind: LeagueFormatKind =
+    legs === 3 ? "triple" : legs === 4 ? "quadruple" : "double-plus-extra-rounds";
+  const labelBase =
+    legs === 3 ? "Triple vuelta" : legs === 4 ? "Cuádruple vuelta" : `${legs} vueltas`;
   return buildFormat(n, legs, 0, kind, labelBase);
 }
 
@@ -234,10 +236,20 @@ export function getLeagueRegularFormat(leagueId: string, teamCount: number): Lea
   // F4: Apertura argentino por zonas (16), colombiano con clásicos (20) y
   // uruguayo de vuelta única (15); el resto se genera por fases.
   if (leagueId === "lpf" && n === 30) {
-    return { ...buildFormat(n, 1, 0, "single", "Apertura por zonas"), totalRounds: 16, matchesPerTeamMin: 16, matchesPerTeamMax: 16 };
+    return {
+      ...buildFormat(n, 1, 0, "single", "Apertura por zonas"),
+      totalRounds: 16,
+      matchesPerTeamMin: 16,
+      matchesPerTeamMax: 16,
+    };
   }
   if (leagueId === "ligabetplay" && n === 20) {
-    return { ...buildFormat(n, 1, 0, "single", "Apertura + clásicos"), totalRounds: 20, matchesPerTeamMin: 20, matchesPerTeamMax: 20 };
+    return {
+      ...buildFormat(n, 1, 0, "single", "Apertura + clásicos"),
+      totalRounds: 20,
+      matchesPerTeamMin: 20,
+      matchesPerTeamMax: 20,
+    };
   }
   if (leagueId === "uruguayprimera" && n === 16) {
     return buildFormat(n, 1, 0, "single", "Apertura vuelta única");

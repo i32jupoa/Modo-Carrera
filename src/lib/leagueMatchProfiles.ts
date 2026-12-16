@@ -51,7 +51,13 @@ const profile = (
   scorerConcentration,
 });
 
-export const DEFAULT_LEAGUE_MATCH_PROFILE: LeagueMatchProfile = profile(2.72, 0.98, 2.15, -0.06, 1.0);
+export const DEFAULT_LEAGUE_MATCH_PROFILE: LeagueMatchProfile = profile(
+  2.72,
+  0.98,
+  2.15,
+  -0.06,
+  1.0,
+);
 
 export const LEAGUE_MATCH_PROFILES: Record<string, LeagueMatchProfile> = {
   // Cinco grandes

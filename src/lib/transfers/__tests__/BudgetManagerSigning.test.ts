@@ -45,9 +45,13 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     setUserClubBridge({
       clubId: "user",
       getBudget: () => budget,
-      setBudget: (value) => { budget = value; },
+      setBudget: (value) => {
+        budget = value;
+      },
       getWageBudget: () => wageBudget,
-      setWageBudget: (value) => { wageBudget = value; },
+      setWageBudget: (value) => {
+        wageBudget = value;
+      },
     });
     setFinances({
       clubId: "user",
@@ -87,13 +91,23 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     setUserClubBridge({
       clubId: "user",
       getBudget: () => budget,
-      setBudget: (value) => { budget = value; },
+      setBudget: (value) => {
+        budget = value;
+      },
       getWageBudget: () => wageBudget,
-      setWageBudget: (value) => { wageBudget = value; },
+      setWageBudget: (value) => {
+        wageBudget = value;
+      },
     });
     setFinances({
-      clubId: "user", budget, initialBudget: budget, totalBudget: budget,
-      wageBudget, wageBill: 25_000_000, spent: 0, earned: 0,
+      clubId: "user",
+      budget,
+      initialBudget: budget,
+      totalBudget: budget,
+      wageBudget,
+      wageBill: 25_000_000,
+      spent: 0,
+      earned: 0,
     });
 
     // La plantilla ya no incluye al futbolista vendido.
@@ -103,11 +117,11 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
 
     expect(budget).toBe(112_000_000);
     expect(wageBudget).toBe(30_000_000);
-    expect(getFinances("user").budget - getFinances("user").wageBudget)
-      .toBe(transferBudgetBefore + 12_000_000);
+    expect(getFinances("user").budget - getFinances("user").wageBudget).toBe(
+      transferBudgetBefore + 12_000_000,
+    );
     expect(getFinances("user").wageBill).toBe(20_000_000);
   });
-
 
   it("en un clausulazo recibido, suma también el salario anual liberado al presupuesto", () => {
     let budget = 100_000_000;
@@ -119,13 +133,23 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     setUserClubBridge({
       clubId: "user",
       getBudget: () => budget,
-      setBudget: (value) => { budget = value; },
+      setBudget: (value) => {
+        budget = value;
+      },
       getWageBudget: () => wageBudget,
-      setWageBudget: (value) => { wageBudget = value; },
+      setWageBudget: (value) => {
+        wageBudget = value;
+      },
     });
     setFinances({
-      clubId: "user", budget, initialBudget: budget, totalBudget: budget,
-      wageBudget, wageBill: 25_000_000, spent: 0, earned: 0,
+      clubId: "user",
+      budget,
+      initialBudget: budget,
+      totalBudget: budget,
+      wageBudget,
+      wageBill: 25_000_000,
+      spent: 0,
+      earned: 0,
     });
 
     // El jugador ya está fuera cuando se registra el clausulazo.
@@ -147,13 +171,23 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     setUserClubBridge({
       clubId: "user",
       getBudget: () => budget,
-      setBudget: (value) => { budget = value; },
+      setBudget: (value) => {
+        budget = value;
+      },
       getWageBudget: () => wageBudget,
-      setWageBudget: (value) => { wageBudget = value; },
+      setWageBudget: (value) => {
+        wageBudget = value;
+      },
     });
     setFinances({
-      clubId: "user", budget, initialBudget: budget, totalBudget: budget,
-      wageBudget, wageBill: 145_000_000, spent: 0, earned: 0,
+      clubId: "user",
+      budget,
+      initialBudget: budget,
+      totalBudget: budget,
+      wageBudget,
+      wageBill: 145_000_000,
+      spent: 0,
+      earned: 0,
     });
 
     syncWageBill("user");
@@ -175,13 +209,23 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     setUserClubBridge({
       clubId: "user",
       getBudget: () => budget,
-      setBudget: (value) => { budget = value; },
+      setBudget: (value) => {
+        budget = value;
+      },
       getWageBudget: () => wageBudget,
-      setWageBudget: (value) => { wageBudget = value; },
+      setWageBudget: (value) => {
+        wageBudget = value;
+      },
     });
     setFinances({
-      clubId: "user", budget, initialBudget: budget, totalBudget: budget,
-      wageBudget, wageBill: 25_000_000, spent: 0, earned: 0,
+      clubId: "user",
+      budget,
+      initialBudget: budget,
+      totalBudget: budget,
+      wageBudget,
+      wageBill: 25_000_000,
+      spent: 0,
+      earned: 0,
     });
 
     // resetTransferSystem() limpia este ledger antes de arrancar una carrera,
@@ -202,13 +246,23 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     setUserClubBridge({
       clubId: "user",
       getBudget: () => budget,
-      setBudget: (value) => { budget = value; },
+      setBudget: (value) => {
+        budget = value;
+      },
       getWageBudget: () => wageBudget,
-      setWageBudget: (value) => { wageBudget = value; },
+      setWageBudget: (value) => {
+        wageBudget = value;
+      },
     });
     setFinances({
-      clubId: "user", budget, initialBudget: budget, totalBudget: budget,
-      wageBudget, wageBill: 20_000_000, spent: 0, earned: 0,
+      clubId: "user",
+      budget,
+      initialBudget: budget,
+      totalBudget: budget,
+      wageBudget,
+      wageBill: 20_000_000,
+      spent: 0,
+      earned: 0,
     });
 
     creditUserTransferBudget("user", 60_000_000);
@@ -217,5 +271,4 @@ describe("BudgetManager — separación de fichajes y salarios", () => {
     expect(wageBudget).toBe(30_000_000);
     expect(getFinances("user").budget - getFinances("user").wageBudget).toBe(130_000_000);
   });
-
 });

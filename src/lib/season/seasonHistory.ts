@@ -1,4 +1,10 @@
-import { getSaveItem, listSaveKeys, setSaveItem, removeSaveItem, flushSaveStorage } from "../saveStorage.ts";
+import {
+  getSaveItem,
+  listSaveKeys,
+  setSaveItem,
+  removeSaveItem,
+  flushSaveStorage,
+} from "../saveStorage.ts";
 import type { SaveGame } from "../store";
 import type { RetiredPlayerRecord } from "./retirements";
 import type { PromotionRelegationResult } from "./promotionRelegationCore";
@@ -9,11 +15,7 @@ import {
   getShortTournamentChampions,
   hasShortTournamentFixtures,
 } from "../leagueFormats/shortTournaments.ts";
-import {
-  getMlsChampions,
-  getMlsFormat,
-  hasMlsFixtures,
-} from "../leagueFormats/mlsFormat.ts";
+import { getMlsChampions, getMlsFormat, hasMlsFixtures } from "../leagueFormats/mlsFormat.ts";
 
 export type SeasonHistoryLeague = {
   leagueId: string;
@@ -180,7 +182,22 @@ export type SeasonArchive = {
   };
   leagues: SeasonHistoryLeague[];
   domesticCupChampions: Array<{ leagueId: string; teamId: string }>;
-  europeanChampions: { ucl: string | null; uel: string | null; uecl: string | null; libertadores?: string | null; sudamericana?: string | null; afc?: string | null };
+  europeanChampions: {
+    ucl: string | null;
+    uel: string | null;
+    uecl: string | null;
+    libertadores?: string | null;
+    sudamericana?: string | null;
+    afc?: string | null;
+  };
+  /** Fase L: supercopas, Concacaf y Intercontinental. Opcional (archivos antiguos). */
+  faseLChampions?: Array<{
+    competitionId: string;
+    name: string;
+    kind: string;
+    championId: string | null;
+    fixtures: ArchivedMatch[];
+  }>;
   awards: Record<string, string | null>;
   topScorers: Array<{ playerId: string; playerName: string; clubId: string | null; goals: number }>;
   retirements: RetiredPlayerRecord[];
@@ -209,8 +226,14 @@ const ARCHIVE_AWARD_LABELS: Record<string, string> = {
 export function getSeasonArchiveAwards(archive: SeasonArchive): SeasonArchiveAwardWinner[] {
   if (archive.awardWinners?.length) return archive.awardWinners;
   return Object.entries(archive.awards ?? {})
-    .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0)
-    .map(([category, playerName]) => ({ category: ARCHIVE_AWARD_LABELS[category] ?? category, playerId: null, playerName }));
+    .filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0,
+    )
+    .map(([category, playerName]) => ({
+      category: ARCHIVE_AWARD_LABELS[category] ?? category,
+      playerId: null,
+      playerName,
+    }));
 }
 
 export function seasonArchiveKey(saveId: string, season: string): string {
@@ -225,7 +248,12 @@ function archiveFinishedFixtures(fixtures: unknown, leagueId: string): ArchivedM
   const archived: ArchivedMatch[] = [];
   for (const raw of fixtures as any[]) {
     const result = raw?.result;
-    if (!result || !Number.isFinite(Number(result.homeGoals)) || !Number.isFinite(Number(result.awayGoals))) continue;
+    if (
+      !result ||
+      !Number.isFinite(Number(result.homeGoals)) ||
+      !Number.isFinite(Number(result.awayGoals))
+    )
+      continue;
     if (!raw?.homeId || !raw?.awayId) continue;
     archived.push({
       id: String(raw.id ?? `${leagueId}-${raw.matchday}-${raw.homeId}-${raw.awayId}`),
@@ -237,32 +265,101 @@ function archiveFinishedFixtures(fixtures: unknown, leagueId: string): ArchivedM
       awayId: String(raw.awayId),
       homeGoals: Math.max(0, Number(result.homeGoals) || 0),
       awayGoals: Math.max(0, Number(result.awayGoals) || 0),
-      ...(result.penalties && Number.isFinite(Number(result.penalties.homeGoals)) && Number.isFinite(Number(result.penalties.awayGoals)) ? {
-        homePenalties: Math.max(0, Number(result.penalties.homeGoals)),
-        awayPenalties: Math.max(0, Number(result.penalties.awayGoals)),
-      } : {}),
-      ...(result.extraTime && Number.isFinite(Number(result.extraTime.homeGoals)) && Number.isFinite(Number(result.extraTime.awayGoals)) ? {
-        extraTimeHomeGoals: Math.max(0, Number(result.extraTime.homeGoals)),
-        extraTimeAwayGoals: Math.max(0, Number(result.extraTime.awayGoals)),
-      } : {}),
+      ...(result.penalties &&
+      Number.isFinite(Number(result.penalties.homeGoals)) &&
+      Number.isFinite(Number(result.penalties.awayGoals))
+        ? {
+            homePenalties: Math.max(0, Number(result.penalties.homeGoals)),
+            awayPenalties: Math.max(0, Number(result.penalties.awayGoals)),
+          }
+        : {}),
+      ...(result.extraTime &&
+      Number.isFinite(Number(result.extraTime.homeGoals)) &&
+      Number.isFinite(Number(result.extraTime.awayGoals))
+        ? {
+            extraTimeHomeGoals: Math.max(0, Number(result.extraTime.homeGoals)),
+            extraTimeAwayGoals: Math.max(0, Number(result.extraTime.awayGoals)),
+          }
+        : {}),
     });
   }
-  return archived.sort((a, b) => a.matchday - b.matchday || String(a.date ?? "").localeCompare(String(b.date ?? "")) || a.id.localeCompare(b.id));
+  return archived.sort(
+    (a, b) =>
+      a.matchday - b.matchday ||
+      String(a.date ?? "").localeCompare(String(b.date ?? "")) ||
+      a.id.localeCompare(b.id),
+  );
 }
 
-export function seasonPositionGroup(positions: readonly string[]): SeasonArchiveElevenPlayer["slot"] | null {
+export function seasonPositionGroup(
+  positions: readonly string[],
+): SeasonArchiveElevenPlayer["slot"] | null {
   const codes = positions
-    .flatMap((position) => String(position).split(/[\/,|;]/g))
+    .flatMap((position) => String(position).split(/[/,|;]/g))
     .map((position) => position.trim().toUpperCase())
     .filter(Boolean);
   if (!codes.length) return null;
 
   const goalkeeper = new Set(["GK", "POR", "GOALKEEPER", "PT"]);
-  const defender = new Set(["DFC", "CB", "DEF", "LD", "LI", "RB", "LB", "RWB", "LWB", "CD", "LCB", "RCB", "RFB", "LFB"]);
-  const midfielder = new Set(["MCD", "CDM", "MC", "CM", "MCO", "CAM", "MD", "MI", "RM", "LM", "MID", "DM", "AM", "CMF"]);
-  const forward = new Set(["DC", "ST", "CF", "ED", "EI", "RW", "LW", "FWD", "ATT", "SS", "RF", "LF", "LS", "RS", "CS"]);
+  const defender = new Set([
+    "DFC",
+    "CB",
+    "DEF",
+    "LD",
+    "LI",
+    "RB",
+    "LB",
+    "RWB",
+    "LWB",
+    "CD",
+    "LCB",
+    "RCB",
+    "RFB",
+    "LFB",
+  ]);
+  const midfielder = new Set([
+    "MCD",
+    "CDM",
+    "MC",
+    "CM",
+    "MCO",
+    "CAM",
+    "MD",
+    "MI",
+    "RM",
+    "LM",
+    "MID",
+    "DM",
+    "AM",
+    "CMF",
+  ]);
+  const forward = new Set([
+    "DC",
+    "ST",
+    "CF",
+    "ED",
+    "EI",
+    "RW",
+    "LW",
+    "FWD",
+    "ATT",
+    "SS",
+    "RF",
+    "LF",
+    "LS",
+    "RS",
+    "CS",
+  ]);
   const groupFor = (code: string): SeasonArchiveElevenPlayer["slot"] | null =>
-    goalkeeper.has(code) ? "GK" : defender.has(code) ? "DEF" : midfielder.has(code) ? "MID" : forward.has(code) ? "FWD" : null;
+    goalkeeper.has(code)
+      ? "GK"
+      : defender.has(code)
+        ? "DEF"
+        : midfielder.has(code)
+          ? "MID"
+          : forward.has(code)
+            ? "FWD"
+            : null;
 
   // La primera posición es la demarcación principal. No se debe convertir a
   // un extremo en defensa sólo porque tenga una posición alternativa atrás
@@ -277,21 +374,38 @@ export function seasonPositionGroup(positions: readonly string[]): SeasonArchive
 }
 
 /** Uses only archived season statistics and player snapshot fields; it does not consult the next season's roster. */
-export function buildSeasonTeamOfSeason(records: readonly PlayerSeasonArchiveRecord[]): SeasonArchiveElevenPlayer[] {
+export function buildSeasonTeamOfSeason(
+  records: readonly PlayerSeasonArchiveRecord[],
+): SeasonArchiveElevenPlayer[] {
   const candidates = records
-    .filter((record) => record.playerId && record.playerName && (Number(record.appearances) > 0 || Number(record.goals) > 0 || Number(record.assists) > 0))
+    .filter(
+      (record) =>
+        record.playerId &&
+        record.playerName &&
+        (Number(record.appearances) > 0 || Number(record.goals) > 0 || Number(record.assists) > 0),
+    )
     .map((record) => ({
       record,
       slot: seasonPositionGroup(record.positions ?? []),
-      score: (Math.max(0, Number(record.ovr) || 0) * 0.5) + (Math.min(45, Math.max(0, Number(record.appearances) || 0)) * 0.35) + (Math.max(0, Number(record.goals) || 0) * 0.55) + (Math.max(0, Number(record.assists) || 0) * 0.35),
+      score:
+        Math.max(0, Number(record.ovr) || 0) * 0.5 +
+        Math.min(45, Math.max(0, Number(record.appearances) || 0)) * 0.35 +
+        Math.max(0, Number(record.goals) || 0) * 0.55 +
+        Math.max(0, Number(record.assists) || 0) * 0.35,
     }))
     .sort((a, b) => b.score - a.score || a.record.playerName.localeCompare(b.record.playerName));
   const selected = new Map<string, SeasonArchiveElevenPlayer>();
   const roleOrder: Array<SeasonArchiveElevenPlayer["slot"]> = ["GK", "DEF", "MID", "FWD"];
-  const roleCounts: Record<SeasonArchiveElevenPlayer["slot"], number> = { GK: 1, DEF: 4, MID: 3, FWD: 3 };
+  const roleCounts: Record<SeasonArchiveElevenPlayer["slot"], number> = {
+    GK: 1,
+    DEF: 4,
+    MID: 3,
+    FWD: 3,
+  };
   for (const slot of roleOrder) {
     for (const candidate of candidates) {
-      if (selected.size >= 11 || selected.has(candidate.record.playerId) || candidate.slot !== slot) continue;
+      if (selected.size >= 11 || selected.has(candidate.record.playerId) || candidate.slot !== slot)
+        continue;
       const count = [...selected.values()].filter((player) => player.slot === slot).length;
       if (count >= roleCounts[slot]) break;
       selected.set(candidate.record.playerId, {
@@ -315,11 +429,14 @@ export function buildSeasonTeamOfSeason(records: readonly PlayerSeasonArchiveRec
     const counts = { GK: 0, DEF: 0, MID: 0, FWD: 0 };
     for (const player of selected.values()) counts[player.slot] += 1;
     const preferred = candidate.slot;
-    const slot = preferred && counts[preferred] < roleCounts[preferred]
-      ? preferred
-      : preferred
-        ? roleOrder.find((role) => counts[role] < roleCounts[role]) ?? preferred
-        : (["MID", "FWD", "DEF", "GK"] as const).find((role) => counts[role] < roleCounts[role]) ?? "MID";
+    const slot =
+      preferred && counts[preferred] < roleCounts[preferred]
+        ? preferred
+        : preferred
+          ? (roleOrder.find((role) => counts[role] < roleCounts[role]) ?? preferred)
+          : ((["MID", "FWD", "DEF", "GK"] as const).find(
+              (role) => counts[role] < roleCounts[role],
+            ) ?? "MID");
     selected.set(candidate.record.playerId, {
       playerId: candidate.record.playerId,
       playerName: candidate.record.playerName,
@@ -332,10 +449,15 @@ export function buildSeasonTeamOfSeason(records: readonly PlayerSeasonArchiveRec
       appearances: Math.max(0, Number(candidate.record.appearances) || 0),
     });
   }
-  return [...selected.values()].sort((a, b) => roleOrder.indexOf(a.slot) - roleOrder.indexOf(b.slot) || b.ovr - a.ovr || b.goals - a.goals);
+  return [...selected.values()].sort(
+    (a, b) =>
+      roleOrder.indexOf(a.slot) - roleOrder.indexOf(b.slot) || b.ovr - a.ovr || b.goals - a.goals,
+  );
 }
 
-function compactArchivedTransfers(transfers: readonly ArchivedSeasonTransfer[]): ArchivedSeasonTransfer[] {
+function compactArchivedTransfers(
+  transfers: readonly ArchivedSeasonTransfer[],
+): ArchivedSeasonTransfer[] {
   const normalized = transfers
     .filter((transfer) => transfer && transfer.id && transfer.playerName && transfer.toClubId)
     .map((transfer) => ({
@@ -354,16 +476,23 @@ function compactArchivedTransfers(transfers: readonly ArchivedSeasonTransfer[]):
   for (const transfer of normalized) unique.set(transfer.id, transfer);
   const all = [...unique.values()];
   if (all.length <= MAX_ARCHIVED_SEASON_TRANSFERS) {
-    return all.sort((a, b) => a.date.localeCompare(b.date) || a.playerName.localeCompare(b.playerName));
+    return all.sort(
+      (a, b) => a.date.localeCompare(b.date) || a.playerName.localeCompare(b.playerName),
+    );
   }
   // Preserve a mix of the most expensive deals and the latest market activity.
   const chosen = new Map<string, ArchivedSeasonTransfer>();
-  for (const transfer of [...all].sort((a, b) => b.fee - a.fee || b.date.localeCompare(a.date)).slice(0, MAX_ARCHIVED_SEASON_TRANSFERS * 0.6)) chosen.set(transfer.id, transfer);
+  for (const transfer of [...all]
+    .sort((a, b) => b.fee - a.fee || b.date.localeCompare(a.date))
+    .slice(0, MAX_ARCHIVED_SEASON_TRANSFERS * 0.6))
+    chosen.set(transfer.id, transfer);
   for (const transfer of [...all].sort((a, b) => b.date.localeCompare(a.date) || b.fee - a.fee)) {
     if (chosen.size >= MAX_ARCHIVED_SEASON_TRANSFERS) break;
     chosen.set(transfer.id, transfer);
   }
-  return [...chosen.values()].sort((a, b) => a.date.localeCompare(b.date) || a.playerName.localeCompare(b.playerName));
+  return [...chosen.values()].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.playerName.localeCompare(b.playerName),
+  );
 }
 
 export function buildSeasonArchive(input: {
@@ -382,9 +511,21 @@ export function buildSeasonArchive(input: {
 }): SeasonArchive {
   const { save } = input;
   const teamForm = new Map<string, Array<"W" | "D" | "L">>();
-  const leagueFixtures = Object.values(save.fixtures ?? {}).flat()
-    .filter((fixture) => fixture?.competition === "league" && fixture.result && Number.isFinite(Number(fixture.result.homeGoals)) && Number.isFinite(Number(fixture.result.awayGoals)))
-    .sort((a, b) => Number(a.matchday ?? 0) - Number(b.matchday ?? 0) || String(a.date ?? "").localeCompare(String(b.date ?? "")) || String(a.id).localeCompare(String(b.id)));
+  const leagueFixtures = Object.values(save.fixtures ?? {})
+    .flat()
+    .filter(
+      (fixture) =>
+        fixture?.competition === "league" &&
+        fixture.result &&
+        Number.isFinite(Number(fixture.result.homeGoals)) &&
+        Number.isFinite(Number(fixture.result.awayGoals)),
+    )
+    .sort(
+      (a, b) =>
+        Number(a.matchday ?? 0) - Number(b.matchday ?? 0) ||
+        String(a.date ?? "").localeCompare(String(b.date ?? "")) ||
+        String(a.id).localeCompare(String(b.id)),
+    );
   for (const fixture of leagueFixtures) {
     const homeForm = teamForm.get(fixture.homeId) ?? [];
     const awayForm = teamForm.get(fixture.awayId) ?? [];
@@ -395,97 +536,124 @@ export function buildSeasonArchive(input: {
     teamForm.set(fixture.homeId, homeForm.slice(-5));
     teamForm.set(fixture.awayId, awayForm.slice(-5));
   }
-  const leagues: SeasonHistoryLeague[] = Object.entries(save.standings ?? {}).map(([leagueId, rows]) => {
-    const sorted = [...(rows ?? [])].sort((a, b) =>
-      (a.position != null && b.position != null ? Number(a.position) - Number(b.position) : 0) ||
-      Number(b.points ?? 0) - Number(a.points ?? 0) ||
-      Number(b.gd ?? 0) - Number(a.gd ?? 0) ||
-      Number(b.gf ?? 0) - Number(a.gf ?? 0) ||
-      String(a.teamId).localeCompare(String(b.teamId)),
-    );
-    // A-League: campeón es el ganador de la Grand Final, no el Premiers.
-    // ISL: el Shield (1º regular) es el campeón oficial y la ISL Cup va
-    // como título aparte. J1: co-campeones si hay empate total en la cima.
-    const grandFinalWinner =
-      leagueId === "aleague" ? getLeaguePlayoffWinner(save as never, "aleague-finals") : null;
-    const j1CoChampions =
-      leagueId === "j1league" &&
-      sorted.length >= 2 &&
-      sorted[0].played > 0 &&
-      isTotalTie(
-        { teamId: sorted[0].teamId, points: sorted[0].points, gd: sorted[0].gd, gf: sorted[0].gf, won: sorted[0].won },
-        { teamId: sorted[1].teamId, points: sorted[1].points, gd: sorted[1].gd, gf: sorted[1].gf, won: sorted[1].won },
-        "j1league",
-        save.fixtures?.j1league ?? [],
-      )
-        ? [sorted[0].teamId, sorted[1].teamId]
-        : undefined;
-    const shortFixtures = save.fixtures?.[leagueId as never] ?? [];
-    const shortFormat = getShortLeagueFormat(leagueId, sorted.length);
-    // F5 MLS: Supporters' Shield y MLS Cup como títulos separados (mismo
-    // mecanismo que Apertura/Clausura); championId queda el de la MLS Cup.
-    const mlsChampions =
-      getMlsFormat(leagueId, sorted.length) && hasMlsFixtures(shortFixtures)
-        ? getMlsChampions(
-            shortFixtures,
-            sorted.map((row) => row.teamId),
-          ).map((champion) => ({
-            tournamentId: champion.tournamentId,
-            label: champion.label,
-            championId: champion.championId,
-          }))
-        : undefined;
-    const tournamentChampions =
-      mlsChampions ??
-      (shortFormat && hasShortTournamentFixtures(shortFixtures)
-        ? getShortTournamentChampions(
-            shortFormat,
-            shortFixtures,
-            sorted.map((row) => row.teamId),
-          ).map((champion) => ({
-            tournamentId: champion.tournamentId,
-            label: champion.label,
-            championId: champion.championId,
-          }))
-        : undefined);
-    return {
-      leagueId,
-      // Torneos cortos: championId es el del Clausura (último título);
-      // el palmarés cuenta Apertura y Clausura por separado abajo. En MLS
-      // championId es el de la MLS Cup y el Shield va como título aparte.
-      championId:
-        grandFinalWinner ??
-        tournamentChampions?.[tournamentChampions.length - 1]?.championId ??
-        sorted[0]?.teamId ??
-        null,
-      tournamentChampions,
-      regularChampionId:
-        leagueId === "aleague" || leagueId === "isl"
-          ? sorted[0]?.teamId ?? null
-          : mlsChampions?.[0]?.championId ?? undefined,
-      coChampionIds: j1CoChampions,
-      table: sorted.map((row, index) => ({
-        teamId: row.teamId,
-        position: index + 1,
-        played: Number(row.played ?? 0),
-        won: Number(row.won ?? 0),
-        drawn: Number(row.drawn ?? 0),
-        lost: Number(row.lost ?? 0),
-        gf: Number(row.gf ?? 0),
-        ga: Number(row.ga ?? 0),
-        gd: Number(row.gd ?? 0),
-        points: Number(row.points ?? 0),
-        ...(teamForm.has(row.teamId) ? { form: [...(teamForm.get(row.teamId) ?? [])] } : {}),
-      })),
-    };
-  });
+  const leagues: SeasonHistoryLeague[] = Object.entries(save.standings ?? {}).map(
+    ([leagueId, rows]) => {
+      const sorted = [...(rows ?? [])].sort(
+        (a, b) =>
+          (a.position != null && b.position != null
+            ? Number(a.position) - Number(b.position)
+            : 0) ||
+          Number(b.points ?? 0) - Number(a.points ?? 0) ||
+          Number(b.gd ?? 0) - Number(a.gd ?? 0) ||
+          Number(b.gf ?? 0) - Number(a.gf ?? 0) ||
+          String(a.teamId).localeCompare(String(b.teamId)),
+      );
+      // A-League: campeón es el ganador de la Grand Final, no el Premiers.
+      // ISL: el Shield (1º regular) es el campeón oficial y la ISL Cup va
+      // como título aparte. J1: co-campeones si hay empate total en la cima.
+      const grandFinalWinner =
+        leagueId === "aleague" ? getLeaguePlayoffWinner(save as never, "aleague-finals") : null;
+      const j1CoChampions =
+        leagueId === "j1league" &&
+        sorted.length >= 2 &&
+        sorted[0].played > 0 &&
+        isTotalTie(
+          {
+            teamId: sorted[0].teamId,
+            points: sorted[0].points,
+            gd: sorted[0].gd,
+            gf: sorted[0].gf,
+            won: sorted[0].won,
+          },
+          {
+            teamId: sorted[1].teamId,
+            points: sorted[1].points,
+            gd: sorted[1].gd,
+            gf: sorted[1].gf,
+            won: sorted[1].won,
+          },
+          "j1league",
+          save.fixtures?.j1league ?? [],
+        )
+          ? [sorted[0].teamId, sorted[1].teamId]
+          : undefined;
+      const shortFixtures = save.fixtures?.[leagueId as never] ?? [];
+      const shortFormat = getShortLeagueFormat(leagueId, sorted.length);
+      // F5 MLS: Supporters' Shield y MLS Cup como títulos separados (mismo
+      // mecanismo que Apertura/Clausura); championId queda el de la MLS Cup.
+      const mlsChampions =
+        getMlsFormat(leagueId, sorted.length) && hasMlsFixtures(shortFixtures)
+          ? getMlsChampions(
+              shortFixtures,
+              sorted.map((row) => row.teamId),
+            ).map((champion) => ({
+              tournamentId: champion.tournamentId,
+              label: champion.label,
+              championId: champion.championId,
+            }))
+          : undefined;
+      const tournamentChampions =
+        mlsChampions ??
+        (shortFormat && hasShortTournamentFixtures(shortFixtures)
+          ? getShortTournamentChampions(
+              shortFormat,
+              shortFixtures,
+              sorted.map((row) => row.teamId),
+            ).map((champion) => ({
+              tournamentId: champion.tournamentId,
+              label: champion.label,
+              championId: champion.championId,
+            }))
+          : undefined);
+      return {
+        leagueId,
+        // Torneos cortos: championId es el del Clausura (último título);
+        // el palmarés cuenta Apertura y Clausura por separado abajo. En MLS
+        // championId es el de la MLS Cup y el Shield va como título aparte.
+        championId:
+          grandFinalWinner ??
+          tournamentChampions?.[tournamentChampions.length - 1]?.championId ??
+          sorted[0]?.teamId ??
+          null,
+        tournamentChampions,
+        regularChampionId:
+          leagueId === "aleague" || leagueId === "isl"
+            ? (sorted[0]?.teamId ?? null)
+            : (mlsChampions?.[0]?.championId ?? undefined),
+        coChampionIds: j1CoChampions,
+        table: sorted.map((row, index) => ({
+          teamId: row.teamId,
+          position: index + 1,
+          played: Number(row.played ?? 0),
+          won: Number(row.won ?? 0),
+          drawn: Number(row.drawn ?? 0),
+          lost: Number(row.lost ?? 0),
+          gf: Number(row.gf ?? 0),
+          ga: Number(row.ga ?? 0),
+          gd: Number(row.gd ?? 0),
+          points: Number(row.points ?? 0),
+          ...(teamForm.has(row.teamId) ? { form: [...(teamForm.get(row.teamId) ?? [])] } : {}),
+        })),
+      };
+    },
+  );
   const myLeague = String(save.myLeague ?? "");
   const myLeagueArchive = leagues.find((league) => league.leagueId === myLeague);
-  const myFinalPosition = myLeagueArchive?.table.find((row) => row.teamId === save.myTeamId)?.position ?? null;
+  const myFinalPosition =
+    myLeagueArchive?.table.find((row) => row.teamId === save.myTeamId)?.position ?? null;
   const domesticCupChampions = Object.entries(save.cupChampion ?? {})
-    .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0)
+    .filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0,
+    )
     .map(([leagueId, teamId]) => ({ leagueId, teamId }));
-  const europeanChampions = { ucl: save.uclChampion ?? null, uel: save.uelChampion ?? null, uecl: save.ueclChampion ?? null, libertadores: save.libertadoresChampion ?? save.libertadores?.champion ?? null, sudamericana: save.sudamericanaChampion ?? save.sudamericana?.champion ?? null, afc: save.afcChampion ?? save.afc?.champion ?? null };
+  const europeanChampions = {
+    ucl: save.uclChampion ?? null,
+    uel: save.uelChampion ?? null,
+    uecl: save.ueclChampion ?? null,
+    libertadores: save.libertadoresChampion ?? save.libertadores?.champion ?? null,
+    sudamericana: save.sudamericanaChampion ?? save.sudamericana?.champion ?? null,
+    afc: save.afcChampion ?? save.afc?.champion ?? null,
+  };
   const titlesByClub = new Map<string, string[]>();
   const addTitle = (teamId: string | null | undefined, title: string) => {
     if (!teamId) return;
@@ -519,6 +687,19 @@ export function buildSeasonArchive(input: {
   addTitle(europeanChampions.libertadores, "Copa Libertadores");
   addTitle(europeanChampions.sudamericana, "Copa Sudamericana");
   addTitle(europeanChampions.afc, "AFC Champions League Elite");
+  const faseLChampions = Object.values((save as any).faseL?.competitions ?? {})
+    .filter((comp: any) => comp && comp.kind !== "qualifying")
+    .map((comp: any) => ({
+      competitionId: String(comp.id),
+      name: comp.kind === "clubworld" ? "Intercontinental" : String(comp.name),
+      kind: String(comp.kind),
+      championId: typeof comp.champion === "string" ? comp.champion : null,
+      fixtures: archiveFinishedFixtures(
+        ((save as any).faseL?.fixtures ?? []).filter((f: any) => f.faseLCompetition === comp.id),
+        String(comp.id),
+      ),
+    }));
+  for (const comp of faseLChampions) addTitle(comp.championId, comp.name);
   const playerSeasonRecords = (input.playerSeasonRecords ?? []).map((record) => ({
     ...record,
     trophies: record.clubId ? [...(titlesByClub.get(record.clubId) ?? [])] : [],
@@ -532,46 +713,76 @@ export function buildSeasonArchive(input: {
     myTeamId: save.myTeamId,
     myLeague,
     myFinalPosition,
-    awardWinners: (input.awardWinners ?? Object.entries(input.awards ?? {})
-      .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0)
-      .map(([category, playerName]) => ({ category, playerId: null, playerName })))
-      .filter((winner) => Boolean(winner.playerName)),
+    awardWinners: (
+      input.awardWinners ??
+      Object.entries(input.awards ?? {})
+        .filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0,
+        )
+        .map(([category, playerName]) => ({ category, playerId: null, playerName }))
+    ).filter((winner) => Boolean(winner.playerName)),
     leagues,
     domesticCupChampions,
     europeanChampions,
+    faseLChampions,
     playerSeasonRecords,
     teamOfSeason: buildSeasonTeamOfSeason(playerSeasonRecords),
-    seasonTransfers: compactArchivedTransfers(input.seasonTransfers ?? input.featuredTransfers ?? []),
+    seasonTransfers: compactArchivedTransfers(
+      input.seasonTransfers ?? input.featuredTransfers ?? [],
+    ),
     domesticCupDetails: Object.entries(save.cupFixtures ?? {})
       .filter(([leagueId, fixtures]) => !leagueId.endsWith("_structure") && Array.isArray(fixtures))
       .map(([leagueId, fixtures]) => ({
         leagueId,
-        championId: typeof (save.cupChampion as Record<string, unknown> | undefined)?.[leagueId] === "string"
-          ? String((save.cupChampion as Record<string, unknown>)[leagueId])
-          : null,
+        championId:
+          typeof (save.cupChampion as Record<string, unknown> | undefined)?.[leagueId] === "string"
+            ? String((save.cupChampion as Record<string, unknown>)[leagueId])
+            : null,
         fixtures: archiveFinishedFixtures(fixtures, leagueId),
       }))
       .filter((cup) => cup.fixtures.length > 0 || Boolean(cup.championId)),
-    europeanCompetitionDetails: ([
-      { competition: "ucl" as const, fixtures: save.uclFixtures, state: save.ucl, championId: save.uclChampion },
-      { competition: "uel" as const, fixtures: save.uelFixtures, state: save.uel, championId: save.uelChampion },
-      { competition: "uecl" as const, fixtures: save.ueclFixtures, state: save.uecl, championId: save.ueclChampion },
-    ]).map(({ competition, fixtures, state, championId }) => ({
-      competition,
-      championId: championId ?? null,
-      leaguePhaseTable: (state?.leaguePhaseTable ?? state?.table ?? []).map((row: any) => ({
-        teamId: String(row.teamId),
-        played: Math.max(0, Number(row.played) || 0),
-        won: Math.max(0, Number(row.won) || 0),
-        drawn: Math.max(0, Number(row.drawn) || 0),
-        lost: Math.max(0, Number(row.lost) || 0),
-        gf: Math.max(0, Number(row.gf) || 0),
-        ga: Math.max(0, Number(row.ga) || 0),
-        gd: Number(row.gd) || 0,
-        points: Math.max(0, Number(row.points) || 0),
-      })),
-      fixtures: archiveFinishedFixtures(fixtures, competition),
-    })).filter((competition) => competition.fixtures.length > 0 || competition.leaguePhaseTable?.length || Boolean(competition.championId)),
+    europeanCompetitionDetails: [
+      {
+        competition: "ucl" as const,
+        fixtures: save.uclFixtures,
+        state: save.ucl,
+        championId: save.uclChampion,
+      },
+      {
+        competition: "uel" as const,
+        fixtures: save.uelFixtures,
+        state: save.uel,
+        championId: save.uelChampion,
+      },
+      {
+        competition: "uecl" as const,
+        fixtures: save.ueclFixtures,
+        state: save.uecl,
+        championId: save.ueclChampion,
+      },
+    ]
+      .map(({ competition, fixtures, state, championId }) => ({
+        competition,
+        championId: championId ?? null,
+        leaguePhaseTable: (state?.leaguePhaseTable ?? state?.table ?? []).map((row: any) => ({
+          teamId: String(row.teamId),
+          played: Math.max(0, Number(row.played) || 0),
+          won: Math.max(0, Number(row.won) || 0),
+          drawn: Math.max(0, Number(row.drawn) || 0),
+          lost: Math.max(0, Number(row.lost) || 0),
+          gf: Math.max(0, Number(row.gf) || 0),
+          ga: Math.max(0, Number(row.ga) || 0),
+          gd: Number(row.gd) || 0,
+          points: Math.max(0, Number(row.points) || 0),
+        })),
+        fixtures: archiveFinishedFixtures(fixtures, competition),
+      }))
+      .filter(
+        (competition) =>
+          competition.fixtures.length > 0 ||
+          competition.leaguePhaseTable?.length ||
+          Boolean(competition.championId),
+      ),
     featuredTransfers: (input.featuredTransfers ?? []).slice(0, 12).map((transfer) => ({
       id: String(transfer.id),
       date: String(transfer.date),
@@ -582,19 +793,33 @@ export function buildSeasonArchive(input: {
       fee: Math.max(0, Number(transfer.fee) || 0),
       type: String(transfer.type),
     })),
-    nextSeasonEuropeanQualification: input.nextSeasonEuropeanQualification ? {
-      seasonStartYear: input.nextSeasonEuropeanQualification.seasonStartYear,
-      ucl: [...input.nextSeasonEuropeanQualification.ucl],
-      uel: [...input.nextSeasonEuropeanQualification.uel],
-      uecl: [...input.nextSeasonEuropeanQualification.uecl],
-      associationRanking: [...input.nextSeasonEuropeanQualification.associationRanking],
-      associationScores: { ...input.nextSeasonEuropeanQualification.associationScores },
-    } : undefined,
+    nextSeasonEuropeanQualification: input.nextSeasonEuropeanQualification
+      ? {
+          seasonStartYear: input.nextSeasonEuropeanQualification.seasonStartYear,
+          ucl: [...input.nextSeasonEuropeanQualification.ucl],
+          uel: [...input.nextSeasonEuropeanQualification.uel],
+          uecl: [...input.nextSeasonEuropeanQualification.uecl],
+          associationRanking: [...input.nextSeasonEuropeanQualification.associationRanking],
+          associationScores: { ...input.nextSeasonEuropeanQualification.associationScores },
+        }
+      : undefined,
     awards: { ...(input.awards ?? {}) },
     topScorers: (input.topScorers ?? []).slice(0, 100),
     retirements: (input.retirements ?? []).map((record) => ({ ...record })),
-    promotions: movements.filter((item) => String(item.reason).includes("promotion")).map((item) => ({ teamId: item.teamId, fromLeague: item.fromLeague, toLeague: item.toLeague })),
-    relegations: movements.filter((item) => String(item.reason).includes("relegation")).map((item) => ({ teamId: item.teamId, fromLeague: item.fromLeague, toLeague: item.toLeague })),
+    promotions: movements
+      .filter((item) => String(item.reason).includes("promotion"))
+      .map((item) => ({
+        teamId: item.teamId,
+        fromLeague: item.fromLeague,
+        toLeague: item.toLeague,
+      })),
+    relegations: movements
+      .filter((item) => String(item.reason).includes("relegation"))
+      .map((item) => ({
+        teamId: item.teamId,
+        fromLeague: item.fromLeague,
+        toLeague: item.toLeague,
+      })),
   };
 }
 
@@ -611,15 +836,24 @@ export async function persistSeasonArchive(archive: SeasonArchive): Promise<void
 function normalizeSeasonArchive(value: unknown, saveId: string): SeasonArchive | null {
   if (!value || typeof value !== "object") return null;
   const parsed = value as Partial<SeasonArchive>;
-  if (parsed.version !== 1 || parsed.saveId !== saveId || typeof parsed.season !== "string" || !parsed.season) return null;
-  const european: Partial<SeasonArchive["europeanChampions"]> = parsed.europeanChampions && typeof parsed.europeanChampions === "object"
-    ? parsed.europeanChampions
-    : {};
+  if (
+    parsed.version !== 1 ||
+    parsed.saveId !== saveId ||
+    typeof parsed.season !== "string" ||
+    !parsed.season
+  )
+    return null;
+  const european: Partial<SeasonArchive["europeanChampions"]> =
+    parsed.europeanChampions && typeof parsed.europeanChampions === "object"
+      ? parsed.europeanChampions
+      : {};
   return {
     ...(parsed as SeasonArchive),
     archivedAt: typeof parsed.archivedAt === "string" ? parsed.archivedAt : "",
     leagues: Array.isArray(parsed.leagues) ? parsed.leagues : [],
-    domesticCupChampions: Array.isArray(parsed.domesticCupChampions) ? parsed.domesticCupChampions : [],
+    domesticCupChampions: Array.isArray(parsed.domesticCupChampions)
+      ? parsed.domesticCupChampions
+      : [],
     europeanChampions: {
       ucl: typeof european.ucl === "string" ? european.ucl : null,
       uel: typeof european.uel === "string" ? european.uel : null,
@@ -628,18 +862,34 @@ function normalizeSeasonArchive(value: unknown, saveId: string): SeasonArchive |
       sudamericana: typeof european.sudamericana === "string" ? european.sudamericana : null,
       afc: typeof european.afc === "string" ? european.afc : null,
     },
-    awards: parsed.awards && typeof parsed.awards === "object" && !Array.isArray(parsed.awards) ? parsed.awards : {},
+    awards:
+      parsed.awards && typeof parsed.awards === "object" && !Array.isArray(parsed.awards)
+        ? parsed.awards
+        : {},
     topScorers: Array.isArray(parsed.topScorers) ? parsed.topScorers : [],
     retirements: Array.isArray(parsed.retirements) ? parsed.retirements : [],
     promotions: Array.isArray(parsed.promotions) ? parsed.promotions : [],
     relegations: Array.isArray(parsed.relegations) ? parsed.relegations : [],
     awardWinners: Array.isArray(parsed.awardWinners) ? parsed.awardWinners : undefined,
-    playerSeasonRecords: Array.isArray(parsed.playerSeasonRecords) ? parsed.playerSeasonRecords : undefined,
+    playerSeasonRecords: Array.isArray(parsed.playerSeasonRecords)
+      ? parsed.playerSeasonRecords
+      : undefined,
     teamOfSeason: Array.isArray(parsed.teamOfSeason) ? parsed.teamOfSeason : undefined,
-    featuredTransfers: Array.isArray(parsed.featuredTransfers) ? parsed.featuredTransfers : undefined,
+    featuredTransfers: Array.isArray(parsed.featuredTransfers)
+      ? parsed.featuredTransfers
+      : undefined,
     seasonTransfers: Array.isArray(parsed.seasonTransfers) ? parsed.seasonTransfers : undefined,
-    domesticCupDetails: Array.isArray(parsed.domesticCupDetails) ? parsed.domesticCupDetails : undefined,
-    europeanCompetitionDetails: Array.isArray(parsed.europeanCompetitionDetails) ? parsed.europeanCompetitionDetails : undefined,
+    faseLChampions: Array.isArray(parsed.faseLChampions)
+      ? parsed.faseLChampions.map((comp: any) =>
+          comp?.kind === "clubworld" ? { ...comp, name: "Intercontinental" } : comp,
+        )
+      : undefined,
+    domesticCupDetails: Array.isArray(parsed.domesticCupDetails)
+      ? parsed.domesticCupDetails
+      : undefined,
+    europeanCompetitionDetails: Array.isArray(parsed.europeanCompetitionDetails)
+      ? parsed.europeanCompetitionDetails
+      : undefined,
   };
 }
 
@@ -659,12 +909,19 @@ export function getSeasonArchive(saveId: string, season: string): SeasonArchive 
  * update SaveGame.seasonHistoryIndex without parsing every season archive (each
  * archive can contain thousands of individual player-season records).
  */
-export function getSeasonArchiveIndex(saveId: string): { count: number; latestSeason: string | null } {
+export function getSeasonArchiveIndex(saveId: string): {
+  count: number;
+  latestSeason: string | null;
+} {
   const prefix = `fcsim:season-history:v1:${saveId}:`;
   const seasons = listSaveKeys()
     .filter((key) => key.startsWith(prefix))
     .map((key) => {
-      try { return decodeURIComponent(key.slice(prefix.length)); } catch { return null; }
+      try {
+        return decodeURIComponent(key.slice(prefix.length));
+      } catch {
+        return null;
+      }
     })
     .filter((season): season is string => Boolean(season))
     .sort((a, b) => a.localeCompare(b));
@@ -692,7 +949,6 @@ export function removeSeasonArchive(saveId: string, season: string): void {
   removeSaveItem(seasonArchiveKey(saveId, season));
 }
 
-
 export type ClubPalmaresEntry = {
   teamId: string;
   leagueTitles: number;
@@ -700,6 +956,8 @@ export type ClubPalmaresEntry = {
   uclTitles: number;
   uelTitles: number;
   ueclTitles: number;
+  /** Supercopas, Concacaf, Mundial, Libertadores, Sudamericana y AFC. */
+  otherTitles: number;
   totalTitles: number;
   seasons: string[];
 };
@@ -710,7 +968,17 @@ export function buildClubPalmares(archives: readonly SeasonArchive[]): ClubPalma
   const ensure = (teamId: string): ClubPalmaresEntry => {
     let entry = clubs.get(teamId);
     if (!entry) {
-      entry = { teamId, leagueTitles: 0, domesticCupTitles: 0, uclTitles: 0, uelTitles: 0, ueclTitles: 0, totalTitles: 0, seasons: [] };
+      entry = {
+        teamId,
+        leagueTitles: 0,
+        domesticCupTitles: 0,
+        uclTitles: 0,
+        uelTitles: 0,
+        ueclTitles: 0,
+        otherTitles: 0,
+        totalTitles: 0,
+        seasons: [],
+      };
       clubs.set(teamId, entry);
     }
     return entry;
@@ -734,7 +1002,23 @@ export function buildClubPalmares(archives: readonly SeasonArchive[]): ClubPalma
       entry.domesticCupTitles += 1;
       if (!entry.seasons.includes(archive.season)) entry.seasons.push(archive.season);
     }
-    const european: Array<[string | null | undefined, keyof Pick<ClubPalmaresEntry, "uclTitles" | "uelTitles" | "ueclTitles">]> = [
+    for (const championId of [
+      archive.europeanChampions?.libertadores,
+      archive.europeanChampions?.sudamericana,
+      archive.europeanChampions?.afc,
+      ...(archive.faseLChampions ?? []).map((comp) => comp.championId),
+    ]) {
+      if (!championId) continue;
+      const entry = ensure(championId);
+      entry.otherTitles += 1;
+      if (!entry.seasons.includes(archive.season)) entry.seasons.push(archive.season);
+    }
+    const european: Array<
+      [
+        string | null | undefined,
+        keyof Pick<ClubPalmaresEntry, "uclTitles" | "uelTitles" | "ueclTitles">,
+      ]
+    > = [
       [archive.europeanChampions?.ucl, "uclTitles"],
       [archive.europeanChampions?.uel, "uelTitles"],
       [archive.europeanChampions?.uecl, "ueclTitles"],
@@ -749,7 +1033,13 @@ export function buildClubPalmares(archives: readonly SeasonArchive[]): ClubPalma
   return [...clubs.values()]
     .map((entry) => ({
       ...entry,
-      totalTitles: entry.leagueTitles + entry.domesticCupTitles + entry.uclTitles + entry.uelTitles + entry.ueclTitles,
+      totalTitles:
+        entry.leagueTitles +
+        entry.domesticCupTitles +
+        entry.uclTitles +
+        entry.uelTitles +
+        entry.ueclTitles +
+        entry.otherTitles,
       seasons: entry.seasons.sort((a, b) => a.localeCompare(b)),
     }))
     .sort((a, b) => b.totalTitles - a.totalTitles || a.teamId.localeCompare(b.teamId));
@@ -773,16 +1063,30 @@ export function buildPlayerPalmares(archives: readonly SeasonArchive[]): PlayerP
   const players = new Map<string, PlayerPalmaresEntry>();
   const ensure = (playerId: string | null | undefined, playerName: string): PlayerPalmaresEntry => {
     const normalizedId = playerId && playerId.length ? playerId : null;
-    const key = normalizedId ? `id:${normalizedId}` : `name:${playerName.trim().toLocaleLowerCase()}`;
+    const key = normalizedId
+      ? `id:${normalizedId}`
+      : `name:${playerName.trim().toLocaleLowerCase()}`;
     let entry = players.get(key);
     if (!entry) {
-      entry = { playerId: normalizedId, playerName, careerGoals: 0, careerAssists: 0, seasonsPlayed: 0, seasons: [], clubs: [], titles: [], awards: [], topScorerSeasons: [] };
+      entry = {
+        playerId: normalizedId,
+        playerName,
+        careerGoals: 0,
+        careerAssists: 0,
+        seasonsPlayed: 0,
+        seasons: [],
+        clubs: [],
+        titles: [],
+        awards: [],
+        topScorerSeasons: [],
+      };
       players.set(key, entry);
     }
     return entry;
   };
   for (const archive of archives) {
-    const hasSeasonRecords = Array.isArray(archive.playerSeasonRecords) && archive.playerSeasonRecords.length > 0;
+    const hasSeasonRecords =
+      Array.isArray(archive.playerSeasonRecords) && archive.playerSeasonRecords.length > 0;
     const touchedThisSeason = new Set<string>();
     for (const record of archive.playerSeasonRecords ?? []) {
       if (!record.playerName || !record.playerId) continue;
@@ -791,15 +1095,29 @@ export function buildPlayerPalmares(archives: readonly SeasonArchive[]): PlayerP
       touchedThisSeason.add(record.playerId);
       entry.careerGoals += Math.max(0, Number(record.goals) || 0);
       entry.careerAssists += Math.max(0, Number(record.assists) || 0);
-      const contributed = Number(record.appearances) > 0 || Number(record.goals) > 0 || Number(record.assists) > 0;
-      if (contributed && !entry.seasons.includes(archive.season)) entry.seasons.push(archive.season);
+      const contributed =
+        Number(record.appearances) > 0 || Number(record.goals) > 0 || Number(record.assists) > 0;
+      if (contributed && !entry.seasons.includes(archive.season))
+        entry.seasons.push(archive.season);
       if (record.clubId) {
         let club = entry.clubs.find((item) => item.clubId === record.clubId);
-        if (!club) { club = { clubId: record.clubId, seasons: [] }; entry.clubs.push(club); }
-        if (contributed && !club.seasons.includes(archive.season)) club.seasons.push(archive.season);
+        if (!club) {
+          club = { clubId: record.clubId, seasons: [] };
+          entry.clubs.push(club);
+        }
+        if (contributed && !club.seasons.includes(archive.season))
+          club.seasons.push(archive.season);
       }
       for (const title of record.trophies ?? []) {
-        if (record.clubId && !entry.titles.some((item) => item.season === archive.season && item.title === title && item.clubId === record.clubId)) {
+        if (
+          record.clubId &&
+          !entry.titles.some(
+            (item) =>
+              item.season === archive.season &&
+              item.title === title &&
+              item.clubId === record.clubId,
+          )
+        ) {
           entry.titles.push({ title, season: archive.season, clubId: record.clubId });
         }
       }
@@ -808,14 +1126,19 @@ export function buildPlayerPalmares(archives: readonly SeasonArchive[]): PlayerP
     // table as a limited fallback and clearly preserve only the data actually stored.
     if (!hasSeasonRecords) {
       for (const scorer of archive.topScorers ?? []) {
-        if (!scorer.playerId || !scorer.playerName || touchedThisSeason.has(scorer.playerId)) continue;
+        if (!scorer.playerId || !scorer.playerName || touchedThisSeason.has(scorer.playerId))
+          continue;
         touchedThisSeason.add(scorer.playerId);
         const entry = ensure(scorer.playerId, scorer.playerName);
         entry.careerGoals += Math.max(0, Number(scorer.goals) || 0);
-        if (Number(scorer.goals) > 0 && !entry.seasons.includes(archive.season)) entry.seasons.push(archive.season);
+        if (Number(scorer.goals) > 0 && !entry.seasons.includes(archive.season))
+          entry.seasons.push(archive.season);
         if (scorer.clubId) {
           let club = entry.clubs.find((item) => item.clubId === scorer.clubId);
-          if (!club) { club = { clubId: scorer.clubId, seasons: [] }; entry.clubs.push(club); }
+          if (!club) {
+            club = { clubId: scorer.clubId, seasons: [] };
+            entry.clubs.push(club);
+          }
           if (!club.seasons.includes(archive.season)) club.seasons.push(archive.season);
         }
       }
@@ -850,10 +1173,22 @@ export function buildPlayerPalmares(archives: readonly SeasonArchive[]): PlayerP
       ...entry,
       seasonsPlayed: entry.seasons.length,
       seasons: entry.seasons.sort((a, b) => a.localeCompare(b)),
-      clubs: entry.clubs.map((club) => ({ ...club, seasons: club.seasons.sort((a, b) => a.localeCompare(b)) })).sort((a, b) => b.seasons.length - a.seasons.length),
-      titles: entry.titles.sort((a, b) => a.season.localeCompare(b.season) || a.title.localeCompare(b.title)),
-      awards: entry.awards.sort((a, b) => a.season.localeCompare(b.season) || a.category.localeCompare(b.category)),
+      clubs: entry.clubs
+        .map((club) => ({ ...club, seasons: club.seasons.sort((a, b) => a.localeCompare(b)) }))
+        .sort((a, b) => b.seasons.length - a.seasons.length),
+      titles: entry.titles.sort(
+        (a, b) => a.season.localeCompare(b.season) || a.title.localeCompare(b.title),
+      ),
+      awards: entry.awards.sort(
+        (a, b) => a.season.localeCompare(b.season) || a.category.localeCompare(b.category),
+      ),
       topScorerSeasons: entry.topScorerSeasons.sort((a, b) => a.season.localeCompare(b.season)),
     }))
-    .sort((a, b) => (b.careerGoals - a.careerGoals) || (b.titles.length - a.titles.length) || (b.awards.length - a.awards.length) || a.playerName.localeCompare(b.playerName));
+    .sort(
+      (a, b) =>
+        b.careerGoals - a.careerGoals ||
+        b.titles.length - a.titles.length ||
+        b.awards.length - a.awards.length ||
+        a.playerName.localeCompare(b.playerName),
+    );
 }

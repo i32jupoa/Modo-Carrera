@@ -1,5 +1,11 @@
 import { ArrowDownLeft, ArrowUpRight, FileText, History, MessageSquare, X } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { formatEuro, fcPlayerById } from "@/store/playersStore";
 import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
@@ -76,23 +82,38 @@ export function NegotiationDetailsModal({
             </div>
             <div className="min-w-0">
               <p className="rn-eyebrow">
-                {direction === "in" ? <ArrowDownLeft aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
-                {direction === "in" ? "Entrada" : "Salida"} · {record.isReleaseClause ? "Cláusula pagada" : typeLabel(record.type)}
+                {direction === "in" ? (
+                  <ArrowDownLeft aria-hidden="true" />
+                ) : (
+                  <ArrowUpRight aria-hidden="true" />
+                )}
+                {direction === "in" ? "Entrada" : "Salida"} ·{" "}
+                {record.isReleaseClause ? "Cláusula pagada" : typeLabel(record.type)}
               </p>
               <DialogTitle className="rn-hero__name">{record.playerName}</DialogTitle>
               <p className="rn-hero__meta flex items-center gap-2">
-                {rival && <TeamLogo teamName={rival.name} leagueName={leagueName(rival.id)} size={20} />}
+                {rival && (
+                  <TeamLogo teamName={rival.name} leagueName={leagueName(rival.id)} size={20} />
+                )}
                 <span>
                   {direction === "in" ? "Desde " : "Hacia "}
                   {rival?.name ?? "agente libre"} · {date}
                 </span>
               </p>
-              <DialogDescription className="sr-only">Detalle de la operación cerrada con {rival?.name ?? "un agente libre"}.</DialogDescription>
+              <DialogDescription className="sr-only">
+                Detalle de la operación cerrada con {rival?.name ?? "un agente libre"}.
+              </DialogDescription>
             </div>
           </div>
           <dl className="rn-current">
             <div>
-              <dt>{isLoan ? "Prima de cesión" : record.type === "free" ? "Prima de fichaje" : "Importe"}</dt>
+              <dt>
+                {isLoan
+                  ? "Prima de cesión"
+                  : record.type === "free"
+                    ? "Prima de fichaje"
+                    : "Importe"}
+              </dt>
               <dd>{formatEuro(record.fee)}</dd>
             </div>
             <div>
@@ -125,7 +146,9 @@ export function NegotiationDetailsModal({
               <dl className="rn-impact">
                 <div>
                   <dt>Operación</dt>
-                  <dd>{record.isReleaseClause ? "Cláusula de rescisión" : typeLabel(record.type)}</dd>
+                  <dd>
+                    {record.isReleaseClause ? "Cláusula de rescisión" : typeLabel(record.type)}
+                  </dd>
                 </div>
                 {isLoan && (
                   <>
@@ -139,7 +162,11 @@ export function NegotiationDetailsModal({
                     </div>
                     {record.type !== "loan" && (
                       <div>
-                        <dt>{record.type === "loan-option" ? "Opción de compra" : "Compra obligatoria"}</dt>
+                        <dt>
+                          {record.type === "loan-option"
+                            ? "Opción de compra"
+                            : "Compra obligatoria"}
+                        </dt>
                         <dd>{formatEuro(record.clauses.optionFee)}</dd>
                       </div>
                     )}
@@ -203,7 +230,9 @@ export function NegotiationDetailsModal({
                 ))}
               </ol>
             ) : (
-              <p className="rn-muted">Esta operación se registró antes de que se guardara el historial detallado.</p>
+              <p className="rn-muted">
+                Esta operación se registró antes de que se guardara el historial detallado.
+              </p>
             )}
           </section>
         </div>

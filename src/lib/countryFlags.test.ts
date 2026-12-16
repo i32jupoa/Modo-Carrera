@@ -49,7 +49,8 @@ describe("banderas de país", () => {
       const code = getFlagCode(nation);
       if (!flagFileExists(code)) unresolved.push(`${JSON.stringify(nation)} (${count}) -> ${code}`);
       // Solo la nación vacía puede caer en el recurso xx; el resto, bandera real.
-      if (nation.trim() && !hasFlag(nation)) unresolved.push(`${JSON.stringify(nation)} (${count}) -> xx`);
+      if (nation.trim() && !hasFlag(nation))
+        unresolved.push(`${JSON.stringify(nation)} (${count}) -> xx`);
     }
     expect(unresolved).toEqual([]);
   });

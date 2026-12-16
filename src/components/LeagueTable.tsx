@@ -217,7 +217,10 @@ export function LeagueTable({
     const leagueOnly = source.filter(
       (f) =>
         f.competition === "Liga" &&
-        (f.countsForStandings !== false || f.phaseId?.includes("liguilla") || f.leaguePlayoff?.kind === "short-playoff" || f.leaguePlayoff?.kind === "mls-playoff"),
+        (f.countsForStandings !== false ||
+          f.phaseId?.includes("liguilla") ||
+          f.leaguePlayoff?.kind === "short-playoff" ||
+          f.leaguePlayoff?.kind === "mls-playoff"),
     );
     return leagueOnly.length > 0 ? leagueOnly : source;
   }, [fixturesProp, storeFixtures]);
@@ -345,9 +348,7 @@ export function LeagueTable({
     !useFallback;
   const isMlsLeague =
     Boolean(mlsFormat) &&
-    hasMlsFixtures(
-      fixtures.map((f) => ({ ...f, homeId: f.homeTeam, awayId: f.awayTeam })),
-    ) &&
+    hasMlsFixtures(fixtures.map((f) => ({ ...f, homeId: f.homeTeam, awayId: f.awayTeam }))) &&
     !useFallback;
 
   const tabs = useMemo<PhaseTable[]>(() => {
@@ -376,10 +377,7 @@ export function LeagueTable({
     (isShortLeague && clausuraStarted
       ? tabs.find((t) => t.id === "clausura" || t.id.startsWith("clausura-"))
       : isMlsLeague
-        ? tabs.find(
-            (t) =>
-              t.kind === "group" && t.rows.some((row) => row.teamId === myTeamId),
-          )
+        ? tabs.find((t) => t.kind === "group" && t.rows.some((row) => row.teamId === myTeamId))
         : undefined) ?? tabs[0];
   const activeTab = tabs.find((t) => t.id === selectedTabId) ?? defaultTab;
   const showTabs = (splitStarted || isShortLeague || isMlsLeague) && tabs.length > 1;
@@ -538,7 +536,17 @@ export function LeagueTable({
     if (activeTab.rows.some((r) => r.teamId === myTeamId)) add("Tu equipo", "bg-primary");
     return [...items.entries()].map(([label, dotClass]) => ({ label, dotClass }));
     // rowPosition/rowPresentation son funciones puras de los datos de arriba.
-  }, [activeTab, splitStarted, groups, zones, myTeamId, isSplitLeague, isShortLeague, isMlsLeague, seasonComplete]);
+  }, [
+    activeTab,
+    splitStarted,
+    groups,
+    zones,
+    myTeamId,
+    isSplitLeague,
+    isShortLeague,
+    isMlsLeague,
+    seasonComplete,
+  ]);
 
   // Playoffs F2 de esta liga (ascenso, barrage, Finals, ISL Cup, europeo):
   // lista de eliminatorias coherente con las pestañas del split F1.
@@ -597,7 +605,9 @@ export function LeagueTable({
     return [...byTie.entries()]
       .map(([tieId, tieFixtures]) => ({
         tieId,
-        fixtures: tieFixtures.slice().sort((a, b) => (a.promotionPlayoff?.leg ?? 1) - (b.promotionPlayoff?.leg ?? 1)),
+        fixtures: tieFixtures
+          .slice()
+          .sort((a, b) => (a.promotionPlayoff?.leg ?? 1) - (b.promotionPlayoff?.leg ?? 1)),
         winnerId: resolvePlayoffTieWinner(tieFixtures as never),
         label: tieFixtures[0]?.round?.replace(/ · (Ida|Vuelta)$/, "") ?? "Playoff",
         date: tieFixtures[0]?.date ?? "",
@@ -609,8 +619,12 @@ export function LeagueTable({
   const playoffFormFixtures = useMemo(() => {
     if (!save) return [];
     return [
-      ...Object.values(save.fixtures ?? {}).filter(Array.isArray).flat(),
-      ...Object.values(save.cupFixtures ?? {}).filter(Array.isArray).flat(),
+      ...Object.values(save.fixtures ?? {})
+        .filter(Array.isArray)
+        .flat(),
+      ...Object.values(save.cupFixtures ?? {})
+        .filter(Array.isArray)
+        .flat(),
     ];
   }, [save]);
   const [showPlayoffs, setShowPlayoffs] = useState(false);
@@ -624,20 +638,20 @@ export function LeagueTable({
       ? "Playoffs MLS en juego · Shield y MLS Cup, títulos separados"
       : "Temporada regular · Shield al líder general, playoffs top-9 por conferencia"
     : isShortLeague
-    ? clausuraStarted
-      ? shortFormat?.kind === "colombia"
-        ? "Torneo Finalización en juego · títulos por torneo"
-        : "Torneo Clausura en juego · títulos por torneo"
-      : "Torneo Apertura en juego · títulos por torneo"
-    : !isSplitLeague
-      ? null
-    : !splitStarted
-      ? `Fase regular · el corte llega tras la jornada ${splitFormat?.regularRounds ?? ""}`.trim()
-      : seasonComplete
-        ? "Liga completa · posiciones finales por grupo"
-        : splitPlayed
-          ? "Grupos del split en juego · posiciones bloqueadas por grupo"
-          : "Grupos formados · aún sin jugar el split";
+      ? clausuraStarted
+        ? shortFormat?.kind === "colombia"
+          ? "Torneo Finalización en juego · títulos por torneo"
+          : "Torneo Clausura en juego · títulos por torneo"
+        : "Torneo Apertura en juego · títulos por torneo"
+      : !isSplitLeague
+        ? null
+        : !splitStarted
+          ? `Fase regular · el corte llega tras la jornada ${splitFormat?.regularRounds ?? ""}`.trim()
+          : seasonComplete
+            ? "Liga completa · posiciones finales por grupo"
+            : splitPlayed
+              ? "Grupos del split en juego · posiciones bloqueadas por grupo"
+              : "Grupos formados · aún sin jugar el split";
 
   const showForm = Boolean(formsByTeam);
   const colCount = showForm ? 11 : 10;
@@ -655,16 +669,16 @@ export function LeagueTable({
             {isMlsLeague && mlsFormat?.label
               ? mlsFormat.label
               : isShortLeague && shortFormat?.label
-              ? shortFormat.label
-              : isSplitLeague && splitFormat?.label
-                ? splitFormat.label
-              : resolvedLeague === "championship"
-                ? "46 jornadas · playoff 3º-8º"
-                : resolvedLeague === "aleague"
-                  ? "26 jornadas · Premiers + Finals"
-                  : resolvedLeague === "isl"
-                    ? "24 partidos · Shield + ISL Cup"
-                    : "Temporada 25/26"}
+                ? shortFormat.label
+                : isSplitLeague && splitFormat?.label
+                  ? splitFormat.label
+                  : resolvedLeague === "championship"
+                    ? "46 jornadas · playoff 3º-8º"
+                    : resolvedLeague === "aleague"
+                      ? "26 jornadas · Premiers + Finals"
+                      : resolvedLeague === "isl"
+                        ? "24 partidos · Shield + ISL Cup"
+                        : "Temporada 25/26"}
           </span>
         </div>
         {statusText && (
@@ -730,7 +744,13 @@ export function LeagueTable({
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 }`}
               >
-                {isMlsLeague ? "Playoffs MLS" : shortFormat?.kind === "mexico" ? "Liguilla" : shortFormat?.kind === "uruguay" ? "Finales" : "Playoffs"}
+                {isMlsLeague
+                  ? "Playoffs MLS"
+                  : shortFormat?.kind === "mexico"
+                    ? "Liguilla"
+                    : shortFormat?.kind === "uruguay"
+                      ? "Finales"
+                      : "Playoffs"}
               </button>
             )}
           </div>
@@ -746,189 +766,196 @@ export function LeagueTable({
           />
         </div>
       ) : (
-      <div className="overflow-x-auto">
-        <table
-          className={`w-full border-collapse text-xs ${showForm ? "min-w-[34rem]" : "min-w-[28rem]"}`}
-          aria-label={activeTab ? `Clasificación · ${activeTab.label}` : "Clasificación"}
-        >
-          <thead>
-            <tr className="bg-muted/30 uppercase tracking-wider text-muted-foreground">
-              <th className="w-10 py-2.5 pl-4 pr-1 text-left font-bold">#</th>
-              <th className="min-w-[9rem] py-2.5 px-1 text-left font-bold">Equipo</th>
-              <th className="w-9 py-2.5 px-1 text-center font-bold">PJ</th>
-              <th className="w-9 py-2.5 px-1 text-center font-bold">V</th>
-              <th className="w-9 py-2.5 px-1 text-center font-bold">E</th>
-              <th className="w-9 py-2.5 px-1 text-center font-bold">D</th>
-              <th className="hidden w-9 py-2.5 px-1 text-center font-bold sm:table-cell">GF</th>
-              <th className="hidden w-9 py-2.5 px-1 text-center font-bold sm:table-cell">GC</th>
-              <th className="w-10 py-2.5 px-1 text-center font-bold">DG</th>
-              <th className="w-11 py-2.5 px-1 text-center font-bold text-primary">
-                {activeTab?.kind === "parallel" ? "PROM" : "PTS"}
-              </th>
-              {showForm && <th className="w-[4.75rem] py-2.5 px-1 text-center font-bold">Forma</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {activeTab?.rows.map((row, i) => {
-              const team = teamById(row.teamId, {
-                teamLeagueOverrides: save?.teamLeagueOverrides ?? {},
-              });
-              const isMe = row.teamId === myTeamId;
-              const isHighlighted =
-                Boolean(highlightTeamId) && row.teamId === highlightTeamId && !isMe;
-              const pos = rowPosition(row, i, activeTab);
-              const rowZones = zones.get(row.teamId) ?? [];
-              const presentation = rowPresentation(row, pos, activeTab);
-              const promotedByPlayoff = rowZones.includes("promotion-playoff-winner");
-              const zoneTitle = [
-                presentation?.label,
-                ...rowZones.map((kind) => LEAGUE_ZONE_PRESENTATION[kind].label),
-              ]
-                .filter((label, idx, all) => label && all.indexOf(label) === idx)
-                .join(" · ");
+        <div className="overflow-x-auto">
+          <table
+            className={`w-full border-collapse text-xs ${showForm ? "min-w-[34rem]" : "min-w-[28rem]"}`}
+            aria-label={activeTab ? `Clasificación · ${activeTab.label}` : "Clasificación"}
+          >
+            <thead>
+              <tr className="bg-muted/30 uppercase tracking-wider text-muted-foreground">
+                <th className="w-10 py-2.5 pl-4 pr-1 text-left font-bold">#</th>
+                <th className="min-w-[9rem] py-2.5 px-1 text-left font-bold">Equipo</th>
+                <th className="w-9 py-2.5 px-1 text-center font-bold">PJ</th>
+                <th className="w-9 py-2.5 px-1 text-center font-bold">V</th>
+                <th className="w-9 py-2.5 px-1 text-center font-bold">E</th>
+                <th className="w-9 py-2.5 px-1 text-center font-bold">D</th>
+                <th className="hidden w-9 py-2.5 px-1 text-center font-bold sm:table-cell">GF</th>
+                <th className="hidden w-9 py-2.5 px-1 text-center font-bold sm:table-cell">GC</th>
+                <th className="w-10 py-2.5 px-1 text-center font-bold">DG</th>
+                <th className="w-11 py-2.5 px-1 text-center font-bold text-primary">
+                  {activeTab?.kind === "parallel" ? "PROM" : "PTS"}
+                </th>
+                {showForm && (
+                  <th className="w-[4.75rem] py-2.5 px-1 text-center font-bold">Forma</th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {activeTab?.rows.map((row, i) => {
+                const team = teamById(row.teamId, {
+                  teamLeagueOverrides: save?.teamLeagueOverrides ?? {},
+                });
+                const isMe = row.teamId === myTeamId;
+                const isHighlighted =
+                  Boolean(highlightTeamId) && row.teamId === highlightTeamId && !isMe;
+                const pos = rowPosition(row, i, activeTab);
+                const rowZones = zones.get(row.teamId) ?? [];
+                const presentation = rowPresentation(row, pos, activeTab);
+                const promotedByPlayoff = rowZones.includes("promotion-playoff-winner");
+                const zoneTitle = [
+                  presentation?.label,
+                  ...rowZones.map((kind) => LEAGUE_ZONE_PRESENTATION[kind].label),
+                ]
+                  .filter((label, idx, all) => label && all.indexOf(label) === idx)
+                  .join(" · ");
 
-              // Separador de corte en la fase regular: cada grupo destino
-              // abre su bloque con etiqueta y línea marcada.
-              const separatorGroup =
-                isSplitLeague && activeTab.kind === "regular"
-                  ? groups.find((g) => g.from === pos)
-                  : undefined;
-              const separatorIndex = separatorGroup ? groups.indexOf(separatorGroup) : -1;
+                // Separador de corte en la fase regular: cada grupo destino
+                // abre su bloque con etiqueta y línea marcada.
+                const separatorGroup =
+                  isSplitLeague && activeTab.kind === "regular"
+                    ? groups.find((g) => g.from === pos)
+                    : undefined;
+                const separatorIndex = separatorGroup ? groups.indexOf(separatorGroup) : -1;
 
-              return (
-                <Fragment key={row.teamId}>
-                  {separatorGroup && (
-                    <tr aria-hidden={false}>
-                      <td colSpan={colCount} className="p-0">
-                        <div
-                          className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t-2 px-4 py-1.5 text-[0.62rem] font-black uppercase tracking-wider ${groupTone(separatorGroup, separatorIndex).separator}`}
-                        >
-                          <span
-                            className={`h-2 w-2 shrink-0 rounded-full ${groupTone(separatorGroup, separatorIndex).dot}`}
-                          />
-                          <span>{separatorGroup.label}</span>
-                          <span className="font-semibold normal-case tracking-normal opacity-80">
-                            puestos {separatorGroup.from}–{separatorGroup.to}
-                            {separatorIndex > 0 ? " · línea de corte" : ""}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                  <tr
-                    title={zoneTitle || undefined}
-                    className={[
-                      "border-t border-border/40 transition-colors",
-                      isMe
-                        ? "bg-primary/15 hover:bg-primary/20"
-                        : isHighlighted
-                          ? "bg-accent/10 ring-1 ring-inset ring-accent/50"
-                          : i % 2 === 0
-                            ? "bg-background/40 hover:bg-muted/20"
-                            : "bg-muted/5 hover:bg-muted/15",
-                    ].join(" ")}
-                  >
-                    <td
-                      className={`border-l-4 py-2.5 pl-3 pr-1 font-bold tabular-nums ${presentation?.borderClass ?? "border-l-transparent"}`}
+                return (
+                  <Fragment key={row.teamId}>
+                    {separatorGroup && (
+                      <tr aria-hidden={false}>
+                        <td colSpan={colCount} className="p-0">
+                          <div
+                            className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t-2 px-4 py-1.5 text-[0.62rem] font-black uppercase tracking-wider ${groupTone(separatorGroup, separatorIndex).separator}`}
+                          >
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${groupTone(separatorGroup, separatorIndex).dot}`}
+                            />
+                            <span>{separatorGroup.label}</span>
+                            <span className="font-semibold normal-case tracking-normal opacity-80">
+                              puestos {separatorGroup.from}–{separatorGroup.to}
+                              {separatorIndex > 0 ? " · línea de corte" : ""}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    <tr
+                      title={zoneTitle || undefined}
+                      className={[
+                        "border-t border-border/40 transition-colors",
+                        isMe
+                          ? "bg-primary/15 hover:bg-primary/20"
+                          : isHighlighted
+                            ? "bg-accent/10 ring-1 ring-inset ring-accent/50"
+                            : i % 2 === 0
+                              ? "bg-background/40 hover:bg-muted/20"
+                              : "bg-muted/5 hover:bg-muted/15",
+                      ].join(" ")}
                     >
-                      <span
-                        className={[
-                          "inline-flex h-6 min-w-6 items-center justify-center rounded px-0.5 text-[0.65rem]",
-                          presentation ? presentation.badgeClass : "text-muted-foreground",
-                        ].join(" ")}
+                      <td
+                        className={`border-l-4 py-2.5 pl-3 pr-1 font-bold tabular-nums ${presentation?.borderClass ?? "border-l-transparent"}`}
                       >
-                        {pos}
-                      </span>
-                    </td>
-                    <td className="min-w-0 py-2 pr-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <TeamLogo
-                          teamName={team.name}
-                          leagueName={
-                            LEAGUES[String(team.league)]?.name ??
-                            LEAGUES[resolvedLeague]?.name ??
-                            ""
-                          }
-                          size={24}
-                          className="shrink-0"
-                        />
-                        <span className={`truncate font-semibold ${isMe ? "text-primary" : ""}`}>
-                          {team.name}
+                        <span
+                          className={[
+                            "inline-flex h-6 min-w-6 items-center justify-center rounded px-0.5 text-[0.65rem]",
+                            presentation ? presentation.badgeClass : "text-muted-foreground",
+                          ].join(" ")}
+                        >
+                          {pos}
                         </span>
-                        {((isSplitLeague &&
-                          pos === 1 &&
-                          activeTab.kind !== "regular" &&
-                          seasonComplete) ||
-                          ((isShortLeague || isMlsLeague) && activeTab.championId === row.teamId)) && (
+                      </td>
+                      <td className="min-w-0 py-2 pr-3">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <TeamLogo
+                            teamName={team.name}
+                            leagueName={
+                              LEAGUES[String(team.league)]?.name ??
+                              LEAGUES[resolvedLeague]?.name ??
+                              ""
+                            }
+                            size={24}
+                            className="shrink-0"
+                          />
+                          <span className={`truncate font-semibold ${isMe ? "text-primary" : ""}`}>
+                            {team.name}
+                          </span>
+                          {((isSplitLeague &&
+                            pos === 1 &&
+                            activeTab.kind !== "regular" &&
+                            seasonComplete) ||
+                            ((isShortLeague || isMlsLeague) &&
+                              activeTab.championId === row.teamId)) && (
                             <Trophy
                               className="h-3.5 w-3.5 shrink-0 text-amber-300"
                               aria-label="Campeón"
                             />
                           )}
-                        {activeTab.kind === "final" && row.phaseGroupLabel && (
-                          <span className="hidden shrink-0 rounded-full bg-muted/60 px-1.5 py-0.5 text-[0.52rem] font-black uppercase tracking-wide text-muted-foreground md:inline-flex">
-                            {row.phaseGroupLabel}
-                          </span>
-                        )}
-                        {activeTab.kind !== "regular" &&
-                          row.regularPosition != null &&
-                          row.regularPosition !== pos && (
-                            <span
-                              title={`Acabó ${row.regularPosition}.º la fase regular`}
-                              className="hidden shrink-0 text-[0.58rem] font-semibold text-muted-foreground lg:inline"
-                            >
-                              Reg. {row.regularPosition}.º
+                          {activeTab.kind === "final" && row.phaseGroupLabel && (
+                            <span className="hidden shrink-0 rounded-full bg-muted/60 px-1.5 py-0.5 text-[0.52rem] font-black uppercase tracking-wide text-muted-foreground md:inline-flex">
+                              {row.phaseGroupLabel}
                             </span>
                           )}
-                        {promotedByPlayoff && (
-                          <span
-                            title="Ascendido a la división superior tras ganar el playoff"
-                            className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wide text-emerald-300"
-                          >
-                            Ascendido · playoff
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-2 text-center tabular-nums text-muted-foreground">
-                      {row.played}
-                    </td>
-                    <td className="py-2 text-center tabular-nums">{row.won}</td>
-                    <td className="py-2 text-center tabular-nums">{row.drawn}</td>
-                    <td className="py-2 text-center tabular-nums">{row.lost}</td>
-                    <td className="hidden py-2 text-center tabular-nums sm:table-cell">{row.gf}</td>
-                    <td className="hidden py-2 text-center tabular-nums sm:table-cell">{row.ga}</td>
-                    <td
-                      className={`py-2 text-center font-semibold tabular-nums ${
-                        row.gd > 0 ? "text-emerald-400" : row.gd < 0 ? "text-destructive" : ""
-                      }`}
-                    >
-                      {row.gd > 0 ? `+${row.gd}` : row.gd}
-                    </td>
-                    <td
-                      className="py-2 pr-1 text-center text-sm font-black tabular-nums text-primary"
-                      title={
-                        row.carryPoints != null && activeTab.kind !== "regular"
-                          ? `Entró al split con ${row.carryPoints} pts${row.roundingBonus ? " (medio punto de redondeo a su favor)" : ""}`
-                          : undefined
-                      }
-                    >
-                      {activeTab.kind === "parallel" && row.average != null
-                        ? row.average.toFixed(3)
-                        : row.points}
-                    </td>
-                    {showForm && (
-                      <td className="py-2 pr-3">
-                        <TeamForm results={formsByTeam?.get(row.teamId) ?? []} />
+                          {activeTab.kind !== "regular" &&
+                            row.regularPosition != null &&
+                            row.regularPosition !== pos && (
+                              <span
+                                title={`Acabó ${row.regularPosition}.º la fase regular`}
+                                className="hidden shrink-0 text-[0.58rem] font-semibold text-muted-foreground lg:inline"
+                              >
+                                Reg. {row.regularPosition}.º
+                              </span>
+                            )}
+                          {promotedByPlayoff && (
+                            <span
+                              title="Ascendido a la división superior tras ganar el playoff"
+                              className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wide text-emerald-300"
+                            >
+                              Ascendido · playoff
+                            </span>
+                          )}
+                        </div>
                       </td>
-                    )}
-                  </tr>
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                      <td className="py-2 text-center tabular-nums text-muted-foreground">
+                        {row.played}
+                      </td>
+                      <td className="py-2 text-center tabular-nums">{row.won}</td>
+                      <td className="py-2 text-center tabular-nums">{row.drawn}</td>
+                      <td className="py-2 text-center tabular-nums">{row.lost}</td>
+                      <td className="hidden py-2 text-center tabular-nums sm:table-cell">
+                        {row.gf}
+                      </td>
+                      <td className="hidden py-2 text-center tabular-nums sm:table-cell">
+                        {row.ga}
+                      </td>
+                      <td
+                        className={`py-2 text-center font-semibold tabular-nums ${
+                          row.gd > 0 ? "text-emerald-400" : row.gd < 0 ? "text-destructive" : ""
+                        }`}
+                      >
+                        {row.gd > 0 ? `+${row.gd}` : row.gd}
+                      </td>
+                      <td
+                        className="py-2 pr-1 text-center text-sm font-black tabular-nums text-primary"
+                        title={
+                          row.carryPoints != null && activeTab.kind !== "regular"
+                            ? `Entró al split con ${row.carryPoints} pts${row.roundingBonus ? " (medio punto de redondeo a su favor)" : ""}`
+                            : undefined
+                        }
+                      >
+                        {activeTab.kind === "parallel" && row.average != null
+                          ? row.average.toFixed(3)
+                          : row.points}
+                      </td>
+                      {showForm && (
+                        <td className="py-2 pr-3">
+                          <TeamForm results={formsByTeam?.get(row.teamId) ?? []} />
+                        </td>
+                      )}
+                    </tr>
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {(legend.length > 0 || isSplitLeague || isShortLeague || isMlsLeague) && (

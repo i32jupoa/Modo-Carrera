@@ -11,6 +11,7 @@
  * Primera temporada por fuerza; siguientes desde tablas/copas.
  */
 import { getAllTeams, teamById, type Team } from "@/data/teams";
+import { assignPotsByMedia } from "@/lib/drawPots";
 import type { Fixture, Standing } from "@/lib/season";
 import type { SimResult } from "@/lib/simulation";
 import { AFC_INELIGIBLE_TEAM_IDS } from "@/lib/leagueFormats/playoffFormats";
@@ -61,13 +62,19 @@ function leagueMeritOrder(save: SaveLike, leagueId: string, teams: Team[]): stri
       .map((t) => t.id);
   }
   const ordered = [...table]
-    .sort((a, b) =>
-      (a.position != null && b.position != null ? a.position - b.position : 0) ||
-      b.points - a.points || b.gd - a.gd || b.gf - a.gf)
+    .sort(
+      (a, b) =>
+        (a.position != null && b.position != null ? a.position - b.position : 0) ||
+        b.points - a.points ||
+        b.gd - a.gd ||
+        b.gf - a.gf,
+    )
     .map((r) => r.teamId)
     .filter((id) => byId.has(id));
-  const rest = teams.filter((t) => !ordered.includes(t.id))
-    .sort((a, b) => teamStrength(b) - teamStrength(a)).map((t) => t.id);
+  const rest = teams
+    .filter((t) => !ordered.includes(t.id))
+    .sort((a, b) => teamStrength(b) - teamStrength(a))
+    .map((t) => t.id);
   const cupWinner = save.cupChampion?.[leagueId];
   let all = [...ordered, ...rest];
   if (leagueId === "aleague") {
@@ -109,16 +116,20 @@ export function selectAfcParticipants(save: SaveLike = {}, seasonStartYear = 202
     for (const id of merit.get(leagueId) ?? []) {
       if (taken >= quota) break;
       if (used.has(id)) continue;
-      used.add(id); out.push(id); taken += 1;
+      used.add(id);
+      out.push(id);
+      taken += 1;
     }
   }
   if (out.length < 24) {
-    const pool = [...merit.values()].flat()
+    const pool = [...merit.values()]
+      .flat()
       .filter((id) => !used.has(id))
       .sort((a, b) => teamStrength(teamById(b)) - teamStrength(teamById(a)));
     for (const id of pool) {
       if (out.length >= 24) break;
-      used.add(id); out.push(id);
+      used.add(id);
+      out.push(id);
     }
   }
   return out.slice(0, 24);
@@ -133,7 +144,14 @@ export function afcDates(seasonStartYear: number) {
     return date.toISOString().slice(0, 10);
   };
   return {
-    groups: [thu(`${y}-09-17`), thu(`${y}-10-08`), thu(`${y}-10-29`), thu(`${y}-11-26`), thu(`${y + 1}-01-21`), thu(`${y + 1}-02-11`)],
+    groups: [
+      thu(`${y}-09-17`),
+      thu(`${y}-10-08`),
+      thu(`${y}-10-29`),
+      thu(`${y}-11-26`),
+      thu(`${y + 1}-01-21`),
+      thu(`${y + 1}-02-11`),
+    ],
     r16: [thu(`${y + 1}-03-04`), thu(`${y + 1}-03-11`)],
     qf: thu(`${y + 1}-04-15`),
     sf: thu(`${y + 1}-04-29`),
@@ -147,8 +165,15 @@ export function afcDates(seasonStartYear: number) {
 
 function seededRandom(seed: string): () => number {
   let s = 2166136261;
-  for (let i = 0; i < seed.length; i++) { s ^= seed.charCodeAt(i); s = Math.imul(s, 16777619); }
-  return () => { s = Math.imul(s ^ (s >>> 15), 2246822507); s ^= s >>> 13; return ((s >>> 0) % 100000) / 100000; };
+  for (let i = 0; i < seed.length; i++) {
+    s ^= seed.charCodeAt(i);
+    s = Math.imul(s, 16777619);
+  }
+  return () => {
+    s = Math.imul(s ^ (s >>> 15), 2246822507);
+    s ^= s >>> 13;
+    return ((s >>> 0) % 100000) / 100000;
+  };
 }
 
 function emptyStanding(teamId: string): Standing {
@@ -160,8 +185,8 @@ export function createAfcCompetition(
   seasonStartYear: number,
 ): { state: AfcState; fixtures: Fixture[] } {
   const rand = seededRandom(`afc-${seasonStartYear}`);
-  const ordered = [...participants].sort((a, b) => teamStrength(teamById(b)) - teamStrength(teamById(a)));
-  const pots = [ordered.slice(0, 6), ordered.slice(6, 12), ordered.slice(12, 18), ordered.slice(18, 24)];
+  // Bombos por media actual descendente (sin duplicados), como en Europa.
+  const pots = assignPotsByMedia(participants, 4, 6);
   const groups: string[][] = Array.from({ length: 6 }, () => []);
   for (const pot of pots) {
     const shuffled = [...pot].sort(() => rand() - 0.5);
@@ -170,8 +195,30 @@ export function createAfcCompetition(
   const dates = afcDates(seasonStartYear);
   const fixtures: Fixture[] = [];
   const pairings: Array<Array<[number, number]>> = [
-    [[0, 1], [2, 3]], [[3, 0], [1, 2]], [[0, 2], [1, 3]],
-    [[1, 0], [3, 2]], [[0, 3], [2, 1]], [[2, 0], [3, 1]],
+    [
+      [0, 1],
+      [2, 3],
+    ],
+    [
+      [3, 0],
+      [1, 2],
+    ],
+    [
+      [0, 2],
+      [1, 3],
+    ],
+    [
+      [1, 0],
+      [3, 2],
+    ],
+    [
+      [0, 3],
+      [2, 1],
+    ],
+    [
+      [2, 0],
+      [3, 1],
+    ],
   ];
   groups.forEach((group, gi) => {
     pairings.forEach((round, md) => {
@@ -190,8 +237,12 @@ export function createAfcCompetition(
     });
   });
   const state: AfcState = {
-    phase: "groups", seasonStartYear, participants: [...participants],
-    groups, tables: groups.map((g) => g.map(emptyStanding)), champion: null,
+    phase: "groups",
+    seasonStartYear,
+    participants: [...participants],
+    groups,
+    tables: groups.map((g) => g.map(emptyStanding)),
+    champion: null,
   };
   return { state, fixtures };
 }
@@ -201,30 +252,57 @@ export function computeAfcGroupTables(state: AfcState, fixtures: Fixture[]): Sta
     const table = new Map(group.map((id) => [id, emptyStanding(id)]));
     for (const f of fixtures) {
       if (!f.round?.startsWith("Grupo") || !f.result) continue;
-      const home = table.get(f.homeId); const away = table.get(f.awayId);
+      const home = table.get(f.homeId);
+      const away = table.get(f.awayId);
       if (!home || !away) continue;
-      const hg = f.result.homeGoals; const ag = f.result.awayGoals;
-      home.played++; away.played++;
-      home.gf += hg; home.ga += ag; away.gf += ag; away.ga += hg;
-      if (hg > ag) { home.won++; away.lost++; home.points += 3; }
-      else if (hg < ag) { away.won++; home.lost++; away.points += 3; }
-      else { home.drawn++; away.drawn++; home.points++; away.points++; }
+      const hg = f.result.homeGoals;
+      const ag = f.result.awayGoals;
+      home.played++;
+      away.played++;
+      home.gf += hg;
+      home.ga += ag;
+      away.gf += ag;
+      away.ga += hg;
+      if (hg > ag) {
+        home.won++;
+        away.lost++;
+        home.points += 3;
+      } else if (hg < ag) {
+        away.won++;
+        home.lost++;
+        away.points += 3;
+      } else {
+        home.drawn++;
+        away.drawn++;
+        home.points++;
+        away.points++;
+      }
     }
     for (const row of table.values()) row.gd = row.gf - row.ga;
-    return [...table.values()].sort((a, b) =>
-      b.points - a.points || b.gd - a.gd || b.gf - a.gf
-      || teamStrength(teamById(b.teamId)) - teamStrength(teamById(a.teamId)));
+    return [...table.values()].sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.gd - a.gd ||
+        b.gf - a.gf ||
+        teamStrength(teamById(b.teamId)) - teamStrength(teamById(a.teamId)),
+    );
   });
 }
 
 function poisson(rand: () => number, lambda: number): number {
-  const l = Math.exp(-lambda); let k = 0; let p = 1;
-  do { k++; p *= rand(); } while (p > l && k < 9);
+  const l = Math.exp(-lambda);
+  let k = 0;
+  let p = 1;
+  do {
+    k++;
+    p *= rand();
+  } while (p > l && k < 9);
   return k - 1;
 }
 
 export function simulateAfcFixture(fixture: Fixture): SimResult {
-  const home = teamById(fixture.homeId); const away = teamById(fixture.awayId);
+  const home = teamById(fixture.homeId);
+  const away = teamById(fixture.awayId);
   const rand = seededRandom(fixture.id);
   const homeXg = Math.max(0.25, 1.35 + (home.att - away.def) * 0.055 + 0.25);
   const awayXg = Math.max(0.2, 1.1 + (away.att - home.def) * 0.055);
@@ -244,9 +322,16 @@ export function simulateAfcFixture(fixture: Fixture): SimResult {
   addGoals("away", awayGoals);
   events.sort((a: any, b: any) => a.minute - b.minute);
   return {
-    homeGoals, awayGoals, events, cards: [], injuries: [],
-    xgHome: Math.round(homeXg * 100) / 100, xgAway: Math.round(awayXg * 100) / 100,
-    highlights: [], ratings: [], mvp: null,
+    homeGoals,
+    awayGoals,
+    events,
+    cards: [],
+    injuries: [],
+    xgHome: Math.round(homeXg * 100) / 100,
+    xgAway: Math.round(awayXg * 100) / 100,
+    highlights: [],
+    ratings: [],
+    mvp: null,
   } as SimResult;
 }
 
@@ -264,11 +349,18 @@ export function advanceAfc(
   fixtures: Fixture[],
   throughDateIso: string,
   simulate: (f: Fixture) => SimResult = simulateAfcFixture,
+  keepUserFixture?: { teamId: string; date: string },
 ): boolean {
   let changed = false;
   const dates = afcDates(state.seasonStartYear);
   for (const f of fixtures) {
     if (f.result || !f.date || f.date > throughDateIso) continue;
+    if (
+      keepUserFixture &&
+      f.date === keepUserFixture.date &&
+      (f.homeId === keepUserFixture.teamId || f.awayId === keepUserFixture.teamId)
+    )
+      continue;
     f.result = simulate(f);
     if (f.id.endsWith("-l2")) {
       const l1 = fixtures.find((x) => x.id === f.id.replace(/-l2$/, "-l1"));
@@ -286,9 +378,11 @@ export function advanceAfc(
   if (state.phase === "groups" && groupFixtures.every((f) => f.result)) {
     const winners = state.tables.map((t) => t[0].teamId);
     const runners = state.tables.map((t) => t[1].teamId);
-    const thirds = state.tables.map((t) => t[2])
+    const thirds = state.tables
+      .map((t) => t[2])
       .sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf)
-      .slice(0, 4).map((t) => t.teamId);
+      .slice(0, 4)
+      .map((t) => t.teamId);
     // Octavos: 1º vs mejor tercero/2º cruzado (siembra por orden de grupo).
     const seeded = [...winners, ...runners];
     const challengers = [...thirds, ...runners.slice(0, 4)];
@@ -307,12 +401,31 @@ export function advanceAfc(
     }
     ties.forEach(([home, away], i) => {
       fixtures.push(
-        { id: `afc-r16-${i + 1}-l1`, competition: "ucl" as never, league: "afc" as never, matchday: 7, round: "Octavos · Ida", date: dates.r16[0], homeId: away, awayId: home } as Fixture,
-        { id: `afc-r16-${i + 1}-l2`, competition: "ucl" as never, league: "afc" as never, matchday: 8, round: "Octavos · Vuelta", date: dates.r16[1], homeId: home, awayId: away } as Fixture,
+        {
+          id: `afc-r16-${i + 1}-l1`,
+          competition: "ucl" as never,
+          league: "afc" as never,
+          matchday: 7,
+          round: "Octavos · Ida",
+          date: dates.r16[0],
+          homeId: away,
+          awayId: home,
+        } as Fixture,
+        {
+          id: `afc-r16-${i + 1}-l2`,
+          competition: "ucl" as never,
+          league: "afc" as never,
+          matchday: 8,
+          round: "Octavos · Vuelta",
+          date: dates.r16[1],
+          homeId: home,
+          awayId: away,
+        } as Fixture,
       );
     });
-    state.phase = "r16"; changed = true;
-    return advanceAfc(state, fixtures, throughDateIso, simulate) || changed;
+    state.phase = "r16";
+    changed = true;
+    return advanceAfc(state, fixtures, throughDateIso, simulate, keepUserFixture) || changed;
   }
 
   const singleLegWinner = (id: string): string | null => {
@@ -332,26 +445,38 @@ export function advanceAfc(
     for (let i = 1; i <= 8; i++) {
       const l1 = fixtures.find((f) => f.id === `afc-r16-${i}-l1`);
       const l2 = fixtures.find((f) => f.id === `afc-r16-${i}-l2`);
-      if (!l1?.result || !l2?.result) { complete = false; break; }
-      const a = l1.homeId; const b = l1.awayId;
+      if (!l1?.result || !l2?.result) {
+        complete = false;
+        break;
+      }
+      const a = l1.homeId;
+      const b = l1.awayId;
       const goalsA = l1.result.homeGoals + l2.result.awayGoals;
       const goalsB = l1.result.awayGoals + l2.result.homeGoals;
       if (goalsA !== goalsB) winners.push(goalsA > goalsB ? a : b);
       else {
         const pens = (l2.result as any).penalties;
-        winners.push(pens ? (pens.homeGoals > pens.awayGoals ? l2.homeId : l2.awayId) : pensWinner(l2));
+        winners.push(
+          pens ? (pens.homeGoals > pens.awayGoals ? l2.homeId : l2.awayId) : pensWinner(l2),
+        );
       }
     }
     if (complete) {
       for (let i = 0; i < 4; i++) {
         fixtures.push({
-          id: `afc-qf-${i + 1}`, competition: "ucl" as never, league: "afc" as never,
-          matchday: 9, round: "Cuartos", date: dates.qf,
-          homeId: winners[i * 2], awayId: winners[i * 2 + 1],
+          id: `afc-qf-${i + 1}`,
+          competition: "ucl" as never,
+          league: "afc" as never,
+          matchday: 9,
+          round: "Cuartos",
+          date: dates.qf,
+          homeId: winners[i * 2],
+          awayId: winners[i * 2 + 1],
         } as Fixture);
       }
-      state.phase = "qf"; changed = true;
-      return advanceAfc(state, fixtures, throughDateIso, simulate) || changed;
+      state.phase = "qf";
+      changed = true;
+      return advanceAfc(state, fixtures, throughDateIso, simulate, keepUserFixture) || changed;
     }
   }
 
@@ -359,11 +484,30 @@ export function advanceAfc(
     const winners = [1, 2, 3, 4].map((i) => singleLegWinner(`afc-qf-${i}`));
     if (winners.every(Boolean)) {
       fixtures.push(
-        { id: "afc-sf-1", competition: "ucl" as never, league: "afc" as never, matchday: 10, round: "Semifinales", date: dates.sf, homeId: winners[0], awayId: winners[1] } as Fixture,
-        { id: "afc-sf-2", competition: "ucl" as never, league: "afc" as never, matchday: 10, round: "Semifinales", date: dates.sf, homeId: winners[2], awayId: winners[3] } as Fixture,
+        {
+          id: "afc-sf-1",
+          competition: "ucl" as never,
+          league: "afc" as never,
+          matchday: 10,
+          round: "Semifinales",
+          date: dates.sf,
+          homeId: winners[0],
+          awayId: winners[1],
+        } as Fixture,
+        {
+          id: "afc-sf-2",
+          competition: "ucl" as never,
+          league: "afc" as never,
+          matchday: 10,
+          round: "Semifinales",
+          date: dates.sf,
+          homeId: winners[2],
+          awayId: winners[3],
+        } as Fixture,
       );
-      state.phase = "sf"; changed = true;
-      return advanceAfc(state, fixtures, throughDateIso, simulate) || changed;
+      state.phase = "sf";
+      changed = true;
+      return advanceAfc(state, fixtures, throughDateIso, simulate, keepUserFixture) || changed;
     }
   }
 
@@ -371,12 +515,18 @@ export function advanceAfc(
     const winners = [singleLegWinner("afc-sf-1"), singleLegWinner("afc-sf-2")];
     if (winners.every(Boolean)) {
       fixtures.push({
-        id: "afc-final", competition: "ucl" as never, league: "afc" as never,
-        matchday: 11, round: "Final", date: dates.final,
-        homeId: winners[0], awayId: winners[1],
+        id: "afc-final",
+        competition: "ucl" as never,
+        league: "afc" as never,
+        matchday: 11,
+        round: "Final",
+        date: dates.final,
+        homeId: winners[0],
+        awayId: winners[1],
       } as Fixture);
-      state.phase = "final"; changed = true;
-      return advanceAfc(state, fixtures, throughDateIso, simulate) || changed;
+      state.phase = "final";
+      changed = true;
+      return advanceAfc(state, fixtures, throughDateIso, simulate, keepUserFixture) || changed;
     }
   }
 

@@ -83,8 +83,7 @@ describe("formatos reales con split (F1)", () => {
       // Partidos de liga por equipo (sin playoff europeo).
       for (const teamId of teamIds) {
         const played = fixtures.filter(
-          (f) =>
-            f.countsForStandings !== false && (f.homeId === teamId || f.awayId === teamId),
+          (f) => f.countsForStandings !== false && (f.homeId === teamId || f.awayId === teamId),
         ).length;
         expect(played).toBeGreaterThanOrEqual(min);
         expect(played).toBeLessThanOrEqual(max);
@@ -92,8 +91,7 @@ describe("formatos reales con split (F1)", () => {
       const counts = teamIds.map(
         (teamId) =>
           fixtures.filter(
-            (f) =>
-              f.countsForStandings !== false && (f.homeId === teamId || f.awayId === teamId),
+            (f) => f.countsForStandings !== false && (f.homeId === teamId || f.awayId === teamId),
           ).length,
       );
       expect(Math.min(...counts)).toBe(min);
@@ -145,15 +143,25 @@ describe("formatos reales con split (F1)", () => {
     const { format, fixtures, teamIds } = simulateSeason("ceskaliga");
     const regular = computeRegularStandings(format, fixtures, teamIds);
     const final = computeSplitStandings(format, fixtures, teamIds);
-    const middleRegular = regular.slice(6, 10).map((row) => row.teamId).sort();
-    const middleFinal = final.slice(6, 10).map((row) => row.teamId).sort();
+    const middleRegular = regular
+      .slice(6, 10)
+      .map((row) => row.teamId)
+      .sort();
+    const middleFinal = final
+      .slice(6, 10)
+      .map((row) => row.teamId)
+      .sort();
     expect(middleFinal).toEqual(middleRegular);
-    const counts = final.slice(6, 10).map(
-      (row) =>
-        fixtures.filter(
-          (f) => f.countsForStandings !== false && (f.homeId === row.teamId || f.awayId === row.teamId),
-        ).length,
-    );
+    const counts = final
+      .slice(6, 10)
+      .map(
+        (row) =>
+          fixtures.filter(
+            (f) =>
+              f.countsForStandings !== false &&
+              (f.homeId === row.teamId || f.awayId === row.teamId),
+          ).length,
+      );
     expect(counts.sort()).toEqual([32, 32, 34, 34]);
   });
 
@@ -212,7 +220,10 @@ describe("formatos reales con split (F1)", () => {
     };
     const created = ensureLeaguePhaseFixtures(save as never, leagueId);
     expect(created).toHaveLength(30);
-    const lastRegularDate = regularFixtures.map((f) => f.date!).sort().at(-1)!;
+    const lastRegularDate = regularFixtures
+      .map((f) => f.date!)
+      .sort()
+      .at(-1)!;
     for (const fixture of created) {
       expect(fixture.date).toBeTruthy();
       expect(fixture.date! > lastRegularDate).toBe(true);

@@ -40,7 +40,11 @@ import { formatMatchMinuteWithMark } from "@/lib/matchTime";
 
 import { type Fixture } from "@/lib/season";
 import { advanceToNextSeason, canAdvanceToNextSeason } from "@/lib/season/seasonRollover";
-import { getSeasonArchive, getSeasonArchiveAwards, type SeasonArchive } from "@/lib/season/seasonHistory";
+import {
+  getSeasonArchive,
+  getSeasonArchiveAwards,
+  type SeasonArchive,
+} from "@/lib/season/seasonHistory";
 import { getCurrentSaveId } from "@/lib/savedGames";
 import { getSeasonRolloverDates, type RolloverProgress } from "@/lib/season/seasonRolloverCore";
 import {
@@ -78,11 +82,7 @@ import {
   Globe2,
   ListOrdered,
 } from "lucide-react";
-import {
-  trackPosition,
-  getPositionHistory,
-  getTrend,
-} from "@/lib/seasonExtras";
+import { trackPosition, getPositionHistory, getTrend } from "@/lib/seasonExtras";
 import { NewsCarousel } from "@/components/news/NewsCarousel";
 import { buildLatestTeamOfRoundsData } from "@/lib/teamOfRound";
 import { getCachedGameNews } from "@/lib/news/newsCache";
@@ -95,6 +95,7 @@ import { NoticeBoard, type MatchIncident } from "@/components/central/NoticeBoar
 import { MatchPoster } from "@/components/central/MatchPoster";
 import { RecentResults, UpcomingFixtures } from "@/components/central/FixtureStrips";
 import { OfficeCard } from "@/components/central/OfficeCard";
+import { ClubLifePanel } from "@/components/clubLife/ClubLifePanel";
 import { formatLongDate, outcomeFor, type Outcome } from "@/components/central/centralUtils";
 
 // Helper to get league name from league ID
@@ -146,7 +147,7 @@ function SeasonPage() {
     console.log("Season page loaded save:", s?.myTeamId);
 
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
 
@@ -195,7 +196,6 @@ function SeasonPage() {
     };
   }, []);
 
-
   const currentDate = useCurrentDate();
 
   const fixtures = usePlayersStore((s) => s.fixtures);
@@ -240,7 +240,8 @@ function SeasonPage() {
 
   // La posición del usuario siempre se calcula sobre su liga, aunque la tabla
   // lateral esté mostrando otra.
-  const myStandings = viewLeague === save.myLeague ? standings : getSortedStandings(save, save.myLeague);
+  const myStandings =
+    viewLeague === save.myLeague ? standings : getSortedStandings(save, save.myLeague);
   const leagueStarted = myStandings.some((s) => s.played > 0);
   const myPos = myStandings.findIndex((s) => s.teamId === save.myTeamId) + 1;
 
@@ -273,12 +274,21 @@ function SeasonPage() {
   // Alertas persistentes de la última incidencia sufrida por el equipo del usuario.
   const latestMyFixture = getAllPlayedFixtures(save)
     .filter((fixture) => fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId)
-    .sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? "")) || a.matchday - b.matchday)
+    .sort(
+      (a, b) => String(a.date ?? "").localeCompare(String(b.date ?? "")) || a.matchday - b.matchday,
+    )
     .at(-1);
   const latestMySide = latestMyFixture?.homeId === save.myTeamId ? "home" : "away";
-  const latestInjuries = latestMyFixture?.result?.injuries?.filter((injury) => injury.team === latestMySide) ?? [];
-  const latestDismissals = latestMyFixture?.result?.cards?.filter((card) => card.team === latestMySide && (card.cardType === "red" || card.isSecondYellow)) ?? [];
-  const unreadMatchAlerts = latestMyFixture && latestMyFixture.id !== save.matchAlertsReadFixtureId && (latestInjuries.length > 0 || latestDismissals.length > 0);
+  const latestInjuries =
+    latestMyFixture?.result?.injuries?.filter((injury) => injury.team === latestMySide) ?? [];
+  const latestDismissals =
+    latestMyFixture?.result?.cards?.filter(
+      (card) => card.team === latestMySide && (card.cardType === "red" || card.isSecondYellow),
+    ) ?? [];
+  const unreadMatchAlerts =
+    latestMyFixture &&
+    latestMyFixture.id !== save.matchAlertsReadFixtureId &&
+    (latestInjuries.length > 0 || latestDismissals.length > 0);
 
   function markMatchAlertsRead() {
     if (!save || !latestMyFixture) return;
@@ -292,20 +302,34 @@ function SeasonPage() {
   const teamsOfRounds = buildLatestTeamOfRoundsData(save);
   const teamOfRoundNews = teamsOfRounds.map((teamOfRound) => ({
     id: teamOfRound.id,
-    cat: teamOfRound.category === "ucl" || teamOfRound.category === "uel" || teamOfRound.category === "uecl" ? "europa" as const : "liga" as const,
+    cat:
+      teamOfRound.category === "ucl" ||
+      teamOfRound.category === "uel" ||
+      teamOfRound.category === "uecl"
+        ? ("europa" as const)
+        : ("liga" as const),
     icon: "🏅",
     title: "Equipo de la jornada",
     lead: `El XI ideal de ${teamOfRound.competitionLabel}, ${teamOfRound.roundLabel.toLowerCase()}, seleccionado según las notas de los partidos disputados.`,
     body: [
       `Este equipo reúne a los futbolistas mejor valorados de ${teamOfRound.competitionLabel} en ${teamOfRound.roundLabel.toLowerCase()}.`,
-      teamOfRound.playerOfRound ? `Jugador de la jornada: ${teamOfRound.playerOfRound.player.Name ?? "Jugador destacado"} (${teamOfRound.playerOfRound.rating}).` : "",
+      teamOfRound.playerOfRound
+        ? `Jugador de la jornada: ${teamOfRound.playerOfRound.player.Name ?? "Jugador destacado"} (${teamOfRound.playerOfRound.rating}).`
+        : "",
       "Pulsa en la noticia para ver la alineación en el campo y la nota de cada jugador.",
     ].filter(Boolean),
     facts: [
       { label: "Competición", value: teamOfRound.competitionLabel },
       { label: "Jornada", value: teamOfRound.roundLabel },
       { label: "Fecha", value: teamOfRound.dateLabel },
-      ...(teamOfRound.playerOfRound ? [{ label: "Jugador de la jornada", value: `${teamOfRound.playerOfRound.player.Name ?? "Jugador destacado"} · ${teamOfRound.playerOfRound.rating}` }] : []),
+      ...(teamOfRound.playerOfRound
+        ? [
+            {
+              label: "Jugador de la jornada",
+              value: `${teamOfRound.playerOfRound.player.Name ?? "Jugador destacado"} · ${teamOfRound.playerOfRound.rating}`,
+            },
+          ]
+        : []),
     ],
     visual: { teamIds: teamOfRound.teamIds, players: [], countries: [], leagueId: undefined },
     score: 100,
@@ -314,33 +338,39 @@ function SeasonPage() {
     theme: teamOfRound.category,
     teamOfRound,
   }));
-  const news = [...teamOfRoundNews, ...generatedNews.filter((item) => !item.id.startsWith("team-of-round:"))];
+  const news = [
+    ...teamOfRoundNews,
+    ...generatedNews.filter((item) => !item.id.startsWith("team-of-round:")),
+  ];
 
   // La clasificación lateral sigue la competición del próximo encuentro, no
   // la liga doméstica por defecto. Se admiten los tres torneos europeos.
   const nextCompetitionCode = String(
-    nextFixture?.europeanCompetition
-      ?? (nextFixture as unknown as { competition?: string } | undefined)?.competition
-      ?? "",
+    nextFixture?.europeanCompetition ??
+      (nextFixture as unknown as { competition?: string } | undefined)?.competition ??
+      "",
   );
-  const nextEuropeanCompetition = (["ucl", "uel", "uecl"].includes(nextCompetitionCode)
-    ? nextCompetitionCode
-    : undefined) as "ucl" | "uel" | "uecl" | undefined;
-  const europeanTableState = nextEuropeanCompetition === "ucl"
-    ? save.ucl
-    : nextEuropeanCompetition === "uel"
-      ? save.uel
-      : nextEuropeanCompetition === "uecl"
-        ? save.uecl
-        : undefined;
-  const activeEuropeanTable = europeanTableState?.leaguePhaseTable ?? europeanTableState?.table ?? [];
-  const activeEuropeanTitle = nextEuropeanCompetition === "ucl"
-    ? "Champions · Fase de Liga"
-    : nextEuropeanCompetition === "uel"
-      ? "Europa League · Fase de Liga"
-      : nextEuropeanCompetition === "uecl"
-        ? "Conference League · Fase de Liga"
-        : "Clasificación";
+  const nextEuropeanCompetition = (
+    ["ucl", "uel", "uecl"].includes(nextCompetitionCode) ? nextCompetitionCode : undefined
+  ) as "ucl" | "uel" | "uecl" | undefined;
+  const europeanTableState =
+    nextEuropeanCompetition === "ucl"
+      ? save.ucl
+      : nextEuropeanCompetition === "uel"
+        ? save.uel
+        : nextEuropeanCompetition === "uecl"
+          ? save.uecl
+          : undefined;
+  const activeEuropeanTable =
+    europeanTableState?.leaguePhaseTable ?? europeanTableState?.table ?? [];
+  const activeEuropeanTitle =
+    nextEuropeanCompetition === "ucl"
+      ? "Champions · Fase de Liga"
+      : nextEuropeanCompetition === "uel"
+        ? "Europa League · Fase de Liga"
+        : nextEuropeanCompetition === "uecl"
+          ? "Conference League · Fase de Liga"
+          : "Clasificación";
 
   function handlePlayMatch(fixture: Fixture) {
     if (!save || !isLineupComplete) {
@@ -472,7 +502,10 @@ function SeasonPage() {
           lastPlayedFixture?.matchday || save.currentMatchday[save.myLeague],
         );
       } else if (competitionType === "ucl") {
-        next = simulateUCLMatchday(save, lastPlayedFixture?.matchday || save.currentMatchday[save.myLeague]);
+        next = simulateUCLMatchday(
+          save,
+          lastPlayedFixture?.matchday || save.currentMatchday[save.myLeague],
+        );
       } else if (competitionType === "uel" || competitionType === "uecl") {
         const absoluteEuropeanDay = Number(
           lastPlayedFixture?.matchday ?? save.currentMatchday[save.myLeague],
@@ -588,21 +621,31 @@ function SeasonPage() {
   // ---- Datos de la cabecera y del tablón (siempre de la liga del usuario) ----
   const myRow = myStandings.find((s) => s.teamId === save.myTeamId);
   const myLeaguePos = myPos;
-  const leaguePositions = new Map<string, number>(leagueStarted ? myStandings.map((s, i) => [s.teamId, i + 1] as const) : []);
+  const leaguePositions = new Map<string, number>(
+    leagueStarted ? myStandings.map((s, i) => [s.teamId, i + 1] as const) : [],
+  );
   const myPlayedFixtures = getAllPlayedFixtures(save)
     .filter((fixture) => fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId)
-    .sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")) || b.matchday - a.matchday);
+    .sort(
+      (a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")) || b.matchday - a.matchday,
+    );
   const recentAll = myPlayedFixtures.slice(0, 5);
   const myForm = recentAll
     .map((fixture) => outcomeFor(fixture, save.myTeamId))
     .filter((o): o is Outcome => o !== null)
     .reverse();
-  const upcoming = getMyUpcomingFixturesAny(save, 5).filter((fixture) => fixture.id !== nextFixture?.id).slice(0, 4);
+  const upcoming = getMyUpcomingFixturesAny(save, 5)
+    .filter((fixture) => fixture.id !== nextFixture?.id)
+    .slice(0, 4);
   const gameDateIso = currentDate || save.currentDate || "";
-  const suspendedCount = (save.suspensions?.[save.myTeamId] ?? []).filter((item: { matchdaysRemaining?: number }) => (item.matchdaysRemaining ?? 0) > 0).length;
+  const suspendedCount = (save.suspensions?.[save.myTeamId] ?? []).filter(
+    (item: { matchdaysRemaining?: number }) => (item.matchdaysRemaining ?? 0) > 0,
+  ).length;
   const unreadMail = (save.seasonNotifications ?? []).filter((item) => !item.read).length;
   const marketWindow = gameDateIso ? windowForDate(gameDateIso) : "closed";
-  const stageLabel = seasonComplete ? "Temporada finalizada" : `Jornada ${Math.min(currentMd, myLeagueTotalMatchdays)} de ${myLeagueTotalMatchdays}`;
+  const stageLabel = seasonComplete
+    ? "Temporada finalizada"
+    : `Jornada ${Math.min(currentMd, myLeagueTotalMatchdays)} de ${myLeagueTotalMatchdays}`;
 
   const incidents: MatchIncident[] = unreadMatchAlerts
     ? [
@@ -612,21 +655,28 @@ function SeasonPage() {
           text: (
             <>
               <strong>{injury.playerName}</strong>: {injury.injuryType ?? "lesión"}
-              {injury.bodyPart ? ` (${injury.bodyPart})` : ""}, baja estimada de {injury.weeks} semana(s)
+              {injury.bodyPart ? ` (${injury.bodyPart})` : ""}, baja estimada de {injury.weeks}{" "}
+              semana(s)
               {injury.durationDays ? ` · ${injury.durationDays} días` : ""}.
             </>
           ),
         })),
         ...latestDismissals.map((card, i) => {
-          const suspension = save.suspensions?.[save.myTeamId]?.find((item: any) => String(item.playerId) === String(card.playerId));
+          const suspension = save.suspensions?.[save.myTeamId]?.find(
+            (item: any) => String(item.playerId) === String(card.playerId),
+          );
           return {
             key: `red-${card.playerId}-${i}`,
             kind: "red" as const,
             text: (
               <>
-                <strong>{card.playerName}</strong>: expulsado en el {formatMatchMinuteWithMark(card.minute, card)}
+                <strong>{card.playerName}</strong>: expulsado en el{" "}
+                {formatMatchMinuteWithMark(card.minute, card)}
                 {card.isSecondYellow ? " por doble amarilla" : " por roja directa"}
-                {suspension?.matchdaysRemaining ? ` · sanción pendiente: ${suspension.matchdaysRemaining} partido(s)` : ""}.
+                {suspension?.matchdaysRemaining
+                  ? ` · sanción pendiente: ${suspension.matchdaysRemaining} partido(s)`
+                  : ""}
+                .
               </>
             ),
           };
@@ -658,7 +708,11 @@ function SeasonPage() {
             marketWindow={marketWindow}
             unreadMail={unreadMail}
             incidents={incidents}
-            incidentsTitle={latestMyFixture ? `${myTeam.name} · ${latestMyFixture.date ? formatLongDate(latestMyFixture.date.slice(0, 10)) : `Jornada ${latestMyFixture.matchday}`}` : undefined}
+            incidentsTitle={
+              latestMyFixture
+                ? `${myTeam.name} · ${latestMyFixture.date ? formatLongDate(latestMyFixture.date.slice(0, 10)) : `Jornada ${latestMyFixture.matchday}`}`
+                : undefined
+            }
             onDismissIncidents={markMatchAlertsRead}
           />
 
@@ -680,59 +734,93 @@ function SeasonPage() {
                     <p className="ct-eyebrow">Temporada finalizada</p>
                     <h2 className="ct-finale__title">¡Liga completada!</h2>
                     <p className="ct-finale__text">
-                      Posición final: <strong>{myLeaguePos}º</strong> en {leagueDisplayName(save.myLeague)}
+                      Posición final: <strong>{myLeaguePos}º</strong> en{" "}
+                      {leagueDisplayName(save.myLeague)}
                     </p>
                   </section>
                 ) : null}
 
-                {!rolloverReadiness.ok && (save.currentDate ?? "") >= getSeasonRolloverDates(save.season).endDate && (
-                  <section className="ct-card ct-callout" data-tone="warn" role="alert" aria-live="polite">
-                    <p className="ct-eyebrow">Temporada bloqueada</p>
-                    <h3 className="ct-callout__title">No se puede iniciar la siguiente temporada todavía</h3>
-                    <p className="ct-callout__text">{rolloverReadiness.reason}</p>
-                    <Link to="/calendar" className="ct-btn ct-btn--ghost">
-                      Ir al calendario para resolver pendientes
-                    </Link>
-                  </section>
-                )}
+                {!rolloverReadiness.ok &&
+                  (save.currentDate ?? "") >= getSeasonRolloverDates(save.season).endDate && (
+                    <section
+                      className="ct-card ct-callout"
+                      data-tone="warn"
+                      role="alert"
+                      aria-live="polite"
+                    >
+                      <p className="ct-eyebrow">Temporada bloqueada</p>
+                      <h3 className="ct-callout__title">
+                        No se puede iniciar la siguiente temporada todavía
+                      </h3>
+                      <p className="ct-callout__text">{rolloverReadiness.reason}</p>
+                      <Link to="/calendar" className="ct-btn ct-btn--ghost">
+                        Ir al calendario para resolver pendientes
+                      </Link>
+                    </section>
+                  )}
 
-                {rolloverReadiness.ok && !(save.seasonRolloverLedger ?? []).includes(save.season) && (
-                  <section className="ct-card ct-callout" data-tone="accent" aria-live="polite">
-                    <div className="ct-callout__row">
-                      <div className="min-w-0">
-                        <p className="ct-eyebrow">Cierre de temporada</p>
-                        <h3 className="ct-callout__title">
-                          Preparar {save.season.split(/[/-]/)[0] ? `${Number(save.season.split(/[/-]/)[0]) + 1}/${String((Number(save.season.split(/[/-]/)[0]) + 2) % 100).padStart(2, "0")}` : "la próxima temporada"}
-                        </h3>
-                        <p className="ct-callout__text">Se archivarán los resultados y se actualizarán contratos, cesiones, plantillas y competiciones.</p>
-                      </div>
-                      <button type="button" onClick={() => void handleAdvanceSeason()} disabled={isRollingOver} className="ct-btn ct-btn--primary">
-                        {isRollingOver ? "Procesando…" : "Cerrar temporada y ver resumen"}
-                      </button>
-                    </div>
-                    {isRollingOver && rolloverProgress && (
-                      <div className="mt-4 space-y-2">
-                        <div className="flex items-center justify-between gap-3 text-xs">
-                          <span className="text-foreground/90">{rolloverProgress.message}</span>
-                          <span className="scoreline font-bold">{rolloverProgress.progress}%</span>
+                {rolloverReadiness.ok &&
+                  !(save.seasonRolloverLedger ?? []).includes(save.season) && (
+                    <section className="ct-card ct-callout" data-tone="accent" aria-live="polite">
+                      <div className="ct-callout__row">
+                        <div className="min-w-0">
+                          <p className="ct-eyebrow">Cierre de temporada</p>
+                          <h3 className="ct-callout__title">
+                            Preparar{" "}
+                            {save.season.split(/[/-]/)[0]
+                              ? `${Number(save.season.split(/[/-]/)[0]) + 1}/${String((Number(save.season.split(/[/-]/)[0]) + 2) % 100).padStart(2, "0")}`
+                              : "la próxima temporada"}
+                          </h3>
+                          <p className="ct-callout__text">
+                            Se archivarán los resultados y se actualizarán contratos, cesiones,
+                            plantillas y competiciones.
+                          </p>
                         </div>
-                        <div className="ct-meter" data-level="low">
-                          <span style={{ width: `${rolloverProgress.progress}%` }} />
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleAdvanceSeason()}
+                          disabled={isRollingOver}
+                          className="ct-btn ct-btn--primary"
+                        >
+                          {isRollingOver ? "Procesando…" : "Cerrar temporada y ver resumen"}
+                        </button>
                       </div>
-                    )}
-                  </section>
-                )}
+                      {isRollingOver && rolloverProgress && (
+                        <div className="mt-4 space-y-2">
+                          <div className="flex items-center justify-between gap-3 text-xs">
+                            <span className="text-foreground/90">{rolloverProgress.message}</span>
+                            <span className="scoreline font-bold">
+                              {rolloverProgress.progress}%
+                            </span>
+                          </div>
+                          <div className="ct-meter" data-level="low">
+                            <span style={{ width: `${rolloverProgress.progress}%` }} />
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  )}
               </div>
 
               <div className="ct-slot" style={{ order: 3 }}>
-                <RecentResults save={save} results={recentAll} nextFixture={nextFixture} currentDate={gameDateIso} onOpen={setSelectedFixture} />
+                <RecentResults
+                  save={save}
+                  results={recentAll}
+                  nextFixture={nextFixture}
+                  currentDate={gameDateIso}
+                  onOpen={setSelectedFixture}
+                />
               </div>
               <div className="ct-slot" style={{ order: 4 }}>
                 <UpcomingFixtures save={save} fixtures={upcoming} currentDate={gameDateIso} />
               </div>
               <div className="ct-slot" style={{ order: 5 }}>
-                <NewsCarousel news={news} myId={save.myTeamId} editionDate={gameDateIso} style={{ ["--i" as string]: 5 }} />
+                <NewsCarousel
+                  news={news}
+                  myId={save.myTeamId}
+                  editionDate={gameDateIso}
+                  style={{ ["--i" as string]: 5 }}
+                />
               </div>
               <div className="ct-slot" style={{ order: 7 }}>
                 <OtherLeaguesPanel save={save} />
@@ -751,15 +839,29 @@ function SeasonPage() {
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button type="button" className="ct-select" aria-label="Cambiar de liga">
-                            <LeagueLogo league={leagueDisplayName(viewLeague)} size="sm" fallback={<span className="text-xs">{LEAGUES[viewLeague]?.flag ?? "⚽"}</span>} />
+                            <LeagueLogo
+                              league={leagueDisplayName(viewLeague)}
+                              size="sm"
+                              fallback={
+                                <span className="text-xs">{LEAGUES[viewLeague]?.flag ?? "⚽"}</span>
+                              }
+                            />
                             <span className="truncate">{leagueDisplayName(viewLeague)}</span>
                             <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent className="max-h-80 overflow-y-auto">
                           {ALL_LEAGUES.map((lg) => (
-                            <DropdownMenuItem key={lg} onClick={() => setViewLeague(lg)} className="flex items-center gap-2">
-                              <LeagueLogo league={LEAGUES[lg].name} size="sm" fallback={<span className="text-xs">{LEAGUES[lg].flag}</span>} />
+                            <DropdownMenuItem
+                              key={lg}
+                              onClick={() => setViewLeague(lg)}
+                              className="flex items-center gap-2"
+                            >
+                              <LeagueLogo
+                                league={LEAGUES[lg].name}
+                                size="sm"
+                                fallback={<span className="text-xs">{LEAGUES[lg].flag}</span>}
+                              />
                               {LEAGUES[lg].name}
                             </DropdownMenuItem>
                           ))}
@@ -784,6 +886,9 @@ function SeasonPage() {
               </div>
               <div className="ct-slot" style={{ order: 6 }}>
                 <OfficeCard team={myTeam} />
+              </div>
+              <div className="ct-slot" style={{ order: 8 }}>
+                <ClubLifePanel save={save} onSaveChange={setSave} />
               </div>
             </aside>
           </div>
@@ -815,13 +920,41 @@ function SeasonSummaryModal({
   onClose: () => void;
 }) {
   const myLeague = archive.leagues.find((league) => league.leagueId === archive.myLeague);
-  const myPosition = archive.myFinalPosition ?? myLeague?.table.find((row) => row.teamId === archive.myTeamId)?.position ?? null;
+  const myPosition =
+    archive.myFinalPosition ??
+    myLeague?.table.find((row) => row.teamId === archive.myTeamId)?.position ??
+    null;
   const archiveAwards = getSeasonArchiveAwards(archive);
   const trophies = [
-    ...(archive.europeanChampions.ucl ? [{ key: "ucl", title: "Champions League", teamId: archive.europeanChampions.ucl, Icon: Crown }] : []),
-    ...(archive.europeanChampions.uel ? [{ key: "uel", title: "Europa League", teamId: archive.europeanChampions.uel, Icon: Medal }] : []),
-    ...(archive.europeanChampions.uecl ? [{ key: "uecl", title: "Conference League", teamId: archive.europeanChampions.uecl, Icon: Trophy }] : []),
-    ...archive.domesticCupChampions.map((cup) => ({ key: `cup-${cup.leagueId}`, title: `Copa · ${LEAGUES[cup.leagueId as LeagueId]?.name ?? cup.leagueId}`, teamId: cup.teamId, Icon: Trophy })),
+    ...(archive.europeanChampions.ucl
+      ? [
+          {
+            key: "ucl",
+            title: "Champions League",
+            teamId: archive.europeanChampions.ucl,
+            Icon: Crown,
+          },
+        ]
+      : []),
+    ...(archive.europeanChampions.uel
+      ? [{ key: "uel", title: "Europa League", teamId: archive.europeanChampions.uel, Icon: Medal }]
+      : []),
+    ...(archive.europeanChampions.uecl
+      ? [
+          {
+            key: "uecl",
+            title: "Conference League",
+            teamId: archive.europeanChampions.uecl,
+            Icon: Trophy,
+          },
+        ]
+      : []),
+    ...archive.domesticCupChampions.map((cup) => ({
+      key: `cup-${cup.leagueId}`,
+      title: `Copa · ${LEAGUES[cup.leagueId as LeagueId]?.name ?? cup.leagueId}`,
+      teamId: cup.teamId,
+      Icon: Trophy,
+    })),
   ];
   const teamLabel = (id: string | null) => {
     if (!id) return "Sin determinar";
@@ -829,51 +962,375 @@ function SeasonSummaryModal({
     return team.id === id ? team.name : id;
   };
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-6" role="dialog" aria-modal="true" aria-labelledby="season-summary-heading">
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="season-summary-heading"
+    >
       <div className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-border/70 bg-background shadow-2xl">
         <header className="relative overflow-hidden border-b border-border/60 bg-gradient-to-br from-card via-card to-primary/10 p-5 md:p-7">
           <div className="pointer-events-none absolute -right-8 -top-12 h-44 w-44 rounded-full bg-primary/10 blur-3xl" />
-          <button type="button" onClick={onClose} className="absolute right-4 top-4 rounded-lg border border-border/60 bg-background/70 p-2 text-muted-foreground transition hover:text-foreground" aria-label="Cerrar resumen"><X className="h-4 w-4" /></button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute right-4 top-4 rounded-lg border border-border/60 bg-background/70 p-2 text-muted-foreground transition hover:text-foreground"
+            aria-label="Cerrar resumen"
+          >
+            <X className="h-4 w-4" />
+          </button>
           <div className="relative flex flex-wrap items-start justify-between gap-4 pr-8">
-            <div><p className="flex items-center gap-2 text-[0.65rem] font-black uppercase tracking-[0.2em] text-primary"><Trophy className="h-4 w-4" /> Campaña archivada</p><h2 id="season-summary-heading" className="mt-2 text-3xl font-black tracking-tight">Resumen de {archive.season}</h2><p className="mt-2 text-sm text-muted-foreground">Resultados, campeones, premios y movimientos guardados en la historia de tu carrera.</p></div>
-            <div className="rounded-2xl border border-primary/20 bg-background/70 px-4 py-3"><div className="text-[0.6rem] font-black uppercase tracking-wider text-muted-foreground">Tu resultado</div><div className="mt-1 text-xl font-black">{myPosition ? `${myPosition}.º puesto` : "Sin clasificación"}</div><div className="mt-1 text-xs text-muted-foreground">{archive.myLeague ? (LEAGUES[archive.myLeague as LeagueId]?.name ?? archive.myLeague) : "Liga"}</div></div>
+            <div>
+              <p className="flex items-center gap-2 text-[0.65rem] font-black uppercase tracking-[0.2em] text-primary">
+                <Trophy className="h-4 w-4" /> Campaña archivada
+              </p>
+              <h2 id="season-summary-heading" className="mt-2 text-3xl font-black tracking-tight">
+                Resumen de {archive.season}
+              </h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Resultados, campeones, premios y movimientos guardados en la historia de tu carrera.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-primary/20 bg-background/70 px-4 py-3">
+              <div className="text-[0.6rem] font-black uppercase tracking-wider text-muted-foreground">
+                Tu resultado
+              </div>
+              <div className="mt-1 text-xl font-black">
+                {myPosition ? `${myPosition}.º puesto` : "Sin clasificación"}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                {archive.myLeague
+                  ? (LEAGUES[archive.myLeague as LeagueId]?.name ?? archive.myLeague)
+                  : "Liga"}
+              </div>
+            </div>
           </div>
         </header>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 md:p-6">
           <section>
-            <div className="mb-3 flex items-end justify-between gap-3"><div><h3 className="text-lg font-black">Campeones de liga</h3><p className="text-xs text-muted-foreground">Todos los campeones domésticos archivados.</p></div><span className="text-xs text-muted-foreground">{archive.leagues.filter((league) => league.championId).length} ligas</span></div>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{archive.leagues.flatMap((league) => league.tournamentChampions?.length
-              ? league.tournamentChampions.filter((champion) => champion.championId).map((champion) => ({ league, championId: champion.championId!, suffix: ` · ${champion.label}` }))
-              : league.championId ? [{ league, championId: league.championId, suffix: "" }] : []).map(({ league, championId, suffix }) => {
-              const team = teamById(championId);
-              const known = team.id === championId;
-              const leagueName = (LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId) + suffix;
-              return <div key={`${league.leagueId}${suffix}`} className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/60 p-3"><div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Trophy className="h-4 w-4" /></div>{known && <TeamLogo teamName={team.name} leagueName={getLeagueName(team.league)} size={28} />}<div className="min-w-0"><div className="truncate text-[0.62rem] font-black uppercase tracking-wider text-muted-foreground">{leagueName}</div><div className="truncate text-sm font-black">{known ? team.name : championId}</div></div></div>;
-            })}</div>
+            <div className="mb-3 flex items-end justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-black">Campeones de liga</h3>
+                <p className="text-xs text-muted-foreground">
+                  Todos los campeones domésticos archivados.
+                </p>
+              </div>
+              <span className="text-xs text-muted-foreground">
+                {archive.leagues.filter((league) => league.championId).length} ligas
+              </span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {archive.leagues
+                .flatMap((league) =>
+                  league.tournamentChampions?.length
+                    ? league.tournamentChampions
+                        .filter((champion) => champion.championId)
+                        .map((champion) => ({
+                          league,
+                          championId: champion.championId!,
+                          suffix: ` · ${champion.label}`,
+                        }))
+                    : league.championId
+                      ? [{ league, championId: league.championId, suffix: "" }]
+                      : [],
+                )
+                .map(({ league, championId, suffix }) => {
+                  const team = teamById(championId);
+                  const known = team.id === championId;
+                  const leagueName =
+                    (LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId) + suffix;
+                  return (
+                    <div
+                      key={`${league.leagueId}${suffix}`}
+                      className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/60 p-3"
+                    >
+                      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <Trophy className="h-4 w-4" />
+                      </div>
+                      {known && (
+                        <TeamLogo
+                          teamName={team.name}
+                          leagueName={getLeagueName(team.league)}
+                          size={28}
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate text-[0.62rem] font-black uppercase tracking-wider text-muted-foreground">
+                          {leagueName}
+                        </div>
+                        <div className="truncate text-sm font-black">
+                          {known ? team.name : championId}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
           </section>
           <section>
-            <div className="mb-3"><h3 className="text-lg font-black">Copas y Europa</h3><p className="text-xs text-muted-foreground">Campeones de competiciones eliminatorias y continentales.</p></div>
-            {trophies.length ? <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{trophies.map(({ key, title, teamId, Icon }) => {
-              const team = teamById(teamId); const known = team.id === teamId;
-              return <div key={key} className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/60 p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary"><Icon className="h-4 w-4" /></span>{known && <TeamLogo teamName={team.name} leagueName={getLeagueName(team.league)} size={28} />}<div className="min-w-0"><div className="truncate text-[0.62rem] font-black uppercase tracking-wider text-muted-foreground">{title}</div><div className="truncate text-sm font-black">{teamLabel(teamId)}</div></div></div>;
-            })}</div> : <p className="rounded-xl bg-secondary/20 p-4 text-sm text-muted-foreground">No se registraron campeones de copa o Europa en esta temporada.</p>}
+            <div className="mb-3">
+              <h3 className="text-lg font-black">Copas y Europa</h3>
+              <p className="text-xs text-muted-foreground">
+                Campeones de competiciones eliminatorias y continentales.
+              </p>
+            </div>
+            {trophies.length ? (
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {trophies.map(({ key, title, teamId, Icon }) => {
+                  const team = teamById(teamId);
+                  const known = team.id === teamId;
+                  return (
+                    <div
+                      key={key}
+                      className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/60 p-3"
+                    >
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      {known && (
+                        <TeamLogo
+                          teamName={team.name}
+                          leagueName={getLeagueName(team.league)}
+                          size={28}
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate text-[0.62rem] font-black uppercase tracking-wider text-muted-foreground">
+                          {title}
+                        </div>
+                        <div className="truncate text-sm font-black">{teamLabel(teamId)}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="rounded-xl bg-secondary/20 p-4 text-sm text-muted-foreground">
+                No se registraron campeones de copa o Europa en esta temporada.
+              </p>
+            )}
           </section>
           <section className="grid gap-4 xl:grid-cols-2">
-            <div className="rounded-2xl border border-border/50 p-4"><h3 className="font-black">Premios individuales</h3><div className="mt-3 space-y-2">{archiveAwards.length ? archiveAwards.map((winner) => <div key={`${winner.category}-${winner.playerId ?? winner.playerName}`} className="flex items-center justify-between gap-2 rounded-lg bg-secondary/25 px-3 py-2"><div className="min-w-0"><div className="truncate text-sm font-bold">{winner.playerName}</div><div className="text-[0.65rem] text-muted-foreground">{winner.category}</div></div><Award className="h-4 w-4 shrink-0 text-primary" /></div>) : <p className="text-xs text-muted-foreground">No hay premios individuales archivados.</p>}</div></div>
-            <div className="rounded-2xl border border-border/50 p-4"><h3 className="font-black">Máximos goleadores</h3><div className="mt-3 space-y-2">{archive.topScorers.slice(0, 5).length ? archive.topScorers.slice(0, 5).map((player, index) => <div key={player.playerId} className="flex items-center gap-3 rounded-lg bg-secondary/25 px-3 py-2"><span className="w-5 text-center text-xs font-black text-muted-foreground">{index + 1}</span><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{player.playerName}</div><div className="text-[0.65rem] text-muted-foreground">{player.clubId ? teamLabel(player.clubId) : "Sin club registrado"}</div></div><span className="text-lg font-black tabular-nums">{player.goals}</span></div>) : <p className="text-xs text-muted-foreground">No hay goleadores registrados.</p>}</div></div>
+            <div className="rounded-2xl border border-border/50 p-4">
+              <h3 className="font-black">Premios individuales</h3>
+              <div className="mt-3 space-y-2">
+                {archiveAwards.length ? (
+                  archiveAwards.map((winner) => (
+                    <div
+                      key={`${winner.category}-${winner.playerId ?? winner.playerName}`}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-secondary/25 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold">{winner.playerName}</div>
+                        <div className="text-[0.65rem] text-muted-foreground">
+                          {winner.category}
+                        </div>
+                      </div>
+                      <Award className="h-4 w-4 shrink-0 text-primary" />
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No hay premios individuales archivados.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-border/50 p-4">
+              <h3 className="font-black">Máximos goleadores</h3>
+              <div className="mt-3 space-y-2">
+                {archive.topScorers.slice(0, 5).length ? (
+                  archive.topScorers.slice(0, 5).map((player, index) => (
+                    <div
+                      key={player.playerId}
+                      className="flex items-center gap-3 rounded-lg bg-secondary/25 px-3 py-2"
+                    >
+                      <span className="w-5 text-center text-xs font-black text-muted-foreground">
+                        {index + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-bold">{player.playerName}</div>
+                        <div className="text-[0.65rem] text-muted-foreground">
+                          {player.clubId ? teamLabel(player.clubId) : "Sin club registrado"}
+                        </div>
+                      </div>
+                      <span className="text-lg font-black tabular-nums">{player.goals}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-muted-foreground">No hay goleadores registrados.</p>
+                )}
+              </div>
+            </div>
           </section>
           <section className="grid gap-4 xl:grid-cols-2">
-            <div className="rounded-2xl border border-border/50 p-4"><h3 className="flex items-center gap-2 font-black"><ArrowUpRight className="h-4 w-4 text-primary" />Fichajes destacados</h3><div className="mt-3 space-y-2">{(archive.featuredTransfers ?? []).length ? (archive.featuredTransfers ?? []).slice(0, 6).map((transfer) => <div key={transfer.id} className="rounded-lg bg-secondary/25 px-3 py-2"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate text-sm font-bold">{transfer.playerName}</div><div className="text-[0.62rem] text-muted-foreground">{transfer.date} · {archiveTransferTypeLabel(transfer.type)}</div></div><span className="shrink-0 text-xs font-black text-primary">{formatArchiveTransferFee(transfer.fee, transfer.type)}</span></div><div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs"><span className="truncate">{transfer.fromClubId ? teamLabel(transfer.fromClubId) : "Agente libre"}</span><ArrowUpRight className="h-3 w-3 text-muted-foreground" /><span className="truncate text-right">{teamLabel(transfer.toClubId)}</span></div></div>) : <p className="text-xs text-muted-foreground">No hay fichajes archivados para esta campaña.</p>}</div></div>
-            <div className="rounded-2xl border border-border/50 p-4"><h3 className="flex items-center gap-2 font-black"><Trophy className="h-4 w-4 text-primary" />Clasificación europea siguiente</h3><p className="mt-1 text-xs text-muted-foreground">{archive.nextSeasonEuropeanQualification ? archiveSeasonLabel(archive.nextSeasonEuropeanQualification.seasonStartYear) : "Temporada siguiente"}</p><div className="mt-3 space-y-2">{archive.nextSeasonEuropeanQualification ? ([ ["ucl", "Champions League"], ["uel", "Europa League"], ["uecl", "Conference League"] ] as const).map(([key, label]) => { const participants = archive.nextSeasonEuropeanQualification?.[key] ?? []; return <details key={key} className="rounded-lg bg-secondary/25 px-3 py-2"><summary className="cursor-pointer text-sm font-bold">{label} · {participants.length} clubes</summary><div className="mt-2 grid gap-1 sm:grid-cols-2">{participants.map((teamId, index) => <div key={`${key}-${teamId}`} className="flex min-w-0 items-center gap-2 text-xs"><span className="w-5 shrink-0 text-right text-muted-foreground">{index + 1}.</span><span className="truncate">{teamLabel(teamId)}</span></div>)}</div></details>; }) : <p className="text-xs text-muted-foreground">Este archivo no contiene las plazas de la campaña siguiente.</p>}</div></div>
+            <div className="rounded-2xl border border-border/50 p-4">
+              <h3 className="flex items-center gap-2 font-black">
+                <ArrowUpRight className="h-4 w-4 text-primary" />
+                Fichajes destacados
+              </h3>
+              <div className="mt-3 space-y-2">
+                {(archive.featuredTransfers ?? []).length ? (
+                  (archive.featuredTransfers ?? []).slice(0, 6).map((transfer) => (
+                    <div key={transfer.id} className="rounded-lg bg-secondary/25 px-3 py-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold">{transfer.playerName}</div>
+                          <div className="text-[0.62rem] text-muted-foreground">
+                            {transfer.date} · {archiveTransferTypeLabel(transfer.type)}
+                          </div>
+                        </div>
+                        <span className="shrink-0 text-xs font-black text-primary">
+                          {formatArchiveTransferFee(transfer.fee, transfer.type)}
+                        </span>
+                      </div>
+                      <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs">
+                        <span className="truncate">
+                          {transfer.fromClubId ? teamLabel(transfer.fromClubId) : "Agente libre"}
+                        </span>
+                        <ArrowUpRight className="h-3 w-3 text-muted-foreground" />
+                        <span className="truncate text-right">{teamLabel(transfer.toClubId)}</span>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No hay fichajes archivados para esta campaña.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-border/50 p-4">
+              <h3 className="flex items-center gap-2 font-black">
+                <Trophy className="h-4 w-4 text-primary" />
+                Clasificación europea siguiente
+              </h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {archive.nextSeasonEuropeanQualification
+                  ? archiveSeasonLabel(archive.nextSeasonEuropeanQualification.seasonStartYear)
+                  : "Temporada siguiente"}
+              </p>
+              <div className="mt-3 space-y-2">
+                {archive.nextSeasonEuropeanQualification ? (
+                  (
+                    [
+                      ["ucl", "Champions League"],
+                      ["uel", "Europa League"],
+                      ["uecl", "Conference League"],
+                    ] as const
+                  ).map(([key, label]) => {
+                    const participants = archive.nextSeasonEuropeanQualification?.[key] ?? [];
+                    return (
+                      <details key={key} className="rounded-lg bg-secondary/25 px-3 py-2">
+                        <summary className="cursor-pointer text-sm font-bold">
+                          {label} · {participants.length} clubes
+                        </summary>
+                        <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                          {participants.map((teamId, index) => (
+                            <div
+                              key={`${key}-${teamId}`}
+                              className="flex min-w-0 items-center gap-2 text-xs"
+                            >
+                              <span className="w-5 shrink-0 text-right text-muted-foreground">
+                                {index + 1}.
+                              </span>
+                              <span className="truncate">{teamLabel(teamId)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    );
+                  })
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Este archivo no contiene las plazas de la campaña siguiente.
+                  </p>
+                )}
+              </div>
+            </div>
           </section>
-          {(archive.retirements.length > 0 || archive.promotions.length > 0 || archive.relegations.length > 0) && <section className="grid gap-3 sm:grid-cols-3">{[
-            { title: "Retiradas", rows: archive.retirements.map((player) => `${player.playerName} · ${player.age} años`) },
-            { title: "Ascensos", rows: archive.promotions.map((move) => `${teamLabel(move.teamId)} · ${move.fromLeague} → ${move.toLeague}`) },
-            { title: "Descensos", rows: archive.relegations.map((move) => `${teamLabel(move.teamId)} · ${move.fromLeague} → ${move.toLeague}`) },
-          ].map((section) => <div key={section.title} className="rounded-xl border border-border/50 p-3"><h4 className="text-sm font-black">{section.title} <span className="text-muted-foreground">({section.rows.length})</span></h4><div className="mt-2 space-y-1">{section.rows.slice(0, 8).map((row) => <p key={row} className="text-xs text-muted-foreground">{row}</p>)}{section.rows.length > 8 && <p className="text-xs font-bold text-primary">y {section.rows.length - 8} más…</p>}{section.rows.length === 0 && <p className="text-xs text-muted-foreground">Ninguno registrado.</p>}</div></div>)}</section>}
-          <div className="rounded-xl border border-border/50 p-3"><h3 className="font-black">Clasificaciones finales de todas las ligas</h3><p className="mt-1 text-xs text-muted-foreground">Abre una liga para cargar sus filas y estadísticas.</p><div className="mt-2 flex flex-wrap gap-2">{archive.leagues.map((league) => <LazyLeagueStandingsDetails key={league.leagueId} league={league} myTeamId={archive.myTeamId} leagueTitle={LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId} teamLabel={teamLabel} />)}</div></div>
+          {(archive.retirements.length > 0 ||
+            archive.promotions.length > 0 ||
+            archive.relegations.length > 0) && (
+            <section className="grid gap-3 sm:grid-cols-3">
+              {[
+                {
+                  title: "Retiradas",
+                  rows: archive.retirements.map(
+                    (player) => `${player.playerName} · ${player.age} años`,
+                  ),
+                },
+                {
+                  title: "Ascensos",
+                  rows: archive.promotions.map(
+                    (move) => `${teamLabel(move.teamId)} · ${move.fromLeague} → ${move.toLeague}`,
+                  ),
+                },
+                {
+                  title: "Descensos",
+                  rows: archive.relegations.map(
+                    (move) => `${teamLabel(move.teamId)} · ${move.fromLeague} → ${move.toLeague}`,
+                  ),
+                },
+              ].map((section) => (
+                <div key={section.title} className="rounded-xl border border-border/50 p-3">
+                  <h4 className="text-sm font-black">
+                    {section.title}{" "}
+                    <span className="text-muted-foreground">({section.rows.length})</span>
+                  </h4>
+                  <div className="mt-2 space-y-1">
+                    {section.rows.slice(0, 8).map((row) => (
+                      <p key={row} className="text-xs text-muted-foreground">
+                        {row}
+                      </p>
+                    ))}
+                    {section.rows.length > 8 && (
+                      <p className="text-xs font-bold text-primary">
+                        y {section.rows.length - 8} más…
+                      </p>
+                    )}
+                    {section.rows.length === 0 && (
+                      <p className="text-xs text-muted-foreground">Ninguno registrado.</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+          <div className="rounded-xl border border-border/50 p-3">
+            <h3 className="font-black">Clasificaciones finales de todas las ligas</h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Abre una liga para cargar sus filas y estadísticas.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {archive.leagues.map((league) => (
+                <LazyLeagueStandingsDetails
+                  key={league.leagueId}
+                  league={league}
+                  myTeamId={archive.myTeamId}
+                  leagueTitle={LEAGUES[league.leagueId as LeagueId]?.name ?? league.leagueId}
+                  teamLabel={teamLabel}
+                />
+              ))}
+            </div>
+          </div>
         </div>
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-card/70 p-4 md:px-6"><Link to="/history" onClick={onClose} className="inline-flex items-center gap-2 rounded-xl border border-border/60 px-3 py-2 text-xs font-black hover:bg-secondary/60"><HistoryIcon className="h-4 w-4" /> Abrir Historia y palmarés</Link><button type="button" onClick={onContinue} className="rounded-xl bg-primary px-5 py-2.5 text-sm font-black text-primary-foreground hover:bg-primary/90">Continuar a {nextSeason}</button></footer>
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-card/70 p-4 md:px-6">
+          <Link
+            to="/history"
+            onClick={onClose}
+            className="inline-flex items-center gap-2 rounded-xl border border-border/60 px-3 py-2 text-xs font-black hover:bg-secondary/60"
+          >
+            <HistoryIcon className="h-4 w-4" /> Abrir Historia y palmarés
+          </Link>
+          <button
+            type="button"
+            onClick={onContinue}
+            className="rounded-xl bg-primary px-5 py-2.5 text-sm font-black text-primary-foreground hover:bg-primary/90"
+          >
+            Continuar a {nextSeason}
+          </button>
+        </footer>
       </div>
     </div>
   );
@@ -896,7 +1353,9 @@ function LazyLeagueStandingsDetails({
       className="w-full rounded-lg bg-secondary/20 p-2"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer text-sm font-bold">{leagueTitle} · {league.table.length} equipos</summary>
+      <summary className="cursor-pointer text-sm font-bold">
+        {leagueTitle} · {league.table.length} equipos
+      </summary>
       {open && (
         <div className="mt-2 space-y-1">
           {league.table.map((row) => (
@@ -906,7 +1365,9 @@ function LazyLeagueStandingsDetails({
             >
               <span>{row.position}.</span>
               <span className="truncate">{teamLabel(row.teamId)}</span>
-              <span className="tabular-nums">{row.points} pts · DG {row.gd > 0 ? `+${row.gd}` : row.gd}</span>
+              <span className="tabular-nums">
+                {row.points} pts · DG {row.gd > 0 ? `+${row.gd}` : row.gd}
+              </span>
             </div>
           ))}
         </div>
@@ -942,13 +1403,19 @@ function StandingsTable({
     const keep = new Set<number>();
     for (let i = 0; i < 4; i++) keep.add(i);
     for (let i = standings.length - 3; i < standings.length; i++) keep.add(i);
-    if (meIndex >= 0) for (let i = meIndex - 2; i <= meIndex + 2; i++) if (i >= 0 && i < standings.length) keep.add(i);
+    if (meIndex >= 0)
+      for (let i = meIndex - 2; i <= meIndex + 2; i++)
+        if (i >= 0 && i < standings.length) keep.add(i);
     visible = [...keep].sort((a, b) => a - b);
   }
 
   return (
     <div className="ct-table" data-form={started || undefined}>
-      {!started && <p className="ct-table__note">Aún no se ha disputado ninguna jornada: la tabla se ordenará tras la jornada 1.</p>}
+      {!started && (
+        <p className="ct-table__note">
+          Aún no se ha disputado ninguna jornada: la tabla se ordenará tras la jornada 1.
+        </p>
+      )}
       <div className="ct-table__row ct-table__row--head" role="row">
         <span>#</span>
         <span>Equipo</span>
@@ -966,12 +1433,13 @@ function StandingsTable({
         const primaryZone = started ? primaryLeagueZone(rowZones) : null;
         const zoneTitle = rowZones.map((kind) => LEAGUE_ZONE_PRESENTATION[kind].label).join(" · ");
         const gap = k > 0 && i - visible[k - 1] > 1;
-        const form = started && hasFixtures
-          ? getTeamRecentResults(save, s.teamId, leagueId, 5)
-              .map((f) => outcomeFor(f, s.teamId))
-              .filter((o): o is Outcome => o !== null)
-              .reverse()
-          : [];
+        const form =
+          started && hasFixtures
+            ? getTeamRecentResults(save, s.teamId, leagueId, 5)
+                .map((f) => outcomeFor(f, s.teamId))
+                .filter((o): o is Outcome => o !== null)
+                .reverse()
+            : [];
         return (
           <Fragment key={s.teamId}>
             {gap && (
@@ -979,8 +1447,17 @@ function StandingsTable({
                 ···
               </div>
             )}
-            <div className="ct-table__row" data-me={isMe || undefined} data-zone={primaryZone ?? undefined} title={zoneTitle || undefined}>
-              <span className={`ct-table__pos ${primaryZone ? LEAGUE_ZONE_PRESENTATION[primaryZone].badgeClass : ""}`}>{started ? i + 1 : "–"}</span>
+            <div
+              className="ct-table__row"
+              data-me={isMe || undefined}
+              data-zone={primaryZone ?? undefined}
+              title={zoneTitle || undefined}
+            >
+              <span
+                className={`ct-table__pos ${primaryZone ? LEAGUE_ZONE_PRESENTATION[primaryZone].badgeClass : ""}`}
+              >
+                {started ? i + 1 : "–"}
+              </span>
               <span className="ct-table__team">
                 <TeamLogo teamName={t.name} leagueName={getLeagueName(t.league)} size={20} />
                 <span className="truncate ct-table__full">{t.name}</span>
@@ -1030,12 +1507,20 @@ function OtherLeaguesPanel({ save }: { save: SaveGame }) {
   if (others.length === 0) return null;
 
   return (
-    <CentralCard icon={Globe2} title="Otras ligas" subtitle="Las grandes ligas de Europa" className="ct-reveal" style={{ ["--i" as string]: 7 }}>
+    <CentralCard
+      icon={Globe2}
+      title="Otras ligas"
+      subtitle="Las grandes ligas de Europa"
+      className="ct-reveal"
+      style={{ ["--i" as string]: 7 }}
+    >
       <div className="ct-leagues">
         {others.map((lg) => {
           const fixtures = save.fixtures[lg];
           const currentMd = save.currentMatchday[lg];
-          const playedMds = new Set(fixtures.filter((f) => f.result && f.matchday <= currentMd).map((f) => f.matchday));
+          const playedMds = new Set(
+            fixtures.filter((f) => f.result && f.matchday <= currentMd).map((f) => f.matchday),
+          );
           const hasResults = playedMds.size > 0;
           const md = hasResults ? Math.max(...playedMds) : Math.max(1, currentMd);
           const matches = getMatchdayFixtures(save, lg, md);
@@ -1062,11 +1547,21 @@ function OtherLeaguesPanel({ save }: { save: SaveGame }) {
                       <li key={f.id}>
                         <span className="ct-league__team ct-league__team--home">
                           <span className="truncate">{h.short}</span>
-                          <TeamLogo teamName={h.name} leagueName={getLeagueName(h.league)} size={18} />
+                          <TeamLogo
+                            teamName={h.name}
+                            leagueName={getLeagueName(h.league)}
+                            size={18}
+                          />
                         </span>
-                        <span className="ct-league__score">{f.result ? `${f.result.homeGoals}-${f.result.awayGoals}` : "vs"}</span>
+                        <span className="ct-league__score">
+                          {f.result ? `${f.result.homeGoals}-${f.result.awayGoals}` : "vs"}
+                        </span>
                         <span className="ct-league__team">
-                          <TeamLogo teamName={a.name} leagueName={getLeagueName(a.league)} size={18} />
+                          <TeamLogo
+                            teamName={a.name}
+                            leagueName={getLeagueName(a.league)}
+                            size={18}
+                          />
                           <span className="truncate">{a.short}</span>
                         </span>
                       </li>

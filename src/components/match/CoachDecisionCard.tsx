@@ -2,7 +2,10 @@ import { motion } from "framer-motion";
 import { Brain, ShieldAlert, Swords, Zap } from "lucide-react";
 import { TeamLogo } from "@/components/TeamLogo";
 import { formatMatchMinuteWithMark, type MatchMinuteContext } from "@/lib/matchTime";
-import type { CoachDecision as MatchCoachDecision, CoachDecisionOption as MatchCoachDecisionOption } from "@/lib/liveMatchEngine";
+import type {
+  CoachDecision as MatchCoachDecision,
+  CoachDecisionOption as MatchCoachDecisionOption,
+} from "@/lib/liveMatchEngine";
 
 export type CoachDecisionOption = MatchCoachDecisionOption;
 export type CoachDecisionData = MatchCoachDecision & MatchMinuteContext;
@@ -45,7 +48,9 @@ export function CoachDecisionCard({
               <span>Orden del entrenador</span>
             </div>
             <h3 className="mt-2 text-xl font-black leading-tight md:text-2xl">{decision.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground md:text-base">{decision.prompt}</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground md:text-base">
+              {decision.prompt}
+            </p>
             <div className="mt-2 grid gap-3 md:grid-cols-3">
               {decision.options.map((option) => (
                 <button
@@ -62,40 +67,49 @@ export function CoachDecisionCard({
                   </div>
                   {option.effects && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
-                      {typeof option.effects.immediateStamina === "number" && option.effects.immediateStamina !== 0 && (
-                        <span className={`rounded-full px-2 py-0.5 text-[0.58rem] font-black ${
-                          option.effects.immediateStamina > 0
-                            ? "bg-primary/10 text-primary"
-                            : "bg-destructive/10 text-destructive"
-                        }`}>
-                          Energía {option.effects.immediateStamina > 0 ? "+" : ""}{option.effects.immediateStamina.toFixed(1)}
-                        </span>
-                      )}
+                      {typeof option.effects.immediateStamina === "number" &&
+                        option.effects.immediateStamina !== 0 && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[0.58rem] font-black ${
+                              option.effects.immediateStamina > 0
+                                ? "bg-primary/10 text-primary"
+                                : "bg-destructive/10 text-destructive"
+                            }`}
+                          >
+                            Energía {option.effects.immediateStamina > 0 ? "+" : ""}
+                            {option.effects.immediateStamina.toFixed(1)}
+                          </span>
+                        )}
                       {typeof option.effects.risk === "number" && option.effects.risk !== 0 && (
                         <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.58rem] font-black text-muted-foreground">
-                          Riesgo {option.effects.risk > 0 ? "+" : ""}{option.effects.risk}
+                          Riesgo {option.effects.risk > 0 ? "+" : ""}
+                          {option.effects.risk}
                         </span>
                       )}
-                      {typeof option.effects.staminaMultiplier === "number" && option.effects.staminaMultiplier !== 1 && (
-                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.58rem] font-black text-muted-foreground">
-                          Desgaste {option.effects.staminaMultiplier < 1 ? "↓" : "↑"}
-                        </span>
-                      )}
+                      {typeof option.effects.staminaMultiplier === "number" &&
+                        option.effects.staminaMultiplier !== 1 && (
+                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.58rem] font-black text-muted-foreground">
+                            Desgaste {option.effects.staminaMultiplier < 1 ? "↓" : "↑"}
+                          </span>
+                        )}
                       {typeof option.effects.attack === "number" && option.effects.attack !== 1 && (
                         <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.58rem] font-black text-muted-foreground">
                           Ataque {option.effects.attack > 1 ? "↑" : "↓"}
                         </span>
                       )}
-                      {typeof option.effects.defense === "number" && option.effects.defense !== 1 && (
-                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.58rem] font-black text-muted-foreground">
-                          Defensa {option.effects.defense > 1 ? "↑" : "↓"}
-                        </span>
-                      )}
-                      {typeof option.effects.momentumBias === "number" && option.effects.momentumBias !== 0 && (
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.58rem] font-black text-primary">
-                          Momentum {option.effects.momentumBias > 0 ? "+" : ""}{option.effects.momentumBias}
-                        </span>
-                      )}
+                      {typeof option.effects.defense === "number" &&
+                        option.effects.defense !== 1 && (
+                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.58rem] font-black text-muted-foreground">
+                            Defensa {option.effects.defense > 1 ? "↑" : "↓"}
+                          </span>
+                        )}
+                      {typeof option.effects.momentumBias === "number" &&
+                        option.effects.momentumBias !== 0 && (
+                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.58rem] font-black text-primary">
+                            Momentum {option.effects.momentumBias > 0 ? "+" : ""}
+                            {option.effects.momentumBias}
+                          </span>
+                        )}
                     </div>
                   )}
                 </button>

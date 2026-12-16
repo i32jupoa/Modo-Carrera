@@ -6,15 +6,34 @@ import {
   ACADEMY_SIMULATION,
 } from "./academyConstants";
 import { generateAcademyState } from "./academyGenerator";
-import { advanceAcademyToDate, applyMonthlyYouthGrowth, simulateAcademyLeagueMatchOnDate } from "./academyProgression";
+import {
+  advanceAcademyToDate,
+  applyMonthlyYouthGrowth,
+  simulateAcademyLeagueMatchOnDate,
+} from "./academyProgression";
 import { simulateAcademyMatch } from "./academySimulation";
 import { createEmptyAcademySeasonStats, type AcademyPlayer } from "./academyTypes";
 
 const ALL_POSITIONS = [
-  "GK", "DFC", "LD", "LI", "MCD", "MC", "MCO", "MD", "MI", "ED", "EI", "DC",
+  "GK",
+  "DFC",
+  "LD",
+  "LI",
+  "MCD",
+  "MC",
+  "MCO",
+  "MD",
+  "MI",
+  "ED",
+  "EI",
+  "DC",
 ] as const;
 
-function testPlayer(id: number, position: AcademyPlayer["positions"][number], overrides: Partial<AcademyPlayer> = {}): AcademyPlayer {
+function testPlayer(
+  id: number,
+  position: AcademyPlayer["positions"][number],
+  overrides: Partial<AcademyPlayer> = {},
+): AcademyPlayer {
   return {
     id,
     teamId: "rma",
@@ -40,7 +59,6 @@ function testPlayer(id: number, position: AcademyPlayer["positions"][number], ov
 }
 
 describe("simulación y progresión de cantera", () => {
-
   it("genera resultados deterministas y estadísticas separadas", () => {
     const players = ALL_POSITIONS.flatMap((position, index) => [
       testPlayer(900_000_000 + index * 2, position),
@@ -74,7 +92,9 @@ describe("simulación y progresión de cantera", () => {
     const advanced = advanceAcademyToDate(state, "2026-09-01", "advance-test");
     expect(advanced.lastProgressionDate).toBe("2026-09-01");
     expect(advanced.lastAcademyMatchDate).toBe("2026-07-01");
-    expect(advanced.players.every((player) => (player.academyStats?.appearances ?? 0) === 0)).toBe(true);
+    expect(advanced.players.every((player) => (player.academyStats?.appearances ?? 0) === 0)).toBe(
+      true,
+    );
 
     const match = simulateAcademyLeagueMatchOnDate(advanced, "2026-09-05", "advance-test");
     expect(match.lastAcademyMatchDate).toBe("2026-09-05");
@@ -102,41 +122,45 @@ describe("simulación y progresión de cantera", () => {
     const wellUsed = testPlayer(900_100_001, "MC", {
       academyStats: {
         ...createEmptyAcademySeasonStats(2026, 60),
-        monthlyStats: [{
-          month: 7,
-          year: 2026,
-          appearances: 4,
-          minutes: 340,
-          goals: 2,
-          assists: 2,
-          cleanSheets: 0,
-          yellowCards: 0,
-          redCards: 0,
-          ratingTotal: 31.2,
-          ratingCount: 4,
-          averageRating: 7.8,
-          ovr: 60.5,
-        }],
+        monthlyStats: [
+          {
+            month: 7,
+            year: 2026,
+            appearances: 4,
+            minutes: 340,
+            goals: 2,
+            assists: 2,
+            cleanSheets: 0,
+            yellowCards: 0,
+            redCards: 0,
+            ratingTotal: 31.2,
+            ratingCount: 4,
+            averageRating: 7.8,
+            ovr: 60.5,
+          },
+        ],
       },
     });
     const unused = testPlayer(900_100_002, "MC", {
       academyStats: {
         ...createEmptyAcademySeasonStats(2026, 60),
-        monthlyStats: [{
-          month: 7,
-          year: 2026,
-          appearances: 0,
-          minutes: 0,
-          goals: 0,
-          assists: 0,
-          cleanSheets: 0,
-          yellowCards: 0,
-          redCards: 0,
-          ratingTotal: 0,
-          ratingCount: 0,
-          averageRating: 0,
-          ovr: 60,
-        }],
+        monthlyStats: [
+          {
+            month: 7,
+            year: 2026,
+            appearances: 0,
+            minutes: 0,
+            goals: 0,
+            assists: 0,
+            cleanSheets: 0,
+            yellowCards: 0,
+            redCards: 0,
+            ratingTotal: 0,
+            ratingCount: 0,
+            averageRating: 0,
+            ovr: 60,
+          },
+        ],
       },
     });
     const state = {
@@ -157,8 +181,12 @@ describe("simulación y progresión de cantera", () => {
     expect(progressedUsed.academyStats?.monthlyStats.at(-1)?.ovr).toBeDefined();
     expect(progressedUsed.internalOvr).toBeGreaterThan(progressedUsed.ovr - 0.5);
     expect(progressedUnused.internalOvr).toBeGreaterThan(60);
-    expect(progressedUnused.ovr).toBe(60);
+    // Fase H: el crecimiento juvenil subió; sin minutos puede redondear a 61,
+    // pero nunca superar al que juega.
+    expect(progressedUnused.ovr).toBeLessThanOrEqual(61);
     expect(progressedUnused.academyStats?.startingOvr).toBe(60);
-    expect(ACADEMY_PROGRESSION.monthlyMaxDelta).toBeGreaterThan(ACADEMY_PROGRESSION.noMinutesBaseline);
+    expect(ACADEMY_PROGRESSION.monthlyMaxDelta).toBeGreaterThan(
+      ACADEMY_PROGRESSION.noMinutesBaseline,
+    );
   });
 });

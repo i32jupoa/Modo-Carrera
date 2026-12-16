@@ -12,6 +12,7 @@
  * usan las tablas y campeones de copa de la temporada anterior.
  */
 import { getAllTeams, LEAGUES, teamById, type Team } from "@/data/teams";
+import { assignPotsByMedia } from "@/lib/drawPots";
 import type { Fixture, Standing } from "@/lib/season";
 import type { SimResult } from "@/lib/simulation";
 import {
@@ -49,17 +50,35 @@ export const SOUTH_AMERICAN_LEAGUES: Array<{ leagueId: string; country: string }
   { leagueId: "uruguayprimera", country: "Uruguay" },
   { leagueId: "paraguayprimera", country: "Paraguay" },
 ];
-export const SOUTH_AMERICAN_EXTRA_LEAGUES = ["liga1peru", "divisionprofesionalbolivia", "ligafutve"];
+export const SOUTH_AMERICAN_EXTRA_LEAGUES = [
+  "liga1peru",
+  "divisionprofesionalbolivia",
+  "ligafutve",
+];
 
 export const LIBERTADORES_QUOTAS: Record<string, number> = {
-  brasileirao: 6, lpf: 6, ligabetplay: 4, chileprimera: 3,
-  ligaproecuador: 3, uruguayprimera: 3, paraguayprimera: 3,
-  liga1peru: 2, divisionprofesionalbolivia: 1, ligafutve: 1,
+  brasileirao: 6,
+  lpf: 6,
+  ligabetplay: 4,
+  chileprimera: 3,
+  ligaproecuador: 3,
+  uruguayprimera: 3,
+  paraguayprimera: 3,
+  liga1peru: 2,
+  divisionprofesionalbolivia: 1,
+  ligafutve: 1,
 };
 export const SUDAMERICANA_QUOTAS: Record<string, number> = {
-  brasileirao: 6, lpf: 6, ligabetplay: 3, chileprimera: 3,
-  ligaproecuador: 3, uruguayprimera: 3, paraguayprimera: 2,
-  liga1peru: 2, divisionprofesionalbolivia: 2, ligafutve: 2,
+  brasileirao: 6,
+  lpf: 6,
+  ligabetplay: 3,
+  chileprimera: 3,
+  ligaproecuador: 3,
+  uruguayprimera: 3,
+  paraguayprimera: 2,
+  liga1peru: 2,
+  divisionprofesionalbolivia: 2,
+  ligafutve: 2,
 };
 
 function teamStrength(t: Team): number {
@@ -110,14 +129,16 @@ function leagueMeritOrder(save: SaveLike, leagueId: string, teams: Team[]): stri
           aperturaChampionId: championOf("apertura"),
           clausuraChampionId: championOf("clausura"),
           cupChampionId: cupWinner,
-          reclassificationTeamIds: computeReclassificationStandings(
-            shortFormat, fixtures, teamIds,
-          ).map((row) => row.teamId).filter((id) => byId.has(id)),
+          reclassificationTeamIds: computeReclassificationStandings(shortFormat, fixtures, teamIds)
+            .map((row) => row.teamId)
+            .filter((id) => byId.has(id)),
         }).filter((id) => byId.has(id));
       }
       if (shortFormat.kind === "uruguay") {
         const { championId, runnerUpId } = uruguayChampionAndRunnerUp(
-          shortFormat, fixtures, teamIds,
+          shortFormat,
+          fixtures,
+          teamIds,
         );
         return uruguayContinentalMeritOrder({
           championId,
@@ -147,8 +168,10 @@ function leagueMeritOrder(save: SaveLike, leagueId: string, teams: Team[]): stri
       )
       .map((r) => r.teamId)
       .filter((id) => byId.has(id));
-    const rest = teams.filter((t) => !ordered.includes(t.id))
-      .sort((a, b) => teamStrength(b) - teamStrength(a)).map((t) => t.id);
+    const rest = teams
+      .filter((t) => !ordered.includes(t.id))
+      .sort((a, b) => teamStrength(b) - teamStrength(a))
+      .map((t) => t.id);
     const all = [...ordered, ...rest];
     if (leagueId === "ligaproecuador" && hasBlockedPositions) {
       return ecuadorContinentalMeritOrder({
@@ -162,7 +185,9 @@ function leagueMeritOrder(save: SaveLike, leagueId: string, teams: Team[]): stri
     }
     return all;
   }
-  return [...teams].sort((a, b) => teamStrength(b) - teamStrength(a) || a.id.localeCompare(b.id)).map((t) => t.id);
+  return [...teams]
+    .sort((a, b) => teamStrength(b) - teamStrength(a) || a.id.localeCompare(b.id))
+    .map((t) => t.id);
 }
 
 export function selectSouthAmericanParticipants(
@@ -170,8 +195,12 @@ export function selectSouthAmericanParticipants(
   seasonStartYear = 2026,
 ): { libertadores: string[]; sudamericana: string[] } {
   const stored = save.southAmericanQualification;
-  if (stored && stored.seasonStartYear === seasonStartYear
-      && stored.libertadores.length === 32 && stored.sudamericana.length === 32) {
+  if (
+    stored &&
+    stored.seasonStartYear === seasonStartYear &&
+    stored.libertadores.length === 32 &&
+    stored.sudamericana.length === 32
+  ) {
     return { libertadores: [...stored.libertadores], sudamericana: [...stored.sudamericana] };
   }
   const all = getAllTeams({ teamLeagueOverrides: save.teamLeagueOverrides ?? {} });
@@ -193,17 +222,21 @@ export function selectSouthAmericanParticipants(
       for (const id of merit.get(leagueId) ?? []) {
         if (taken >= quota) break;
         if (used.has(id)) continue;
-        used.add(id); out.push(id); taken += 1;
+        used.add(id);
+        out.push(id);
+        taken += 1;
       }
     }
     // Relleno por fuerza si alguna liga no aporta su cuota completa.
     if (out.length < 32) {
-      const pool = [...merit.values()].flat()
+      const pool = [...merit.values()]
+        .flat()
         .filter((id) => !used.has(id))
         .sort((a, b) => teamStrength(teamById(b)) - teamStrength(teamById(a)));
       for (const id of pool) {
         if (out.length >= 32) break;
-        used.add(id); out.push(id);
+        used.add(id);
+        out.push(id);
       }
     }
     return out.slice(0, 32);
@@ -224,7 +257,14 @@ export function southAmericanDates(seasonStartYear: number, comp: SouthAmericanK
   };
   const sf = [d(`${y + 1}-04-27`), d(`${y + 1}-05-04`)];
   return {
-    groups: [d(`${y}-09-15`), d(`${y}-10-06`), d(`${y}-10-27`), d(`${y}-11-24`), d(`${y + 1}-01-19`), d(`${y + 1}-02-09`)],
+    groups: [
+      d(`${y}-09-15`),
+      d(`${y}-10-06`),
+      d(`${y}-10-27`),
+      d(`${y}-11-24`),
+      d(`${y + 1}-01-19`),
+      d(`${y + 1}-02-09`),
+    ],
     r16: [d(`${y + 1}-03-02`), d(`${y + 1}-03-09`)],
     qf: [d(`${y + 1}-04-06`), d(`${y + 1}-04-13`)],
     sf,
@@ -244,8 +284,15 @@ export function southAmericanDates(seasonStartYear: number, comp: SouthAmericanK
 
 function seededRandom(seed: string): () => number {
   let s = 2166136261;
-  for (let i = 0; i < seed.length; i++) { s ^= seed.charCodeAt(i); s = Math.imul(s, 16777619); }
-  return () => { s = Math.imul(s ^ (s >>> 15), 2246822507); s ^= s >>> 13; return ((s >>> 0) % 100000) / 100000; };
+  for (let i = 0; i < seed.length; i++) {
+    s ^= seed.charCodeAt(i);
+    s = Math.imul(s, 16777619);
+  }
+  return () => {
+    s = Math.imul(s ^ (s >>> 15), 2246822507);
+    s ^= s >>> 13;
+    return ((s >>> 0) % 100000) / 100000;
+  };
 }
 
 export function createSouthAmericanCompetition(
@@ -255,8 +302,8 @@ export function createSouthAmericanCompetition(
 ): { state: SouthAmericanState; fixtures: Fixture[] } {
   // Sorteo por bombos de fuerza con semilla estable por temporada/competición.
   const rand = seededRandom(`${comp}-${seasonStartYear}`);
-  const ordered = [...participants].sort((a, b) => teamStrength(teamById(b)) - teamStrength(teamById(a)));
-  const pots = [ordered.slice(0, 8), ordered.slice(8, 16), ordered.slice(16, 24), ordered.slice(24, 32)];
+  // Bombos por media actual descendente (sin duplicados), como en Europa.
+  const pots = assignPotsByMedia(participants, 4, 8);
   const groups: string[][] = Array.from({ length: 8 }, () => []);
   for (const pot of pots) {
     const shuffled = [...pot].sort(() => rand() - 0.5);
@@ -265,8 +312,30 @@ export function createSouthAmericanCompetition(
   const dates = southAmericanDates(seasonStartYear, comp);
   const fixtures: Fixture[] = [];
   const pairings: Array<Array<[number, number]>> = [
-    [[0, 1], [2, 3]], [[3, 0], [1, 2]], [[0, 2], [1, 3]],
-    [[1, 0], [3, 2]], [[0, 3], [2, 1]], [[2, 0], [3, 1]],
+    [
+      [0, 1],
+      [2, 3],
+    ],
+    [
+      [3, 0],
+      [1, 2],
+    ],
+    [
+      [0, 2],
+      [1, 3],
+    ],
+    [
+      [1, 0],
+      [3, 2],
+    ],
+    [
+      [0, 3],
+      [2, 1],
+    ],
+    [
+      [2, 0],
+      [3, 1],
+    ],
   ];
   groups.forEach((group, gi) => {
     pairings.forEach((round, md) => {
@@ -285,8 +354,12 @@ export function createSouthAmericanCompetition(
     });
   });
   const state: SouthAmericanState = {
-    phase: "groups", seasonStartYear, participants: [...participants],
-    groups, tables: groups.map((g) => g.map(emptyStanding)), champion: null,
+    phase: "groups",
+    seasonStartYear,
+    participants: [...participants],
+    groups,
+    tables: groups.map((g) => g.map(emptyStanding)),
+    champion: null,
   };
   return { state, fixtures };
 }
@@ -300,31 +373,58 @@ export function computeGroupTables(state: SouthAmericanState, fixtures: Fixture[
     const table = new Map(group.map((id) => [id, emptyStanding(id)]));
     for (const f of fixtures) {
       if (!f.round?.startsWith("Grupo") || !f.result) continue;
-      const home = table.get(f.homeId); const away = table.get(f.awayId);
+      const home = table.get(f.homeId);
+      const away = table.get(f.awayId);
       if (!home || !away) continue;
-      const hg = f.result.homeGoals; const ag = f.result.awayGoals;
-      home.played++; away.played++;
-      home.gf += hg; home.ga += ag; away.gf += ag; away.ga += hg;
-      if (hg > ag) { home.won++; away.lost++; home.points += 3; }
-      else if (hg < ag) { away.won++; home.lost++; away.points += 3; }
-      else { home.drawn++; away.drawn++; home.points++; away.points++; }
+      const hg = f.result.homeGoals;
+      const ag = f.result.awayGoals;
+      home.played++;
+      away.played++;
+      home.gf += hg;
+      home.ga += ag;
+      away.gf += ag;
+      away.ga += hg;
+      if (hg > ag) {
+        home.won++;
+        away.lost++;
+        home.points += 3;
+      } else if (hg < ag) {
+        away.won++;
+        home.lost++;
+        away.points += 3;
+      } else {
+        home.drawn++;
+        away.drawn++;
+        home.points++;
+        away.points++;
+      }
     }
     for (const row of table.values()) row.gd = row.gf - row.ga;
-    return [...table.values()].sort((a, b) =>
-      b.points - a.points || b.gd - a.gd || b.gf - a.gf
-      || teamStrength(teamById(b.teamId)) - teamStrength(teamById(a.teamId)));
+    return [...table.values()].sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.gd - a.gd ||
+        b.gf - a.gf ||
+        teamStrength(teamById(b.teamId)) - teamStrength(teamById(a.teamId)),
+    );
   });
 }
 
 function poisson(rand: () => number, lambda: number): number {
-  const l = Math.exp(-lambda); let k = 0; let p = 1;
-  do { k++; p *= rand(); } while (p > l && k < 9);
+  const l = Math.exp(-lambda);
+  let k = 0;
+  let p = 1;
+  do {
+    k++;
+    p *= rand();
+  } while (p > l && k < 9);
   return k - 1;
 }
 
 /** Simulación rápida determinista por fixture (fuerza att/def + localía). */
 export function simulateSouthAmericanFixture(fixture: Fixture): SimResult {
-  const home = teamById(fixture.homeId); const away = teamById(fixture.awayId);
+  const home = teamById(fixture.homeId);
+  const away = teamById(fixture.awayId);
   const rand = seededRandom(fixture.id);
   const homeXg = Math.max(0.25, 1.35 + (home.att - away.def) * 0.055 + 0.25);
   const awayXg = Math.max(0.2, 1.1 + (away.att - home.def) * 0.055);
@@ -344,22 +444,37 @@ export function simulateSouthAmericanFixture(fixture: Fixture): SimResult {
   addGoals("away", awayGoals);
   events.sort((a: any, b: any) => a.minute - b.minute);
   return {
-    homeGoals, awayGoals, events, cards: [], injuries: [],
-    xgHome: Math.round(homeXg * 100) / 100, xgAway: Math.round(awayXg * 100) / 100,
-    highlights: [], ratings: [], mvp: null,
+    homeGoals,
+    awayGoals,
+    events,
+    cards: [],
+    injuries: [],
+    xgHome: Math.round(homeXg * 100) / 100,
+    xgAway: Math.round(awayXg * 100) / 100,
+    highlights: [],
+    ratings: [],
+    mvp: null,
   } as SimResult;
 }
 
 function tieWinner(fixtures: Fixture[], legIds: [string, string]): string | null {
   const [l1, l2] = legIds.map((id) => fixtures.find((f) => f.id === id));
   if (!l1?.result || !l2?.result) return null;
-  const a = l1.homeId; const b = l1.awayId;
+  const a = l1.homeId;
+  const b = l1.awayId;
   const goalsA = l1.result.homeGoals + l2.result.awayGoals;
   const goalsB = l1.result.awayGoals + l2.result.homeGoals;
   if (goalsA !== goalsB) return goalsA > goalsB ? a : b;
   const pens = (l2.result as any).penalties;
   if (pens) return pens.homeGoals > pens.awayGoals ? l2.homeId : l2.awayId;
-  return null;
+  // Vuelta jugada en vivo con global empatado y sin tanda registrada:
+  // penaltis deterministas para que la llave nunca quede bloqueada.
+  const rand = seededRandom(`${l2.id}-pens`);
+  const hp = 3 + Math.floor(rand() * 3);
+  let ap = 3 + Math.floor(rand() * 3);
+  if (ap === hp) ap = hp > 3 ? hp - 1 : hp + 1;
+  (l2.result as any).penalties = { homeGoals: hp, awayGoals: ap, shootout: [] };
+  return hp > ap ? l2.homeId : l2.awayId;
 }
 
 const KO_ROUNDS = [
@@ -381,13 +496,21 @@ export function advanceSouthAmerican(
   throughDateIso: string,
   userTeamId?: string,
   simulate: (f: Fixture) => SimResult = simulateSouthAmericanFixture,
+  keepUserFixtureDate?: string,
 ): boolean {
   let changed = false;
   const dates = southAmericanDates(state.seasonStartYear, comp);
   for (const f of fixtures) {
     if (f.result || !f.date || f.date > throughDateIso) continue;
-    // El partido del usuario se simula también al pasar su fecha (puede
-    // jugarlo antes desde la pantalla de la competición).
+    // Fase L: el partido del usuario de hoy no se simula al instante;
+    // se juega en vivo (minuto a minuto). Si la fecha ya pasó, se resuelve.
+    if (
+      keepUserFixtureDate &&
+      f.date === keepUserFixtureDate &&
+      userTeamId &&
+      (f.homeId === userTeamId || f.awayId === userTeamId)
+    )
+      continue;
     f.result = simulate(f);
     // Penaltis si una vuelta de eliminatoria queda empatada en el global.
     if (f.id.endsWith("-l2")) {
@@ -417,13 +540,42 @@ export function advanceSouthAmerican(
       const home = winners[i];
       const away = runners[(i + 1) % 8];
       fixtures.push(
-        { id: `${comp}-r16-${i + 1}-l1`, competition: "ucl" as never, league: comp as never, matchday: 7, round: "Octavos · Ida", date: dates.r16[0], homeId: away, awayId: home } as Fixture,
-        { id: `${comp}-r16-${i + 1}-l2`, competition: "ucl" as never, league: comp as never, matchday: 8, round: "Octavos · Vuelta", date: dates.r16[1], homeId: home, awayId: away } as Fixture,
+        {
+          id: `${comp}-r16-${i + 1}-l1`,
+          competition: "ucl" as never,
+          league: comp as never,
+          matchday: 7,
+          round: "Octavos · Ida",
+          date: dates.r16[0],
+          homeId: away,
+          awayId: home,
+        } as Fixture,
+        {
+          id: `${comp}-r16-${i + 1}-l2`,
+          competition: "ucl" as never,
+          league: comp as never,
+          matchday: 8,
+          round: "Octavos · Vuelta",
+          date: dates.r16[1],
+          homeId: home,
+          awayId: away,
+        } as Fixture,
       );
     }
-    state.phase = "r16"; changed = true;
+    state.phase = "r16";
+    changed = true;
     // Si la fecha ya pasó también las eliminatorias, seguir avanzando.
-    return advanceSouthAmerican(comp, state, fixtures, throughDateIso, userTeamId, simulate) || changed;
+    return (
+      advanceSouthAmerican(
+        comp,
+        state,
+        fixtures,
+        throughDateIso,
+        userTeamId,
+        simulate,
+        keepUserFixtureDate,
+      ) || changed
+    );
   }
 
   for (let r = 0; r < KO_ROUNDS.length; r++) {
@@ -432,15 +584,27 @@ export function advanceSouthAmerican(
     const winners: string[] = [];
     let complete = true;
     for (let i = 1; i <= round.ties; i++) {
-      const w = tieWinner(fixtures, [`${comp}-${round.phase}-${i}-l1`, `${comp}-${round.phase}-${i}-l2`]);
-      if (!w) { complete = false; break; }
+      const w = tieWinner(fixtures, [
+        `${comp}-${round.phase}-${i}-l1`,
+        `${comp}-${round.phase}-${i}-l2`,
+      ]);
+      if (!w) {
+        complete = false;
+        break;
+      }
       winners.push(w);
     }
     if (!complete) break;
     if (round.phase === "sf") {
       fixtures.push({
-        id: `${comp}-final`, competition: "ucl" as never, league: comp as never,
-        matchday: 13, round: "Final", date: dates.final, homeId: winners[0], awayId: winners[1],
+        id: `${comp}-final`,
+        competition: "ucl" as never,
+        league: comp as never,
+        matchday: 13,
+        round: "Final",
+        date: dates.final,
+        homeId: winners[0],
+        awayId: winners[1],
       } as Fixture);
       state.phase = "final";
     } else {
@@ -449,15 +613,43 @@ export function advanceSouthAmerican(
       for (let i = 0; i < winners.length; i += 2) {
         const tie = i / 2 + 1;
         fixtures.push(
-          { id: `${comp}-${next.phase}-${tie}-l1`, competition: "ucl" as never, league: comp as never, matchday: 9 + r * 2, round: `${next.label} · Ida`, date: nextDates[0], homeId: winners[i], awayId: winners[i + 1] } as Fixture,
-          { id: `${comp}-${next.phase}-${tie}-l2`, competition: "ucl" as never, league: comp as never, matchday: 10 + r * 2, round: `${next.label} · Vuelta`, date: nextDates[1], homeId: winners[i + 1], awayId: winners[i] } as Fixture,
+          {
+            id: `${comp}-${next.phase}-${tie}-l1`,
+            competition: "ucl" as never,
+            league: comp as never,
+            matchday: 9 + r * 2,
+            round: `${next.label} · Ida`,
+            date: nextDates[0],
+            homeId: winners[i],
+            awayId: winners[i + 1],
+          } as Fixture,
+          {
+            id: `${comp}-${next.phase}-${tie}-l2`,
+            competition: "ucl" as never,
+            league: comp as never,
+            matchday: 10 + r * 2,
+            round: `${next.label} · Vuelta`,
+            date: nextDates[1],
+            homeId: winners[i + 1],
+            awayId: winners[i],
+          } as Fixture,
         );
       }
       state.phase = next.phase;
     }
     changed = true;
     // Tras generar la ronda siguiente, simularla si ya venció.
-    return advanceSouthAmerican(comp, state, fixtures, throughDateIso, userTeamId, simulate) || changed;
+    return (
+      advanceSouthAmerican(
+        comp,
+        state,
+        fixtures,
+        throughDateIso,
+        userTeamId,
+        simulate,
+        keepUserFixtureDate,
+      ) || changed
+    );
   }
 
   if (state.phase === "final") {
@@ -482,7 +674,10 @@ export function advanceSouthAmerican(
   return changed;
 }
 
-export const SOUTH_AMERICAN_PRIZES: Record<SouthAmericanKey, { participation: number; win: number; champion: number }> = {
+export const SOUTH_AMERICAN_PRIZES: Record<
+  SouthAmericanKey,
+  { participation: number; win: number; champion: number }
+> = {
   libertadores: { participation: 3_000_000, win: 300_000, champion: 18_000_000 },
   sudamericana: { participation: 1_200_000, win: 120_000, champion: 6_000_000 },
 };
@@ -492,8 +687,10 @@ export function southAmericanLeagueName(comp: SouthAmericanKey): string {
 }
 
 export function isSouthAmericanLeague(leagueId: string): boolean {
-  return SOUTH_AMERICAN_LEAGUES.some((l) => l.leagueId === leagueId)
-    || SOUTH_AMERICAN_EXTRA_LEAGUES.includes(leagueId);
+  return (
+    SOUTH_AMERICAN_LEAGUES.some((l) => l.leagueId === leagueId) ||
+    SOUTH_AMERICAN_EXTRA_LEAGUES.includes(leagueId)
+  );
 }
 
 export { LEAGUES };

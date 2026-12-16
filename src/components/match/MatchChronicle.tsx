@@ -61,7 +61,11 @@ export function MatchChronicle({
     />
   );
   const logo = (team: ChronicleTeam | null, size = 22) =>
-    team ? <TeamLogo teamName={team.name} leagueName={leagueName(team)} size={size} /> : <span className="w-[22px] shrink-0" />;
+    team ? (
+      <TeamLogo teamName={team.name} leagueName={leagueName(team)} size={size} />
+    ) : (
+      <span className="w-[22px] shrink-0" />
+    );
 
   if (items.length === 0) {
     return <div className="text-sm text-muted-foreground">{emptyMessage}</div>;
@@ -80,15 +84,35 @@ export function MatchChronicle({
               key={`moment-${data.id || `${item.minute}-${data.type}-${index}`}`}
               className="match-event-row flex items-start gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2.5 last:border-b-0"
             >
-              <span className="scoreline w-10 shrink-0 pt-0.5 text-sm font-bold text-primary">{minute}</span>
-              <span className="w-5 shrink-0 text-center text-base">{data.emoji || data.kicker?.slice(0, 2) || "⚡"}</span>
+              <span className="scoreline w-10 shrink-0 pt-0.5 text-sm font-bold text-primary">
+                {minute}
+              </span>
+              <span className="w-5 shrink-0 text-center text-base">
+                {data.emoji || data.kicker?.slice(0, 2) || "⚡"}
+              </span>
               {logo(team)}
-              {data.playerId ? avatar(data.playerId, data.playerName, 24) : <span className="w-6 shrink-0" />}
+              {data.playerId ? (
+                avatar(data.playerId, data.playerName, 24)
+              ) : (
+                <span className="w-6 shrink-0" />
+              )}
               <div className="min-w-0 text-sm">
-                <span className="font-black">{data.playerName || data.title || data.kicker || "Jugada"}</span>
-                {data.playerName && data.title && <span className="text-muted-foreground"> · {data.title}</span>}
-                {data.body && <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{data.body}</div>}
-                {!data.body && data.detail && <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{data.detail}</div>}
+                <span className="font-black">
+                  {data.playerName || data.title || data.kicker || "Jugada"}
+                </span>
+                {data.playerName && data.title && (
+                  <span className="text-muted-foreground"> · {data.title}</span>
+                )}
+                {data.body && (
+                  <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                    {data.body}
+                  </div>
+                )}
+                {!data.body && data.detail && (
+                  <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                    {data.detail}
+                  </div>
+                )}
                 {team && <span className="ml-1 text-muted-foreground">({shortName(team)})</span>}
               </div>
             </div>
@@ -104,9 +128,16 @@ export function MatchChronicle({
               ? "Tarjeta amarilla"
               : "Tarjeta roja";
           return (
-            <div key={`card-${item.minute}-${data.playerId || index}`} className="match-event-row flex items-center gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2 last:border-0">
-              <span className="scoreline w-10 shrink-0 text-sm font-bold text-primary">{minute}</span>
-              <span className={`h-3 w-5 shrink-0 rounded-sm ${isRed ? "bg-red-500" : "bg-yellow-400"}`} />
+            <div
+              key={`card-${item.minute}-${data.playerId || index}`}
+              className="match-event-row flex items-center gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2 last:border-0"
+            >
+              <span className="scoreline w-10 shrink-0 text-sm font-bold text-primary">
+                {minute}
+              </span>
+              <span
+                className={`h-3 w-5 shrink-0 rounded-sm ${isRed ? "bg-red-500" : "bg-yellow-400"}`}
+              />
               {logo(team)}
               {avatar(data.playerId, data.playerName, 24)}
               <div className="min-w-0 text-sm">
@@ -125,8 +156,13 @@ export function MatchChronicle({
           const inName = data.playerInName ?? data.inName ?? "Entra";
           const outName = data.playerOutName ?? data.outName ?? "Sale";
           return (
-            <div key={`sub-${item.minute}-${inId || index}`} className="match-event-row flex items-center gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2 last:border-0">
-              <span className="scoreline w-10 shrink-0 text-sm font-bold text-primary">{minute}</span>
+            <div
+              key={`sub-${item.minute}-${inId || index}`}
+              className="match-event-row flex items-center gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2 last:border-0"
+            >
+              <span className="scoreline w-10 shrink-0 text-sm font-bold text-primary">
+                {minute}
+              </span>
               <span className="w-5 shrink-0 text-center text-base">🔄</span>
               <div className="flex shrink-0 -space-x-2">
                 {avatar(inId, inName, 24)}
@@ -147,8 +183,13 @@ export function MatchChronicle({
           const team = teamOf(data.team);
           const meta = HIGHLIGHT_META[data.type] || { icon: "⚡", label: "Acción destacada" };
           return (
-            <div key={`highlight-${item.minute}-${data.type}-${data.playerId || index}`} className="match-event-row flex items-center gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2 last:border-0">
-              <span className="scoreline w-10 shrink-0 text-sm font-bold text-muted-foreground">{minute}</span>
+            <div
+              key={`highlight-${item.minute}-${data.type}-${data.playerId || index}`}
+              className="match-event-row flex items-center gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2 last:border-0"
+            >
+              <span className="scoreline w-10 shrink-0 text-sm font-bold text-muted-foreground">
+                {minute}
+              </span>
               <span className="w-5 shrink-0 text-center text-base">{meta.icon}</span>
               {logo(team)}
               {avatar(data.playerId, data.playerName, 24)}
@@ -166,20 +207,35 @@ export function MatchChronicle({
         const isFreeKick = data.type === "free_kick_goal";
         const isOwnGoal = data.type === "own_goal";
         return (
-          <div key={`goal-${item.minute}-${data.scorerId || data.scorerName || index}`} className="match-event-row flex items-center gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2 last:border-0">
+          <div
+            key={`goal-${item.minute}-${data.scorerId || data.scorerName || index}`}
+            className="match-event-row flex items-center gap-2.5 rounded-lg border-b border-border/40 px-1.5 py-2 last:border-0"
+          >
             <span className="scoreline w-10 shrink-0 text-sm font-bold text-primary">{minute}</span>
             <span className="text-lg">
-              {isPenalty ? <span className="rounded bg-white/6 px-1.5 py-0.5 text-[0.8rem] font-bold">P</span> : <span className="inline-block h-3 w-3 rounded-full bg-white/80" />}
+              {isPenalty ? (
+                <span className="rounded bg-white/6 px-1.5 py-0.5 text-[0.8rem] font-bold">P</span>
+              ) : (
+                <span className="inline-block h-3 w-3 rounded-full bg-white/80" />
+              )}
             </span>
             {logo(team)}
             {avatar(data.scorerId, data.scorerName || data.playerName, 24)}
             <div className="min-w-0 text-sm">
               <span className="font-bold">{data.scorerName || data.playerName || "Gol"}</span>
               {isOwnGoal && <span className="text-muted-foreground"> · en propia puerta</span>}
-              {isPenalty && data.detail && <span className="text-muted-foreground"> · {data.detail}</span>}
-              {isFreeKick && <span className="text-muted-foreground"> · {data.detail || "falta directa"}</span>}
-              {!isPenalty && !isFreeKick && !isOwnGoal && data.assistName && <span className="text-muted-foreground"> · asist. {data.assistName}</span>}
-              {!isPenalty && !isFreeKick && !isOwnGoal && data.detail && <span className="text-muted-foreground"> · {data.detail}</span>}
+              {isPenalty && data.detail && (
+                <span className="text-muted-foreground"> · {data.detail}</span>
+              )}
+              {isFreeKick && (
+                <span className="text-muted-foreground"> · {data.detail || "falta directa"}</span>
+              )}
+              {!isPenalty && !isFreeKick && !isOwnGoal && data.assistName && (
+                <span className="text-muted-foreground"> · asist. {data.assistName}</span>
+              )}
+              {!isPenalty && !isFreeKick && !isOwnGoal && data.detail && (
+                <span className="text-muted-foreground"> · {data.detail}</span>
+              )}
               {team && <span className="text-muted-foreground"> ({shortName(team)})</span>}
             </div>
           </div>

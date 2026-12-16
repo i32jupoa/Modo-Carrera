@@ -13,10 +13,14 @@ export type SeasonCalendarOptions = {
   teamLeagueOverrides?: Readonly<Record<string, string>>;
   /** Clubs whose league fixtures must avoid any week containing UEFA matches. */
   europeanTeamIds?: readonly string[];
+  /** Participant pool per UEFA competition: reserves only that competition's dates. */
+  europeanTeamIdsByCompetition?: Partial<Record<"ucl" | "uel" | "uecl", readonly string[]>>;
   /** Earliest allowed date when migrating an already-started season. */
   notBeforeDate?: string;
   /** Jornadas totales previstas aunque aún no existan fixtures de fases posteriores (split/playoff). */
   plannedTotalRounds?: number;
+  /** Fases densas generadas: si el reparto hacia atrás no cabe, el llamador usa su fallback anclado. */
+  disableForwardFallback?: boolean;
 };
 
 export type SeasonCalendarAnchors = {
@@ -50,8 +54,14 @@ export function addIsoDays(iso: string, days: number): string {
   return isoFromUtcDate(date);
 }
 
-export function getSeasonStartYear(season?: string | null, fallback = INITIAL_SEASON_START_YEAR): number {
-  const match = typeof season === "string" ? season.match(/^\s*(\d{4})\s*(?:\/|-|–|—)\s*(?:\d{2}|\d{4})\s*$/) : null;
+export function getSeasonStartYear(
+  season?: string | null,
+  fallback = INITIAL_SEASON_START_YEAR,
+): number {
+  const match =
+    typeof season === "string"
+      ? season.match(/^\s*(\d{4})\s*(?:\/|-|–|—)\s*(?:\d{2}|\d{4})\s*$/)
+      : null;
   const year = match ? Number(match[1]) : Number.NaN;
   return Number.isInteger(year) && year >= 1900 && year <= 9998 ? year : fallback;
 }
@@ -63,7 +73,10 @@ export function formatSeasonLabel(seasonStartYear: number): string {
 }
 
 /** Infer a season start year from a calendar date (July–December belong to that year). */
-export function inferSeasonStartYearFromDate(iso: string, fallback = INITIAL_SEASON_START_YEAR): number {
+export function inferSeasonStartYearFromDate(
+  iso: string,
+  fallback = INITIAL_SEASON_START_YEAR,
+): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return fallback;
   const [year, month] = iso.split("-").map(Number);
   if (!Number.isInteger(year) || month < 1 || month > 12) return fallback;
@@ -81,12 +94,23 @@ export function stableSeed(value: string | number): number {
   return hash >>> 0;
 }
 
-export function deriveCareerCalendarSeed(teamId: string, seasonStartYear = INITIAL_SEASON_START_YEAR): number {
+export function deriveCareerCalendarSeed(
+  teamId: string,
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+): number {
   return stableSeed(`modo-carrera-calendar|${teamId}|${seasonStartYear}`) || 1;
 }
 
-export function scopedCalendarSeed(seed: number | undefined, seasonStartYear: number, scope: string): number {
-  return stableSeed(`${Number.isFinite(seed) ? Math.trunc(seed as number) : 0}|${seasonStartYear}|${scope}`) || 1;
+export function scopedCalendarSeed(
+  seed: number | undefined,
+  seasonStartYear: number,
+  scope: string,
+): number {
+  return (
+    stableSeed(
+      `${Number.isFinite(seed) ? Math.trunc(seed as number) : 0}|${seasonStartYear}|${scope}`,
+    ) || 1
+  );
 }
 
 /** Mulberry32 PRNG. It is deterministic across browser and Node runtimes. */
@@ -162,7 +186,6 @@ export function getLeagueKickoffSaturday(seasonStartYear: number): string {
   return isoFromUtcDate(previousDistance <= nextDistance ? previousSaturday : nextSaturday);
 }
 
-
 /** First Saturday in June, the fixed season-ending Champions League final date. */
 export function getChampionsLeagueFinalDate(seasonStartYear = INITIAL_SEASON_START_YEAR): string {
   const date = new Date(Date.UTC(seasonStartYear + 1, 5, 1, 12));
@@ -219,7 +242,9 @@ export function getF2PlayoffCalendar(seasonStartYear = INITIAL_SEASON_START_YEAR
   };
 }
 
-export function getSeasonCalendarAnchors(seasonStartYear = INITIAL_SEASON_START_YEAR): SeasonCalendarAnchors {
+export function getSeasonCalendarAnchors(
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+): SeasonCalendarAnchors {
   const kickoff = getLeagueKickoffSaturday(seasonStartYear);
   return {
     seasonStartYear,
@@ -278,5 +303,7 @@ export function shiftReferenceDateToSeason(
 }
 
 export function getDateOffset(startIso: string, targetIso: string): number {
-  return Math.round((utcDateFromIso(targetIso).getTime() - utcDateFromIso(startIso).getTime()) / 86_400_000);
+  return Math.round(
+    (utcDateFromIso(targetIso).getTime() - utcDateFromIso(startIso).getTime()) / 86_400_000,
+  );
 }

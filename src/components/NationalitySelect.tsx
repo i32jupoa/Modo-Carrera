@@ -30,11 +30,7 @@ interface NationalitySelectProps {
 }
 
 function normalize(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLocaleLowerCase("es")
-    .trim();
+  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase("es").trim();
 }
 
 /**
@@ -80,10 +76,7 @@ export function NationalitySelect({
   );
 
   const allOptions = useMemo<NationalityOption[]>(
-    () =>
-      allLabel === null
-        ? normalized
-        : [{ value: "", label: allLabel }, ...normalized],
+    () => (allLabel === null ? normalized : [{ value: "", label: allLabel }, ...normalized]),
     [allLabel, normalized],
   );
 
@@ -200,14 +193,10 @@ export function NationalitySelect({
               country={selected.flagCountry ?? selected.label ?? selected.value}
               size="sm"
             />
-            <span className="min-w-0 flex-1 truncate">
-              {selected.label ?? selected.value}
-            </span>
+            <span className="min-w-0 flex-1 truncate">{selected.label ?? selected.value}</span>
           </>
         ) : (
-          <span className="min-w-0 flex-1 truncate">
-            {allLabel ?? placeholder}
-          </span>
+          <span className="min-w-0 flex-1 truncate">{allLabel ?? placeholder}</span>
         )}
         <ChevronDown
           aria-hidden="true"
@@ -231,63 +220,59 @@ export function NationalitySelect({
             }}
             className="overflow-hidden rounded-xl border border-border bg-card shadow-xl"
           >
-          {showSearch && (
-            <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
-              <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <input
-                ref={searchRef}
-                type="search"
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setHighlight(0);
-                }}
-                placeholder={searchPlaceholder}
-                aria-label={searchPlaceholder.replace("…", "")}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              />
-            </div>
-          )}
-          <ul
-            id={listId}
-            role="listbox"
-            aria-label={ariaLabel}
-            className="max-h-72 overflow-y-auto py-1"
-          >
-            {visible.map((option, index) => {
-              const isSelected = option.value === value;
-              return (
-                <li
-                  key={option.value || "__all__"}
-                  role="option"
-                  aria-selected={isSelected}
-                  onMouseEnter={() => setHighlight(index)}
-                  onClick={() => choose(option)}
-                  className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm ${
-                    index === highlight ? "bg-secondary/60" : ""
-                  } ${isSelected ? "font-black text-primary" : ""}`}
-                >
-                  {option.value ? (
-                    <CountryFlag
-                      country={option.flagCountry ?? option.label ?? option.value}
-                      size="sm"
-                    />
-                  ) : (
-                    <span aria-hidden="true" className="h-4 w-5 shrink-0" />
-                  )}
-                  <span className="min-w-0 flex-1 truncate">
-                    {option.label ?? option.value}
-                  </span>
-                  {isSelected && <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
-                </li>
-              );
-            })}
-            {visible.length === 0 && (
-              <li className="px-3 py-2 text-sm text-muted-foreground">
-                Sin resultados
-              </li>
+            {showSearch && (
+              <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
+                <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setHighlight(0);
+                  }}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder.replace("…", "")}
+                  className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                />
+              </div>
             )}
-          </ul>
+            <ul
+              id={listId}
+              role="listbox"
+              aria-label={ariaLabel}
+              className="max-h-72 overflow-y-auto py-1"
+            >
+              {visible.map((option, index) => {
+                const isSelected = option.value === value;
+                return (
+                  <li
+                    key={option.value || "__all__"}
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseEnter={() => setHighlight(index)}
+                    onClick={() => choose(option)}
+                    className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm ${
+                      index === highlight ? "bg-secondary/60" : ""
+                    } ${isSelected ? "font-black text-primary" : ""}`}
+                  >
+                    {option.value ? (
+                      <CountryFlag
+                        country={option.flagCountry ?? option.label ?? option.value}
+                        size="sm"
+                      />
+                    ) : (
+                      <span aria-hidden="true" className="h-4 w-5 shrink-0" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate">{option.label ?? option.value}</span>
+                    {isSelected && <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+                  </li>
+                );
+              })}
+              {visible.length === 0 && (
+                <li className="px-3 py-2 text-sm text-muted-foreground">Sin resultados</li>
+              )}
+            </ul>
           </div>,
           document.body,
         )}

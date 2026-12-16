@@ -73,12 +73,7 @@ export type SplitGroupDefinition = {
   kind: "championship" | "europe" | "placement" | "relegation";
 };
 
-export type EuropeanPlayoffKind =
-  | "austria"
-  | "denmark"
-  | "romania"
-  | "greece-group"
-  | null;
+export type EuropeanPlayoffKind = "austria" | "denmark" | "romania" | "greece-group" | null;
 
 export type SplitLeagueFormat = {
   leagueId: string;
@@ -431,11 +426,7 @@ function accumulate(
   return rows;
 }
 
-function headToHead(
-  a: RawRow,
-  b: RawRow,
-  fixtures: readonly PhaseFixtureLike[],
-): number {
+function headToHead(a: RawRow, b: RawRow, fixtures: readonly PhaseFixtureLike[]): number {
   let aPoints = 0;
   let bPoints = 0;
   let aGd = 0;
@@ -473,10 +464,7 @@ function compareRows(
     // Rumanía: puntos sin redondear (medio punto) y puntos de la regular
     // desempatan antes que cualquier criterio de goles.
     if (a.roundingBonus !== b.roundingBonus) return a.roundingBonus ? -1 : 1;
-    if (
-      format.leagueId === "superliga" &&
-      (a.regularPoints ?? 0) !== (b.regularPoints ?? 0)
-    ) {
+    if (format.leagueId === "superliga" && (a.regularPoints ?? 0) !== (b.regularPoints ?? 0)) {
       return (b.regularPoints ?? 0) - (a.regularPoints ?? 0);
     }
     if (format.tiebreak === "head-to-head") {
@@ -593,9 +581,7 @@ export function computeSplitStandings(
       const total = totals.get(member.teamId)!;
       const regularPoints = member.points;
       const carryPoints =
-        definition.pointsCarry === "halved-up"
-          ? Math.ceil(regularPoints / 2)
-          : regularPoints;
+        definition.pointsCarry === "halved-up" ? Math.ceil(regularPoints / 2) : regularPoints;
       const splitPoints = total.points - regularPoints;
       return {
         ...total,
@@ -603,8 +589,7 @@ export function computeSplitStandings(
         regularPosition: member.regularPosition,
         regularPoints,
         carryPoints,
-        roundingBonus:
-          definition.pointsCarry === "halved-up" && regularPoints % 2 === 1,
+        roundingBonus: definition.pointsCarry === "halved-up" && regularPoints % 2 === 1,
         phaseGroupId: definition.id,
         phaseGroupLabel: definition.label,
       };
@@ -614,7 +599,8 @@ export function computeSplitStandings(
       // Chequia: el grupo medio se resuelve por eliminatoria doble. Ganador
       // 7º, finalista 8º y perdedores de semifinal por posición regular.
       const semis = splitFixtures.filter(
-        (fixture) => fixture.groupId === definition.id && fixture.leaguePlayoff?.stage === "semifinal",
+        (fixture) =>
+          fixture.groupId === definition.id && fixture.leaguePlayoff?.stage === "semifinal",
       );
       const final = splitFixtures.filter(
         (fixture) => fixture.groupId === definition.id && fixture.leaguePlayoff?.stage === "final",
@@ -708,9 +694,8 @@ function homeMeetings(
   homeId: string,
   awayId: string,
 ): number {
-  return fixtures.filter(
-    (fixture) => fixture.homeId === homeId && fixture.awayId === awayId,
-  ).length;
+  return fixtures.filter((fixture) => fixture.homeId === homeId && fixture.awayId === awayId)
+    .length;
 }
 
 export type GeneratedPhaseFixture = PhaseFixtureLike & {
@@ -944,26 +929,34 @@ function europeanPlayoffFixtures(
     tieId: string,
     leg: 1 | 2 = 1,
   ) =>
-    makeFixture(format, matchday, homeId, awayId, "european-playoff", label, "european-playoff", label, {
-      countsForStandings: false,
-      leaguePlayoff: {
-        kind: "european",
-        stage,
-        tieId,
-        leg,
-        homeSeed: positionOf(homeId) ?? 99,
-        awaySeed: positionOf(awayId) ?? 99,
+    makeFixture(
+      format,
+      matchday,
+      homeId,
+      awayId,
+      "european-playoff",
+      label,
+      "european-playoff",
+      label,
+      {
+        countsForStandings: false,
+        leaguePlayoff: {
+          kind: "european",
+          stage,
+          tieId,
+          leg,
+          homeSeed: positionOf(homeId) ?? 99,
+          awaySeed: positionOf(awayId) ?? 99,
+        },
       },
-    });
+    );
 
   if (format.europeanPlayoff === "denmark") {
     if (existing.length > 0) return [];
     // 7º visita al mejor del grupo campeonato sin plaza europea. Con las
     // plazas tipo UEFA de la app: 1º-3º y campeón de copa ya están dentro.
     const cupPosition = positionOf(cupChampionId);
-    const homePosition = [4, 5, 6].find(
-      (position) => position !== cupPosition,
-    ) ?? 4;
+    const homePosition = [4, 5, 6].find((position) => position !== cupPosition) ?? 4;
     const awayPosition = cupPosition === 7 ? 8 : 7;
     const homeId = at(homePosition);
     const awayId = at(awayPosition);
@@ -1006,9 +999,7 @@ function europeanPlayoffFixtures(
     const rivalId = at(rivalPosition);
     if (!rivalId || rivalId === semiWinner) return [];
     if (format.europeanPlayoff === "romania") {
-      return [
-        single(format.leagueRounds + 2, rivalId, semiWinner, "final", "european-final"),
-      ];
+      return [single(format.leagueRounds + 2, rivalId, semiWinner, "final", "european-final")];
     }
     // Austria: final a doble partido, vuelta en casa del de mejor posición.
     return [
@@ -1096,8 +1087,7 @@ export function getEuropeanPlayoffWinner(
   }
   if (!format.europeanPlayoff) return null;
   const final = fixtures.filter(
-    (fixture) =>
-      fixture.phaseId === "european-playoff" && fixture.leaguePlayoff?.stage === "final",
+    (fixture) => fixture.phaseId === "european-playoff" && fixture.leaguePlayoff?.stage === "final",
   );
   return tieWinner(final);
 }
@@ -1109,6 +1099,8 @@ export function isSplitSeasonComplete(
 ): boolean {
   if (!hasPhaseFixtures(fixtures)) return false;
   if (fixtures.some((fixture) => !fixture.result)) return false;
-  return getNextPhaseFixtures(format, fixtures, teamIds).length === 0 &&
-    fixtures.some((fixture) => fixture.phaseId === "split" || fixture.phaseId === "placement");
+  return (
+    getNextPhaseFixtures(format, fixtures, teamIds).length === 0 &&
+    fixtures.some((fixture) => fixture.phaseId === "split" || fixture.phaseId === "placement")
+  );
 }

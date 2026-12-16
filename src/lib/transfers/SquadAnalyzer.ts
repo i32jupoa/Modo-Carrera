@@ -117,10 +117,10 @@ function isLoanable(player: MarketPlayer, startingRating: number): boolean {
   // Un titular o un jugador de rotación consolidado no debe acabar cedido
   // por una lectura demasiado agresiva de la plantilla.
   return (
-    player.age <= 21 &&
-    player.ovr <= 78 &&
-    player.ovr <= startingRating - 4 &&
-    player.potential >= player.ovr + 3
+    player.age <= 23 &&
+    player.ovr <= 79 &&
+    player.ovr <= startingRating - 2 &&
+    player.potential >= player.ovr + 1
   );
 }
 
@@ -128,9 +128,7 @@ function isLoanable(player: MarketPlayer, startingRating: number): boolean {
 export function analyzeSquad(clubId: string, cacheKey = ""): SquadReport {
   const squad = getClubPlayers(clubId);
   const injuredIds = new Set(
-    cacheKey
-      ? getLongTermInjuredPlayerIds(clubId, cacheKey, WINTER_MARKET.longTermInjuryDays)
-      : [],
+    cacheKey ? getLongTermInjuredPlayerIds(clubId, cacheKey, WINTER_MARKET.longTermInjuryDays) : [],
   );
   const sorted = squad.slice().sort((a, b) => b.ovr - a.ovr);
   const starters = sorted.slice(0, 11);

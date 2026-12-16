@@ -20,7 +20,9 @@ function makeTeam(id: string, rating: number, league = "laliga"): Team {
 
 describe("buildBalancedChallengePools", () => {
   it("reserves the 15 strongest and the following 75 clubs for the first two levels", () => {
-    const teams = Array.from({ length: 140 }, (_, index) => makeTeam(String(index), 95 - index * 0.2));
+    const teams = Array.from({ length: 140 }, (_, index) =>
+      makeTeam(String(index), 95 - index * 0.2),
+    );
     const pools = buildBalancedChallengePools(teams);
 
     expect(pools.easy).toHaveLength(15);
@@ -59,9 +61,15 @@ describe("buildBalancedChallengePools", () => {
 
   it("sends the weakest clubs from deeper divisions to the maximum challenge", () => {
     const teams = [
-      ...Array.from({ length: 100 }, (_, index) => makeTeam(`top-flight-${index}`, 95 - index * 0.1, "laliga")),
-      ...Array.from({ length: 24 }, (_, index) => makeTeam(`league-one-${index}`, 74 - index, "leagueone")),
-      ...Array.from({ length: 24 }, (_, index) => makeTeam(`league-two-${index}`, 62 - index, "leaguetwo")),
+      ...Array.from({ length: 100 }, (_, index) =>
+        makeTeam(`top-flight-${index}`, 95 - index * 0.1, "laliga"),
+      ),
+      ...Array.from({ length: 24 }, (_, index) =>
+        makeTeam(`league-one-${index}`, 74 - index, "leagueone"),
+      ),
+      ...Array.from({ length: 24 }, (_, index) =>
+        makeTeam(`league-two-${index}`, 62 - index, "leaguetwo"),
+      ),
     ];
     const pools = buildBalancedChallengePools(teams);
     const ultimateIds = new Set(pools.ultimate.map((team) => team.id));

@@ -16,7 +16,9 @@ vi.mock("../MarketPlayerSignals", () => ({
 }));
 vi.mock("../ClubStrategy", () => ({
   getClubProfile: (clubId: string) => ({
-    clubId, aggression: 0.8, reputation: clubId === "buyer" ? 0.9 : 0.5,
+    clubId,
+    aggression: 0.8,
+    reputation: clubId === "buyer" ? 0.9 : 0.5,
   }),
 }));
 
@@ -43,13 +45,26 @@ import {
 import type { MarketPlayer } from "../types";
 
 const player: MarketPlayer = {
-  id: "p1", name: "Jugador", age: 25, ovr: 82, potential: 85,
-  position: "MC", group: "CM", nation: "España", clubId: "seller",
-  leagueId: "league", value: 30_000_000,
+  id: "p1",
+  name: "Jugador",
+  age: 25,
+  ovr: 82,
+  potential: 85,
+  position: "MC",
+  group: "CM",
+  nation: "España",
+  clubId: "seller",
+  leagueId: "league",
+  value: 30_000_000,
   contract: { yearsLeft: 2, wage: 2_000_000, releaseClause: 60_000_000, signingBonus: 0 },
   personality: { ambition: 0.6, loyalty: 0.4, greed: 0.5, playingTimeDesire: 0.7, adventure: 0.5 },
-  transferListed: false, listReason: null, loanListed: false,
-  loanClubId: null, loanOwnerClubId: null, loanEndDate: null, minutesShare: 0.4,
+  transferListed: false,
+  listReason: null,
+  loanListed: false,
+  loanClubId: null,
+  loanOwnerClubId: null,
+  loanEndDate: null,
+  minutesShare: 0.4,
   attributes: { pace: 70, passing: 80, physical: 70, defending: 65 },
 };
 
@@ -74,7 +89,9 @@ describe("ReleaseClauseEngine", () => {
     currentRole.mockReturnValue("star");
     const probability = releaseClauseProbability(player, "buyer", "2026-07-10");
     expect(probability).toBeGreaterThan(0);
-    expect(probability).toBeGreaterThanOrEqual(RELEASE_CLAUSE_RULES.happyPlayerMinimumAttemptChance.star);
+    expect(probability).toBeGreaterThanOrEqual(
+      RELEASE_CLAUSE_RULES.happyPlayerMinimumAttemptChance.star,
+    );
   });
 
   it("da a un jugador de rotación una probabilidad ligeramente superior a una promesa", () => {
@@ -87,22 +104,31 @@ describe("ReleaseClauseEngine", () => {
     expect(rotationProbability / prospectProbability).toBeCloseTo(1 / 0.62, 2);
   });
 
-
   it("da prioridad de búsqueda a jugadores de mayor nivel cuando el comprador puede pagarlos", () => {
     const important = { ...player, ovr: 88, value: 75_000_000 };
     const modest = { ...player, ovr: 73, value: 7_000_000 };
-    expect(releaseClauseTargetQualityMultiplier(important))
-      .toBeGreaterThan(releaseClauseTargetQualityMultiplier(modest));
+    expect(releaseClauseTargetQualityMultiplier(important)).toBeGreaterThan(
+      releaseClauseTargetQualityMultiplier(modest),
+    );
   });
 
   it("detecta cláusulas mal ajustadas y las prioriza frente a su valor de mercado", () => {
-    const bargain = { ...player, value: 200_000_000, contract: { ...player.contract, releaseClause: 210_000_000 } };
-    const fair = { ...player, value: 200_000_000, contract: { ...player.contract, releaseClause: 300_000_000 } };
+    const bargain = {
+      ...player,
+      value: 200_000_000,
+      contract: { ...player.contract, releaseClause: 210_000_000 },
+    };
+    const fair = {
+      ...player,
+      value: 200_000_000,
+      contract: { ...player.contract, releaseClause: 300_000_000 },
+    };
     expect(isReleaseClauseBargain(bargain)).toBe(true);
     expect(isReleaseClauseBargain(fair)).toBe(false);
     expect(releaseClausePriceAttractivenessMultiplier(bargain)).toBe(2.2);
-    expect(releaseClausePriceAttractivenessMultiplier(bargain))
-      .toBeGreaterThan(releaseClausePriceAttractivenessMultiplier(fair));
+    expect(releaseClausePriceAttractivenessMultiplier(bargain)).toBeGreaterThan(
+      releaseClausePriceAttractivenessMultiplier(fair),
+    );
   });
 
   it("mantiene los clausulazos IA-IA como noticia, no como vía normal de fichaje", () => {
@@ -133,22 +159,27 @@ describe("ReleaseClauseEngine", () => {
     const promiseProbability = releaseClauseProbability(promise, "buyer", "2026-07-10");
     const establishedProbability = releaseClauseProbability(established, "buyer", "2026-07-10");
     expect(promiseProbability).toBeLessThan(establishedProbability * 0.3);
-    expect(releaseClauseWageDemand(promise, "buyer", "2026-07-10"))
-      .toBeGreaterThan(releaseClauseWageDemand(established, "buyer", "2026-07-10"));
+    expect(releaseClauseWageDemand(promise, "buyer", "2026-07-10")).toBeGreaterThan(
+      releaseClauseWageDemand(established, "buyer", "2026-07-10"),
+    );
   });
 
   it("permite ventanas tranquilas, pero mantiene rondas suficientes durante el mercado", () => {
     expect(RELEASE_CLAUSE_RULES.userIncomingQuietWindowChance.summer).toBeGreaterThan(0);
     expect(RELEASE_CLAUSE_RULES.userIncomingQuietWindowChance.summer).toBeLessThan(0.2);
     expect(RELEASE_CLAUSE_RULES.userIncomingDailyOpportunityChance.summer).toBeGreaterThan(0.1);
-    expect(RELEASE_CLAUSE_RULES.userIncomingDailyOpportunityChance.summer).toBeGreaterThanOrEqual(0.2);
+    expect(RELEASE_CLAUSE_RULES.userIncomingDailyOpportunityChance.summer).toBeGreaterThanOrEqual(
+      0.2,
+    );
     expect(RELEASE_CLAUSE_RULES.userIncomingQuietWindowMultiplier).toBeGreaterThan(0);
     expect(RELEASE_CLAUSE_RULES.userIncomingQuietWindowMultiplier).toBeLessThan(0.6);
     expect(RELEASE_CLAUSE_RULES.userIncomingStartDay.summer).toBe(1);
     expect(RELEASE_CLAUSE_RULES.userIncomingStartDay.winter).toBe(1);
     expect(RELEASE_CLAUSE_RULES.userIncomingBuyerAttemptsPerOpportunity.summer).toBe(8);
     expect(RELEASE_CLAUSE_RULES.userIncomingPlayerAttemptsPerBuyer.summer).toBe(4);
-    expect(RELEASE_CLAUSE_RULES.userIncomingDailyOpportunityChance.summer).toBeGreaterThanOrEqual(0.35);
+    expect(RELEASE_CLAUSE_RULES.userIncomingDailyOpportunityChance.summer).toBeGreaterThanOrEqual(
+      0.35,
+    );
     expect(RELEASE_CLAUSE_RULES.maxUserIncomingByWindow.summer).toBe(2);
     expect(RELEASE_CLAUSE_RULES.maxUserIncomingByWindow.winter).toBe(1);
   });
@@ -185,10 +216,14 @@ describe("ReleaseClauseEngine", () => {
   it("exige mucho más salario a un jugador feliz, leal y con rol de estrella", () => {
     desire.mockReturnValue(0.08);
     currentRole.mockReturnValue("star");
-    const happyDemand = releaseClauseWageDemand({
-      ...player,
-      personality: { ...player.personality, loyalty: 0.95 },
-    }, "buyer", "2026-07-10");
+    const happyDemand = releaseClauseWageDemand(
+      {
+        ...player,
+        personality: { ...player.personality, loyalty: 0.95 },
+      },
+      "buyer",
+      "2026-07-10",
+    );
     desire.mockReturnValue(0.88);
     currentRole.mockReturnValue("secondary");
     const unhappyDemand = releaseClauseWageDemand(player, "buyer", "2026-07-10");
@@ -274,13 +309,15 @@ describe("ReleaseClauseEngine", () => {
     restoreReleaseClauseState({
       windowCounts: [],
       globalCounts: [],
-      userIncomingCounts: [["2026:summer", 2], ["2027:winter", 1]],
+      userIncomingCounts: [
+        ["2026:summer", 2],
+        ["2027:winter", 1],
+      ],
     });
     expect(releaseClauseUserIncomingQuotaReason("2026-07-12")).toContain("máximo de 2 clausulazos");
     expect(releaseClauseUserIncomingQuotaReason("2027-01-12")).toContain("máximo de 1 clausulazo");
     expect(releaseClauseUserIncomingQuotaReason("2027-07-12")).toBeNull();
   });
-
 
   it("un jugador muy descontento puede aceptar un contrato atractivo", () => {
     desire.mockReturnValue(0.92);
@@ -290,8 +327,12 @@ describe("ReleaseClauseEngine", () => {
 
   it("transporta la cláusula negociada en una oferta de fichaje", () => {
     const offer = createTransferOffer({
-      playerId: "p1", playerName: "Jugador", buyerClubId: "buyer",
-      sellerClubId: "seller", amount: 60_000_000, wageOffer: 2_000_000,
+      playerId: "p1",
+      playerName: "Jugador",
+      buyerClubId: "buyer",
+      sellerClubId: "seller",
+      amount: 60_000_000,
+      wageOffer: 2_000_000,
       clauses: { releaseClause: 95_000_000 },
     });
     expect(offer.clauses.releaseClause).toBe(95_000_000);

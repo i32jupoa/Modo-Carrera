@@ -95,6 +95,23 @@ const ALIASES: Record<string, string> = {
   fcmetz: "FC Metz",
   parisfc: "Paris FC",
   fclorient: "FC Lorient",
+  // Fase K: antes resolvían por soft-match de subcadena (correctos de
+  // casualidad); ahora alias explícitos y verificados.
+  ipswichtown: "Ipswich",
+  westhamutd: "West Ham",
+  vflwolfsburgo: "VfL Wolfsburg",
+  clubatleticogimnasiayesgrima: "Gimnasia",
+  rbsalzburgo: "RB Salzburg",
+  philadelphiau: "Philadelphia",
+  westbromwich: "West Brom",
+  norwichcity: "Norwich",
+  magdeburg: "1. FC Magdeburg",
+  blackburn: "Blackburn Rovers",
+  hammarby: "Hammarby IF",
+  charltonathl: "Charlton Ath",
+  sheffieldwednesday: "Sheffield Wed",
+  colchesterutd: "Colchester",
+  shrewsburytown: "Shrewsbury",
 };
 
 export function getClubExtra(name: string): ClubExtra | null {
@@ -102,9 +119,11 @@ export function getClubExtra(name: string): ClubExtra | null {
   if (INDEX[n]) return INDEX[n];
   const alias = ALIASES[n];
   if (alias) return INDEX[norm(alias)] ?? null;
-  // Try suffix/prefix soft match
-  for (const k of Object.keys(INDEX)) {
-    if (k.includes(n) || n.includes(k)) return INDEX[k];
-  }
+  // Fase K: sin soft-match por subcadena. Asignaba estadios de otro club
+  // (claves cortas «OL»/«OM» dentro de Oldham/Lommel/Ascoli -> Groupama
+  // Stadium o Vélodrome; «Raków» dentro de Kraków; «York City» dentro de
+  // New York City FC -> Citi Field). Mejor «Datos no disponibles» que un
+  // estadio falso: los casos reales van como alias explícito arriba o
+  // como entrada propia en clubExtras.json.
   return null;
 }

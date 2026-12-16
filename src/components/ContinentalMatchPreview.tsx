@@ -8,7 +8,13 @@
  * detalle que la Champions (`MatchStatsModal`).
  */
 import { CalendarDays, Play } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { TeamLogo } from "@/components/TeamLogo";
 import { CompetitionLogo } from "@/components/CompetitionLogo";
 import { LEAGUES, teamById } from "@/data/teams";
@@ -23,13 +29,19 @@ import {
 } from "@/lib/continentalView";
 
 function teamName(id: string): string {
-  try { return teamById(id).name; } catch { return id; }
+  try {
+    return teamById(id).name;
+  } catch {
+    return id;
+  }
 }
 function leagueNameOf(id: string): string {
   try {
     const t = teamById(id);
     return LEAGUES[String(t.league)]?.name ?? String(t.league);
-  } catch { return ""; }
+  } catch {
+    return "";
+  }
 }
 
 export function FormChips({ form }: { form: FormResult[] }) {
@@ -43,7 +55,10 @@ export function FormChips({ form }: { form: FormResult[] }) {
   };
   const labels: Record<FormResult, string> = { W: "V", D: "E", L: "D" };
   return (
-    <span className="inline-flex items-center gap-1" aria-label={`Forma: ${form.map((f) => labels[f]).join(" ")}`}>
+    <span
+      className="inline-flex items-center gap-1"
+      aria-label={`Forma: ${form.map((f) => labels[f]).join(" ")}`}
+    >
       {form.map((f, i) => (
         <span
           key={i}
@@ -64,13 +79,19 @@ type Props = {
   /** Tabla del grupo del partido, si es de fase de grupos. */
   groupTable?: { letter: string; rows: Standing[] } | null;
   myTeamId?: string;
-  /** Solo si este partido es el próximo del usuario: jugarlo desde aquí. */
+  /** Solo si es el próximo del usuario y ya llegó su fecha: jugarlo en vivo (fase L). */
   onPlay?: () => void;
   onClose: () => void;
 };
 
 export function ContinentalMatchPreview({
-  fixture, comp, fixtures, groupTable, myTeamId, onPlay, onClose,
+  fixture,
+  comp,
+  fixtures,
+  groupTable,
+  myTeamId,
+  onPlay,
+  onClose,
 }: Props) {
   if (!fixture) return null;
   const group = parseGroupRound(fixture.round);
@@ -82,7 +103,9 @@ export function ContinentalMatchPreview({
   const side = (teamId: string) => (
     <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 text-center">
       <TeamLogo teamName={teamName(teamId)} leagueName={leagueNameOf(teamId)} size={52} />
-      <span className={`text-sm leading-tight ${teamId === myTeamId ? "font-black text-primary" : "font-bold"}`}>
+      <span
+        className={`text-sm leading-tight ${teamId === myTeamId ? "font-black text-primary" : "font-bold"}`}
+      >
         {teamName(teamId)}
       </span>
       <span className="text-[0.65rem] uppercase tracking-wide text-muted-foreground">
@@ -130,32 +153,35 @@ export function ContinentalMatchPreview({
           </p>
           {firstLeg?.result && (
             <p className="mt-2 text-center text-xs font-semibold">
-              Ida: {teamName(firstLeg.homeId)} {firstLeg.result.homeGoals}–{firstLeg.result.awayGoals}{" "}
-              {teamName(firstLeg.awayId)}
+              Ida: {teamName(firstLeg.homeId)} {firstLeg.result.homeGoals}–
+              {firstLeg.result.awayGoals} {teamName(firstLeg.awayId)}
               <span className="text-muted-foreground">
-                {" "}· Global provisional:{" "}
-                {teamName(fixture.homeId)} {firstLeg.result.awayGoals}–{firstLeg.result.homeGoals}{" "}
-                {teamName(fixture.awayId)}
+                {" "}
+                · Global provisional: {teamName(fixture.homeId)} {firstLeg.result.awayGoals}–
+                {firstLeg.result.homeGoals} {teamName(fixture.awayId)}
               </span>
             </p>
           )}
           {onPlay && (
-            <button
-              type="button"
-              onClick={onPlay}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-black text-black transition hover:brightness-110"
-              style={{ background: "var(--comp-accent)" }}
-            >
-              <Play className="h-4 w-4" /> Jugar este partido
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onPlay}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-black text-black transition hover:brightness-110"
+                style={{ background: "var(--comp-accent)" }}
+              >
+                <Play className="h-4 w-4" /> Jugar en vivo
+              </button>
+              <p className="mt-2 text-center text-[0.65rem] leading-snug text-muted-foreground">
+                Minuto a minuto, como la liga o Europa.
+              </p>
+            </>
           )}
         </div>
 
         {groupTable && (
           <section aria-label={`Clasificación del grupo ${groupTable.letter}`}>
-            <h3 className="mb-2 text-sm font-bold">
-              Clasificación · Grupo {groupTable.letter}
-            </h3>
+            <h3 className="mb-2 text-sm font-bold">Clasificación · Grupo {groupTable.letter}</h3>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-[0.65rem] uppercase tracking-wide text-muted-foreground">
@@ -173,12 +199,22 @@ export function ContinentalMatchPreview({
                     <tr
                       key={row.teamId}
                       className={`border-t border-border/40 ${inMatch ? "font-bold" : "text-muted-foreground"}`}
-                      style={inMatch ? { background: "color-mix(in srgb, var(--comp-accent) 10%, transparent)" } : undefined}
+                      style={
+                        inMatch
+                          ? {
+                              background: "color-mix(in srgb, var(--comp-accent) 10%, transparent)",
+                            }
+                          : undefined
+                      }
                     >
                       <td className="py-1.5 pr-2">{i + 1}</td>
                       <td>
                         <span className="flex items-center gap-2">
-                          <TeamLogo teamName={teamName(row.teamId)} leagueName={leagueNameOf(row.teamId)} size={20} />
+                          <TeamLogo
+                            teamName={teamName(row.teamId)}
+                            leagueName={leagueNameOf(row.teamId)}
+                            size={20}
+                          />
                           <span className="truncate">{teamName(row.teamId)}</span>
                         </span>
                       </td>

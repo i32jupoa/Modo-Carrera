@@ -436,7 +436,7 @@ export type CoachDecisionOption = {
   id: string;
   label: string;
   description: string;
-  tone?: "neutral" | "attack" | "defense" | "intense";
+  tone?: "neutral" | "attack" | "defense" | "intense" | "risk";
   effects: Partial<LiveManagerEffects>;
 };
 
@@ -523,7 +523,7 @@ export function buildMissDetail({
     `${attackerName} busca el remate de primeras, pero ${defender} llega un segundo antes, bloquea el golpeo y aleja el balón del área.`,
     `Centro atrás y remate de ${attackerName}. ${defender} se coloca en la trayectoria y evita que el balón llegue al portero.`,
     `${attackerName} gana la posición para disparar, aunque ${defender} aparece por el costado y desvía el remate con el cuerpo.`,
-  ]
+  ];
   const setPieces = [
     `${attackerName} ejecuta la falta directa con rosca buscando la escuadra, pero el balón se marcha rozando el larguero.`,
     `Golpeo de falta de ${attackerName}. Supera la barrera, aunque pierde el punto de caída y se va fuera por muy poco.`,
@@ -541,7 +541,10 @@ export function buildMissDetail({
   else if (eventType === "own_goal") pool = [...common, ...blocked];
   else pool = [...common, ...blocked, ...headers];
 
-  return pickNarrativeVariant(pool, `${minute ?? 0}:${attackerName}:${defenderName ?? ""}:${eventType}`);
+  return pickNarrativeVariant(
+    pool,
+    `${minute ?? 0}:${attackerName}:${defenderName ?? ""}:${eventType}`,
+  );
 }
 
 export function updateMomentum({
@@ -598,7 +601,8 @@ export function updateMomentum({
 
   for (const highlight of highlights) {
     const isNegativeOutcome = ["var_disallowed", "penalty_missed"].includes(highlight.type);
-    const sign = highlight.team === userSide ? (isNegativeOutcome ? -1 : 1) : isNegativeOutcome ? 1 : -1;
+    const sign =
+      highlight.team === userSide ? (isNegativeOutcome ? -1 : 1) : isNegativeOutcome ? 1 : -1;
     const weight =
       highlight.type === "big_chance"
         ? 4.2
@@ -658,7 +662,7 @@ export function updateMomentum({
       delta += stamina >= 62 ? 0.14 : -0.12;
       break;
     case "build_up":
-      delta += previous >= 50 ? 0.10 : -0.03;
+      delta += previous >= 50 ? 0.1 : -0.03;
       break;
     case "low_block_counter":
       delta += userDiff > 0 ? 0.18 : userDiff < 0 ? -0.12 : 0;
@@ -819,20 +823,54 @@ export function buildNarrativeCommentary({
   if (big) {
     const player = big.playerName ? `${big.playerName} ` : "";
     const tacticalChanceText: Record<string, string[]> = {
-      gegenpress: [`${player}el equipo recupera arriba y dispara antes de que el rival pueda recomponer la defensa.`, `La presión tras pérdida fuerza un error y el ${userTeamName} vuelve a atacar cerca del área.`],
-      possession: [`${player}la circulación paciente atrae al bloque y abre una línea de pase hacia el área.`, `El ${userTeamName} mueve al rival de lado a lado hasta encontrar el espacio interior.`],
-      low_block_counter: [`${player}tras recuperar en bloque bajo, el equipo sale rápido y encuentra metros para correr.`, `El rival se vuelca y el ${userTeamName} aprovecha el espacio que deja a su espalda.`],
-      vertical_transition: [`${player}recuperación y pase vertical: el rival no ha podido replegar antes de la llegada.`, `El primer pase hacia delante rompe líneas y convierte la transición en una ocasión.`],
-      wing_play: [`${player}el equipo gana línea de fondo y carga el área con un centro desde la banda.`, `La amplitud estira la defensa y deja un rematador en buena posición dentro del área.`],
-      direct_play: [`${player}el envío directo supera la primera presión y la segunda jugada termina en remate.`, `El delantero fija a los centrales, gana el duelo y el equipo recoge la segunda pelota.`],
-      mid_block_press: [`${player}la presión en zona media fuerza un pase precipitado y permite recuperar.`, `El equipo cierra los pasillos interiores y roba en el centro del campo.`],
-      build_up: [`${player}la salida desde atrás encuentra un apoyo libre y supera la primera presión.`, `El equipo combina desde la defensa y avanza sin rifar la posesión.`],
-      offside_trap: [`${player}el equipo adelanta la defensa para comprimir el campo.`, `La línea defensiva sale a tiempo y obliga al rival a reiniciar la jugada.`],
-      mid_block_press: [`${player}el equipo roba en medio campo tras cerrar las líneas de pase.`, `La presión en zona media fuerza un error y permite recuperar sin hundirse atrás.`],
-      build_up: [`${player}la salida desde atrás encuentra un apoyo libre y supera la primera presión.`, `El equipo combina desde la defensa y avanza sin rifar la posesión.`],
-      inside_overload: [`${player}el equipo encuentra espacio por dentro y termina la jugada cerca del área.`, `La combinación interior atrae a los centrales y libera espacio para el remate.`],
-      set_piece: [`${player}el equipo carga el área y la jugada ensayada encuentra al rematador.`, `El balón parado genera una segunda jugada peligrosa y el ${userTeamName} vuelve a rematar.`],
-      close_out: [`${player}el bloque roba sin desordenarse y encuentra una salida segura cuando el rival se vuelca.`, `El ${userTeamName} protege la ventaja, espera el momento y sale con pocos toques.`],
+      gegenpress: [
+        `${player}el equipo recupera arriba y dispara antes de que el rival pueda recomponer la defensa.`,
+        `La presión tras pérdida fuerza un error y el ${userTeamName} vuelve a atacar cerca del área.`,
+      ],
+      possession: [
+        `${player}la circulación paciente atrae al bloque y abre una línea de pase hacia el área.`,
+        `El ${userTeamName} mueve al rival de lado a lado hasta encontrar el espacio interior.`,
+      ],
+      low_block_counter: [
+        `${player}tras recuperar en bloque bajo, el equipo sale rápido y encuentra metros para correr.`,
+        `El rival se vuelca y el ${userTeamName} aprovecha el espacio que deja a su espalda.`,
+      ],
+      vertical_transition: [
+        `${player}recuperación y pase vertical: el rival no ha podido replegar antes de la llegada.`,
+        `El primer pase hacia delante rompe líneas y convierte la transición en una ocasión.`,
+      ],
+      wing_play: [
+        `${player}el equipo gana línea de fondo y carga el área con un centro desde la banda.`,
+        `La amplitud estira la defensa y deja un rematador en buena posición dentro del área.`,
+      ],
+      direct_play: [
+        `${player}el envío directo supera la primera presión y la segunda jugada termina en remate.`,
+        `El delantero fija a los centrales, gana el duelo y el equipo recoge la segunda pelota.`,
+      ],
+      offside_trap: [
+        `${player}el equipo adelanta la defensa para comprimir el campo.`,
+        `La línea defensiva sale a tiempo y obliga al rival a reiniciar la jugada.`,
+      ],
+      mid_block_press: [
+        `${player}el equipo roba en medio campo tras cerrar las líneas de pase.`,
+        `La presión en zona media fuerza un error y permite recuperar sin hundirse atrás.`,
+      ],
+      build_up: [
+        `${player}la salida desde atrás encuentra un apoyo libre y supera la primera presión.`,
+        `El equipo combina desde la defensa y avanza sin rifar la posesión.`,
+      ],
+      inside_overload: [
+        `${player}el equipo encuentra espacio por dentro y termina la jugada cerca del área.`,
+        `La combinación interior atrae a los centrales y libera espacio para el remate.`,
+      ],
+      set_piece: [
+        `${player}el equipo carga el área y la jugada ensayada encuentra al rematador.`,
+        `El balón parado genera una segunda jugada peligrosa y el ${userTeamName} vuelve a rematar.`,
+      ],
+      close_out: [
+        `${player}el bloque roba sin desordenarse y encuentra una salida segura cuando el rival se vuelca.`,
+        `El ${userTeamName} protege la ventaja, espera el momento y sale con pocos toques.`,
+      ],
     };
     if (big.team === userSide && tacticalSystem && tacticalChanceText[tacticalSystem]) {
       return {
@@ -1095,9 +1133,7 @@ export function buildGoalPrelude({
   const isFreeKick = event.type === "free_kick_goal";
   const isCorner = event.detail === "A la salida de un córner";
   const scorerName = event.scorerName || "El goleador";
-  const player = isCorner
-    ? event.setPieceTakerName || event.assistName || scorerName
-    : scorerName;
+  const player = isCorner ? event.setPieceTakerName || event.assistName || scorerName : scorerName;
   const playerId = isCorner
     ? event.setPieceTakerId || event.assistId || event.scorerId
     : event.setPieceTakerId || event.scorerId;
@@ -1116,13 +1152,16 @@ export function buildGoalPrelude({
       `Ocasión a balón parado para ${teamName}: ${player} se perfila y el guardameta ya está avisando a sus compañeros.`,
       `${player} pide unos segundos para colocar a todos. Tiene el remate directo en la cabeza y la barrera trata de tapar el camino.`,
       `El especialista aparece en el balón parado. ${player} estudia la barrera y busca el punto exacto por donde hacer pasar el disparo.`,
-    ]
+    ];
     return {
       id: `prelude-fk-${event.minute}-${event.scorerId}`,
       type: "dangerous_free_kick",
       minute: event.minute,
       kicker: "🎯 Falta peligrosa",
-      title: pickNarrativeVariant(["FALTA DIRECTA", "PELIGRO A BALÓN PARADO", "OCASIÓN DE FALTA", "EL BALÓN PIDE DISPARO"], `${event.minute}:${player}:title`),
+      title: pickNarrativeVariant(
+        ["FALTA DIRECTA", "PELIGRO A BALÓN PARADO", "OCASIÓN DE FALTA", "EL BALÓN PIDE DISPARO"],
+        `${event.minute}:${player}:title`,
+      ),
       body: pickNarrativeVariant(variants, `${event.minute}:${player}`),
       playerName: player,
       playerId,
@@ -1147,13 +1186,16 @@ export function buildGoalPrelude({
       `${player} se acerca al banderín. Hay centímetros para atacar en el primer palo y espacio libre detrás de la última línea.`,
       `La pelota está en el córner y ${player} prepara el centro. El área parece un embudo de piernas, marcas y carreras.`,
       `Todos saben lo que viene: centro de ${player}. ${teamName} acumula rematadores y el rival protege como puede el punto de penalti.`,
-    ]
+    ];
     return {
       id: `prelude-corner-${event.minute}-${event.scorerId}`,
       type: "goal_prelude",
       minute: event.minute,
       kicker: "🚩 Córner peligroso",
-      title: pickNarrativeVariant(["CENTRO AL ÁREA", "CÓRNER PELIGROSO", "PUEDE CAER EL GOL", "BALÓN AL ÁREA"], `${event.minute}:${player}:corner:title`),
+      title: pickNarrativeVariant(
+        ["CENTRO AL ÁREA", "CÓRNER PELIGROSO", "PUEDE CAER EL GOL", "BALÓN AL ÁREA"],
+        `${event.minute}:${player}:corner:title`,
+      ),
       body: pickNarrativeVariant(variants, `${event.minute}:${player}:corner`),
       playerName: player,
       playerId,
@@ -1192,7 +1234,16 @@ export function buildGoalPrelude({
     type: "goal_prelude",
     minute: event.minute,
     kicker: "🚨 Peligro",
-    title: pickNarrativeVariant(["¡PELIGRO!", "OCASIÓN EN EL ÁREA", "SE ABRE EL HUECO", "ALERTA EN LA PORTERÍA", "LLEGA EL REMATE"], `${event.minute}:${player}:goal:title`),
+    title: pickNarrativeVariant(
+      [
+        "¡PELIGRO!",
+        "OCASIÓN EN EL ÁREA",
+        "SE ABRE EL HUECO",
+        "ALERTA EN LA PORTERÍA",
+        "LLEGA EL REMATE",
+      ],
+      `${event.minute}:${player}:goal:title`,
+    ),
     body: pickNarrativeVariant(variants, `${event.minute}:${player}:goal`),
     playerName: player,
     playerId: event.scorerId,
@@ -1244,7 +1295,16 @@ export function buildSavePrelude({
     type: "goal_prelude",
     minute: highlight.minute,
     kicker: "🚨 Peligro en el área",
-    title: pickNarrativeVariant(["DISPARO PELIGROSO", "OCASIÓN CLARA", "EL PORTERO TIENE TRABAJO", "SE PERFILA EL REMATE", "PELIGRO INMINENTE"], `${highlight.minute}:${player}:save:title`),
+    title: pickNarrativeVariant(
+      [
+        "DISPARO PELIGROSO",
+        "OCASIÓN CLARA",
+        "EL PORTERO TIENE TRABAJO",
+        "SE PERFILA EL REMATE",
+        "PELIGRO INMINENTE",
+      ],
+      `${highlight.minute}:${player}:save:title`,
+    ),
     body: pickNarrativeVariant(variants, `${highlight.minute}:${player}:save`),
     playerName: player,
     playerId: highlight.playerId,
@@ -1359,8 +1419,17 @@ export function buildDangerPreludeFromHighlight({
     woodwork: {
       // Esta es la escena previa: todavía NO revelamos que la pelota tocará
       // la madera. El desenlace "AL PALO" se muestra únicamente al resolverla.
-      title: ["REMATE PELIGROSO", "SE PREPARA EL DISPARO", "OCASIÓN AL LÍMITE", "PELIGRO EN LA FRONTAL"],
-      kicker: ["💥 Remate preparado", "💥 Ocasión de máxima tensión", "💥 La portería entra en alerta"],
+      title: [
+        "REMATE PELIGROSO",
+        "SE PREPARA EL DISPARO",
+        "OCASIÓN AL LÍMITE",
+        "PELIGRO EN LA FRONTAL",
+      ],
+      kicker: [
+        "💥 Remate preparado",
+        "💥 Ocasión de máxima tensión",
+        "💥 La portería entra en alerta",
+      ],
       emoji: "🚨",
       variants: [
         `${player} recibe perfilado y carga el remate. La portería queda de frente y el defensor llega tarde.`,
@@ -1378,8 +1447,19 @@ export function buildDangerPreludeFromHighlight({
       ],
     },
     big_chance: {
-      title: ["GRAN PELIGRO", "OCASIÓN CLARÍSIMA", "¡SE HUELE EL GOL!", "MANO A MANO", "OCASIÓN DE ORO"],
-      kicker: ["🔥 Ocasión clarísima", "🔥 El área arde", "🔥 Peligro máximo", "🔥 Todo a punto de decidirse"],
+      title: [
+        "GRAN PELIGRO",
+        "OCASIÓN CLARÍSIMA",
+        "¡SE HUELE EL GOL!",
+        "MANO A MANO",
+        "OCASIÓN DE ORO",
+      ],
+      kicker: [
+        "🔥 Ocasión clarísima",
+        "🔥 El área arde",
+        "🔥 Peligro máximo",
+        "🔥 Todo a punto de decidirse",
+      ],
       emoji: "🚨",
       variants: [
         `${player} recibe solo dentro del área y tiene tiempo para escoger dónde colocar el remate.`,
@@ -1400,7 +1480,12 @@ export function buildDangerPreludeFromHighlight({
       ],
     },
     save: {
-      title: ["DISPARO PELIGROSO", "EL PORTERO TIENE TRABAJO", "SE CARGA EL REMATE", "PELIGRO EN EL ÁREA"],
+      title: [
+        "DISPARO PELIGROSO",
+        "EL PORTERO TIENE TRABAJO",
+        "SE CARGA EL REMATE",
+        "PELIGRO EN EL ÁREA",
+      ],
       kicker: ["🧤 Peligro en el área", "🧤 Remate preparado", "🧤 El guardameta entra en acción"],
       emoji: "🚨",
       variants: [
@@ -1743,21 +1828,37 @@ export function buildCoachDecision({
       kind: "fatigue",
       minute,
       title: "La presión empieza a pasar factura",
-      prompt: "El gegenpressing está generando robos, pero el equipo pierde piernas. Podemos modular la presión o sostener el riesgo unos minutos más.",
+      prompt:
+        "El gegenpressing está generando robos, pero el equipo pierde piernas. Podemos modular la presión o sostener el riesgo unos minutos más.",
       options: [
         {
           id: "press-regroup",
           label: "Reagrupar tras pérdida",
-          description: "Conservamos parte de la presión, pero reducimos carreras y exposición a la contra.",
+          description:
+            "Conservamos parte de la presión, pero reducimos carreras y exposición a la contra.",
           tone: "defense",
-          effects: { defense: 1.025, staminaMultiplier: 0.88, risk: -8, immediateStamina: 1.2, momentumBias: -0.3 },
+          effects: {
+            defense: 1.025,
+            staminaMultiplier: 0.88,
+            risk: -8,
+            immediateStamina: 1.2,
+            momentumBias: -0.3,
+          },
         },
         {
           id: "press-all-in",
           label: "Mantener la caza",
-          description: "Buscamos un robo decisivo arriba, a costa de más desgaste y espacios a la espalda.",
+          description:
+            "Buscamos un robo decisivo arriba, a costa de más desgaste y espacios a la espalda.",
           tone: "intense",
-          effects: { attack: 1.055, counter: 1.06, staminaMultiplier: 1.14, risk: 12, immediateStamina: -2.5, momentumBias: 1.8 },
+          effects: {
+            attack: 1.055,
+            counter: 1.06,
+            staminaMultiplier: 1.14,
+            risk: 12,
+            immediateStamina: -2.5,
+            momentumBias: 1.8,
+          },
         },
       ],
     });
@@ -1769,14 +1870,21 @@ export function buildCoachDecision({
       kind: "width",
       minute,
       title: "Hay espacio para insistir por fuera",
-      prompt: "El sistema de bandas puede sacar a los laterales rivales de su zona. ¿Buscamos más centros o protegemos las subidas?",
+      prompt:
+        "El sistema de bandas puede sacar a los laterales rivales de su zona. ¿Buscamos más centros o protegemos las subidas?",
       options: [
         {
           id: "wing-cross",
           label: "Cargar el área",
           description: "Aumentamos la presencia en zona de remate y el volumen de centros.",
           tone: "attack",
-          effects: { attack: 1.045, width: 1.12, staminaMultiplier: 1.035, risk: 5, immediateStamina: -1.2 },
+          effects: {
+            attack: 1.045,
+            width: 1.12,
+            staminaMultiplier: 1.035,
+            risk: 5,
+            immediateStamina: -1.2,
+          },
         },
         {
           id: "wing-cover",
@@ -1795,21 +1903,35 @@ export function buildCoachDecision({
       kind: "protect_lead",
       minute,
       title: "Gestionar la ventaja",
-      prompt: "El bloque medio compacto está cerrando el centro. Podemos conservar el balón o proteger unos metros más cerca del área.",
+      prompt:
+        "El bloque medio compacto está cerrando el centro. Podemos conservar el balón o proteger unos metros más cerca del área.",
       options: [
         {
           id: "close-possession",
           label: "Dormir el partido",
-          description: "Más pausa y menos pérdidas, aunque renunciamos a salir con muchos jugadores.",
+          description:
+            "Más pausa y menos pérdidas, aunque renunciamos a salir con muchos jugadores.",
           tone: "defense",
-          effects: { attack: 0.975, defense: 1.025, staminaMultiplier: 0.9, risk: -8, immediateStamina: 0.8 },
+          effects: {
+            attack: 0.975,
+            defense: 1.025,
+            staminaMultiplier: 0.9,
+            risk: -8,
+            immediateStamina: 0.8,
+          },
         },
         {
           id: "close-deep",
           label: "Proteger el área",
           description: "Replegamos unos metros y aceptamos conceder territorio.",
           tone: "risk",
-          effects: { defense: 1.045, attack: 0.95, counter: 0.94, staminaMultiplier: 0.94, risk: -11 },
+          effects: {
+            defense: 1.045,
+            attack: 0.95,
+            counter: 0.94,
+            staminaMultiplier: 0.94,
+            risk: -11,
+          },
         },
       ],
     });

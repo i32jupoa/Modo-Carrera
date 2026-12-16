@@ -1,6 +1,15 @@
 import { type LeagueId } from "@/data/teams";
-import { getInitialEuropeanParticipants, selectEuropeanParticipants } from "@/lib/season/europeanQualification";
-import { addIsoDays, getDateOffset, getChampionsLeagueFinalDate, shiftReferenceDateToSeason } from "@/lib/season/calendarFactory";
+import { assignPotsByMedia } from "@/lib/drawPots";
+import {
+  getInitialEuropeanParticipants,
+  selectEuropeanParticipants,
+} from "@/lib/season/europeanQualification";
+import {
+  addIsoDays,
+  getDateOffset,
+  getChampionsLeagueFinalDate,
+  shiftReferenceDateToSeason,
+} from "@/lib/season/calendarFactory";
 
 // ============================================================
 //  UCL SWISS FORMAT — 36 teams, 8 matchdays, single table
@@ -64,19 +73,19 @@ export function isUCLLeaguePhaseFixture(round: string | undefined): boolean {
 export const UCL_SEASON1_IDS: string[] = getInitialEuropeanParticipants("ucl");
 
 // ============================================================
-//  POT ASSIGNMENT — divide 36 teams into 4 pots of 9 by OVR
+//  POT ASSIGNMENT — 36 equipos en 4 bombos de 9 por media actual
 // ============================================================
+/**
+ * Bombos por media descendente (la misma media que se muestra junto a cada
+ * equipo): los 9 mejores al Bombo 1, los siguientes al Bombo 2, etc.
+ * Antes se troceaba la lista en orden de clasificación, y Real Madrid y
+ * Barça caían al Bombo 2. Los duplicados de la lista de entrada se
+ * eliminan. Vale igual para Champions, Europa y Conference (formato suizo
+ * compartido). Un sorteo ya celebrado en un save no se re-sortea: esto solo
+ * afecta a la vista previa y a sorteos aún no realizados.
+ */
 export function assignUCLPots(teamIds: string[]): string[][] {
-  // If the list matches UCL_SEASON1_IDS exactly (same IDs, any order),
-  // use the canonical positional order so pot assignments are stable.
-  const canonical = UCL_SEASON1_IDS;
-  const inputSet = new Set(teamIds);
-  const useCanonical =
-    teamIds.length === canonical.length && canonical.every((id) => inputSet.has(id));
-
-  const ordered = useCanonical ? canonical : [...teamIds];
-
-  return [ordered.slice(0, 9), ordered.slice(9, 18), ordered.slice(18, 27), ordered.slice(27, 36)];
+  return assignPotsByMedia(teamIds, 4, 9);
 }
 
 // ============================================================
@@ -89,7 +98,10 @@ export type LeagueSlots = { leagueId: LeagueId; slots: number };
  * que aplica coeficientes de asociaciones, campeones, copas y cascada de plazas.
  */
 export function selectUCLParticipants(
-  standings: Record<string, { teamId: string; points: number; gd?: number; gf?: number; won?: number; played?: number }[]>,
+  standings: Record<
+    string,
+    { teamId: string; points: number; gd?: number; gf?: number; won?: number; played?: number }[]
+  >,
 ): string[] {
   return selectEuropeanParticipants({ season: "2027/28", standings }).ucl;
 }
@@ -142,10 +154,14 @@ export function uclStartForSeason(seasonStartYear = 2026): string {
  * The existing UCL_CALENDAR remains the exact 2026/27 compatibility baseline.
  */
 export function uclCalendarForSeason(seasonStartYear = 2026) {
-  if (seasonStartYear === 2026) return {
-    ...UCL_CALENDAR,
-    final: getDateOffset(uclStartForSeason(seasonStartYear), getChampionsLeagueFinalDate(seasonStartYear)),
-  };
+  if (seasonStartYear === 2026)
+    return {
+      ...UCL_CALENDAR,
+      final: getDateOffset(
+        uclStartForSeason(seasonStartYear),
+        getChampionsLeagueFinalDate(seasonStartYear),
+      ),
+    };
   const start = uclStartForSeason(seasonStartYear);
   const offset = (referenceOffset: number) => {
     const referenceIso = addIsoDays(UCL_START, referenceOffset);

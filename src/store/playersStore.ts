@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
 
 
@@ -38,17 +37,32 @@ import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
 import playersData from "@/data/playersData";
+import {
+  RAW_CATALOG,
+  baseClubIdForPlayer,
+  isCatalogLoaded,
+  loadCatalog,
+  onCatalogLoaded,
+} from "@/data/catalog";
 import { getPlayer as getMarketPlayer } from "@/lib/transfers/PlayerIndex";
-import { DYNAMIC_BY_ID, DYNAMIC_MARKET_BY_ID, clearAcademyRuntime, getCalledUpPlayers, getCalledUpRuntimeVersion } from "@/lib/academy/academyRuntime";
+import {
+  DYNAMIC_BY_ID,
+  DYNAMIC_MARKET_BY_ID,
+  clearAcademyRuntime,
+  getCalledUpPlayers,
+  getCalledUpRuntimeVersion,
+} from "@/lib/academy/academyRuntime";
 import { buildPositions } from "@/lib/positions";
+import { deterministicFixtureResult, warnOnce } from "@/lib/fixtureFallback";
+import { finalLineupIdsOf, participantIdsOf } from "@/lib/saveSlim";
 import type { Position } from "@/data/players";
 
 import {
   TEAMS,
   getAllTeams,
   teamById,
+  findTeamById,
   findTeamStrict,
-  leagueIdFromName,
   type LeagueId,
   teamsByLeague,
   applyTeamRating,
@@ -60,7 +74,7 @@ import {
   type RatedSquadMember,
 } from "@/lib/teamRating";
 
-import { bestStartingLineup, defaultLineup, type Player, marketValueFor } from "@/data/players";
+import { bestStartingLineup, defaultLineup, type Player } from "@/data/players";
 import {
   initializeDynamicStats,
   updatePlayerMatchStats,
@@ -71,7 +85,13 @@ import {
 import type { DynamicPlayerStats, PlayerAttributeRatings } from "@/types/playerStats";
 
 import { addDaysToIso, GAME_START_DATE, isMarketOpenForIso } from "@/lib/transferWindows";
-import { migrateUserWageBudget, normalizeUserWageBudget, preserveUserWageBudget, userWageBudgetBounds, wageReserveForBill } from "@/lib/transfers/SalaryBudget";
+import {
+  migrateUserWageBudget,
+  normalizeUserWageBudget,
+  preserveUserWageBudget,
+  userWageBudgetBounds,
+  wageReserveForBill,
+} from "@/lib/transfers/SalaryBudget";
 import {
   hydrateMarketPlayerSignals,
   hydrateMarketPlayerInjuries,
@@ -89,6 +109,7 @@ import {
   mergeScheduleWithPlayed,
   type ScheduleFixture,
 } from "@/lib/leagueSchedule";
+import { faseLProtectedDates, prepareFaseLQualification } from "@/lib/faseL";
 import { rescheduleLeagueAroundSpecialFixtures } from "@/lib/fixtureScheduler";
 import { deriveCareerCalendarSeed, getSeasonStartYear } from "@/lib/season/calendarFactory";
 
@@ -114,17 +135,22 @@ import {
   processScheduledBackgroundSims,
   fixCupDraws,
   isGlobalNationalCupRoundComplete,
+  getSurvivingCupTeams,
   simulateUCLKnockoutMatchday,
   simulateUCLLeagueMatchday,
   simulateBackgroundUCLDay,
   simulatePendingUCLThroughDay,
+  applyUCLLeagueDraw,
   applyUCLPlayoffDraw,
+  applyUCLKnockoutDraw,
   initializeEuropeanCompetition,
+  applyEuropeanLeagueDraw,
   applyEuropeanPlayoffDraw,
   applyEuropeanKnockoutDraw,
   simulatePendingEuropeanThroughDay,
   simulateSouthAmericanThroughDate,
   simulateAfcThroughDate,
+  simulateFaseLThroughDate,
   type SaveGame,
   applyDailyMailboxMessages,
   commitCalendarScheduleResults,
@@ -132,6 +158,7 @@ import {
   simulatePromotionPlayoffsThroughDate,
 } from "@/lib/store";
 import { loadTactics } from "@/lib/teamTactics";
+import { autoResolveNonUserDrawCeremonies, type DrawCeremonyKey } from "@/lib/drawCeremonies";
 
 import { getCupStructureForCountry, initCup } from "@/lib/cups";
 
@@ -149,16 +176,39 @@ import { europeanCalendar } from "@/data/europeanCompetitions";
 import { getEuropeanParticipantsForSave } from "@/lib/season/europeanQualification";
 
 import { LEAGUES, getPrimaryLeagueForCountry } from "@/data/teams";
-import { getClubProfile, estimateFinancialPower } from "@/lib/transfers/ClubStrategy";
-import {
-  initialBudget as computeClubInitialBudget,
-  syncWageBill,
-} from "@/lib/transfers/BudgetManager";
+import { syncWageBill } from "@/lib/transfers/BudgetManager";
 import { estimateAnnualWage } from "@/lib/transfers/SalaryEngine";
 import { getClubWageBill, getPlayer } from "@/lib/transfers/PlayerIndex";
 import { renewUserPlayer, type UserRenewalInput } from "@/lib/transfers/ContractEngine";
 import { saveTransferSystem } from "@/lib/transfers/Persistence";
 import { measureCalendarJumpPhase, recordCalendarJumpCounter } from "@/lib/calendarJumpProfiler";
+
+// Fase M (troceo): tipos y valor de mercado extraídos a módulos propios;
+// se importan para uso interno y se re-exportan para no romper importadores.
+import {
+  INITIAL_BUDGET,
+  type FcPlayer,
+  type PlayerStats,
+  type StatCompetition,
+  type TransferResult,
+} from "@/store/playersStoreTypes";
+import {
+  formatEuro,
+  marketValueEuros,
+  marketValueMillions,
+  POS_LABEL_ES,
+  teamInitialBudget,
+} from "@/store/playerMarketValue";
+
+export {
+  INITIAL_BUDGET,
+  formatEuro,
+  marketValueEuros,
+  marketValueMillions,
+  POS_LABEL_ES,
+  teamInitialBudget,
+};
+export type { FcPlayer, PlayerStats, StatCompetition, TransferResult };
 
 // Big 5 European leagues for VIP deep simulation
 
@@ -210,12 +260,19 @@ function queueActiveAcademySync(
   // al inicio de mes; no se retrasa por el procesamiento de otras academias.
   if (playLeagueMatch || isMonthBoundary) {
     academySyncQueue = academySyncQueue
-      .then(() => measureCalendarJumpPhase("simulation.academy.user", async () => {
-        if (window.localStorage.getItem(CURRENT_SAVE_ID_STORAGE_KEY) !== saveId) return;
-        const { useAcademyStore } = await import("@/lib/academy/academyStore");
-        if (window.localStorage.getItem(CURRENT_SAVE_ID_STORAGE_KEY) !== saveId) return;
-        await useAcademyStore.getState().ensureClub(teamId, Number(targetDate.slice(0, 4)), targetDate, { playLeagueMatch, fastForward });
-      }))
+      .then(() =>
+        measureCalendarJumpPhase("simulation.academy.user", async () => {
+          if (window.localStorage.getItem(CURRENT_SAVE_ID_STORAGE_KEY) !== saveId) return;
+          const { useAcademyStore } = await import("@/lib/academy/academyStore");
+          if (window.localStorage.getItem(CURRENT_SAVE_ID_STORAGE_KEY) !== saveId) return;
+          await useAcademyStore
+            .getState()
+            .ensureClub(teamId, Number(targetDate.slice(0, 4)), targetDate, {
+              playLeagueMatch,
+              fastForward,
+            });
+        }),
+      )
       .catch((error) => {
         if (fastForward) calendarJumpBackgroundErrors.push({ task: "cantera del usuario", error });
         console.warn("[advanceTime] user academy sync failed:", error);
@@ -225,18 +282,21 @@ function queueActiveAcademySync(
   // Las academias de la IA tienen su propia cola. Los trabajos se trocean en
   // tareas pequeñas y persisten una sola vez por jornada, sin frenar el clic.
   academyAiMatchdayQueue = academyAiMatchdayQueue
-    .then(() => measureCalendarJumpPhase("simulation.academy.ai", async () => {
-      if (window.localStorage.getItem(CURRENT_SAVE_ID_STORAGE_KEY) !== saveId) return;
-      const { simulateAiAcademiesForDate } = await import("@/lib/academy/academyAiMatchdayRunner");
-      if (window.localStorage.getItem(CURRENT_SAVE_ID_STORAGE_KEY) !== saveId) return;
-      await simulateAiAcademiesForDate({
-        saveId,
-        date: targetDate,
-        userTeamId: teamId,
-        userLeagueFixtures: leagueFixtures,
-        fastForward,
-      });
-    }))
+    .then(() =>
+      measureCalendarJumpPhase("simulation.academy.ai", async () => {
+        if (window.localStorage.getItem(CURRENT_SAVE_ID_STORAGE_KEY) !== saveId) return;
+        const { simulateAiAcademiesForDate } =
+          await import("@/lib/academy/academyAiMatchdayRunner");
+        if (window.localStorage.getItem(CURRENT_SAVE_ID_STORAGE_KEY) !== saveId) return;
+        await simulateAiAcademiesForDate({
+          saveId,
+          date: targetDate,
+          userTeamId: teamId,
+          userLeagueFixtures: leagueFixtures,
+          fastForward,
+        });
+      }),
+    )
     .catch((error) => {
       if (fastForward) calendarJumpBackgroundErrors.push({ task: "canteras de la IA", error });
       console.warn("[advanceTime] AI academy simulation failed:", error);
@@ -245,173 +305,31 @@ function queueActiveAcademySync(
 
 // ...
 
-export type FcPlayer = {
-  ID: number;
-
-  Name: string;
-
-  OVR: number;
-
-  /** Potencial real del dataset de jugadores. */
-  potential?: number;
-
-  PAC: number;
-
-  SHO: number;
-
-  PAS: number;
-
-  DRI: number;
-
-  DEF: number;
-
-  PHY: number;
-
-  Position: string;
-  "Alternative positions"?: string;
-  Nation?: string;
-
-  Age: number;
-
-  /** Fecha de nacimiento ISO (YYYY-MM-DD), cuando está disponible. */
-  birthdate?: string;
-
-  /** Año en el que el jugador ascendió desde la cantera. */
-  academyPromotionYear?: number;
-
-  Team: string;
-
-  League: string;
-
-  card?: string;
-};
-
-export const INITIAL_BUDGET = 100_000_000;
-
+// Fase M: FcPlayer/PlayerStats/INITIAL_BUDGET y demás tipos viven en
+// playersStoreTypes.ts (re-exportados arriba); aquí solo queda el re-export
+// histórico de GAME_START_DATE.
 export { GAME_START_DATE } from "@/lib/transferWindows";
 
-export type TransferResult = { ok: true } | { ok: false; reason: string };
+/**
+ * Detalle del catálogo: ES el array vivo `RAW_CATALOG` (vía `playersData`),
+ * vacío hasta `loadCatalog()` y rellenado en sitio al llegar (fase I-B).
+ * NUNCA copiarlo (`slice`/`map`/`filter` a una variable de módulo): una
+ * copia hecha al importar, con el catálogo aún vacío en el navegador,
+ * queda desenganchada para siempre y todo el juego se queda sin
+ * jugadores (bug tras la fase M: ni Ceuta ni ningún equipo tenía
+ * plantilla, aunque los chunks sí cargaban). Las edades se mutan en
+ * sitio sobre los registros; quien necesite una lista nueva la crea al
+ * leer (`getRawPlayers`/`searchMarket` ya devuelven arrays nuevos).
+ */
+const RAW_PLAYERS = playersData as FcPlayer[];
 
-export type StatCompetition = "league" | "cup" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc";
-
-export type PlayerStats = {
-  /** Edad de carrera persistida cuando el registro base no incluye fecha de nacimiento. */
-  ageOverride?: number;
-  ageOverrideSeason?: string;
-  goals: number;
-
-  assists: number;
-
-  appearances: number;
-
-  cupGoals: number;
-
-  cupAssists: number;
-
-  cupAppearances: number;
-  uclGoals: number;
-  uclAssists: number;
-  uclAppearances: number;
-  uclCleanSheets: number;
-  uclMotm: number;
-  uelGoals: number;
-  uelAssists: number;
-  uelAppearances: number;
-  uelCleanSheets: number;
-  uelMotm: number;
-  ueclGoals: number;
-  ueclAssists: number;
-  ueclAppearances: number;
-  ueclCleanSheets: number;
-  ueclMotm: number;
-  uclYellowCards: number;
-  uclRedCards: number;
-  uelYellowCards: number;
-  uelRedCards: number;
-  ueclYellowCards: number;
-  ueclRedCards: number;
-  libertadoresGoals: number;
-  libertadoresAssists: number;
-  libertadoresAppearances: number;
-  libertadoresCleanSheets: number;
-  libertadoresMotm: number;
-  libertadoresYellowCards: number;
-  libertadoresRedCards: number;
-  sudamericanaGoals: number;
-  sudamericanaAssists: number;
-  sudamericanaAppearances: number;
-  sudamericanaCleanSheets: number;
-  sudamericanaMotm: number;
-  sudamericanaYellowCards: number;
-  sudamericanaRedCards: number;
-  afcGoals: number;
-  afcAssists: number;
-  afcAppearances: number;
-  afcCleanSheets: number;
-  afcMotm: number;
-  afcYellowCards: number;
-  afcRedCards: number;
-  cleanSheets: number;
-  cupCleanSheets: number;
-  motm: number;
-  cupMotm: number;
-
-  /** Legacy league-matchday marker kept for backwards compatibility. */
-  injuredUntil: number;
-
-  /** Exact recovery date (YYYY-MM-DD). Used for ALL competitions. */
-  injuredUntilDate?: string;
-  /** Date on which the injury happened. */
-  injuryStartDate?: string;
-  /** Total duration in calendar days. */
-  injuryDurationDays?: number;
-  /** Broad injury type (e.g. Muscular, Joint, Bone). */
-  injuryType?: string;
-  /** Body area affected. */
-  injuryArea?: string;
-
-  injuryReason?: string;
-
-  morale: number;
-
-  /** Rol estable dentro de la plantilla del usuario. */
-  squadRole?: import("@/lib/transfers/types").SquadRole;
-  /** true cuando el rol fue pactado explícitamente en una negociación. */
-  squadRoleIsNegotiated?: boolean;
-  /** Partidos consecutivos sin cumplir la expectativa del rol. */
-  satisfactionMissStreak?: number;
-  /** Partidos consecutivos sin ser convocado (ni XI ni banquillo). */
-  satisfactionNotCalledStreak?: number;
-  /** Partidos consecutivos convocado pero como suplente. */
-  satisfactionBenchStreak?: number;
-  /** Clave semanal usada para limitar caídas de satisfacción. */
-  satisfactionWeekKey?: string;
-  satisfactionWeeklyDrop?: number;
-  satisfactionLastReason?: string;
-  satisfactionLowMoraleStreak?: number;
-  /** Señal persistente del buzón conectada con PlayerDecision.wantsOut. */
-  mailboxWantsOut?: boolean;
-
-  formHistory: number[];
-
-  yellowCards: number;
-
-  redCards: number;
-
-  accumulatedYellowCards: number;
-
-  /** Energía física persistente del jugador (0-100). */
-  energy: number;
-  /** Última fecha hasta la que se aplicó recuperación. */
-  energyLastUpdatedDate: string;
-
-  /** Estadísticas dinámicas que cambian con el tiempo (persistidas por partida) */
-  dynamicStats?: DynamicPlayerStats;
-};
-
-let RAW_PLAYERS = playersData as FcPlayer[];
-
-export const PLAYERS_DB_SIZE = RAW_PLAYERS.length;
+/**
+ * Tamaño REAL del detalle cargado (0 hasta que llega el catálogo).
+ * Antes salía del índice ligero y enmascaraba un catálogo vacío en el
+ * gate de carga; el índice sigue disponible como `CATALOG_PLAYER_COUNT`
+ * en `@/data/catalog` para quien solo necesite el tamaño del dataset.
+ */
+export let PLAYERS_DB_SIZE = RAW_PLAYERS.length;
 
 /** Calcula la edad real de un jugador para una fecha concreta de la partida.
  *  Si no existe fecha de nacimiento, conserva la edad del dataset como fallback. */
@@ -452,18 +370,21 @@ export function playerAgeAtDate(
 
 let cachedAgeDate: string | null = null;
 
-/** Actualiza las edades de la base central y fuerza una nueva referencia del array. */
+/** Actualiza las edades de la base central mutando los registros en sitio. */
 function syncPlayerAgesForDate(currentDate: string): void {
   if (!currentDate || cachedAgeDate === currentDate) return;
+  // Sin detalle cargado no hay edades que sincronizar y, sobre todo, no
+  // se marca la fecha como hecha: al llegar el catálogo hay que aplicar
+  // la edad real sobre los registros recién llegados.
+  if (RAW_PLAYERS.length === 0) return;
 
   for (const player of RAW_PLAYERS) {
     if (!player.birthdate) continue;
     player.Age = playerAgeAtDate(player.birthdate, currentDate, player.Age);
   }
 
-  // Una nueva referencia hace que las búsquedas que dependen del listado se
-  // vuelvan a renderizar al cruzar un cumpleaños, sin recrear los objetos.
-  RAW_PLAYERS = RAW_PLAYERS.slice();
+  // Nada de `RAW_PLAYERS = RAW_PLAYERS.slice()` para forzar renders:
+  // desenganchaba la copia del array vivo del catálogo (ver RAW_PLAYERS).
   cachedAgeDate = currentDate;
   SQUAD_CACHE = new Map();
 }
@@ -475,9 +396,37 @@ const TEAM_NAME_TO_ID: Record<string, string> = Object.fromEntries(
 const PLAYERS_BY_TEAM: Record<string, FcPlayer[]> = {};
 
 /** Club inicial exacto del registro de la base de datos. Nunca usa
- * coincidencias parciales (Barcelona SC no puede convertirse en FC Barcelona). */
+ * coincidencias parciales (Barcelona SC no puede convertirse en FC Barcelona).
+ * Fase I-B: para jugadores del dataset el club viene precalculado en el
+ * índice ligero; el emparejamiento estricto queda para dinámicos/cantera. */
+const dynamicBaseClubCache = new Map<string, string | null>();
+
 function baseClubId(p: FcPlayer): string | null {
-  return findTeamStrict(p.Team, p.League)?.id ?? null;
+  const cacheKey = String(p.ID);
+  const isDynamic = DYNAMIC_BY_ID.has(cacheKey);
+  if (isDynamic && dynamicBaseClubCache.has(cacheKey)) {
+    return dynamicBaseClubCache.get(cacheKey) ?? null;
+  }
+  const resolved = baseClubIdForPlayer(p.ID) ?? findTeamStrict(p.Team, p.League)?.id ?? null;
+  if (resolved) {
+    if (isDynamic) dynamicBaseClubCache.set(cacheKey, resolved);
+    return resolved;
+  }
+  // Jugador dinámico (cantera/materialización) de un club pool: el
+  // emparejamiento estricto del catálogo no conoce clubes pool, así que el
+  // jugador era invisible para la plantilla de su club. Solo para dinámicos
+  // (sin club precalculado en el índice) se resuelve por alias inequívoco
+  // de nombre; los jugadores del dataset no cambian de club por esta vía.
+  if ((p as any).poolClubId) {
+    const clubId = String((p as any).poolClubId);
+    if (isDynamic) dynamicBaseClubCache.set(cacheKey, clubId);
+    return clubId;
+  }
+  if (!p.Team || !isDynamic) return null;
+  const byAlias = findTeamById(p.Team.toLowerCase().replace(/[^a-z0-9]/g, ""));
+  const clubId = byAlias && byAlias.name === p.Team ? byAlias.id : null;
+  dynamicBaseClubCache.set(cacheKey, clubId);
+  return clubId;
 }
 
 export function baseClubOfPlayer(playerId: string): string | null {
@@ -489,17 +438,28 @@ export function fcPlayerById(playerId: string): FcPlayer | undefined {
   return FC_BY_ID.get(playerId) ?? DYNAMIC_BY_ID.get(playerId);
 }
 
-for (const p of RAW_PLAYERS) {
-  const teamKey = baseClubId(p);
+const FC_BY_ID = new Map<string, FcPlayer>();
 
-  if (!teamKey) continue;
-
-  if (!PLAYERS_BY_TEAM[teamKey]) PLAYERS_BY_TEAM[teamKey] = [];
-
-  PLAYERS_BY_TEAM[teamKey].push(p);
+/**
+ * (Re)construye los índices del catálogo. Fase I-B: al importar el módulo
+ * el detalle aún no está cargado (índices vacíos, sin resolver el club de
+ * 24.931 jugadores ni en cliente ni en SSR); se reconstruyen al terminar
+ * `loadCatalog()` con el club precalculado del índice ligero.
+ */
+function buildCatalogIndexes(): void {
+  for (const key of Object.keys(PLAYERS_BY_TEAM)) delete PLAYERS_BY_TEAM[key];
+  FC_BY_ID.clear();
+  for (const p of RAW_PLAYERS) {
+    FC_BY_ID.set(String(p.ID), p);
+    const teamKey = baseClubId(p);
+    if (!teamKey) continue;
+    if (!PLAYERS_BY_TEAM[teamKey]) PLAYERS_BY_TEAM[teamKey] = [];
+    PLAYERS_BY_TEAM[teamKey].push(p);
+  }
+  PLAYERS_DB_SIZE = RAW_PLAYERS.length;
 }
 
-const FC_BY_ID = new Map<string, FcPlayer>(RAW_PLAYERS.map((p) => [String(p.ID), p]));
+buildCatalogIndexes();
 
 export function registerDynamicPlayer(player: FcPlayer, stats?: PlayerStats): void {
   const id = String(player.ID);
@@ -509,7 +469,9 @@ export function registerDynamicPlayer(player: FcPlayer, stats?: PlayerStats): vo
   DYNAMIC_BY_ID.set(id, { ...player });
   if (typeof usePlayersStore !== "undefined") {
     const current = usePlayersStore.getState();
-    usePlayersStore.setState({ dynamicPlayers: { ...(current.dynamicPlayers ?? {}), [id]: { ...player } } });
+    usePlayersStore.setState({
+      dynamicPlayers: { ...(current.dynamicPlayers ?? {}), [id]: { ...player } },
+    });
   }
   SQUAD_CACHE = new Map();
   CLUB_MEMBERSHIP_VERSION += 1;
@@ -525,6 +487,7 @@ export function registerDynamicPlayer(player: FcPlayer, stats?: PlayerStats): vo
 export function unregisterDynamicPlayer(playerId: string): void {
   const id = String(playerId);
   const current = DYNAMIC_BY_ID.get(id);
+  dynamicBaseClubCache.delete(id);
   DYNAMIC_BY_ID.delete(id);
   if (typeof usePlayersStore !== "undefined") {
     const state = usePlayersStore.getState();
@@ -549,6 +512,7 @@ export function getDynamicPlayer(playerId: string): FcPlayer | undefined {
 }
 
 export function clearDynamicPlayers(): void {
+  dynamicBaseClubCache.clear();
   clearAcademyRuntime();
   SQUAD_CACHE = new Map();
   CLUB_MEMBERSHIP_VERSION += 1;
@@ -556,6 +520,7 @@ export function clearDynamicPlayers(): void {
 }
 
 function restoreDynamicPlayers(players: Record<string, FcPlayer>): void {
+  dynamicBaseClubCache.clear();
   DYNAMIC_BY_ID.clear();
   for (const [id, player] of Object.entries(players || {})) {
     if (!FC_BY_ID.has(String(id))) DYNAMIC_BY_ID.set(String(id), player);
@@ -595,12 +560,31 @@ export function calendarLineupIds(squad: Player[]): string[] {
   // aparecer de lateral derecho solo porque su media sea alta. Construimos
   // el XI con posiciones registradas y dejamos las adaptaciones a la táctica
   // únicamente cuando el jugador tenga esa posición secundaria explícita.
-  const byRating = (a: Player, b: Player) => Number(b.rating ?? b.OVR ?? 0) - Number(a.rating ?? a.OVR ?? 0);
-  const normalized = (player: Player): string[] => (player.positions ?? []).map((value) => {
-    const p = String(value).toUpperCase();
-    const aliases: Record<string, string> = { POR: "GK", CB: "DFC", RB: "LD", LB: "LI", RWB: "LD", LWB: "LI", CDM: "MCD", CM: "MC", CAM: "MCO", RM: "MD", LM: "MI", RW: "ED", LW: "EI", ST: "DC", CF: "MCO" };
-    return aliases[p] ?? p;
-  });
+  const byRating = (a: Player, b: Player) =>
+    Number(b.rating ?? (b as Player & { OVR?: number }).OVR ?? 0) -
+    Number(a.rating ?? (a as Player & { OVR?: number }).OVR ?? 0);
+  const normalized = (player: Player): string[] =>
+    (player.positions ?? []).map((value) => {
+      const p = String(value).toUpperCase();
+      const aliases: Record<string, string> = {
+        POR: "GK",
+        CB: "DFC",
+        RB: "LD",
+        LB: "LI",
+        RWB: "LD",
+        LWB: "LI",
+        CDM: "MCD",
+        CM: "MC",
+        CAM: "MCO",
+        RM: "MD",
+        LM: "MI",
+        RW: "ED",
+        LW: "EI",
+        ST: "DC",
+        CF: "MCO",
+      };
+      return aliases[p] ?? p;
+    });
   const sorted = [...(squad ?? [])].filter((p) => !(p as any).retired).sort(byRating);
   const selected: Player[] = [];
   const used = new Set<string>();
@@ -608,8 +592,11 @@ export function calendarLineupIds(squad: Player[]): string[] {
     for (const player of sorted) {
       if (count <= 0 || selected.length >= 11) break;
       const id = String(player.id);
-      if (used.has(id) || !normalized(player).some((position) => allowed.includes(position))) continue;
-      selected.push(player); used.add(id); count--;
+      if (used.has(id) || !normalized(player).some((position) => allowed.includes(position)))
+        continue;
+      selected.push(player);
+      used.add(id);
+      count--;
     }
   };
   take(["GK"], 1);
@@ -622,7 +609,10 @@ export function calendarLineupIds(squad: Player[]): string[] {
   for (const player of sorted) {
     if (selected.length >= 11) break;
     const id = String(player.id);
-    if (!used.has(id) && !normalized(player).includes("GK")) { selected.push(player); used.add(id); }
+    if (!used.has(id) && !normalized(player).includes("GK")) {
+      selected.push(player);
+      used.add(id);
+    }
   }
   return selected.map((player) => String(player.id));
 }
@@ -637,7 +627,10 @@ export function calendarLineupIds(squad: Player[]): string[] {
  */
 function simulateCalendarLeagueFixture(
   fixture: ScheduleFixture,
-  state: { getSimSquad: (teamId: string) => Player[]; getSimXI: (teamId: string, ids: string[], md: number) => Player[] },
+  state: {
+    getSimSquad: (teamId: string) => Player[];
+    getSimXI: (teamId: string, ids: string[], md: number) => Player[];
+  },
 ): { sim: SimResult; homeXI: Player[]; awayXI: Player[] } {
   const save = loadSave();
   if (save) {
@@ -664,9 +657,13 @@ function simulateCalendarLeagueFixture(
     const squad = state.getSimSquad(teamId);
     const setup = bestStartingLineup(squad);
     const byId = new Map(squad.map((player) => [player.id, player]));
-    const players = setup.ids.map((id) => byId.get(id)).filter((player): player is Player => !!player);
+    const players = setup.ids
+      .map((id) => byId.get(id))
+      .filter((player): player is Player => !!player);
     if (players.length !== 11) {
-      throw new Error(`No hay once natural de 11 para ${teamId} en ${fixture.id}; el partido queda pendiente.`);
+      throw new Error(
+        `No hay once natural de 11 para ${teamId} en ${fixture.id}; el partido queda pendiente.`,
+      );
     }
     return { players, formation: setup.formation };
   };
@@ -731,7 +728,22 @@ syncPlayerAgesForDate(GAME_START_DATE);
 // Calculamos la media real de cada equipo en cuanto tenemos las plantillas
 // base cargadas, para que incluso en el menú principal (antes de empezar o
 // cargar una partida) la media mostrada ya refleje a los jugadores reales.
-recomputeAllTeamRatings();
+// Fase I-B: sin el detalle cargado las plantillas están vacías y recalcular
+// pisaría las medias estáticas del índice; se hace al llegar el catálogo.
+if (isCatalogLoaded()) recomputeAllTeamRatings();
+
+// Fase I-B: al terminar la carga perezosa del catálogo se reconstruye todo
+// lo derivado del detalle: índices por club/id, edades (la sincronización
+// inicial fue sobre un array vacío), cachés de plantilla y medias reales.
+onCatalogLoaded(() => {
+  buildCatalogIndexes();
+  cachedAgeDate = null;
+  syncPlayerAgesForDate(GAME_START_DATE);
+  SQUAD_CACHE = new Map();
+  CLUB_MEMBERSHIP_VERSION += 1;
+  SIM_SQUAD_VIEW_CACHE.clear();
+  recomputeAllTeamRatings();
+});
 
 /** Sustituye por completo el mapa de overrides (carga de partida). */
 export function setClubOverrides(next: Record<string, string>): void {
@@ -792,28 +804,43 @@ export function squadForTeam(teamId: string): FcPlayer[] {
   }
   const base = (PLAYERS_BY_TEAM[teamId] ?? []).filter(isActivePlayer);
   const overrideIds = Object.keys(CLUB_OVERRIDES);
-  if (overrideIds.length === 0) {
-    SQUAD_CACHE.set(teamId, base);
-    return base;
-  }
   // Salen los que se han ido; entran los fichados desde otros clubes.
+  // (Sin overrides también hay que mirar los dinámicos: un canterano
+  // promovido antes del primer traspaso de la partida era invisible.)
   const squad = base.filter((p) => {
     const override = CLUB_OVERRIDES[String(p.ID)];
     return override === undefined || override === teamId;
   });
+  const inSquad = new Set(squad.map((p) => String(p.ID)));
   for (const playerId of overrideIds) {
-    if (CLUB_OVERRIDES[playerId] !== teamId) continue;
+    if (CLUB_OVERRIDES[playerId] !== teamId || inSquad.has(playerId)) continue;
     const raw = FC_BY_ID.get(playerId) ?? DYNAMIC_BY_ID.get(playerId);
     if (!raw || !isActivePlayer(raw)) continue;
     if (baseClubId(raw) === teamId) continue; // ya estaba en `base`
     squad.push(raw);
+    inSquad.add(playerId);
   }
-  for (const raw of DYNAMIC_BY_ID.values()) {
-    if (!isActivePlayer(raw) || baseClubId(raw) !== teamId) continue;
-    if (squad.some((p) => String(p.ID) === String(raw.ID))) continue;
-    squad.push(raw);
+  if (DYNAMIC_BY_ID.size > 0) {
+    for (const raw of DYNAMIC_BY_ID.values()) {
+      const id = String(raw.ID);
+      if (inSquad.has(id) || !isActivePlayer(raw) || baseClubId(raw) !== teamId) continue;
+      // Un override explícito a otro club (o agente libre) manda sobre el
+      // club base del registro dinámico.
+      const override = CLUB_OVERRIDES[id];
+      if (override !== undefined && override !== teamId) continue;
+      squad.push(raw);
+      inSquad.add(id);
+    }
   }
-  const activeSquad = squad.filter(isActivePlayer);
+  // Dedupe final por ID: ninguna lista de plantilla puede pintar dos veces
+  // al mismo jugador (clave React duplicada 233486 en los logs).
+  const seen = new Set<string>();
+  const activeSquad = squad.filter((player) => {
+    const id = String(player.ID);
+    if (seen.has(id) || !isActivePlayer(player)) return false;
+    seen.add(id);
+    return true;
+  });
   SQUAD_CACHE.set(teamId, activeSquad);
   return activeSquad;
 }
@@ -852,12 +879,27 @@ export function defaultStats(): PlayerStats {
     uelRedCards: 0,
     ueclYellowCards: 0,
     ueclRedCards: 0,
-    libertadoresGoals: 0, libertadoresAssists: 0, libertadoresAppearances: 0,
-    libertadoresCleanSheets: 0, libertadoresMotm: 0, libertadoresYellowCards: 0, libertadoresRedCards: 0,
-    sudamericanaGoals: 0, sudamericanaAssists: 0, sudamericanaAppearances: 0,
-    sudamericanaCleanSheets: 0, sudamericanaMotm: 0, sudamericanaYellowCards: 0, sudamericanaRedCards: 0,
-    afcGoals: 0, afcAssists: 0, afcAppearances: 0,
-    afcCleanSheets: 0, afcMotm: 0, afcYellowCards: 0, afcRedCards: 0,
+    libertadoresGoals: 0,
+    libertadoresAssists: 0,
+    libertadoresAppearances: 0,
+    libertadoresCleanSheets: 0,
+    libertadoresMotm: 0,
+    libertadoresYellowCards: 0,
+    libertadoresRedCards: 0,
+    sudamericanaGoals: 0,
+    sudamericanaAssists: 0,
+    sudamericanaAppearances: 0,
+    sudamericanaCleanSheets: 0,
+    sudamericanaMotm: 0,
+    sudamericanaYellowCards: 0,
+    sudamericanaRedCards: 0,
+    afcGoals: 0,
+    afcAssists: 0,
+    afcAppearances: 0,
+    afcCleanSheets: 0,
+    afcMotm: 0,
+    afcYellowCards: 0,
+    afcRedCards: 0,
     cleanSheets: 0,
     cupCleanSheets: 0,
     motm: 0,
@@ -896,13 +938,12 @@ export function rebuildMarketPlayerSignalsFromStore(): void {
       0,
       Number(stats.appearances ?? stats.dynamicStats?.seasonAppearances) || 0,
     );
-    const minutes = Math.max(
-      0,
-      Number(stats.dynamicStats?.seasonMinutes) || appearances * 90,
-    );
+    const minutes = Math.max(0, Number(stats.dynamicStats?.seasonMinutes) || appearances * 90);
     return {
       playerId,
-      clubId: player?.clubId ?? null,
+      // Fase M: Player trae teamId, no clubId; esto siempre ha sido null en
+      // runtime. Cambiarlo a teamId alteraría señales de mercado: no sin balance.
+      clubId: (player as (Player & { clubId?: string | null }) | undefined)?.clubId ?? null,
       date,
       appearances,
       minutes,
@@ -910,7 +951,10 @@ export function rebuildMarketPlayerSignalsFromStore(): void {
   });
   hydrateMarketPlayerSignals(entries);
   hydrateMarketPlayerSquadRoles(
-    Object.entries(state.stats ?? {}).map(([playerId, stats]) => ({ playerId, squadRole: stats.squadRole })),
+    Object.entries(state.stats ?? {}).map(([playerId, stats]) => ({
+      playerId,
+      squadRole: stats.squadRole,
+    })),
   );
   const injuries = Object.entries(state.stats ?? {})
     .map(([playerId, stats]) => {
@@ -918,10 +962,21 @@ export function rebuildMarketPlayerSignalsFromStore(): void {
       const startDate = stats.injuryStartDate;
       const untilDate = stats.injuredUntilDate;
       const durationDays = Number(stats.injuryDurationDays) || 0;
-      if (!player?.clubId || !startDate || !untilDate || durationDays <= 0) return null;
-      return { playerId, clubId: player.clubId, startDate, untilDate, durationDays };
+      const clubId = (player as (Player & { clubId?: string | null }) | undefined)?.clubId;
+      if (!clubId || !startDate || !untilDate || durationDays <= 0) return null;
+      return { playerId, clubId, startDate, untilDate, durationDays };
     })
-    .filter((entry): entry is { playerId: string; clubId: string; startDate: string; untilDate: string; durationDays: number } => Boolean(entry));
+    .filter(
+      (
+        entry,
+      ): entry is {
+        playerId: string;
+        clubId: string;
+        startDate: string;
+        untilDate: string;
+        durationDays: number;
+      } => Boolean(entry),
+    );
   hydrateMarketPlayerInjuries(injuries);
 }
 
@@ -959,7 +1014,8 @@ export function mapEaPosition(pos: string): Position {
 function effectivePlayerAge(fc: FcPlayer, stats?: PlayerStats): number {
   if (fc.birthdate) return fc.Age;
   const override = stats?.ageOverride;
-  if (override === undefined || override === null || !Number.isFinite(Number(override))) return fc.Age;
+  if (override === undefined || override === null || !Number.isFinite(Number(override)))
+    return fc.Age;
   return Math.max(0, Math.round(Number(override)));
 }
 
@@ -978,138 +1034,86 @@ function recomputeTeamRating(teamId: string): void {
   applyTeamRating(teamId, rating);
 }
 
+/** Recalcula la media de un club desde su plantilla real actual. */
+export function refreshTeamRatingFromSquad(teamId: string): void {
+  recomputeTeamRating(teamId);
+}
+
+/**
+ * Clubes pool ya materializados en esta partida (tienen plantilla generada).
+ * Su media debe seguir a su plantilla como la de cualquier club: si se
+ * quedan con la fuerza estática de la ficha F2, la rotación del pool entre
+ * temporadas no refleja lo que el equipo es hoy (fase H).
+ */
+export function materializedPoolClubIds(): string[] {
+  const ids = new Set<string>();
+  for (const player of DYNAMIC_BY_ID.values()) {
+    if (player.poolClubId) ids.add(player.poolClubId);
+  }
+  return [...ids];
+}
+
+export function refreshMaterializedPoolRatings(): void {
+  for (const teamId of materializedPoolClubIds()) {
+    if (squadForTeam(teamId).length > 0) recomputeTeamRating(teamId);
+  }
+}
+
 /** Recalcula la media de todos los equipos del juego a partir de sus plantillas reales. */
 export function recomputeAllTeamRatings(): void {
   for (const team of getAllTeams()) {
     recomputeTeamRating(team.id);
   }
+  refreshMaterializedPoolRatings();
 }
 
 // Sophisticated market valuation using the new Transfermarkt-style system
 
-export function marketValueMillions(
-  ovr: number,
-  age: number,
-  pos = "MID",
-  teamId = "",
-  leagueId = "",
-  isStar = false,
-  teamAvgRating = 75,
-  potential?: number,
-): number {
-  const result = marketValueFor(
-    ovr,
-    age,
-    pos,
-    teamId,
-    leagueId,
-    0,
-    0,
-    0,
-    isStar,
-    teamAvgRating,
-    undefined,
-    undefined,
-    potential,
-  );
-
-  return result.value;
-}
-
-export function marketValueEuros(
-  fc: FcPlayer,
-  teamId = "",
-  leagueId = "",
-  teamAvgRating?: number,
-): number {
-  // Las partidas antiguas pueden contener un id de jugador que ya no existe
-  // en la base actual. El valor de mercado no debe romper el avance del día
-  // por un registro inválido.
-  if (!fc) return 0;
-
-  const ovr = Number(fc.OVR);
-  const age = Number(fc.Age);
-  if (!Number.isFinite(ovr) || !Number.isFinite(age)) return 0;
-
-  const isStar = ovr >= 82;
-
-  try {
-    // Muchas pantallas consultan marketValueEuros(player) sin pasar el club.
-    // Resolverlo desde la ficha evita que jugadores de Segunda o equipos
-    // modestos se valoren como agentes libres o como un club medio genérico.
-    const resolvedTeamId = teamId || (fc.Team ? findTeamStrict(fc.Team, fc.League || undefined)?.id ?? "" : "");
-    let resolvedTeam: ReturnType<typeof teamById> | undefined;
-    if (resolvedTeamId) {
-      const candidate = teamById(resolvedTeamId);
-      if (candidate.id.toLowerCase() === resolvedTeamId.toLowerCase()) resolvedTeam = candidate;
-    }
-    const effectiveLeagueId = leagueId || resolvedTeam?.league || leagueIdFromName(fc.League || "");
-    const effectiveTeamAverage = Number.isFinite(teamAvgRating)
-      ? Number(teamAvgRating)
-      : resolvedTeam
-        ? (resolvedTeam.att + resolvedTeam.mid + resolvedTeam.def) / 3
-        : 75;
-
-    return Math.round(
-      marketValueMillions(
-        ovr,
-        age,
-        fc.Position,
-        resolvedTeamId,
-        effectiveLeagueId,
-        isStar,
-        effectiveTeamAverage,
-        fc.potential,
-      ) * 1_000_000,
-    );
-  } catch (err) {
-    console.warn("[marketValueEuros] registro inválido; usando 0:", err);
-    return 0;
-  }
-}
-
-export function teamInitialBudget(avgOvr: number, leagueId = "", clubId = ""): number {
-  // Misma fórmula que usan los clubes IA (ver BudgetManager.initialBudget):
-  // un club vale lo mismo lo controle la IA o el usuario. Antes esta función
-  // tenía su propia interpolación piecewise ajena al resto del mercado, y por
-  // tanto un mismo club podía arrancar con presupuestos distintos según quién
-  // lo llevara.
-  if (clubId) {
-    return computeClubInitialBudget(getClubProfile(clubId));
-  }
-
-  // Fallback si no se conoce el clubId: perfil aproximado a partir de la
-  // media del equipo y el peso real de su liga (misma tabla que usa
-  // ClubStrategy para cualquier club), en vez de una fórmula aparte.
-  const financialPower = estimateFinancialPower(avgOvr, leagueId);
-  return computeClubInitialBudget({ clubId: "", leagueId, financialPower } as ClubProfile);
-}
-
-export function formatEuro(amount: number): string {
-  const safe = Number.isFinite(amount) ? amount : 0;
-  if (Math.abs(safe) >= 1_000_000) {
-    return `€${(safe / 1_000_000).toFixed(2)}M`;
-  }
-
-  if (Math.abs(safe) >= 1_000) return `€${(safe / 1_000).toFixed(2)}K`;
-
-  return `€${safe.toFixed(2)}`;
-}
-
-export const POS_LABEL_ES: Record<Position, string> = {
-  GK: "POR",
-
-  DEF: "DEF",
-
-  MID: "MED",
-
-  FWD: "DEL",
-};
+// Fase M: marketValue*/teamInitialBudget/formatEuro/POS_LABEL_ES viven en
+// playerMarketValue.ts (re-exportados arriba).
 
 export function syncSquadFromRoster(rosterIds: string[]): FcPlayer[] {
+  // Dedupe por ID: un roster guardado con un ID repetido pintaba al mismo
+  // jugador dos veces (clave React duplicada en plantilla/dirección).
+  const seen = new Set<string>();
   return rosterIds
+    .filter((id) => {
+      const key = String(id);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .map((id) => FC_BY_ID.get(id) ?? DYNAMIC_BY_ID.get(id))
-    .filter((p): p is FcPlayer => !!p && !(p as any).retired && !getMarketPlayer(String(p.ID))?.retired);
+    .filter(
+      (p): p is FcPlayer => !!p && !(p as any).retired && !getMarketPlayer(String(p.ID))?.retired,
+    );
+}
+
+/**
+ * Repara un roster guardado que ya no puede formar un XI: vacío (partida
+ * creada/restaurada mientras el catálogo no cargaba), con ids que ya no
+ * resuelven (deduplicación fase K) o truncado al restaurar sin catálogo.
+ * Se conserva todo fichaje válido que sí resuelve y se completa con la
+ * plantilla real del club (`squadForTeam`, que ya respeta los overrides:
+ * vendidos/liberados con override a otro club o a agente libre NO
+ * resucitan). Un roster sano (>= 11 resolubles) se devuelve tal cual.
+ * Sin catálogo cargado no se toca nada: reparar contra un índice vacío
+ * destruiría el roster; la reparación ocurre al llegar el detalle.
+ */
+export function repairedRosterIds(teamId: string, rosterIds: string[]): string[] {
+  if (RAW_CATALOG.length === 0) return rosterIds;
+  const resolved = syncSquadFromRoster(rosterIds);
+  if (resolved.length >= 11) return rosterIds;
+  const merged = resolved.map((player) => String(player.ID));
+  const seen = new Set(merged);
+  for (const player of squadForTeam(teamId)) {
+    const id = String(player.ID);
+    if (!seen.has(id)) {
+      seen.add(id);
+      merged.push(id);
+    }
+  }
+  return merged;
 }
 
 function dynamicAttributesFor(fc: FcPlayer, stats?: PlayerStats): PlayerAttributeRatings {
@@ -1130,7 +1134,9 @@ function dynamicFcPlayerView(fc: FcPlayer, stats?: PlayerStats): FcPlayer {
   return {
     ...fc,
     Age: effectivePlayerAge(fc, stats),
-    OVR: Number.isFinite(Number(dynamic?.currentOVR)) ? Math.round(Number(dynamic?.currentOVR)) : Math.round(fc.OVR),
+    OVR: Number.isFinite(Number(dynamic?.currentOVR))
+      ? Math.round(Number(dynamic?.currentOVR))
+      : Math.round(fc.OVR),
     potential: Number.isFinite(Number(dynamic?.potentialOVR))
       ? Math.round(Number(dynamic?.potentialOVR))
       : Math.round(fc.potential ?? fc.OVR),
@@ -1145,7 +1151,9 @@ function dynamicFcPlayerView(fc: FcPlayer, stats?: PlayerStats): FcPlayer {
 
 export function progressionBadgeForPlayer(playerId: string): { delta: number; reason?: string } {
   const stats = usePlayersStore.getState().stats[playerId];
-  const delta = Math.round(Number(stats?.dynamicStats?.currentOVR ?? 0)) - Math.round(Number(stats?.dynamicStats?.baseOVR ?? 0));
+  const delta =
+    Math.round(Number(stats?.dynamicStats?.currentOVR ?? 0)) -
+    Math.round(Number(stats?.dynamicStats?.baseOVR ?? 0));
   return {
     delta: Number.isFinite(delta) ? delta : 0,
     reason: stats?.dynamicStats?.lastProgressionReason,
@@ -1185,7 +1193,9 @@ function fcToPlayer(
   const id = String(fc.ID);
 
   const dynamic = stats.dynamicStats;
-  const currentOVR = Number.isFinite(Number(dynamic?.currentOVR)) ? Math.round(Number(dynamic?.currentOVR)) : Math.round(fc.OVR);
+  const currentOVR = Number.isFinite(Number(dynamic?.currentOVR))
+    ? Math.round(Number(dynamic?.currentOVR))
+    : Math.round(fc.OVR);
   const currentPotential = Number.isFinite(Number(dynamic?.potentialOVR))
     ? Math.round(Number(dynamic?.potentialOVR))
     : Math.round(Number(fc.potential ?? currentOVR));
@@ -1244,12 +1254,12 @@ function fcToPlayer(
     attributes,
 
     // Inicializar estadísticas dinámicas si no existen
-    dynamicStats: stats.dynamicStats || initializeDynamicStats(
-      fc.OVR,
-      Number(fc.potential ?? fc.OVR),
-      attributes,
-    ),
-  };
+    dynamicStats:
+      stats.dynamicStats ||
+      initializeDynamicStats(fc.OVR, Number(fc.potential ?? fc.OVR), attributes),
+    // Fase M: el objeto lleva además `position` (arriba), que Player no
+    // declara pero getSimSquad/rankings leen en runtime.
+  } as Player;
 }
 
 type PendingDrawEvent =
@@ -1262,7 +1272,8 @@ type PendingDrawEvent =
   | "uel-knockout"
   | "uecl-league"
   | "uecl-playoff"
-  | "uecl-knockout";
+  | "uecl-knockout"
+  | `ceremony:${DrawCeremonyKey}`;
 
 export type PlayersState = {
   loaded: boolean;
@@ -1318,17 +1329,39 @@ export type PlayersState = {
 
   /** Sorteo UCL pendiente */
 
-  pendingUclDraw: "league" | "playoff" | "knockout" | "uel-league" | "uel-playoff" | "uel-knockout" | "uecl-league" | "uecl-playoff" | "uecl-knockout" | null;
+  pendingUclDraw:
+    | "league"
+    | "playoff"
+    | "knockout"
+    | "uel-league"
+    | "uel-playoff"
+    | "uel-knockout"
+    | "uecl-league"
+    | "uecl-playoff"
+    | "uecl-knockout"
+    | `ceremony:${DrawCeremonyKey}`
+    | null;
 
   /** Todos los sorteos/avisos pendientes del día, en orden. */
   pendingDrawQueue: PendingDrawEvent[];
 
   init: () => void;
 
-  advanceTime: (days: number, options?: { simulateAllLeagues?: boolean; mode?: "single" | "jump"; targetDate?: string }) => number;
+  advanceTime: (
+    days: number,
+    options?: { simulateAllLeagues?: boolean; mode?: "single" | "jump"; targetDate?: string },
+  ) => number;
 
   /** Espera a que terminen las sincronizaciones de cantera encoladas por los días procesados. */
   waitForCalendarBackgroundTasks: () => Promise<void>;
+
+  /** Fase M: métodos de lote de cantera IA usados por calendar.tsx; ya
+   * existían en la implementación pero faltaban en el tipo (lo tapaba
+   * el ts-nocheck de calendar/playersStore). Solo tipos, sin runtime. */
+  beginCalendarJumpAcademyAiBatch: () => Promise<void>;
+  finishCalendarJumpAcademyAiBatch: () => Promise<void>;
+  flushCalendarJumpAcademyAiChanges: () => Promise<void>;
+  discardCalendarJumpAcademyAiChanges: () => Promise<void>;
 
   simulateMatch: (matchId: string) => void;
 
@@ -1496,7 +1529,6 @@ function mutatePlayerStat(
   else set({ stats: next });
 }
 
-
 export function daysRemainingForInjury(stats: PlayerStats, currentDate: string): number {
   const until = stats.injuredUntilDate;
   if (!until || !currentDate) return 0;
@@ -1512,7 +1544,11 @@ export function daysRemainingForInjury(stats: PlayerStats, currentDate: string):
  * rendimiento acumulado, último mes disponible, edad, potencial, continuidad
  * e impacto de las lesiones largas.
  */
-function applyGlobalMonthlyProgression(currentMonth: number, currentYear: number, dateIso: string): void {
+function applyGlobalMonthlyProgression(
+  currentMonth: number,
+  currentYear: number,
+  dateIso: string,
+): void {
   const state = usePlayersStore.getState();
   const sourceStats = state.stats ?? {};
   const nextStats: Record<string, PlayerStats> = { ...sourceStats };
@@ -1543,7 +1579,14 @@ function applyGlobalMonthlyProgression(currentMonth: number, currentYear: number
   for (const raw of progressionPlayers) {
     const playerId = String(raw.ID);
     const existing = sourceStats[playerId] ?? defaultStats();
-    const baseAttributes = { PAC: raw.PAC, SHO: raw.SHO, PAS: raw.PAS, DRI: raw.DRI, DEF: raw.DEF, PHY: raw.PHY };
+    const baseAttributes = {
+      PAC: raw.PAC,
+      SHO: raw.SHO,
+      PAS: raw.PAS,
+      DRI: raw.DRI,
+      DEF: raw.DEF,
+      PHY: raw.PHY,
+    };
     const safeDynamic = normalizeDynamicStats(
       existing.dynamicStats,
       Number(raw.OVR) || 70,
@@ -1554,7 +1597,8 @@ function applyGlobalMonthlyProgression(currentMonth: number, currentYear: number
     const injuryDaysRemaining = daysRemainingForInjury(existing, dateIso);
     const player = state.getSimPlayer(playerId);
     const teamContext = player?.teamId ? teamTotals.get(player.teamId) : undefined;
-    const teamAverageOVR = teamContext && teamContext.count > 0 ? teamContext.sum / teamContext.count : undefined;
+    const teamAverageOVR =
+      teamContext && teamContext.count > 0 ? teamContext.sum / teamContext.count : undefined;
 
     try {
       const updatedDynamic = applyMonthlyProgression(
@@ -1576,14 +1620,20 @@ function applyGlobalMonthlyProgression(currentMonth: number, currentYear: number
   usePlayersStore.setState({
     stats: nextStats,
     squad: state.rosterIds.length
-      ? syncSquadFromRoster(state.rosterIds).map((raw) => dynamicFcPlayerView(raw, nextStats[String(raw.ID)]))
+      ? syncSquadFromRoster(state.rosterIds).map((raw) =>
+          dynamicFcPlayerView(raw, nextStats[String(raw.ID)]),
+        )
       : state.squad,
   });
 
   try {
-    for (const team of getAllTeams()) {
+    const ratingTeamIds = [...getAllTeams().map((team) => team.id), ...materializedPoolClubIds()];
+    for (const teamId of ratingTeamIds) {
+      const team = teamById(teamId);
       const rawSquad = squadForTeam(team.id);
-      const dynamicSquad = rawSquad.map((raw) => dynamicFcPlayerView(raw, nextStats[String(raw.ID)]));
+      const dynamicSquad = rawSquad.map((raw) =>
+        dynamicFcPlayerView(raw, nextStats[String(raw.ID)]),
+      );
       const rated: RatedSquadMember[] = dynamicSquad.map((player) => ({
         rating: player.OVR || 70,
         position: mapEaPosition(player.Position),
@@ -1596,7 +1646,6 @@ function applyGlobalMonthlyProgression(currentMonth: number, currentYear: number
     console.warn("[progression] no se pudieron recalcular las medias de club", error);
   }
 }
-
 
 function buildProtectedCompetitionDates(
   save: SaveGame | null,
@@ -1616,7 +1665,8 @@ function buildProtectedCompetitionDates(
   };
 
   const addAllLeagueTeams = (dateIso: string) => {
-    for (const team of teamsByLeague(league, { teamLeagueOverrides: save?.teamLeagueOverrides })) add(team.id, dateIso);
+    for (const team of teamsByLeague(league, { teamLeagueOverrides: save?.teamLeagueOverrides }))
+      add(team.id, dateIso);
   };
 
   // National cup dates are fixed by the cup structure. Reserve them for the
@@ -1640,13 +1690,18 @@ function buildProtectedCompetitionDates(
   for (const [leagueKey, list] of Object.entries(save?.cupFixtures ?? {})) {
     if (!Array.isArray(list)) continue;
     const fixtureCountry = LEAGUES[leagueKey as LeagueId]?.country;
-    const fixtureStructure = fixtureCountry ? getCupStructureForCountry(fixtureCountry, seasonStartYear) : null;
+    const fixtureStructure = fixtureCountry
+      ? getCupStructureForCountry(fixtureCountry, seasonStartYear)
+      : null;
     for (const fixture of list as any[]) {
       if (fixture.result || fixture.homeId == null || fixture.awayId == null) continue;
-      const canonicalStep = fixtureStructure?.schedule?.find((step: any) => step.round === fixture.round);
-      const dateIso = canonicalStep?.matchday != null
-        ? nationalCupDateForSeason(canonicalStep.matchday, seasonStartYear)
-        : getCupFixtureDateIso(fixture, seasonStartYear);
+      const canonicalStep = fixtureStructure?.schedule?.find(
+        (step: any) => step.round === fixture.round,
+      );
+      const dateIso =
+        canonicalStep?.matchday != null
+          ? nationalCupDateForSeason(canonicalStep.matchday, seasonStartYear)
+          : getCupFixtureDateIso(fixture, seasonStartYear);
       if (!dateIso) continue;
       add(fixture.homeId, dateIso);
       add(fixture.awayId, dateIso);
@@ -1683,18 +1738,20 @@ function buildProtectedCompetitionDates(
   // generation time knockout participants are not known yet, so protecting the
   // possible pool is the deterministic way to guarantee 72h rest without ever
   // moving an already-created league fixture later in the season.
-  const uclParticipants = Array.isArray((save as any)?.ucl?.participants) && (save as any).ucl.participants.length
-    ? (save as any).ucl.participants as string[]
-    : getEuropeanParticipantsForSave((save ?? {}) as any, "ucl");
+  const uclParticipants =
+    Array.isArray((save as any)?.ucl?.participants) && (save as any).ucl.participants.length
+      ? ((save as any).ucl.participants as string[])
+      : getEuropeanParticipantsForSave((save ?? {}) as any, "ucl");
   for (const offset of uclCalendarData) {
     const dateIso = addDaysToIso(uclStart, offset);
     for (const teamId of uclParticipants) add(teamId, dateIso);
   }
 
   for (const comp of ["uel", "uecl"] as const) {
-    const participants = Array.isArray((save as any)?.[comp]?.participants) && (save as any)[comp].participants.length
-      ? (save as any)[comp].participants as string[]
-      : getEuropeanParticipantsForSave((save ?? {}) as any, comp);
+    const participants =
+      Array.isArray((save as any)?.[comp]?.participants) && (save as any)[comp].participants.length
+        ? ((save as any)[comp].participants as string[])
+        : getEuropeanParticipantsForSave((save ?? {}) as any, comp);
     for (const offset of europeanOffsets) {
       const dateIso = addDaysToIso(uclStart, offset);
       for (const teamId of participants) add(teamId, dateIso);
@@ -1718,6 +1775,37 @@ function buildProtectedCompetitionDates(
   addEuropean(save?.uclFixtures ?? [], "ucl");
   addEuropean(save?.uelFixtures ?? [], "uel");
   addEuropean(save?.ueclFixtures ?? [], "uecl");
+
+  // Rondas clasificatorias de agosto para todo el pool europeo.
+  for (const teamId of [
+    ...uclParticipants,
+    ...getEuropeanParticipantsForSave((save ?? {}) as any, "uel"),
+    ...getEuropeanParticipantsForSave((save ?? {}) as any, "uecl"),
+    ...(((save as any)?.europeanQualification?.entrants ?? []) as Array<{ teamId: string }>).map(
+      (entrant) => entrant.teamId,
+    ),
+  ]) {
+    for (const day of [4, 6, 11, 13]) {
+      add(teamId, `${seasonStartYear}-08-${String(day).padStart(2, "0")}`);
+    }
+  }
+
+  // Supercopas/Concacaf/Intercontinental nominales: la liga del usuario
+  // tampoco puede caer pegada a una semifinal de supercopa.
+  const faseLQualification =
+    (save as any)?.faseLQualification?.seasonStartYear === seasonStartYear
+      ? (save as any).faseLQualification
+      : seasonStartYear === 2026
+        ? prepareFaseLQualification({} as never, 2026)
+        : null;
+  for (const [teamId, dates] of faseLProtectedDates(faseLQualification, seasonStartYear)) {
+    for (const date of dates) add(teamId, date);
+  }
+  for (const fixture of (save as any)?.faseL?.fixtures ?? []) {
+    if (fixture.result || !fixture.date) continue;
+    add(fixture.homeId, fixture.date);
+    add(fixture.awayId, fixture.date);
+  }
 
   return protectedDates;
 }
@@ -1885,18 +1973,26 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         // cup reservations from whichever career happened to be active before.
         const save = calendarSeed === undefined ? loadSave() : null;
         const seasonStartYear = getSeasonStartYear(save?.season);
-        const seed = calendarSeed ?? save?.calendarSeed ?? deriveCareerCalendarSeed(_myTeamId, seasonStartYear);
+        const seed =
+          calendarSeed ??
+          save?.calendarSeed ??
+          deriveCareerCalendarSeed(_myTeamId, seasonStartYear);
         const protectedDates = buildProtectedCompetitionDates(save, league);
         set({
           fixtures: buildFullLeagueSchedule(league, protectedDates, {
             seasonStartYear,
             seed,
             teamLeagueOverrides: save?.teamLeagueOverrides,
-            europeanTeamIds: (['ucl', 'uel', 'uecl'] as const).flatMap((comp) =>
+            europeanTeamIds: (["ucl", "uel", "uecl"] as const).flatMap((comp) =>
               getEuropeanParticipantsForSave((save ?? {}) as any, comp),
             ),
+            europeanTeamIdsByCompetition: {
+              ucl: getEuropeanParticipantsForSave((save ?? {}) as any, "ucl"),
+              uel: getEuropeanParticipantsForSave((save ?? {}) as any, "uel"),
+              uecl: getEuropeanParticipantsForSave((save ?? {}) as any, "uecl"),
+            },
           }),
-          leagueScheduleVersion: 7,
+          leagueScheduleVersion: 8,
           pendingUserMatch: null,
           lastUserMatchResult: null,
         });
@@ -1922,7 +2018,12 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             if (!existing) return scheduleFixtureFromSaveFixture(fixture);
             return {
               ...existing,
-              date: existing.date || fixture.date || "",
+              // Pendientes: manda la fecha de la partida (migración v4 de
+              // ritmo); jugados: la fecha en pantalla no se mueve.
+              date:
+                existing.isPlayed || fixture.result
+                  ? existing.date || fixture.date || ""
+                  : fixture.date || existing.date || "",
               isPlayed: existing.isPlayed || Boolean(fixture.result),
               homeScore: existing.homeScore ?? fixture.result?.homeGoals ?? null,
               awayScore: existing.awayScore ?? fixture.result?.awayGoals ?? null,
@@ -1949,15 +2050,15 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                 fixture.phaseId !== previous.phaseId
               );
             });
-          if (changed) set({ fixtures: merged, leagueScheduleVersion: 7 });
+          if (changed) set({ fixtures: merged, leagueScheduleVersion: 8 });
           return;
         }
 
-        // Version 7 schedules matchdays backwards so future fixtures reserve
-        // their dates before earlier rounds are placed. This prevents European
-        // congestion from cascading into the season deadline. The migration
-        // preserves completed results while re-dating pending fixtures.
-        if ((leagueScheduleVersion ?? 0) >= 7 && fixtures.length > 0) return;
+        // Versión 8: ritmo semanal real con aplazados al entre semana libre
+        // más cercano (abril con varias jornadas, sin meses vacíos). La
+        // migración conserva los resultados jugados y solo refechaba los
+        // partidos pendientes.
+        if ((leagueScheduleVersion ?? 0) >= 8 && fixtures.length > 0) return;
 
         const save = loadSave();
         const protectedDates = buildProtectedCompetitionDates(save, league);
@@ -1966,23 +2067,36 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           seasonStartYear,
           seed: save?.calendarSeed ?? deriveCareerCalendarSeed(myTeamId, seasonStartYear),
           teamLeagueOverrides: save?.teamLeagueOverrides,
-          europeanTeamIds: (['ucl', 'uel', 'uecl'] as const).flatMap((comp) =>
+          europeanTeamIds: (["ucl", "uel", "uecl"] as const).flatMap((comp) =>
             getEuropeanParticipantsForSave((save ?? {}) as any, comp),
           ),
+          europeanTeamIdsByCompetition: {
+            ucl: getEuropeanParticipantsForSave((save ?? {}) as any, "ucl"),
+            uel: getEuropeanParticipantsForSave((save ?? {}) as any, "uel"),
+            uecl: getEuropeanParticipantsForSave((save ?? {}) as any, "uecl"),
+          },
           notBeforeDate: save?.currentDate,
         };
         const full = buildFullLeagueSchedule(league, protectedDates, calendarOptions);
 
         if (fixtures.length === 0) {
-          const migrated = rescheduleLeagueAroundSpecialFixtures(full, protectedDates, calendarOptions);
-          set({ fixtures: migrated, leagueScheduleVersion: 7 });
+          const migrated = rescheduleLeagueAroundSpecialFixtures(
+            full,
+            protectedDates,
+            calendarOptions,
+          );
+          set({ fixtures: migrated, leagueScheduleVersion: 8 });
           return;
         }
 
         if (fixtures.length < full.length) {
           const merged = mergeScheduleWithPlayed(full, fixtures, league);
-          const migrated = rescheduleLeagueAroundSpecialFixtures(merged, protectedDates, calendarOptions);
-          set({ fixtures: migrated, leagueScheduleVersion: 7 });
+          const migrated = rescheduleLeagueAroundSpecialFixtures(
+            merged,
+            protectedDates,
+            calendarOptions,
+          );
+          set({ fixtures: migrated, leagueScheduleVersion: 8 });
           return;
         }
 
@@ -2002,7 +2116,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         // rounds were undated. Re-slot only pending fixtures; played dates,
         // scores and fixture IDs remain untouched.
         migrated = rescheduleLeagueAroundSpecialFixtures(migrated, protectedDates, calendarOptions);
-        set({ fixtures: migrated, leagueScheduleVersion: 7 });
+        set({ fixtures: migrated, leagueScheduleVersion: 8 });
       },
 
       clearPendingMatch: () => set({ pendingUserMatch: null, lastUserMatchResult: null }),
@@ -2034,42 +2148,75 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
       waitForCalendarBackgroundTasks: async () => {
         await Promise.all([academySyncQueue, academyAiMatchdayQueue]);
         if (calendarJumpBackgroundErrors.length > 0) {
-          const failedTasks = calendarJumpBackgroundErrors.splice(0, calendarJumpBackgroundErrors.length);
+          const failedTasks = calendarJumpBackgroundErrors.splice(
+            0,
+            calendarJumpBackgroundErrors.length,
+          );
           const summary = failedTasks.map((item) => item.task).join(", ");
-          throw new Error(`Falló la simulación asíncrona de ${summary}; el salto no se puede dar por completo.`, {
-            cause: failedTasks[0]?.error,
-          });
+          // Anti-bloqueo: un subsistema asíncrono fallido se registra una
+          // vez y el salto sigue; no se da por perdido el calendario.
+          warnOnce(
+            `calendar-jump-background:${summary}`,
+            `[calendario] falló la simulación asíncrona de ${summary}; se continúa el salto sin ese subsistema.`,
+            failedTasks[0]?.error,
+          );
         }
       },
 
       beginCalendarJumpAcademyAiBatch: async () => {
-        const saveId = typeof window === "undefined" ? null : window.localStorage.getItem("fcsim:save:current");
+        const saveId =
+          typeof window === "undefined" ? null : window.localStorage.getItem("fcsim:save:current");
         const state = get();
-        if (!saveId || !state.myTeamId) throw new Error("No se ha podido preparar la simulación de cantera para el salto.");
+        if (!saveId || !state.myTeamId) {
+          warnOnce(
+            "calendar-jump-academy-batch:sin-partida",
+            "[calendario] sin partida/club para el lote de cantera; el salto sigue sin lote.",
+          );
+          return;
+        }
         const { beginAcademyAiFastForward } = await import("@/lib/academy/academyAiMatchdayRunner");
         const started = await beginAcademyAiFastForward(saveId, state.currentDate, state.myTeamId);
-        if (!started) throw new Error("No se pudo activar el modo de simulación por lotes de las academias de la IA.");
+        if (!started)
+          warnOnce(
+            "calendar-jump-academy-batch:no-inicia",
+            "[calendario] no se pudo activar el lote de academias de la IA; el salto sigue sin lote.",
+          );
       },
 
       finishCalendarJumpAcademyAiBatch: async () => {
-        const saveId = typeof window === "undefined" ? null : window.localStorage.getItem("fcsim:save:current");
+        const saveId =
+          typeof window === "undefined" ? null : window.localStorage.getItem("fcsim:save:current");
         if (!saveId) return;
         const { endAcademyAiFastForward } = await import("@/lib/academy/academyAiMatchdayRunner");
         endAcademyAiFastForward(saveId);
       },
 
       flushCalendarJumpAcademyAiChanges: async () => {
-        const saveId = typeof window === "undefined" ? null : window.localStorage.getItem("fcsim:save:current");
-        if (!saveId) throw new Error("No hay una partida activa para confirmar las academias de la IA.");
-        const { flushAcademyAiPendingChanges } = await import("@/lib/academy/academyAiMatchdayRunner");
+        const saveId =
+          typeof window === "undefined" ? null : window.localStorage.getItem("fcsim:save:current");
+        if (!saveId) {
+          warnOnce(
+            "calendar-jump-academy-flush:sin-partida",
+            "[calendario] sin partida activa para confirmar academias; se continúa.",
+          );
+          return;
+        }
+        const { flushAcademyAiPendingChanges } =
+          await import("@/lib/academy/academyAiMatchdayRunner");
         const persisted = await flushAcademyAiPendingChanges(saveId);
-        if (!persisted) throw new Error("No se pudieron confirmar las estadísticas pendientes de las academias de la IA.");
+        if (!persisted)
+          warnOnce(
+            "calendar-jump-academy-flush:no-persiste",
+            "[calendario] no se pudieron confirmar las estadísticas de academias de la IA; se continúa el salto.",
+          );
       },
 
       discardCalendarJumpAcademyAiChanges: async () => {
-        const saveId = typeof window === "undefined" ? null : window.localStorage.getItem("fcsim:save:current");
+        const saveId =
+          typeof window === "undefined" ? null : window.localStorage.getItem("fcsim:save:current");
         if (!saveId) return;
-        const { discardAcademyAiPendingChanges } = await import("@/lib/academy/academyAiMatchdayRunner");
+        const { discardAcademyAiPendingChanges } =
+          await import("@/lib/academy/academyAiMatchdayRunner");
         await discardAcademyAiPendingChanges(saveId);
       },
 
@@ -2139,14 +2286,35 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           let awayXI: Player[] = [];
           let simulated: SimResult | null = null;
           if (!alreadyCommittedResult) {
-            const calendarSim = simulateCalendarLeagueFixture(fixture, get());
-            homeXI = calendarSim.homeXI;
-            awayXI = calendarSim.awayXI;
-            simulated = calendarSim.sim;
-            if (homeXI.length !== 11 || awayXI.length !== 11) {
-              throw new Error(
-                `No hay una alineación válida para ${fixture.id} (${fixture.homeTeam}: ${homeXI.length}, ${fixture.awayTeam}: ${awayXI.length}).`,
+            try {
+              const calendarSim = simulateCalendarLeagueFixture(fixture, get());
+              homeXI = calendarSim.homeXI;
+              awayXI = calendarSim.awayXI;
+              simulated = calendarSim.sim;
+              if (homeXI.length !== 11 || awayXI.length !== 11) {
+                throw new Error(
+                  `No hay una alineación válida para ${fixture.id} (${fixture.homeTeam}: ${homeXI.length}, ${fixture.awayTeam}: ${awayXI.length}).`,
+                );
+              }
+            } catch (simError) {
+              // Anti-bloqueo: XI imposible o fallo del motor no detiene el
+              // salto; el partido se confirma por fuerza determinista.
+              warnOnce(
+                `calendar-jump-fixture:${fixture.id}`,
+                `[calendario] ${fixture.id} se resuelve por fuerza determinista para que el salto avance.`,
+                simError,
               );
+              const home = teamById(fixture.homeTeam);
+              const away = teamById(fixture.awayTeam);
+              simulated = deterministicFixtureResult({
+                fixtureId: fixture.id,
+                homeId: fixture.homeTeam,
+                awayId: fixture.awayTeam,
+                homeRating: (home.att + home.mid + home.def) / 3,
+                awayRating: (away.att + away.mid + away.def) / 3,
+              }) as SimResult;
+              homeXI = [];
+              awayXI = [];
             }
           }
           const sim = (alreadyCommittedResult ?? simulated) as SimResult;
@@ -2154,7 +2322,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           // pero no volver a acreditar goles/apariciones ya guardados en el save.
           const needsPlayerStatsCommit = !alreadyCommittedResult;
           const minuteMap = new Map(
-            (sim.ratings ?? []).map((rating: any) => [rating.playerId, Number(rating.minutes) || 0]),
+            (sim.ratings ?? []).map((rating: any) => [
+              rating.playerId,
+              Number(rating.minutes) || 0,
+            ]),
           );
           let participants = (sim.ratings ?? []).map((rating: any) => rating.playerId);
           if (participants.length === 0) {
@@ -2162,7 +2333,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           }
 
           if (officialSave && !alreadyCommittedResult) {
-            commitCalendarScheduleResults(officialSave, [{ fixtureId: matchId, date: fixture.date, result: sim }]);
+            commitCalendarScheduleResults(officialSave, [
+              { fixtureId: matchId, date: fixture.date, result: sim },
+            ]);
           }
 
           if (needsPlayerStatsCommit) {
@@ -2192,7 +2365,8 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           });
           set((latest) => ({
             fixtures: nextFixtures,
-            pendingUserMatch: latest.pendingUserMatch?.id === matchId ? null : latest.pendingUserMatch,
+            pendingUserMatch:
+              latest.pendingUserMatch?.id === matchId ? null : latest.pendingUserMatch,
             lastUserMatchResult: null,
             dismissedMatchIds: latest.dismissedMatchIds.includes(matchId)
               ? latest.dismissedMatchIds
@@ -2203,7 +2377,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           get().ensureLeagueSchedule();
           return true;
         } catch (error) {
-          console.error("[simulateMatchForCalendarJump] No se pudo simular el partido:", matchId, error);
+          console.error(
+            "[simulateMatchForCalendarJump] No se pudo simular el partido:",
+            matchId,
+            error,
+          );
           return false;
         }
       },
@@ -2219,7 +2397,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             const nextDate = addDaysToIso(cursor, 1);
             const prev = new Date(`${cursor}T00:00:00Z`);
             const next = new Date(`${nextDate}T00:00:00Z`);
-            if (prev.getUTCMonth() !== next.getUTCMonth() || prev.getUTCFullYear() !== next.getUTCFullYear()) {
+            if (
+              prev.getUTCMonth() !== next.getUTCMonth() ||
+              prev.getUTCFullYear() !== next.getUTCFullYear()
+            ) {
               measureCalendarJumpPhase("simulation.monthlyProgression", () =>
                 applyGlobalMonthlyProgression(next.getUTCMonth(), next.getUTCFullYear(), nextDate),
               );
@@ -2251,9 +2432,14 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         } catch (boundaryError) {
           // Do not risk crossing the boundary if its save metadata cannot be read.
           if (options?.mode === "jump") {
-            throw new Error("No se pudo verificar el cierre de temporada antes de avanzar.", { cause: boundaryError });
+            throw new Error("No se pudo verificar el cierre de temporada antes de avanzar.", {
+              cause: boundaryError,
+            });
           }
-          console.error("[advanceTime] no se pudo verificar el límite de temporada; avance bloqueado:", boundaryError);
+          console.error(
+            "[advanceTime] no se pudo verificar el límite de temporada; avance bloqueado:",
+            boundaryError,
+          );
           return 0;
         }
 
@@ -2263,8 +2449,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           // La inicialización de datos auxiliares (edades/hydration) nunca debe
           // bloquear el avance del calendario. La fecha y los partidos se
           // gestionan por separado más abajo.
-          console.error('[advanceTime] init failed:', err);
-          if (options?.mode === "jump") throw new Error("No se pudieron inicializar los datos de la partida para el salto.", { cause: err });
+          console.error("[advanceTime] init failed:", err);
         }
 
         try {
@@ -2273,8 +2458,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           // El avance del calendario nunca debe quedarse bloqueado por una
           // reparación de fechas. Conservamos el calendario actual y dejamos
           // que el motor siga avanzando.
-          console.error('[advanceTime] ensureLeagueSchedule failed:', err);
-          if (options?.mode === "jump") throw new Error("No se pudo verificar el calendario antes del salto.", { cause: err });
+          console.error("[advanceTime] ensureLeagueSchedule failed:", err);
         }
         state = get();
 
@@ -2284,8 +2468,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               ? unplayedOnDate(state.fixtures, state.currentDate)
               : [];
           } catch (err) {
-            console.error('[advanceTime] current-day fixture lookup failed:', err);
-            if (options?.mode === "jump") throw new Error("No se pudo leer la jornada actual del calendario.", { cause: err });
+            console.error("[advanceTime] current-day fixture lookup failed:", err);
             return [];
           }
         })();
@@ -2294,7 +2477,13 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
         if (userMatch) {
           if (userMatch.competition === "Liga") {
-            queueActiveAcademySync(state.myTeamId, state.currentDate, true, state.fixtures, options?.mode === "jump");
+            queueActiveAcademySync(
+              state.myTeamId,
+              state.currentDate,
+              true,
+              state.fixtures,
+              options?.mode === "jump",
+            );
           }
           return 0;
         }
@@ -2320,8 +2509,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           } catch (err) {
             // Las migraciones/lecturas de la partida son auxiliares al avance.
             // Una carrera antigua o un save corrupto no puede impedir pasar de día.
-            console.error('[advanceTime] loadSave (cup pipeline) failed:', err);
-            if (options?.mode === "jump") throw new Error(`No se pudo leer la partida al procesar las competiciones del ${nextDate}.`, { cause: err });
+            console.error("[advanceTime] loadSave (cup pipeline) failed:", err);
           }
 
           if (rawSave) {
@@ -2356,8 +2544,15 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                   const dueDates = new Set<string>();
                   for (const fixture of list) {
                     if (fixture.promotionPlayoff || fixture.result) continue;
-                    if (fixture.homeId === currentSave.myTeamId || fixture.awayId === currentSave.myTeamId) continue;
-                    const fixtureDate = getCupFixtureDateIso(fixture, getSeasonStartYear(currentSave.season));
+                    if (
+                      fixture.homeId === currentSave.myTeamId ||
+                      fixture.awayId === currentSave.myTeamId
+                    )
+                      continue;
+                    const fixtureDate = getCupFixtureDateIso(
+                      fixture,
+                      getSeasonStartYear(currentSave.season),
+                    );
                     if (fixtureDate !== nextDate) continue;
                     dueDates.add(fixtureDate);
                   }
@@ -2365,7 +2560,13 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                     const matchdays = new Set(
                       list
                         .filter((fixture) => !fixture.promotionPlayoff && !fixture.result)
-                        .filter((fixture) => getCupFixtureDateIso(fixture, getSeasonStartYear(currentSave.season)) === date)
+                        .filter(
+                          (fixture) =>
+                            getCupFixtureDateIso(
+                              fixture,
+                              getSeasonStartYear(currentSave.season),
+                            ) === date,
+                        )
                         .map((fixture) => Number(fixture.matchday)),
                     );
                     for (const matchday of matchdays) {
@@ -2386,10 +2587,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                 );
                 saveSave(currentSave);
               } catch (err) {
-                console.error('[advanceTime] cup processing failed:', err);
-                if (options?.mode === "jump") {
-                  throw new Error(`Error procesando copas nacionales/extranjeras del ${nextDate}.`, { cause: err });
-                }
+                console.error("[advanceTime] cup processing failed:", err);
               }
             }
 
@@ -2419,21 +2617,25 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                     (entry) => typeof entry.date === "string" && entry.date <= nextDate,
                   );
                   if (overdue.length > 0) {
-                    const details = overdue.slice(0, 6).map((entry) =>
-                      `${entry.isCup ? "copa" : "liga"}:${entry.league} J${Number(entry.matchday)} (${entry.date})`,
-                    ).join(", ");
-                    throw new Error(
-                      `Quedan ${overdue.length} tarea(s) de otras ligas/copas sin resolver hasta ${nextDate}: ${details}${overdue.length > 6 ? ", …" : ""}.`,
+                    const details = overdue
+                      .slice(0, 6)
+                      .map(
+                        (entry) =>
+                          `${entry.isCup ? "copa" : "liga"}:${entry.league} J${Number(entry.matchday)} (${entry.date})`,
+                      )
+                      .join(", ");
+                    // Anti-bloqueo: quedan en cola para reintentarse otro
+                    // día; nunca detienen el salto.
+                    warnOnce(
+                      `advanceTime:overdue:${nextDate}`,
+                      `[advanceTime] Quedan ${overdue.length} tarea(s) de otras ligas/copas sin resolver hasta ${nextDate}: ${details}${overdue.length > 6 ? ", …" : ""}. Se reintentarán; el salto continúa.`,
                     );
                   }
                 }
                 saveSave(currentSave);
               }
             } catch (error) {
-              console.error('[advanceTime] background leagues processing failed:', error);
-              if (options?.mode === "jump") {
-                throw error instanceof Error ? error : new Error(`Error simulando las demás ligas del ${nextDate}.`);
-              }
+              console.error("[advanceTime] background leagues processing failed:", error);
             }
 
             // Promotion/relegation playoffs are real saved fixtures, but are not
@@ -2445,8 +2647,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               );
               saveSave(currentSave);
             } catch (err) {
-              console.error('[advanceTime] promotion playoff processing failed:', err);
-              if (options?.mode === "jump") throw new Error(`Error procesando los playoffs de ascenso/permanencia del ${nextDate}.`, { cause: err });
+              console.error("[advanceTime] promotion playoff processing failed:", err);
             }
 
             // 2. Detectar si hoy es día de sorteo del usuario
@@ -2460,7 +2661,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
               const cupKey = (primaryLeague || currentSave.myLeague) as LeagueId;
 
-              const CUP_START = new Date(`${nationalCupStartForSeason(getSeasonStartYear(currentSave.season))}T00:00:00Z`);
+              const CUP_START = new Date(
+                `${nationalCupStartForSeason(getSeasonStartYear(currentSave.season))}T00:00:00Z`,
+              );
 
               const todayOffset = Math.floor(
                 (new Date(nextDate).getTime() - CUP_START.getTime()) / 86400000,
@@ -2468,16 +2671,20 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
               const cupStructure =
                 (currentSave.cupFixtures as any)[`${cupKey}_structure`] ||
-                getCupStructureForCountry(userCountry || "", getSeasonStartYear(currentSave.season));
+                getCupStructureForCountry(
+                  userCountry || "",
+                  getSeasonStartYear(currentSave.season),
+                );
 
               const cupSchedule = cupStructure.schedule;
 
               const isInPreliminary = (() => {
                 try {
                   return (
-                    initCup(userCountry || "", getSeasonStartYear(currentSave.season)).preliminaryParticipants?.includes(
-                      currentSave.myTeamId,
-                    ) || false
+                    initCup(
+                      userCountry || "",
+                      getSeasonStartYear(currentSave.season),
+                    ).preliminaryParticipants?.includes(currentSave.myTeamId) || false
                   );
                 } catch {
                   return false;
@@ -2497,7 +2704,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               const drawStep = relevantSchedule.find((s: any) => {
                 const drawDate = new Date(CUP_START.getTime() + s.drawMatchday * 86400000);
                 const drawDateIso = drawDate.toISOString().slice(0, 10);
-                return drawDateIso <= nextDate && !cupFixtures.some((f: any) => f.round === s.round);
+                return (
+                  drawDateIso <= nextDate && !cupFixtures.some((f: any) => f.round === s.round)
+                );
               });
 
               if (drawStep) {
@@ -2509,9 +2718,32 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                   : true;
 
                 if (previousRoundComplete) {
-                  // Guardar copas extranjeras procesadas y bloquear para sorteo.
-                  saveSave(currentSave);
-                  drawQueue.push("cup");
+                  // Solo se detiene el avance si el club del usuario sigue
+                  // vivo en esta ronda (o entra en ella). Si ya cayó o no
+                  // participa, el sorteo se hace solo: autoDrawForeignCups /
+                  // fixCupDraws lo resuelven sin modal y el acceso queda en
+                  // el calendario para consultar el resultado.
+                  const surviving = getSurvivingCupTeams(currentSave, cupKey);
+                  const userAlive =
+                    surviving.includes(currentSave.myTeamId) ||
+                    cupFixtures.some(
+                      (f: any) =>
+                        !f.result &&
+                        (f.homeId === currentSave.myTeamId || f.awayId === currentSave.myTeamId),
+                    ) ||
+                    (drawStep.round !== "Preliminar" &&
+                      surviving.length === 0 &&
+                      initCup(
+                        userCountry || "",
+                        getSeasonStartYear(currentSave.season),
+                      ).participants?.includes(currentSave.myTeamId));
+                  if (userAlive) {
+                    saveSave(currentSave);
+                    drawQueue.push("cup");
+                  } else {
+                    currentSave = autoDrawForeignCups(fixCupDraws(currentSave), nextDate);
+                    saveSave(currentSave);
+                  }
                 }
               }
 
@@ -2537,46 +2769,45 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               if (dueUserCupMatchdays.size === 0) {
                 for (const f of cupFixtures) {
                   if (f.promotionPlayoff || f.result) continue;
-                  if (f.homeId !== currentSave.myTeamId && f.awayId !== currentSave.myTeamId) continue;
-                  if (getCupFixtureDateIso(f, getSeasonStartYear(currentSave.season)) === nextDate) {
+                  if (f.homeId !== currentSave.myTeamId && f.awayId !== currentSave.myTeamId)
+                    continue;
+                  if (
+                    getCupFixtureDateIso(f, getSeasonStartYear(currentSave.season)) === nextDate
+                  ) {
                     dueUserCupMatchdays.add(Number(f.matchday));
                   }
                 }
               }
 
-              if (!isJumpTargetDate) for (const dueMatchday of dueUserCupMatchdays) {
-                const pending = [...(currentSave.pendingBackgroundSims ?? [])].filter(
-                  (entry) =>
-                    !(
-                      entry.isCup &&
-                      entry.league === cupKey &&
-                      entry.matchday === dueMatchday
-                    ),
-                );
+              if (!isJumpTargetDate)
+                for (const dueMatchday of dueUserCupMatchdays) {
+                  const pending = [...(currentSave.pendingBackgroundSims ?? [])].filter(
+                    (entry) =>
+                      !(entry.isCup && entry.league === cupKey && entry.matchday === dueMatchday),
+                  );
 
-                pending.push({
-                  league: cupKey,
-                  matchday: dueMatchday,
-                  isCup: true,
-                  date: nextDate,
-                });
+                  pending.push({
+                    league: cupKey,
+                    matchday: dueMatchday,
+                    isCup: true,
+                    date: nextDate,
+                  });
 
-                const queuedSave: SaveGame = {
-                  ...currentSave,
-                  pendingBackgroundSims: pending,
-                };
+                  const queuedSave: SaveGame = {
+                    ...currentSave,
+                    pendingBackgroundSims: pending,
+                  };
 
-                currentSave = processScheduledBackgroundSims(
-                  queuedSave,
-                  nextDate,
-                  currentSave.myTeamId,
-                );
-              }
+                  currentSave = processScheduledBackgroundSims(
+                    queuedSave,
+                    nextDate,
+                    currentSave.myTeamId,
+                  );
+                }
 
               if (!isJumpTargetDate) saveSave(currentSave);
             } catch (e) {
-              console.error('[advanceTime] user national-cup processing failed:', e);
-              if (options?.mode === "jump") throw e;
+              console.error("[advanceTime] user national-cup processing failed:", e);
               saveSave(currentSave);
             }
           }
@@ -2614,35 +2845,55 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
             if (rawSave.ucl) {
               const ucl = rawSave.ucl;
+              const userInUcl = ucl.participants?.includes(rawSave.myTeamId);
+              const sortedIds = sortUCLTable(ucl.table ?? []).map((entry) => entry.teamId);
+              const userRank = sortedIds.indexOf(rawSave.myTeamId);
+              const userInPlayoff = userInUcl && userRank >= 8 && userRank < 24;
+              const userInKnockout = userInUcl && userRank >= 0 && userRank < 24;
 
-              // League draw day
-
+              // Sorteos sin el usuario: se hacen solos, sin bloquear avance.
+              // El iconito/acceso del calendario sigue presente para verlos.
               if (offset >= uclCalendar.leagueDraw && !ucl.drawState.leagueDone) {
-                saveSave(rawSave);
-                drawQueue.push("league");
+                if (userInUcl) {
+                  saveSave(rawSave);
+                  drawQueue.push("league");
+                } else {
+                  const drawn = applyUCLLeagueDraw(rawSave, runSwissDraw(ucl.participants));
+                  rawSave.ucl = drawn.ucl;
+                  rawSave.uclFixtures = drawn.uclFixtures;
+                  saveSave(rawSave);
+                }
               }
-
-              // Playoff draw day - ALWAYS show modal regardless of team position
 
               if (
                 offset >= uclCalendar.playoffDraw &&
-                ucl.drawState.leagueDone &&
-                !ucl.drawState.playoffDone
+                rawSave.ucl!.drawState.leagueDone &&
+                !rawSave.ucl!.drawState.playoffDone
               ) {
-                drawQueue.push("playoff");
+                if (userInPlayoff) drawQueue.push("playoff");
+                else {
+                  const drawn = applyUCLPlayoffDraw(rawSave);
+                  rawSave.ucl = drawn.ucl;
+                  rawSave.uclFixtures = drawn.uclFixtures;
+                  saveSave(rawSave);
+                }
               }
 
-              // Knockout draw day
-
-              // Octavos draw day: queue the notification so it cannot be lost when
-              // another competition has a draw on the same date. The modal itself
-              // performs the idempotent draw/mark-done operation.
-              if (offset >= uclCalendar.knockoutDraw && !ucl.drawState.knockoutDone) {
-                drawQueue.push("knockout");
+              if (offset >= uclCalendar.knockoutDraw && !rawSave.ucl!.drawState.knockoutDone) {
+                if (userInKnockout) drawQueue.push("knockout");
+                else {
+                  const drawn = applyUCLKnockoutDraw(rawSave);
+                  rawSave.ucl = drawn.ucl;
+                  saveSave(rawSave);
+                }
               }
 
               // Catch up all UCL AI fixtures through this date (play-offs, knockouts, etc.)
-              if (!isJumpTargetDate && ucl.drawState.leagueDone && offset >= uclCalendar.leagueDay[0]) {
+              if (
+                !isJumpTargetDate &&
+                rawSave.ucl!.drawState.leagueDone &&
+                offset >= uclCalendar.leagueDay[0]
+              ) {
                 const synced = measureCalendarJumpPhase("simulation.champions", () =>
                   simulatePendingUCLThroughDay(rawSave, offset, rawSave.myTeamId),
                 );
@@ -2656,8 +2907,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             }
           }
         } catch (err) {
-          console.error('[advanceTime] UCL processing failed:', err);
-          if (options?.mode === "jump") throw new Error(`Error procesando Champions League del ${nextDate}.`, { cause: err });
+          console.error("[advanceTime] UCL processing failed:", err);
         }
 
         // --- Europa League + Conference League: mismo motor que UCL, siempre +1 día ---
@@ -2666,7 +2916,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           if (rawSave) {
             const seasonStartYear = getSeasonStartYear(rawSave.season);
             const start = new Date(`${uclStartForSeason(seasonStartYear)}T00:00:00Z`);
-            const offset = Math.floor((new Date(`${nextDate}T00:00:00Z`).getTime() - start.getTime()) / 86400000);
+            const offset = Math.floor(
+              (new Date(`${nextDate}T00:00:00Z`).getTime() - start.getTime()) / 86400000,
+            );
             const calendar = europeanCalendar(seasonStartYear);
 
             for (const comp of ["uel", "uecl"] as const) {
@@ -2681,19 +2933,41 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               const eu = rawSave[comp];
               if (!eu) return;
 
-              // Cualquier sorteo europeo pendiente se encola, participe o no el
-              // equipo del usuario. La cola es única para el día, por lo que si
-              // UEL y UECL coinciden, las dos notificaciones se muestran una tras
-              // otra y ninguna competición queda esperando en silencio.
+              // Solo bloquea el sorteo en el que el club del usuario sigue
+              // vivo. Si no participa (o ya cayó), se sortea solo y el
+              // acceso queda en el calendario.
+              const userInComp = eu.participants?.includes(rawSave.myTeamId);
+              const sortedIds = sortUCLTable(eu.table ?? []).map((entry) => entry.teamId);
+              const userRank = sortedIds.indexOf(rawSave.myTeamId);
               const needsLeagueDraw = offset >= calendar.leagueDraw && !eu.drawState.leagueDone;
-              const needsPlayoffDraw = offset >= calendar.playoffDraw && eu.drawState.leagueDone && !eu.drawState.playoffDone;
-              const needsKnockoutDraw = offset >= calendar.knockoutDraw && eu.drawState.playoffDone && !eu.drawState.knockoutDone;
+              const needsPlayoffDraw =
+                offset >= calendar.playoffDraw &&
+                eu.drawState.leagueDone &&
+                !eu.drawState.playoffDone;
+              const needsKnockoutDraw =
+                offset >= calendar.knockoutDraw &&
+                eu.drawState.playoffDone &&
+                !eu.drawState.knockoutDone;
 
               if (needsLeagueDraw || needsPlayoffDraw || needsKnockoutDraw) {
-                if (needsLeagueDraw) drawQueue.push(`${comp}-league` as PendingDrawEvent);
-                else if (needsPlayoffDraw) drawQueue.push(`${comp}-playoff` as PendingDrawEvent);
-                else drawQueue.push(`${comp}-knockout` as PendingDrawEvent);
-                return;
+                const userAlive = needsLeagueDraw
+                  ? userInComp
+                  : needsPlayoffDraw
+                    ? userInComp && userRank >= 8 && userRank < 24
+                    : userInComp && userRank >= 0 && userRank < 24;
+                if (userAlive) {
+                  if (needsLeagueDraw) drawQueue.push(`${comp}-league` as PendingDrawEvent);
+                  else if (needsPlayoffDraw) drawQueue.push(`${comp}-playoff` as PendingDrawEvent);
+                  else drawQueue.push(`${comp}-knockout` as PendingDrawEvent);
+                  return;
+                }
+                const drawn = needsLeagueDraw
+                  ? applyEuropeanLeagueDraw(rawSave, comp, runSwissDraw(eu.participants))
+                  : needsPlayoffDraw
+                    ? applyEuropeanPlayoffDraw(rawSave, comp)
+                    : applyEuropeanKnockoutDraw(rawSave, comp);
+                Object.assign(rawSave, drawn);
+                saveSave(rawSave);
               }
 
               if (!isJumpTargetDate && offset >= calendar.leagueDay[0]) {
@@ -2711,20 +2985,38 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             processEuropean("uecl");
           }
         } catch (err) {
-          console.error('[advanceTime] UEL/UECL processing failed:', err);
-          if (options?.mode === "jump") throw new Error(`Error procesando Europa League/Conference League del ${nextDate}.`, { cause: err });
+          console.error("[advanceTime] UEL/UECL processing failed:", err);
         }
 
-        // --- Libertadores / Sudamericana: simulación de fondo por fecha ---
+        // --- Continental + fase L: fondo por fecha. En avance normal el
+        // partido del usuario de hoy NO se simula al instante: se juega
+        // en vivo (MatchDayModal lo abre al llegar la fecha). En salto de
+        // calendario se resuelve como el resto de partidos intermedios.
         try {
           const rawSave = loadSave();
           if (rawSave && !isJumpTargetDate) {
-            const synced = simulateAfcThroughDate(simulateSouthAmericanThroughDate(rawSave, nextDate), nextDate);
+            const keepUserFixtureDate = options?.mode === "jump" ? undefined : nextDate;
+            const synced = simulateFaseLThroughDate(
+              simulateAfcThroughDate(
+                simulateSouthAmericanThroughDate(rawSave, nextDate, { keepUserFixtureDate }),
+                nextDate,
+                { keepUserFixtureDate },
+              ),
+              nextDate,
+              { keepUserFixtureDate },
+            );
+            const pendingCeremonies = autoResolveNonUserDrawCeremonies(
+              synced as never,
+              getSeasonStartYear(synced.season),
+              nextDate,
+            );
+            for (const ceremony of pendingCeremonies) {
+              drawQueue.push(`ceremony:${ceremony.key}` as PendingDrawEvent);
+            }
             saveSave(synced);
           }
         } catch (err) {
-          console.error('[advanceTime] Libertadores/Sudamericana processing failed:', err);
-          if (options?.mode === "jump") throw new Error(`Error procesando Libertadores/Sudamericana del ${nextDate}.`, { cause: err });
+          console.error("[advanceTime] Continental/fase L processing failed:", err);
         }
 
         if (drawQueue.length > 0) {
@@ -2741,7 +3033,13 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             "uecl-playoff",
             "uecl-knockout",
           ];
-          const queue = [...new Set(drawQueue)].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+          const queue = [...new Set(drawQueue)].sort((a, b) => {
+            const rank = (event: PendingDrawEvent) => {
+              const index = order.indexOf(event);
+              return index >= 0 ? index : order.length;
+            };
+            return rank(a) - rank(b) || String(a).localeCompare(String(b));
+          });
           const first = queue[0];
           // El día de sorteo también cuenta como un día completo de temporada.
           // Esta rama retorna antes del bucle normal de avance, así que procesa
@@ -2755,18 +3053,20 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               previousDay.getUTCFullYear() !== nextDay.getUTCFullYear()
             ) {
               measureCalendarJumpPhase("simulation.monthlyProgression", () =>
-                applyGlobalMonthlyProgression(nextDay.getUTCMonth(), nextDay.getUTCFullYear(), nextDate),
+                applyGlobalMonthlyProgression(
+                  nextDay.getUTCMonth(),
+                  nextDay.getUTCFullYear(),
+                  nextDate,
+                ),
               );
             }
           } catch (error) {
             console.warn("[advanceTime] monthly progression on draw day failed:", error);
-            if (options?.mode === "jump") throw new Error(`Falló la progresión mensual del ${nextDate}.`, { cause: error });
           }
           try {
             get().recoverPlayerEnergyToDate(nextDate);
           } catch (error) {
             console.warn("[advanceTime] energy recovery on draw day failed:", error);
-            if (options?.mode === "jump") throw new Error(`Falló la recuperación de energía del ${nextDate}.`, { cause: error });
           }
           const latest = loadSave();
           if (latest) saveSave(latest);
@@ -2784,7 +3084,13 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             pendingCupDraw: first === "cup",
             pendingUclDraw: first !== "cup" ? first : null,
           });
-          queueActiveAcademySync(state.myTeamId, nextDate, false, state.fixtures, options?.mode === "jump");
+          queueActiveAcademySync(
+            state.myTeamId,
+            nextDate,
+            false,
+            state.fixtures,
+            options?.mode === "jump",
+          );
           return 1;
         }
 
@@ -2799,7 +3105,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             previousDay.getUTCFullYear() !== targetDay.getUTCFullYear()
           ) {
             measureCalendarJumpPhase("simulation.monthlyProgression", () =>
-              applyGlobalMonthlyProgression(targetDay.getUTCMonth(), targetDay.getUTCFullYear(), nextDate),
+              applyGlobalMonthlyProgression(
+                targetDay.getUTCMonth(),
+                targetDay.getUTCFullYear(),
+                nextDate,
+              ),
             );
           }
           get().recoverPlayerEnergyToDate(nextDate);
@@ -2824,7 +3134,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         // Antes `applyFixtureResult()` hacía un `.map()` sobre TODOS los partidos
         // por cada encuentro simulado, convirtiendo un día con N partidos en un
         // coste O(N²). Marcar el fixture por índice mantiene el coste lineal.
-        let fixtures = [...state.fixtures];
+        const fixtures = [...state.fixtures];
         const fixtureIndex = new Map<string, number>();
         for (let index = 0; index < fixtures.length; index += 1) {
           fixtureIndex.set(fixtures[index].id, index);
@@ -2834,7 +3144,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         let academyLeagueMatchDate: string | null = null;
 
         let pendingUserMatch: ScheduleFixture | null = null;
-        let scheduleResultsToCommit: Array<{ fixtureId: string; date?: string; result: SimResult }> = [];
+        let scheduleResultsToCommit: Array<{
+          fixtureId: string;
+          date?: string;
+          result: SimResult;
+        }> = [];
         const persistScheduleResults = () => {
           if (scheduleResultsToCommit.length === 0) return;
           const currentSave = loadSave();
@@ -2853,7 +3167,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         };
         const simFixture = (f: ScheduleFixture) => {
           try {
-            const { sim: result, homeXI, awayXI } = measureCalendarJumpPhase("simulation.userLeagueFixture", () =>
+            const {
+              sim: result,
+              homeXI,
+              awayXI,
+            } = measureCalendarJumpPhase("simulation.userLeagueFixture", () =>
               simulateCalendarLeagueFixture(f, get()),
             );
             if (homeXI.length !== 11 || awayXI.length !== 11) {
@@ -2881,8 +3199,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                   minuteMap.has(playerId) ? minuteMap.get(playerId) : 90,
                 );
               } catch (err) {
-                console.warn('[advanceTime] appearance update skipped:', playerId, err);
-                if (options?.mode === "jump") throw new Error(`No se pudo actualizar la aparición del jugador ${playerId} en ${f.id}.`, { cause: err });
+                console.warn("[advanceTime] appearance update skipped:", playerId, err);
               }
             }
 
@@ -2892,8 +3209,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                 get().recordGoal(ev.scorerId, f.competition);
                 if (ev.assistId) get().recordAssist(ev.assistId, f.competition);
               } catch (err) {
-                console.warn('[advanceTime] goal stat update skipped:', err);
-                if (options?.mode === "jump") throw new Error(`No se pudieron actualizar las estadísticas de goles de ${f.id}.`, { cause: err });
+                console.warn("[advanceTime] goal stat update skipped:", err);
               }
             }
 
@@ -2911,36 +3227,29 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             // Un partido de IA nunca puede bloquear el calendario completo.
             // Conservamos el fixture como jugado con un resultado neutro para
             // que el día pueda continuar y el partido no vuelva a procesarse.
-            console.error('[advanceTime] fixture simulation failed:', {
-              fixtureId: f.id,
-              homeTeam: f.homeTeam,
-              awayTeam: f.awayTeam,
-              error: err instanceof Error ? err.stack || err.message : err,
-            });
-            if (options?.mode === "jump") {
-              throw new Error(`No se pudo simular el partido ${f.id} (${f.homeTeam}–${f.awayTeam}); no se guardará un 0-0 ficticio.`, { cause: err });
-            }
+            warnOnce(
+              `advanceTime:fixture:${f.id}`,
+              `[advanceTime] fallo aislado simulando ${f.id} (${f.homeTeam}–${f.awayTeam}); se resuelve por fuerza determinista y el calendario sigue. No se guardará un 0-0 ficticio: el marcador sale de la fuerza de ambos clubes.`,
+              err,
+            );
 
-            const fallbackResult: SimResult = {
-              homeGoals: 0,
-              awayGoals: 0,
-              events: [],
-              cards: [],
-              injuries: [],
-              xgHome: 0,
-              xgAway: 0,
-              highlights: [],
-              ratings: [],
-              substitutions: [],
-            };
+            const home = teamById(f.homeTeam);
+            const away = teamById(f.awayTeam);
+            const fallbackResult = deterministicFixtureResult({
+              fixtureId: f.id,
+              homeId: f.homeTeam,
+              awayId: f.awayTeam,
+              homeRating: (home.att + home.mid + home.def) / 3,
+              awayRating: (away.att + away.mid + away.def) / 3,
+            }) as SimResult;
             scheduleResultsToCommit.push({ fixtureId: f.id, date: f.date, result: fallbackResult });
             const index = fixtureIndex.get(f.id);
             if (index !== undefined) {
               fixtures[index] = {
                 ...fixtures[index],
                 isPlayed: true,
-                homeScore: 0,
-                awayScore: 0,
+                homeScore: fallbackResult.homeGoals,
+                awayScore: fallbackResult.awayGoals,
               };
             }
           }
@@ -2967,23 +3276,20 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             }
           } catch (error) {
             console.warn("[advanceTime] monthly progression failed:", error);
-            if (options?.mode === "jump") throw new Error(`Falló la progresión mensual del ${nextDate}.`, { cause: error });
           }
 
           // La energía se recupera con el paso del calendario, nunca por forma.
           try {
             get().recoverPlayerEnergyToDate(nextDate);
           } catch (err) {
-            console.error('[advanceTime] energy recovery failed:', err);
-            if (options?.mode === "jump") throw new Error(`Falló la recuperación de energía del ${nextDate}.`, { cause: err });
+            console.error("[advanceTime] energy recovery failed:", err);
           }
 
           const onDay = (() => {
             try {
               return unplayedOnDate(fixtures, nextDate);
             } catch (err) {
-              console.error('[advanceTime] fixture lookup failed for next day:', err);
-              if (options?.mode === "jump") throw new Error(`No se pudo leer la jornada del ${nextDate}.`, { cause: err });
+              console.error("[advanceTime] fixture lookup failed for next day:", err);
               return [];
             }
           })();
@@ -3013,7 +3319,8 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           });
 
           date = nextDate;
-          if (days === 1) set({ currentDate: date, fixtures: [...fixtures], pendingUserMatch: null });
+          if (days === 1)
+            set({ currentDate: date, fixtures: [...fixtures], pendingUserMatch: null });
           persistScheduleResults();
           try {
             const dailySave = loadSave();
@@ -3025,7 +3332,6 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             }
           } catch (err) {
             console.warn("[advanceTime] daily mailbox generation failed:", err);
-            if (options?.mode === "jump") throw new Error(`No se pudieron procesar los mensajes/noticias del ${nextDate}.`, { cause: err });
           }
           advanced++;
         }
@@ -3041,7 +3347,13 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           squad: state.squad.length ? [...state.squad] : state.squad,
         });
 
-        queueActiveAcademySync(state.myTeamId, date, academyLeagueMatchDate === date, fixtures, options?.mode === "jump");
+        queueActiveAcademySync(
+          state.myTeamId,
+          date,
+          academyLeagueMatchDate === date,
+          fixtures,
+          options?.mode === "jump",
+        );
 
         return advanced;
       },
@@ -3054,24 +3366,44 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
       isMarketOpen: () => isMarketOpenForIso(get().currentDate),
 
       init: () => {
-        syncPlayerAgesForDate(get().currentDate);
-        if (get().loaded) return;
-
-        queueMicrotask(() => {
-          set({ loaded: true });
-          rebuildMarketPlayerSignalsFromStore();
-
-          const teamId = get().myTeamId;
-
-          if (teamId) get().hydrateMyTeam();
-        });
+        // `loaded` puede venir restaurado de un snapshot sin que el
+        // detalle del catálogo esté en memoria (recarga directa en
+        // /squad o /lineup): solo es «listo» con registros reales.
+        if (get().loaded && isCatalogLoaded() && RAW_CATALOG.length > 0) {
+          syncPlayerAgesForDate(get().currentDate);
+          return;
+        }
+        // Fase I-B: `loaded` solo pasa a true con el detalle del catálogo
+        // ya en memoria (chunks perezosos). Hasta entonces las pantallas
+        // muestran su estado de carga (usePlayersReady) y el menú puede
+        // pintarse con el índice ligero. Si la carga falla, `loaded`
+        // sigue en false y el siguiente init() reintenta.
+        void loadCatalog()
+          .then(() => {
+            syncPlayerAgesForDate(get().currentDate);
+            const wasLoaded = get().loaded;
+            if (!wasLoaded) {
+              set({ loaded: true });
+              rebuildMarketPlayerSignalsFromStore();
+            }
+            // Rehidratar siempre al llegar el detalle: el roster/squad
+            // pudieron fijarse antes de cargar (pantalla directa) y
+            // quedar vacíos; hydrateMyTeam repara desde squadForTeam.
+            const teamId = get().myTeamId;
+            if (teamId) get().hydrateMyTeam();
+          })
+          .catch((error) => {
+            console.error("No se pudo cargar el catálogo de jugadores:", error);
+          });
       },
 
       setMyTeam: (teamId, opts) => {
         const team = teamById(teamId);
         const rawDefaultSquad = squadForTeam(team.id);
         const previousStats = get().stats;
-        const defaultSquad = rawDefaultSquad.map((raw) => dynamicFcPlayerView(raw, previousStats[String(raw.ID)]));
+        const defaultSquad = rawDefaultSquad.map((raw) =>
+          dynamicFcPlayerView(raw, previousStats[String(raw.ID)]),
+        );
         const rosterIds = defaultSquad.map((p) => String(p.ID));
         const prev = get();
         const avgOvr =
@@ -3111,8 +3443,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         if (!myTeamId) return;
 
         const team = teamById(myTeamId);
-        const currentRosterIds =
-          rosterIds.length > 0 ? rosterIds : squadForTeam(team.id).map((p) => String(p.ID));
+        const currentRosterIds = repairedRosterIds(team.id, rosterIds);
         const state = get();
         const wageBill = getClubWageBill(myTeamId);
 
@@ -3128,7 +3459,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             : 0.2;
         const wageBudget = normalizeUserWageBudget(totalBudget, wageBill, ratio);
 
-        const hydratedSquad = syncSquadFromRoster(currentRosterIds).map((raw) => dynamicFcPlayerView(raw, state.stats[String(raw.ID)]));
+        const hydratedSquad = syncSquadFromRoster(currentRosterIds).map((raw) =>
+          dynamicFcPlayerView(raw, state.stats[String(raw.ID)]),
+        );
         set({
           rosterIds: currentRosterIds,
           squad: hydratedSquad,
@@ -3206,7 +3539,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
       setWageBudget: (value) => {
         const state = get();
         const total = Math.max(0, Math.round(state.budget || 0));
-        const wageBill = state.myTeamId ? getClubWageBill(state.myTeamId) : Math.max(0, Math.round(state.wageBill));
+        const wageBill = state.myTeamId
+          ? getClubWageBill(state.myTeamId)
+          : Math.max(0, Math.round(state.wageBill));
         const bounds = userWageBudgetBounds(total, wageBill, state.wageBudget);
         const requested = Math.max(bounds.min, Math.min(bounds.max, Math.round(value)));
         set({ budget: total, wageBudget: requested, wageBill });
@@ -3464,14 +3799,21 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const active = (raw: FcPlayer) =>
           !(raw as any).retired && !getMarketPlayer(String(raw.ID))?.retired;
         return [
-          ...RAW_PLAYERS.filter(active).map((raw) => dynamicFcPlayerView(raw, state.stats[String(raw.ID)])),
-          ...Array.from(DYNAMIC_BY_ID.values()).filter(active).map((raw) => dynamicFcPlayerView(raw, state.stats[String(raw.ID)])),
+          ...RAW_PLAYERS.filter(active).map((raw) =>
+            dynamicFcPlayerView(raw, state.stats[String(raw.ID)]),
+          ),
+          ...Array.from(DYNAMIC_BY_ID.values())
+            .filter(active)
+            .map((raw) => dynamicFcPlayerView(raw, state.stats[String(raw.ID)])),
         ];
       },
 
       hydrateDynamicPlayers: (players) => {
         restoreDynamicPlayers(players ?? {});
         set({ dynamicPlayers: { ...(players ?? {}) } });
+        // Los clubes pool materializados recuperan su media desde la
+        // plantilla guardada, no desde la ficha estática F2.
+        refreshMaterializedPoolRatings();
       },
 
       importLegacyStats: (players) => {
@@ -3500,7 +3842,8 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             accumulatedYellowCards: 0,
             energy: Math.max(0, Math.min(100, Number((p as any).energy ?? STAMINA_START))),
             energyLastUpdatedDate: GAME_START_DATE,
-          };
+            // Fase M: stats legacy incompletas a propósito; los lectores usan ??.
+          } as PlayerStats;
         }
 
         set({ stats: next });
@@ -3510,7 +3853,12 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const { myTeamId, rosterIds } = get();
 
         if (myTeamId === teamId && rosterIds.length > 0) {
-          return syncSquadFromRoster(rosterIds).map((raw) => dynamicFcPlayerView(raw, get().stats[String(raw.ID)]));
+          // Roster antiguo vacío de resolubles/truncado: se completa con
+          // la plantilla real del club (sin perder fichajes válidos) en
+          // vez de pintar «No hay jugadores…» en Dirección de equipo.
+          return syncSquadFromRoster(repairedRosterIds(teamId, rosterIds)).map((raw) =>
+            dynamicFcPlayerView(raw, get().stats[String(raw.ID)]),
+          );
         }
 
         const team = teamById(teamId);
@@ -3549,14 +3897,18 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         // seguía saliendo con el escudo de su equipo anterior en alineaciones
         // y clasificaciones individuales.
         const overriddenClub = clubOfPlayer(playerId);
-        const explicitClubOverride = Object.prototype.hasOwnProperty.call(getClubOverrides(), String(playerId));
+        const explicitClubOverride = Object.prototype.hasOwnProperty.call(
+          getClubOverrides(),
+          String(playerId),
+        );
         // An explicit empty override means released/free/retired. It must not
         // fall through to the club the player had in the static JSON database.
-        const teamIdOverride = myTeamId && rosterIds.includes(playerId)
-          ? myTeamId
-          : explicitClubOverride
-            ? (overriddenClub ?? "")
-            : undefined;
+        const teamIdOverride =
+          myTeamId && rosterIds.includes(playerId)
+            ? myTeamId
+            : explicitClubOverride
+              ? (overriddenClub ?? "")
+              : undefined;
 
         // La energía física persistente es exclusiva de los jugadores que
         // pertenecen a la plantilla del usuario. No inferimos esto solo por
@@ -3576,7 +3928,8 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
         if (!isUserControlledPlayer) {
           playerForGame.energy = STAMINA_START;
-          playerForGame.energyLastUpdatedDate = get().currentDate || GAME_START_DATE;
+          (playerForGame as Player & { energyLastUpdatedDate?: string }).energyLastUpdatedDate =
+            get().currentDate || GAME_START_DATE;
         }
 
         return playerForGame;
@@ -3599,8 +3952,22 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
         const posOrder: Record<Position, number> = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
         const squad = state.getFcSquadByTeamId(teamId);
-        const calledUp = teamId === state.myTeamId ? getCalledUpPlayers(teamId).map((fc) => dynamicFcPlayerView(fc, state.stats[String(fc.ID)])) : [];
-        const extendedSquad = [...(squad ?? []), ...calledUp];
+        const calledUp =
+          teamId === state.myTeamId
+            ? getCalledUpPlayers(teamId).map((fc) =>
+                dynamicFcPlayerView(fc, state.stats[String(fc.ID)]),
+              )
+            : [];
+        // Dedupe por ID: un convocado que ya está en plantilla (promoción
+        // registrada por dos vías) no puede aparecer dos veces en el XI ni
+        // en las listas (clave React duplicada).
+        const extendedSeen = new Set<string>();
+        const extendedSquad = [...(squad ?? []), ...calledUp].filter((fc) => {
+          const id = String(fc.ID);
+          if (extendedSeen.has(id)) return false;
+          extendedSeen.add(id);
+          return true;
+        });
 
         if (!extendedSquad || extendedSquad.length === 0) {
           const empty: Player[] = [];
@@ -3618,7 +3985,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const built = extendedSquad
           .map((fc) => state.getSimPlayer(String(fc.ID)))
           .filter((p): p is Player => !!p)
-          .sort((a, b) => posOrder[a.position] - posOrder[b.position] || b.rating - a.rating);
+          .sort(
+            (a, b) =>
+              posOrder[(a as Player & { position: Position }).position] -
+                posOrder[(b as Player & { position: Position }).position] || b.rating - a.rating,
+          );
 
         SIM_SQUAD_VIEW_CACHE.set(teamId, {
           statsRef: state.stats,
@@ -3740,8 +4111,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclAppearances: (s.uclAppearances ?? 0) + (isUcl ? 1 : 0),
             uelAppearances: (s.uelAppearances ?? 0) + (competition === "uel" ? 1 : 0),
             ueclAppearances: (s.ueclAppearances ?? 0) + (competition === "uecl" ? 1 : 0),
-            libertadoresAppearances: (s.libertadoresAppearances ?? 0) + (competition === "libertadores" ? 1 : 0),
-            sudamericanaAppearances: (s.sudamericanaAppearances ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            libertadoresAppearances:
+              (s.libertadoresAppearances ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaAppearances:
+              (s.sudamericanaAppearances ?? 0) + (competition === "sudamericana" ? 1 : 0),
             afcAppearances: (s.afcAppearances ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
@@ -3766,7 +4139,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const simPlayer = get().getSimPlayer(playerId);
         recordMarketAppearance(
           playerId,
-          simPlayer?.clubId ?? null,
+          (simPlayer as (Player & { clubId?: string | null }) | undefined)?.clubId ?? null,
           get().currentDate,
           safeMinutes,
         );
@@ -3784,8 +4157,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclGoals: (s.uclGoals ?? 0) + (isUcl ? 1 : 0),
             uelGoals: (s.uelGoals ?? 0) + (competition === "uel" ? 1 : 0),
             ueclGoals: (s.ueclGoals ?? 0) + (competition === "uecl" ? 1 : 0),
-            libertadoresGoals: (s.libertadoresGoals ?? 0) + (competition === "libertadores" ? 1 : 0),
-            sudamericanaGoals: (s.sudamericanaGoals ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            libertadoresGoals:
+              (s.libertadoresGoals ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaGoals:
+              (s.sudamericanaGoals ?? 0) + (competition === "sudamericana" ? 1 : 0),
             afcGoals: (s.afcGoals ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
@@ -3810,8 +4185,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclAssists: (s.uclAssists ?? 0) + (isUcl ? 1 : 0),
             uelAssists: (s.uelAssists ?? 0) + (competition === "uel" ? 1 : 0),
             ueclAssists: (s.ueclAssists ?? 0) + (competition === "uecl" ? 1 : 0),
-            libertadoresAssists: (s.libertadoresAssists ?? 0) + (competition === "libertadores" ? 1 : 0),
-            sudamericanaAssists: (s.sudamericanaAssists ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            libertadoresAssists:
+              (s.libertadoresAssists ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaAssists:
+              (s.sudamericanaAssists ?? 0) + (competition === "sudamericana" ? 1 : 0),
             afcAssists: (s.afcAssists ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
@@ -3840,8 +4217,14 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclGoals: isUcl ? dec(s.uclGoals ?? 0) : (s.uclGoals ?? 0),
             uelGoals: competition === "uel" ? dec(s.uelGoals ?? 0) : (s.uelGoals ?? 0),
             ueclGoals: competition === "uecl" ? dec(s.ueclGoals ?? 0) : (s.ueclGoals ?? 0),
-            libertadoresGoals: competition === "libertadores" ? dec(s.libertadoresGoals ?? 0) : (s.libertadoresGoals ?? 0),
-            sudamericanaGoals: competition === "sudamericana" ? dec(s.sudamericanaGoals ?? 0) : (s.sudamericanaGoals ?? 0),
+            libertadoresGoals:
+              competition === "libertadores"
+                ? dec(s.libertadoresGoals ?? 0)
+                : (s.libertadoresGoals ?? 0),
+            sudamericanaGoals:
+              competition === "sudamericana"
+                ? dec(s.sudamericanaGoals ?? 0)
+                : (s.sudamericanaGoals ?? 0),
             afcGoals: competition === "afc" ? dec(s.afcGoals ?? 0) : (s.afcGoals ?? 0),
             dynamicStats: s.dynamicStats
               ? { ...s.dynamicStats, seasonGoals: dec(s.dynamicStats.seasonGoals) }
@@ -3862,8 +4245,14 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclAssists: isUcl ? dec(s.uclAssists ?? 0) : (s.uclAssists ?? 0),
             uelAssists: competition === "uel" ? dec(s.uelAssists ?? 0) : (s.uelAssists ?? 0),
             ueclAssists: competition === "uecl" ? dec(s.ueclAssists ?? 0) : (s.ueclAssists ?? 0),
-            libertadoresAssists: competition === "libertadores" ? dec(s.libertadoresAssists ?? 0) : (s.libertadoresAssists ?? 0),
-            sudamericanaAssists: competition === "sudamericana" ? dec(s.sudamericanaAssists ?? 0) : (s.sudamericanaAssists ?? 0),
+            libertadoresAssists:
+              competition === "libertadores"
+                ? dec(s.libertadoresAssists ?? 0)
+                : (s.libertadoresAssists ?? 0),
+            sudamericanaAssists:
+              competition === "sudamericana"
+                ? dec(s.sudamericanaAssists ?? 0)
+                : (s.sudamericanaAssists ?? 0),
             afcAssists: competition === "afc" ? dec(s.afcAssists ?? 0) : (s.afcAssists ?? 0),
             dynamicStats: s.dynamicStats
               ? { ...s.dynamicStats, seasonAssists: dec(s.dynamicStats.seasonAssists) }
@@ -3883,8 +4272,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             uclCleanSheets: (s.uclCleanSheets ?? 0) + (isUcl ? 1 : 0),
             uelCleanSheets: (s.uelCleanSheets ?? 0) + (competition === "uel" ? 1 : 0),
             ueclCleanSheets: (s.ueclCleanSheets ?? 0) + (competition === "uecl" ? 1 : 0),
-            libertadoresCleanSheets: (s.libertadoresCleanSheets ?? 0) + (competition === "libertadores" ? 1 : 0),
-            sudamericanaCleanSheets: (s.sudamericanaCleanSheets ?? 0) + (competition === "sudamericana" ? 1 : 0),
+            libertadoresCleanSheets:
+              (s.libertadoresCleanSheets ?? 0) + (competition === "libertadores" ? 1 : 0),
+            sudamericanaCleanSheets:
+              (s.sudamericanaCleanSheets ?? 0) + (competition === "sudamericana" ? 1 : 0),
             afcCleanSheets: (s.afcCleanSheets ?? 0) + (competition === "afc" ? 1 : 0),
           };
         });
@@ -3980,9 +4371,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           uclYellowCards: (s.uclYellowCards ?? 0) + (competition === "ucl" ? 1 : 0),
           uelYellowCards: (s.uelYellowCards ?? 0) + (competition === "uel" ? 1 : 0),
           ueclYellowCards: (s.ueclYellowCards ?? 0) + (competition === "uecl" ? 1 : 0),
-            libertadoresYellowCards: (s.libertadoresYellowCards ?? 0) + (competition === "libertadores" ? 1 : 0),
-            sudamericanaYellowCards: (s.sudamericanaYellowCards ?? 0) + (competition === "sudamericana" ? 1 : 0),
-            afcYellowCards: (s.afcYellowCards ?? 0) + (competition === "afc" ? 1 : 0),
+          libertadoresYellowCards:
+            (s.libertadoresYellowCards ?? 0) + (competition === "libertadores" ? 1 : 0),
+          sudamericanaYellowCards:
+            (s.sudamericanaYellowCards ?? 0) + (competition === "sudamericana" ? 1 : 0),
+          afcYellowCards: (s.afcYellowCards ?? 0) + (competition === "afc" ? 1 : 0),
         }));
         return;
 
@@ -4002,9 +4395,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           uclRedCards: (s.uclRedCards ?? 0) + (competition === "ucl" ? 1 : 0),
           uelRedCards: (s.uelRedCards ?? 0) + (competition === "uel" ? 1 : 0),
           ueclRedCards: (s.ueclRedCards ?? 0) + (competition === "uecl" ? 1 : 0),
-            libertadoresRedCards: (s.libertadoresRedCards ?? 0) + (competition === "libertadores" ? 1 : 0),
-            sudamericanaRedCards: (s.sudamericanaRedCards ?? 0) + (competition === "sudamericana" ? 1 : 0),
-            afcRedCards: (s.afcRedCards ?? 0) + (competition === "afc" ? 1 : 0),
+          libertadoresRedCards:
+            (s.libertadoresRedCards ?? 0) + (competition === "libertadores" ? 1 : 0),
+          sudamericanaRedCards:
+            (s.sudamericanaRedCards ?? 0) + (competition === "sudamericana" ? 1 : 0),
+          afcRedCards: (s.afcRedCards ?? 0) + (competition === "afc" ? 1 : 0),
         }));
         return;
 
@@ -4061,7 +4456,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         if (meta?.startDate && meta?.untilDate) {
           recordMarketInjury(
             playerId,
-            simPlayer?.clubId ?? null,
+            (simPlayer as (Player & { clubId?: string | null }) | undefined)?.clubId ?? null,
             meta.startDate,
             meta.untilDate,
             meta.durationDays ?? 0,
@@ -4159,7 +4554,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             saved.budget ?? INITIAL_BUDGET,
             saved.wageBudget,
             saved.wageBill ?? 0,
-            0.20,
+            0.2,
           ),
           wageBill: saved.wageBill ?? 0,
 
@@ -4170,7 +4565,9 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           currentDate: restoredDate,
 
           fixtures: (persisted as Partial<PlayersState>)?.fixtures ?? [],
-          leagueScheduleVersion: Number((persisted as Partial<PlayersState>)?.leagueScheduleVersion ?? 0),
+          leagueScheduleVersion: Number(
+            (persisted as Partial<PlayersState>)?.leagueScheduleVersion ?? 0,
+          ),
         };
       },
 
@@ -4261,20 +4658,53 @@ function competitionField(
   stat: "goals" | "assists" | "appearances" | "cleanSheets" | "motm" | "yellowCards" | "redCards",
 ): number {
   const map: Record<string, keyof PlayerStats | undefined> = {
-    "cup:goals": "cupGoals", "cup:assists": "cupAssists", "cup:appearances": "cupAppearances",
-    "cup:cleanSheets": "cupCleanSheets", "cup:motm": "cupMotm",
-    "ucl:goals": "uclGoals", "ucl:assists": "uclAssists", "ucl:appearances": "uclAppearances",
-    "ucl:cleanSheets": "uclCleanSheets", "ucl:motm": "uclMotm", "ucl:yellowCards": "uclYellowCards", "ucl:redCards": "uclRedCards",
-    "uel:goals": "uelGoals", "uel:assists": "uelAssists", "uel:appearances": "uelAppearances",
-    "uel:cleanSheets": "uelCleanSheets", "uel:motm": "uelMotm", "uel:yellowCards": "uelYellowCards", "uel:redCards": "uelRedCards",
-    "uecl:goals": "ueclGoals", "uecl:assists": "ueclAssists", "uecl:appearances": "ueclAppearances",
-    "uecl:cleanSheets": "ueclCleanSheets", "uecl:motm": "ueclMotm", "uecl:yellowCards": "ueclYellowCards", "uecl:redCards": "ueclRedCards",
-    "libertadores:goals": "libertadoresGoals", "libertadores:assists": "libertadoresAssists", "libertadores:appearances": "libertadoresAppearances",
-    "libertadores:cleanSheets": "libertadoresCleanSheets", "libertadores:motm": "libertadoresMotm", "libertadores:yellowCards": "libertadoresYellowCards", "libertadores:redCards": "libertadoresRedCards",
-    "sudamericana:goals": "sudamericanaGoals", "sudamericana:assists": "sudamericanaAssists", "sudamericana:appearances": "sudamericanaAppearances",
-    "sudamericana:cleanSheets": "sudamericanaCleanSheets", "sudamericana:motm": "sudamericanaMotm", "sudamericana:yellowCards": "sudamericanaYellowCards", "sudamericana:redCards": "sudamericanaRedCards",
-    "afc:goals": "afcGoals", "afc:assists": "afcAssists", "afc:appearances": "afcAppearances",
-    "afc:cleanSheets": "afcCleanSheets", "afc:motm": "afcMotm", "afc:yellowCards": "afcYellowCards", "afc:redCards": "afcRedCards",
+    "cup:goals": "cupGoals",
+    "cup:assists": "cupAssists",
+    "cup:appearances": "cupAppearances",
+    "cup:cleanSheets": "cupCleanSheets",
+    "cup:motm": "cupMotm",
+    "ucl:goals": "uclGoals",
+    "ucl:assists": "uclAssists",
+    "ucl:appearances": "uclAppearances",
+    "ucl:cleanSheets": "uclCleanSheets",
+    "ucl:motm": "uclMotm",
+    "ucl:yellowCards": "uclYellowCards",
+    "ucl:redCards": "uclRedCards",
+    "uel:goals": "uelGoals",
+    "uel:assists": "uelAssists",
+    "uel:appearances": "uelAppearances",
+    "uel:cleanSheets": "uelCleanSheets",
+    "uel:motm": "uelMotm",
+    "uel:yellowCards": "uelYellowCards",
+    "uel:redCards": "uelRedCards",
+    "uecl:goals": "ueclGoals",
+    "uecl:assists": "ueclAssists",
+    "uecl:appearances": "ueclAppearances",
+    "uecl:cleanSheets": "ueclCleanSheets",
+    "uecl:motm": "ueclMotm",
+    "uecl:yellowCards": "ueclYellowCards",
+    "uecl:redCards": "ueclRedCards",
+    "libertadores:goals": "libertadoresGoals",
+    "libertadores:assists": "libertadoresAssists",
+    "libertadores:appearances": "libertadoresAppearances",
+    "libertadores:cleanSheets": "libertadoresCleanSheets",
+    "libertadores:motm": "libertadoresMotm",
+    "libertadores:yellowCards": "libertadoresYellowCards",
+    "libertadores:redCards": "libertadoresRedCards",
+    "sudamericana:goals": "sudamericanaGoals",
+    "sudamericana:assists": "sudamericanaAssists",
+    "sudamericana:appearances": "sudamericanaAppearances",
+    "sudamericana:cleanSheets": "sudamericanaCleanSheets",
+    "sudamericana:motm": "sudamericanaMotm",
+    "sudamericana:yellowCards": "sudamericanaYellowCards",
+    "sudamericana:redCards": "sudamericanaRedCards",
+    "afc:goals": "afcGoals",
+    "afc:assists": "afcAssists",
+    "afc:appearances": "afcAppearances",
+    "afc:cleanSheets": "afcCleanSheets",
+    "afc:motm": "afcMotm",
+    "afc:yellowCards": "afcYellowCards",
+    "afc:redCards": "afcRedCards",
   };
   const key = map[`${competition}:${stat}`];
   return key ? Number(st[key] ?? 0) : 0;
@@ -4364,7 +4794,9 @@ export function selectTopYellowCards(
       redCards: rankingStatValue(st, competition, "redCards"),
     });
   }
-  return out.sort((a, b) => b.yellowCards - a.yellowCards || b.redCards - a.redCards).slice(0, limit);
+  return out
+    .sort((a, b) => b.yellowCards - a.yellowCards || b.redCards - a.redCards)
+    .slice(0, limit);
 }
 
 export function selectTopRedCards(
@@ -4387,7 +4819,9 @@ export function selectTopRedCards(
       redCards,
     });
   }
-  return out.sort((a, b) => b.redCards - a.redCards || b.yellowCards - a.yellowCards).slice(0, limit);
+  return out
+    .sort((a, b) => b.redCards - a.redCards || b.yellowCards - a.yellowCards)
+    .slice(0, limit);
 }
 
 export function selectTopCleanSheets(
@@ -4402,7 +4836,9 @@ export function selectTopCleanSheets(
     const cleanSheets = rankingStatValue(st, competition, "cleanSheets");
     if (cleanSheets <= 0) continue;
     const p = store.getSimPlayer(id);
-    if (!p || (p.position !== "POR" && p.position !== "GK") || !rankingPlayerFilter(p, leagueFilter)) continue;
+    const pPosition = (p as Player & { position?: string }).position;
+    if (!p || (pPosition !== "POR" && pPosition !== "GK") || !rankingPlayerFilter(p, leagueFilter))
+      continue;
     out.push({
       ...p,
       appearances: rankingStatValue(st, competition, "appearances"),
@@ -4446,9 +4882,15 @@ export function rebuildEuropeanRankingStats(save: SaveGame | null): void {
   store.init();
   const current = store.stats ?? {};
   const next: Record<string, PlayerStats> = { ...current };
-  const fixtureSets: Array<{ competition: "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc"; fixtures: any[] }> = [];
+  const fixtureSets: Array<{
+    competition: "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc";
+    fixtures: any[];
+  }> = [];
   const seen = new Set<string>();
-  const addFixtures = (competition: "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc", fixtures: any[] | undefined) => {
+  const addFixtures = (
+    competition: "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc",
+    fixtures: any[] | undefined,
+  ) => {
     for (const f of fixtures ?? []) {
       if (!f?.result || seen.has(String(f.id))) continue;
       seen.add(String(f.id));
@@ -4456,22 +4898,58 @@ export function rebuildEuropeanRankingStats(save: SaveGame | null): void {
     }
   };
   addFixtures("ucl", save.uclFixtures);
-  addFixtures("ucl", save.ucl?.fixtures as any);
+  addFixtures("ucl", (save.ucl as { fixtures?: any[] } | null)?.fixtures);
   addFixtures("uel", save.uelFixtures);
-  addFixtures("uel", save.uel?.fixtures as any);
+  addFixtures("uel", (save.uel as { fixtures?: any[] } | null)?.fixtures);
   addFixtures("uecl", save.ueclFixtures);
-  addFixtures("uecl", save.uecl?.fixtures as any);
+  addFixtures("uecl", (save.uecl as { fixtures?: any[] } | null)?.fixtures);
   addFixtures("libertadores", (save as any).libertadoresFixtures);
   addFixtures("sudamericana", (save as any).sudamericanaFixtures);
   addFixtures("afc", (save as any).afcFixtures);
 
   const europeanFields = [
-    "uclGoals","uclAssists","uclAppearances","uclCleanSheets","uclMotm","uclYellowCards","uclRedCards",
-    "uelGoals","uelAssists","uelAppearances","uelCleanSheets","uelMotm","uelYellowCards","uelRedCards",
-    "ueclGoals","ueclAssists","ueclAppearances","ueclCleanSheets","ueclMotm","ueclYellowCards","ueclRedCards",
-    "libertadoresGoals","libertadoresAssists","libertadoresAppearances","libertadoresCleanSheets","libertadoresMotm","libertadoresYellowCards","libertadoresRedCards",
-    "sudamericanaGoals","sudamericanaAssists","sudamericanaAppearances","sudamericanaCleanSheets","sudamericanaMotm","sudamericanaYellowCards","sudamericanaRedCards",
-    "afcGoals","afcAssists","afcAppearances","afcCleanSheets","afcMotm","afcYellowCards","afcRedCards",
+    "uclGoals",
+    "uclAssists",
+    "uclAppearances",
+    "uclCleanSheets",
+    "uclMotm",
+    "uclYellowCards",
+    "uclRedCards",
+    "uelGoals",
+    "uelAssists",
+    "uelAppearances",
+    "uelCleanSheets",
+    "uelMotm",
+    "uelYellowCards",
+    "uelRedCards",
+    "ueclGoals",
+    "ueclAssists",
+    "ueclAppearances",
+    "ueclCleanSheets",
+    "ueclMotm",
+    "ueclYellowCards",
+    "ueclRedCards",
+    "libertadoresGoals",
+    "libertadoresAssists",
+    "libertadoresAppearances",
+    "libertadoresCleanSheets",
+    "libertadoresMotm",
+    "libertadoresYellowCards",
+    "libertadoresRedCards",
+    "sudamericanaGoals",
+    "sudamericanaAssists",
+    "sudamericanaAppearances",
+    "sudamericanaCleanSheets",
+    "sudamericanaMotm",
+    "sudamericanaYellowCards",
+    "sudamericanaRedCards",
+    "afcGoals",
+    "afcAssists",
+    "afcAppearances",
+    "afcCleanSheets",
+    "afcMotm",
+    "afcYellowCards",
+    "afcRedCards",
   ] as const;
   const working: Record<string, any> = {};
   for (const [id, st] of Object.entries(next)) working[id] = { ...st };
@@ -4496,12 +4974,8 @@ export function rebuildEuropeanRankingStats(save: SaveGame | null): void {
       addGoals(r.events);
       addGoals(r.extraTime?.events);
 
-      const participants = new Set<string>();
-      for (const p of [...(r.homeLineup ?? []), ...(r.awayLineup ?? []), ...(r.homeStartingLineup ?? []), ...(r.awayStartingLineup ?? [])]) {
-        if (p?.id) participants.add(String(p.id));
-      }
-      for (const sub of [...(r.substitutions ?? []), ...(r.extraTime?.substitutions ?? [])]) if (sub.playerInId) participants.add(String(sub.playerInId));
-      for (const id of participants) bump(id, `${prefix}Appearances` as keyof PlayerStats);
+      // Fondo compacto (fase I-A): participantes = XI como IDs + cambios.
+      for (const id of participantIdsOf(r)) bump(id, `${prefix}Appearances` as keyof PlayerStats);
 
       for (const card of r.cards ?? []) {
         if (card.cardType === "red" || card.isSecondYellow) {
@@ -4512,16 +4986,18 @@ export function rebuildEuropeanRankingStats(save: SaveGame | null): void {
         }
       }
 
-      const homeFinal = r.homeFinalLineup ?? r.homeLineup ?? [];
-      const awayFinal = r.awayFinalLineup ?? r.awayLineup ?? [];
-      if ((r.awayGoals ?? 0) === 0) {
-        const gk = homeFinal.find((p: any) => p?.positions?.includes("GK") || p?.position === "GK" || p?.position === "POR");
-        bump(gk?.id, `${prefix}CleanSheets` as keyof PlayerStats);
-      }
-      if ((r.homeGoals ?? 0) === 0) {
-        const gk = awayFinal.find((p: any) => p?.positions?.includes("GK") || p?.position === "GK" || p?.position === "POR");
-        bump(gk?.id, `${prefix}CleanSheets` as keyof PlayerStats);
-      }
+      const cleanSheetGkId = (side: "home" | "away") => {
+        const finalIds = finalLineupIdsOf(r, side);
+        return (
+          finalIds.find((id) =>
+            usePlayersStore.getState().getSimPlayer(id)?.positions?.includes("GK"),
+          ) ?? finalIds[0]
+        );
+      };
+      if ((r.awayGoals ?? 0) === 0)
+        bump(cleanSheetGkId("home"), `${prefix}CleanSheets` as keyof PlayerStats);
+      if ((r.homeGoals ?? 0) === 0)
+        bump(cleanSheetGkId("away"), `${prefix}CleanSheets` as keyof PlayerStats);
       if (r.mvp?.playerId) bump(r.mvp.playerId, `${prefix}Motm` as keyof PlayerStats);
     }
   }
@@ -4532,7 +5008,6 @@ export function rebuildEuropeanRankingStats(save: SaveGame | null): void {
   // counters and therefore never mix competitions.
   usePlayersStore.setState({ stats: working });
 }
-
 
 /**
  * Rebuilds the dedicated domestic-cup ranking counters from completed cup fixtures.
@@ -4559,7 +5034,7 @@ export function rebuildCupRankingStats(save: SaveGame | null): void {
   const seen = new Set<string>();
   const fixtures: any[] = [];
   for (const [key, value] of Object.entries(save.cupFixtures ?? {})) {
-    if (key.endsWith('_structure') || !Array.isArray(value)) continue;
+    if (key.endsWith("_structure") || !Array.isArray(value)) continue;
     for (const f of value as any[]) {
       if (!f?.result || seen.has(String(f.id))) continue;
       seen.add(String(f.id));
@@ -4576,38 +5051,26 @@ export function rebuildCupRankingStats(save: SaveGame | null): void {
 
   for (const fixture of fixtures) {
     const r = fixture.result;
-    const events = [ ...(r.events ?? []), ...(r.extraTime?.events ?? []) ];
+    const events = [...(r.events ?? []), ...(r.extraTime?.events ?? [])];
     for (const ev of events) {
-      if (ev.type === 'own_goal') continue;
-      bump(ev.scorerId, 'cupGoals');
-      if (ev.assistId) bump(ev.assistId, 'cupAssists');
+      if (ev.type === "own_goal") continue;
+      bump(ev.scorerId, "cupGoals");
+      if (ev.assistId) bump(ev.assistId, "cupAssists");
     }
 
-    const participants = new Set<string>();
-    for (const p of [
-      ...(r.homeStartingLineup ?? []),
-      ...(r.awayStartingLineup ?? []),
-      ...(r.homeLineup ?? []),
-      ...(r.awayLineup ?? []),
-    ]) {
-      if (p?.id) participants.add(String(p.id));
-    }
-    for (const sub of [ ...(r.substitutions ?? []), ...(r.extraTime?.substitutions ?? []) ]) {
-      if (sub.playerInId) participants.add(String(sub.playerInId));
-    }
-    for (const id of participants) bump(id, 'cupAppearances');
+    for (const id of participantIdsOf(r)) bump(id, "cupAppearances");
 
-    const homeFinal = r.homeFinalLineup ?? r.homeLineup ?? r.homeStartingLineup ?? [];
-    const awayFinal = r.awayFinalLineup ?? r.awayLineup ?? r.awayStartingLineup ?? [];
-    if ((r.awayGoals ?? 0) === 0) {
-      const gk = homeFinal.find((p: any) => p?.positions?.includes('GK') || p?.position === 'GK' || p?.position === 'POR');
-      bump(gk?.id, 'cupCleanSheets');
-    }
-    if ((r.homeGoals ?? 0) === 0) {
-      const gk = awayFinal.find((p: any) => p?.positions?.includes('GK') || p?.position === 'GK' || p?.position === 'POR');
-      bump(gk?.id, 'cupCleanSheets');
-    }
-    if (r.mvp?.playerId) bump(r.mvp.playerId, 'cupMotm');
+    const cleanSheetGkId = (side: "home" | "away") => {
+      const finalIds = finalLineupIdsOf(r, side);
+      return (
+        finalIds.find((id) =>
+          usePlayersStore.getState().getSimPlayer(id)?.positions?.includes("GK"),
+        ) ?? finalIds[0]
+      );
+    };
+    if ((r.awayGoals ?? 0) === 0) bump(cleanSheetGkId("home"), "cupCleanSheets");
+    if ((r.homeGoals ?? 0) === 0) bump(cleanSheetGkId("away"), "cupCleanSheets");
+    if (r.mvp?.playerId) bump(r.mvp.playerId, "cupMotm");
   }
 
   usePlayersStore.setState({ stats: working });

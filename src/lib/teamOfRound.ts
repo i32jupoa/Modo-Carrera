@@ -6,6 +6,7 @@ import { LEAGUES } from "@/data/teams";
 import { getAllPlayedFixtures } from "@/lib/teamForm";
 import { usePlayersStore, type FcPlayer } from "@/store/playersStore";
 import { buildPositions, positionGroupFromCode, type PosCode } from "@/lib/positions";
+import { isBackgroundCompactResult, resultRatings } from "@/lib/saveSlim";
 
 export type TeamOfRoundCategory = "liga" | "copa" | "ucl" | "uel" | "uecl";
 
@@ -32,7 +33,10 @@ function dateKey(date?: string, matchday = 0): string {
 }
 
 function groupFor(candidate: Candidate): PositionGroup {
-  const positions = buildPositions(candidate.player.Position, candidate.player["Alternative positions"]);
+  const positions = buildPositions(
+    candidate.player.Position,
+    candidate.player["Alternative positions"],
+  );
   return positionGroupFromCode((positions[0] ?? "MC") as PosCode);
 }
 
@@ -44,16 +48,20 @@ function competitionKey(fixture: Fixture): string {
 }
 
 function roundKey(fixture: Fixture): string {
-  if (fixture.competition === "league" && !fixture.europeanCompetition) return `md:${fixture.matchday}`;
+  if (fixture.competition === "league" && !fixture.europeanCompetition)
+    return `md:${fixture.matchday}`;
   return `round:${fixture.round ?? fixture.matchday}`;
 }
 
 function competitionLabel(fixture: Fixture): string {
-  if (fixture.europeanCompetition === "ucl" || fixture.competition === "ucl") return "Champions League";
+  if (fixture.europeanCompetition === "ucl" || fixture.competition === "ucl")
+    return "Champions League";
   if (fixture.europeanCompetition === "uel") return "Europa League";
   if (fixture.europeanCompetition === "uecl") return "Conference League";
   if (fixture.competition === "cup") return "Copa nacional";
-  return (LEAGUES as Record<string, { name?: string }>)[fixture.league]?.name ?? String(fixture.league);
+  return (
+    (LEAGUES as Record<string, { name?: string }>)[fixture.league]?.name ?? String(fixture.league)
+  );
 }
 
 function categoryFor(fixture: Fixture): TeamOfRoundCategory {
@@ -65,13 +73,19 @@ function categoryFor(fixture: Fixture): TeamOfRoundCategory {
 }
 
 function roundLabelFor(fixture: Fixture): string {
-  if (fixture.competition === "league" && !fixture.europeanCompetition) return `Jornada ${fixture.matchday}`;
+  if (fixture.competition === "league" && !fixture.europeanCompetition)
+    return `Jornada ${fixture.matchday}`;
   const raw = String(fixture.round ?? "");
   const leg = /-Leg([12])$/i.exec(raw)?.[1];
   const prefix = raw.replace(/-Leg[12]$/i, "");
   const names: Record<string, string> = {
-    Playoff: "Play-off", R32: "Dieciseisavos", R16: "Octavos", Octavos: "Octavos",
-    QF: "Cuartos de final", SF: "Semifinal", Final: "Final",
+    Playoff: "Play-off",
+    R32: "Dieciseisavos",
+    R16: "Octavos",
+    Octavos: "Octavos",
+    QF: "Cuartos de final",
+    SF: "Semifinal",
+    Final: "Final",
   };
   const md = /^md(\d+)$/i.exec(raw);
   if (md) return `Jornada ${md[1]}`;
@@ -84,12 +98,17 @@ function formatDateLabel(date?: string): string {
   if (!date || !/^\d{4}-\d{2}-\d{2}/.test(date)) return "Última jornada disputada";
   const parsed = new Date(`${date.slice(0, 10)}T12:00:00`);
   return new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", year: "numeric" })
-    .format(parsed).replace(/\./g, "").toUpperCase();
+    .format(parsed)
+    .replace(/\./g, "")
+    .toUpperCase();
 }
 
 function fixtureSortLatest(a: Fixture, b: Fixture): number {
-  return dateKey(b.date, b.matchday).localeCompare(dateKey(a.date, a.matchday)) ||
-    b.matchday - a.matchday || String(b.id).localeCompare(String(a.id));
+  return (
+    dateKey(b.date, b.matchday).localeCompare(dateKey(a.date, a.matchday)) ||
+    b.matchday - a.matchday ||
+    String(b.id).localeCompare(String(a.id))
+  );
 }
 
 function buildForRound(
@@ -99,14 +118,32 @@ function buildForRound(
 ): TeamOfRoundData | null {
   const targetComp = competitionKey(latestFixture);
   const targetRound = roundKey(latestFixture);
-  const roundFixtures = allPlayed.filter((fixture) =>
-    competitionKey(fixture) === targetComp && roundKey(fixture) === targetRound,
+  const roundFixtures = allPlayed.filter(
+    (fixture) => competitionKey(fixture) === targetComp && roundKey(fixture) === targetRound,
   );
-  const playerById = new Map<string, FcPlayer>(rawPlayers.map((player) => [String(player.ID), player]));
+  const playerById = new Map<string, FcPlayer>(
+    rawPlayers.map((player) => [String(player.ID), player]),
+  );
   const candidates = new Map<string, Candidate>();
+  const resolvePlayer = (id: string) => {
+    const player = playerById.get(id);
+    return player
+      ? {
+          name: player.Name,
+          positions: buildPositions(player.Position, player["Alternative positions"]),
+          rating: player.OVR,
+        }
+      : undefined;
+  };
   for (const fixture of roundFixtures) {
-    for (const rating of fixture.result?.ratings ?? []) {
-      if (!rating.playerId || Number(rating.minutes ?? 0) < 20 || !Number.isFinite(Number(rating.rating))) continue;
+    // Fondo sin ratings guardados (fase I-A): estimados desde lo guardado.
+    for (const rating of resultRatings(fixture.result, resolvePlayer)) {
+      if (
+        !rating.playerId ||
+        Number(rating.minutes ?? 0) < 20 ||
+        !Number.isFinite(Number(rating.rating))
+      )
+        continue;
       const id = String(rating.playerId);
       const player = playerById.get(id);
       if (!player) continue;
@@ -126,7 +163,9 @@ function buildForRound(
   const pools: Record<PositionGroup, Candidate[]> = { GK: [], DEF: [], MID: [], FWD: [] };
   for (const candidate of candidates.values()) pools[groupFor(candidate)].push(candidate);
   const score = (candidate: Candidate) => candidate.ratingTotal / candidate.appearances;
-  Object.values(pools).forEach((pool) => pool.sort((a, b) => score(b) - score(a) || b.player.OVR - a.player.OVR));
+  Object.values(pools).forEach((pool) =>
+    pool.sort((a, b) => score(b) - score(a) || b.player.OVR - a.player.OVR),
+  );
 
   const need: Record<PositionGroup, number> = { GK: 1, DEF: 4, MID: 3, FWD: 3 };
   const selected: Candidate[] = [];
@@ -135,10 +174,15 @@ function buildForRound(
     for (const candidate of pools[group]) {
       if (selected.filter((entry) => groupFor(entry) === group).length >= need[group]) break;
       const id = String(candidate.player.ID);
-      if (!selectedIds.has(id)) { selectedIds.add(id); selected.push(candidate); }
+      if (!selectedIds.has(id)) {
+        selectedIds.add(id);
+        selected.push(candidate);
+      }
     }
   }
-  const remaining = [...candidates.values()].filter((entry) => !selectedIds.has(String(entry.player.ID))).sort((a, b) => score(b) - score(a));
+  const remaining = [...candidates.values()]
+    .filter((entry) => !selectedIds.has(String(entry.player.ID)))
+    .sort((a, b) => score(b) - score(a));
   while (selected.length < 11 && remaining.length) selected.push(remaining.shift()!);
 
   const groupPools: Record<PositionGroup, Candidate[]> = {
@@ -163,8 +207,9 @@ function buildForRound(
     };
   });
 
-  const playerOfRoundCandidate = [...candidates.values()]
-    .sort((a, b) => score(b) - score(a) || b.player.OVR - a.player.OVR)[0];
+  const playerOfRoundCandidate = [...candidates.values()].sort(
+    (a, b) => score(b) - score(a) || b.player.OVR - a.player.OVR,
+  )[0];
   const comp = competitionLabel(latestFixture);
   const round = roundLabelFor(latestFixture);
   const date = formatDateLabel(latestFixture.date);
@@ -179,19 +224,26 @@ function buildForRound(
     formation: FORMATION,
     eleven,
     teamIds,
-    playerOfRound: playerOfRoundCandidate ? {
-      player: playerOfRoundCandidate.player,
-      teamId: playerOfRoundCandidate.teamId,
-      rating: Number(score(playerOfRoundCandidate).toFixed(1)),
-    } : null,
+    playerOfRound: playerOfRoundCandidate
+      ? {
+          player: playerOfRoundCandidate.player,
+          teamId: playerOfRoundCandidate.teamId,
+          rating: Number(score(playerOfRoundCandidate).toFixed(1)),
+        }
+      : null,
   };
 }
 
-function readRatedFixtures(save: SaveGame | null | undefined): { players: FcPlayer[]; fixtures: Fixture[] } | null {
+function readRatedFixtures(
+  save: SaveGame | null | undefined,
+): { players: FcPlayer[]; fixtures: Fixture[] } | null {
   if (!save) return null;
   const players = usePlayersStore.getState().getRawPlayers() as FcPlayer[];
   if (!Array.isArray(players) || players.length === 0) return null;
-  const fixtures = getAllPlayedFixtures(save).filter((fixture) => (fixture.result?.ratings?.length ?? 0) > 0);
+  const fixtures = getAllPlayedFixtures(save).filter(
+    (fixture) =>
+      (fixture.result?.ratings?.length ?? 0) > 0 || isBackgroundCompactResult(fixture.result),
+  );
   return fixtures.length ? { players, fixtures } : null;
 }
 

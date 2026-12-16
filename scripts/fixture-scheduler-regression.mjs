@@ -52,14 +52,21 @@ const cupDate = addDays(firstFriday, -1); // Thursday: a Friday league fixture w
 const protectedDates = new Map([["REAL", new Set([cupDate])]]);
 const dates = assignFixtureDates(raw, protectedDates, { seasonStartYear: SEASON, seed: SEED });
 
-const realFixtures = raw.filter((fixture) => fixture.homeId === "REAL" || fixture.awayId === "REAL");
+const realFixtures = raw.filter(
+  (fixture) => fixture.homeId === "REAL" || fixture.awayId === "REAL",
+);
 assert.equal(realFixtures.length, 18, "The controlled team must have one fixture per matchday");
 const realWeekdays = new Set(realFixtures.map((fixture) => weekday(dates.get(fixture.id))));
-assert.ok(realWeekdays.size >= 2, "First-season fixtures must no longer pin the first-listed club to Friday");
+assert.ok(
+  realWeekdays.size >= 2,
+  "First-season fixtures must no longer pin the first-listed club to Friday",
+);
 for (const fixture of realFixtures) {
   const date = dates.get(fixture.id);
-  assert.ok(Math.abs(daysBetween(cupDate, date)) >= MIN_REST_DAYS,
-    `League fixture ${fixture.id} on ${date} must leave 72h from cup match ${cupDate}`);
+  assert.ok(
+    Math.abs(daysBetween(cupDate, date)) >= MIN_REST_DAYS,
+    `League fixture ${fixture.id} on ${date} must leave 72h from cup match ${cupDate}`,
+  );
 }
 
 // Every club must retain at least 72h between its scheduled league fixtures.
@@ -69,24 +76,34 @@ for (const teamId of teams) {
     .map((fixture) => dates.get(fixture.id))
     .sort();
   for (let index = 1; index < teamDates.length; index += 1) {
-    assert.ok(daysBetween(teamDates[index - 1], teamDates[index]) >= MIN_REST_DAYS,
-      `${teamId} has less than ${MIN_REST_DAYS} days between league fixtures`);
+    assert.ok(
+      daysBetween(teamDates[index - 1], teamDates[index]) >= MIN_REST_DAYS,
+      `${teamId} has less than ${MIN_REST_DAYS} days between league fixtures`,
+    );
   }
 }
 
 // If every ordinary slot is reserved, the scheduler must spill to a safe day,
 // never silently fall back to the forbidden Friday.
-const congestedProtection = new Map([[
-  "REAL",
-  new Set([firstFriday, addDays(firstFriday, 1), addDays(firstFriday, 2)]),
-]]);
-const congestedFixture = [{ id: "laliga-r1-REAL-CLUB1", matchday: 1, homeId: "REAL", awayId: "CLUB1" }];
-const congestedDate = assignFixtureDates(congestedFixture, congestedProtection, { seasonStartYear: SEASON, seed: SEED })
-  .get(congestedFixture[0].id);
-assert.ok(congestedDate > addDays(firstFriday, 2), "A blocked weekend must move to a later safe date");
+const congestedProtection = new Map([
+  ["REAL", new Set([firstFriday, addDays(firstFriday, 1), addDays(firstFriday, 2)])],
+]);
+const congestedFixture = [
+  { id: "laliga-r1-REAL-CLUB1", matchday: 1, homeId: "REAL", awayId: "CLUB1" },
+];
+const congestedDate = assignFixtureDates(congestedFixture, congestedProtection, {
+  seasonStartYear: SEASON,
+  seed: SEED,
+}).get(congestedFixture[0].id);
+assert.ok(
+  congestedDate > addDays(firstFriday, 2),
+  "A blocked weekend must move to a later safe date",
+);
 for (const reserved of congestedProtection.get("REAL")) {
-  assert.ok(Math.abs(daysBetween(reserved, congestedDate)) >= MIN_REST_DAYS,
-    "A fallback date must also respect the rest interval");
+  assert.ok(
+    Math.abs(daysBetween(reserved, congestedDate)) >= MIN_REST_DAYS,
+    "A fallback date must also respect the rest interval",
+  );
 }
 
 // Full 38-round first-division schedules must not cascade postponed fixtures
@@ -120,11 +137,21 @@ function buildDoubleRoundRobin(teamIds, leagueId) {
   ];
 }
 
-const fullLeagueTeams = ["rayo", "rso", ...Array.from({ length: 18 }, (_, index) => `laliga-club-${index + 1}`)];
+const fullLeagueTeams = [
+  "rayo",
+  "rso",
+  ...Array.from({ length: 18 }, (_, index) => `laliga-club-${index + 1}`),
+];
 const fullLeagueFixtures = buildDoubleRoundRobin(fullLeagueTeams, "laliga");
 const fullLeagueProtection = new Map();
 for (const protectedDate of [
-  "2026-09-22", "2026-10-20", "2026-11-24", "2027-02-16", "2027-03-16", "2027-04-13", "2027-05-04",
+  "2026-09-22",
+  "2026-10-20",
+  "2026-11-24",
+  "2027-02-16",
+  "2027-03-16",
+  "2027-04-13",
+  "2027-05-04",
 ]) {
   for (const teamId of fullLeagueTeams) {
     const reservations = fullLeagueProtection.get(teamId) ?? new Set();
@@ -133,7 +160,13 @@ for (const protectedDate of [
   }
 }
 for (const protectedDate of [
-  "2026-09-24", "2026-10-22", "2026-11-26", "2027-02-18", "2027-03-18", "2027-04-15", "2027-05-06",
+  "2026-09-24",
+  "2026-10-22",
+  "2026-11-26",
+  "2027-02-18",
+  "2027-03-18",
+  "2027-04-15",
+  "2027-05-06",
 ]) {
   const reservations = fullLeagueProtection.get("rso") ?? new Set();
   reservations.add(protectedDate);
@@ -144,7 +177,11 @@ const fullLeagueDates = assignFixtureDates(fullLeagueFixtures, fullLeagueProtect
   seed: SEED,
   europeanTeamIds: ["rso"],
 });
-assert.equal(fullLeagueDates.size, fullLeagueFixtures.length, "All 38-round league fixtures must receive dates");
+assert.equal(
+  fullLeagueDates.size,
+  fullLeagueFixtures.length,
+  "All 38-round league fixtures must receive dates",
+);
 const fullLeagueDatesByTeam = new Map(fullLeagueTeams.map((teamId) => [teamId, []]));
 for (const fixture of fullLeagueFixtures) {
   const date = fullLeagueDates.get(fixture.id);
@@ -155,15 +192,19 @@ for (const fixture of fullLeagueFixtures) {
 for (const [teamId, teamDates] of fullLeagueDatesByTeam) {
   const ordered = teamDates.sort();
   for (let index = 1; index < ordered.length; index += 1) {
-    assert.ok(daysBetween(ordered[index - 1], ordered[index]) >= MIN_REST_DAYS,
-      `${teamId} must retain 72h between all 38 league fixtures`);
+    assert.ok(
+      daysBetween(ordered[index - 1], ordered[index]) >= MIN_REST_DAYS,
+      `${teamId} must retain 72h between all 38 league fixtures`,
+    );
   }
   // First-division clubs may play a domestic match in the same calendar week
   // as a UEFA match, but never within the protected 72h rest interval.
   for (const protectedDate of fullLeagueProtection.get(teamId) ?? []) {
     for (const leagueDate of ordered) {
-      assert.ok(Math.abs(daysBetween(protectedDate, leagueDate)) >= MIN_REST_DAYS,
-        `${teamId} must retain 72h from UEFA/cup match ${protectedDate}`);
+      assert.ok(
+        Math.abs(daysBetween(protectedDate, leagueDate)) >= MIN_REST_DAYS,
+        `${teamId} must retain 72h from UEFA/cup match ${protectedDate}`,
+      );
     }
   }
 }
@@ -194,14 +235,27 @@ const migrated = rescheduleLeagueAroundSpecialFixtures(legacySchedule, protected
 assert.equal(migrated[0].date, legacySchedule[0].date, "Played match date must not change");
 assert.equal(migrated[0].homeScore, 2, "Played match score must not change");
 assert.equal(migrated[0].awayScore, 1, "Played match score must not change");
-assert.ok(migrated.filter((fixture) => !fixture.isPlayed).every((fixture) => weekday(fixture.date) !== 5),
-  "The migration must not preserve the legacy all-Friday schedule");
+assert.ok(
+  migrated.filter((fixture) => !fixture.isPlayed).every((fixture) => weekday(fixture.date) !== 5),
+  "The migration must not preserve the legacy all-Friday schedule",
+);
 
-const playersStore = fs.readFileSync(new URL("../src/store/playersStore.ts", import.meta.url), "utf8");
+const playersStore = fs.readFileSync(
+  new URL("../src/store/playersStore.ts", import.meta.url),
+  "utf8",
+);
 const saveStore = fs.readFileSync(new URL("../src/lib/store.ts", import.meta.url), "utf8");
-assert.match(playersStore, /leagueScheduleVersion: 7/);
-assert.match(playersStore, /rescheduleLeagueAroundSpecialFixtures\(migrated, protectedDates, calendarOptions\)/);
+assert.match(playersStore, /leagueScheduleVersion: 8/);
+assert.match(
+  playersStore,
+  /rescheduleLeagueAroundSpecialFixtures\(migrated, protectedDates, calendarOptions\)/,
+);
 assert.match(saveStore, /generateLeagueSchedule\(myTeamId, team\.league, calendarSeed\)/);
-assert.match(saveStore, /generateLeagueFixtures\(lg, \{ seasonStartYear: 2026, seed: calendarSeed \}\)/);
+assert.match(
+  saveStore,
+  /generateLeagueFixtures\(lg, \{ seasonStartYear: 2026, seed: calendarSeed \}\)/,
+);
 
-console.log("OK: seeded fixture slots, exact UEFA/cup rest protection, reverse matchday scheduling and v7 schedule migration");
+console.log(
+  "OK: seeded fixture slots, exact UEFA/cup rest protection, reverse matchday scheduling and v8 schedule migration",
+);

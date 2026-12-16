@@ -15,8 +15,14 @@ beginSeasonRollover();
 beginSeasonRollover();
 assert.equal(isSeasonRolloverInProgress(), true);
 endSeasonRollover();
-assert.equal(isSeasonRolloverInProgress(), true, "nested transactions must keep the shared lock active");
-const task = trackMarketBackgroundTask(new Promise((resolve) => setTimeout(() => resolve("done"), 5)));
+assert.equal(
+  isSeasonRolloverInProgress(),
+  true,
+  "nested transactions must keep the shared lock active",
+);
+const task = trackMarketBackgroundTask(
+  new Promise((resolve) => setTimeout(() => resolve("done"), 5)),
+);
 await waitForMarketBackgroundTasks();
 assert.equal(await task, "done");
 endSeasonRollover();

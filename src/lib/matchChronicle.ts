@@ -66,7 +66,8 @@ export function buildMatchChronicleItems(input: {
   const liveMomentAlreadyShows = (highlight: any) =>
     moments.some(
       (moment: any) =>
-        getMatchMinuteElapsedValue(moment.minute, moment) === getMatchMinuteElapsedValue(highlight.minute, highlight) &&
+        getMatchMinuteElapsedValue(moment.minute, moment) ===
+          getMatchMinuteElapsedValue(highlight.minute, highlight) &&
         (moment.playerId ? String(moment.playerId) === String(highlight.playerId ?? "") : true) &&
         (moment.teamSide ? moment.teamSide === highlight.team : true) &&
         MOMENT_HIGHLIGHT_TYPES.has(String(moment.type ?? "")),
@@ -112,7 +113,8 @@ export function buildMatchChronicleItems(input: {
   };
 
   return items.sort((a, b) => {
-    const minuteDiff = getMatchMinuteSortValue(b.minute, b.data) - getMatchMinuteSortValue(a.minute, a.data);
+    const minuteDiff =
+      getMatchMinuteSortValue(b.minute, b.data) - getMatchMinuteSortValue(a.minute, a.data);
     return minuteDiff !== 0 ? minuteDiff : rank[a.kind] - rank[b.kind];
   });
 }

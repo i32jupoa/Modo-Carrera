@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  faceCropFor,
-  faceFrameStyle,
-  faceUrl,
-  normalizeFaceUrl,
-} from "./playerFaces";
+import { faceCropFor, faceFrameStyle, faceUrl, normalizeFaceUrl } from "./playerFaces";
 import playersData from "@/data/playersData";
 
 describe("encuadre uniforme de caras (fase 4)", () => {
@@ -13,12 +8,8 @@ describe("encuadre uniforme de caras (fase 4)", () => {
       normalizeFaceUrl(
         "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/Alan.jpg/250px-Alan.jpg",
       ),
-    ).toBe(
-      "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/Alan.jpg/500px-Alan.jpg",
-    );
-    expect(
-      normalizeFaceUrl("https://upload.wikimedia.org/wikipedia/commons/d/d6/Koum.jpg"),
-    ).toBe(
+    ).toBe("https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/Alan.jpg/500px-Alan.jpg");
+    expect(normalizeFaceUrl("https://upload.wikimedia.org/wikipedia/commons/d/d6/Koum.jpg")).toBe(
       "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d6/Koum.jpg/500px-Koum.jpg",
     );
     const fotmob = "https://images.fotmob.com/image_resources/playerimages/1.png";
@@ -46,19 +37,17 @@ describe("encuadre uniforme de caras (fase 4)", () => {
       ).blocked,
     ).toBe(true);
     expect(
-      faceFrameStyle("https://upload.wikimedia.org/wikipedia/commons/a/ab/Nueva.jpg")
-        .blocked,
+      faceFrameStyle("https://upload.wikimedia.org/wikipedia/commons/a/ab/Nueva.jpg").blocked,
     ).toBe(true);
   });
 
   it("reglas por fuente headshot", () => {
     expect(
-      faceFrameStyle("https://images.fotmob.com/image_resources/playerimages/1.png")
-        .style.transform,
+      faceFrameStyle("https://images.fotmob.com/image_resources/playerimages/1.png").style
+        .transform,
     ).toBe("scale(0.88)");
     expect(
-      faceFrameStyle("https://a.espncdn.com/i/headshots/soccer/players/full/1.png")
-        .style.transform,
+      faceFrameStyle("https://a.espncdn.com/i/headshots/soccer/players/full/1.png").style.transform,
     ).toBe("scale(1.4)");
     expect(
       faceFrameStyle(

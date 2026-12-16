@@ -17,13 +17,12 @@
  * se abre la previa (`ContinentalMatchPreview`).
  */
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown, Eye, Play, Trophy } from "lucide-react";
 import {
   loadSave,
   saveSave,
-  simulateSouthAmericanThroughDate,
   initializeSouthAmericanCompetitions,
-  simulateAfcThroughDate,
   initializeAfcCompetition,
 } from "@/lib/store";
 import { teamById, LEAGUES } from "@/data/teams";
@@ -55,17 +54,26 @@ import {
   type KnockoutTie,
 } from "@/lib/continentalView";
 import { usePlayersStore } from "@/store/playersStore";
+import { getCeremonyReveal, type DrawCeremonyKey } from "@/lib/drawCeremonies";
+import { getSeasonStartYear } from "@/lib/season/calendarFactory";
+import { PreDrawPanel } from "@/components/PreDrawPanel";
 
 export type { ContinentalKey };
 
 function teamName(id: string): string {
-  try { return teamById(id).name; } catch { return id; }
+  try {
+    return teamById(id).name;
+  } catch {
+    return id;
+  }
 }
 function leagueNameOf(id: string): string {
   try {
     const t = teamById(id);
     return LEAGUES[String(t.league)]?.name ?? String(t.league);
-  } catch { return ""; }
+  } catch {
+    return "";
+  }
 }
 
 type TabKey = "grupos" | "partidos" | "eliminatorias" | "goleadores";
@@ -79,6 +87,7 @@ const TABS: Array<{ key: TabKey; label: string }> = [
 ];
 
 export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
+  const navigate = useNavigate();
   const [save, setSave] = useState<any>(null);
   const [tab, setTab] = useState<TabKey | null>(null);
   const [roundSel, setRoundSel] = useState<RoundSelection | null>(null);
@@ -105,12 +114,21 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
   }, [comp]);
 
   const state = save?.[comp];
-  const fixtures: Fixture[] = save?.[
-    comp === "libertadores" ? "libertadoresFixtures"
-      : comp === "sudamericana" ? "sudamericanaFixtures" : "afcFixtures"
-  ] ?? [];
+  const fixtures: Fixture[] =
+    save?.[
+      comp === "libertadores"
+        ? "libertadoresFixtures"
+        : comp === "sudamericana"
+          ? "sudamericanaFixtures"
+          : "afcFixtures"
+    ] ?? [];
   const tables: Standing[][] = useMemo(
-    () => (state ? (comp === "afc" ? computeAfcGroupTables(state, fixtures) : computeGroupTables(state, fixtures)) : []),
+    () =>
+      state
+        ? comp === "afc"
+          ? computeAfcGroupTables(state, fixtures)
+          : computeGroupTables(state, fixtures)
+        : [],
     [state, fixtures],
   );
   const matchdays = useMemo(() => groupMatchdays(fixtures), [fixtures]);
@@ -121,6 +139,45 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
   const myNext = fixtures.find(
     (f) => !f.result && (f.homeId === save?.myTeamId || f.awayId === save?.myTeamId),
   );
+
+  // Anti-spoiler: grupos y cruces nacen calculados al crear la competición,
+  // pero no se enseñan hasta su sorteo (fecha + registro de ceremonia).
+  // Antes: clasificados/bombos y fecha. Lo jugado siempre se ve.
+  const seasonStartYear = getSeasonStartYear(save?.season);
+  const groupReveal = save
+    ? getCeremonyReveal(
+        save,
+        `${comp}-groups` as DrawCeremonyKey,
+        seasonStartYear,
+        currentDate,
+        fixtures.some((f) => f.result && parseGroupRound(f.round)),
+      )
+    : { ceremony: null, revealed: false };
+  const knockoutReveal = save
+    ? getCeremonyReveal(
+        save,
+        `${comp}-knockout` as DrawCeremonyKey,
+        seasonStartYear,
+        currentDate,
+        fixtures.some((f) => f.result && /octavos|cuartos|semifinal|final/i.test(f.round ?? "")),
+      )
+    : { ceremony: null, revealed: false };
+  const groupsRevealed = groupReveal.revealed;
+  const knockoutRevealed = knockoutReveal.revealed;
+  const myNextVisible = Boolean(
+    myNext &&
+    groupsRevealed &&
+    (parseGroupRound(myNext.round) || knockoutRevealed || myNext.result),
+  );
+  // Bombos por fuerza: cada grupo recibe un equipo de cada bombo, así que el
+  // bombo i es la columna i de los grupos (sin revelar qué grupo toca).
+  const groupPots: string[][] = Array.isArray(state?.groups)
+    ? [0, 1, 2, 3]
+        .map((potIndex) =>
+          (state.groups as string[][]).map((group) => group[potIndex]).filter(Boolean),
+        )
+        .filter((pot) => pot.length > 0)
+    : [];
   const selected = fixtures.find((f) => f.id === selectedId) ?? null;
   const selectedGroup = selected ? parseGroupRound(selected.round) : null;
   const selectedGroupTable = selectedGroup
@@ -130,35 +187,53 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
       }
     : null;
 
+  // Fase L: continental en vivo. Al llegar la fecha, el partido se juega
+  // minuto a minuto en /match (mismo motor que liga/Europa) y el commit
+  // progresa llaves, premios y goleadores. Antes de la fecha no se puede
+  // adelantar: hay que avanzar el calendario hasta ese día.
+  const myNextDue = Boolean(myNext?.date && currentDate && myNext.date <= currentDate);
   const playMyMatch = () => {
-    const s = loadSave();
-    if (!s || !myNext) return;
-    const updated = comp === "afc"
-      ? simulateAfcThroughDate(s, myNext.date!)
-      : simulateSouthAmericanThroughDate(s, myNext.date!);
-    saveSave(updated);
-    setSave({ ...updated });
+    if (!myNext || !myNextDue) return;
+    navigate({
+      to: "/match",
+      state: { matchType: "UCL", fixtureId: myNext.id } as never,
+    });
   };
 
   if (!save) {
-    return <div className="p-6 text-muted-foreground">Crea o carga una partida para ver la {CONTINENTAL_NAMES[comp]}.</div>;
+    return (
+      <div className="p-6 text-muted-foreground">
+        Crea o carga una partida para ver la {CONTINENTAL_NAMES[comp]}.
+      </div>
+    );
   }
   if (!state) {
-    return <div className="p-6 text-muted-foreground">La {CONTINENTAL_NAMES[comp]} aún no ha comenzado esta temporada.</div>;
+    return (
+      <div className="p-6 text-muted-foreground">
+        La {CONTINENTAL_NAMES[comp]} aún no ha comenzado esta temporada.
+      </div>
+    );
   }
 
   const accent = CONTINENTAL_ACCENTS[comp];
   const effectiveTab: TabKey = tab ?? (state.phase === "groups" ? "grupos" : "eliminatorias");
-  const effectiveRound: RoundSelection = roundSel ?? { kind: "md", matchday: defaultMatchday(fixtures) };
+  const effectiveRound: RoundSelection = roundSel ?? {
+    kind: "md",
+    matchday: defaultMatchday(fixtures),
+  };
   const playedCount = fixtures.filter((f) => f.result).length;
   const goalsCount = fixtures.reduce(
-    (sum, f) => sum + (f.result ? f.result.homeGoals + f.result.awayGoals : 0), 0,
+    (sum, f) => sum + (f.result ? f.result.homeGoals + f.result.awayGoals : 0),
+    0,
   );
   const iAmIn = state.participants?.includes(save.myTeamId);
 
-  const roundFixtures: Fixture[] = effectiveRound.kind === "md"
-    ? (matchdays.find((b) => b.matchday === effectiveRound.matchday)?.fixtures ?? [])
-    : ties[effectiveRound.key].flatMap((t) => t.legs);
+  const roundFixtures: Fixture[] =
+    effectiveRound.kind === "md"
+      ? (matchdays.find((b) => b.matchday === effectiveRound.matchday)?.fixtures ?? [])
+      : ties[effectiveRound.key]
+          .flatMap((t) => t.legs)
+          .filter((fixture) => knockoutRevealed || fixture.result);
   const visibleRoundFixtures = onlyMine
     ? roundFixtures.filter((f) => f.homeId === save.myTeamId || f.awayId === save.myTeamId)
     : roundFixtures;
@@ -179,21 +254,34 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
         <div className="flex flex-wrap items-center gap-4">
           <CompetitionLogo competition={comp} className="h-16 w-16 md:h-20 md:w-20" />
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-black leading-tight md:text-3xl">{CONTINENTAL_NAMES[comp]}</h1>
+            <h1 className="text-2xl font-black leading-tight md:text-3xl">
+              {CONTINENTAL_NAMES[comp]}
+            </h1>
             <p className="mt-0.5 text-sm text-muted-foreground">{CONTINENTAL_FORMAT[comp]}</p>
             <div className="mt-2 flex flex-wrap gap-1.5 text-[0.65rem] font-bold uppercase tracking-wide">
               <span
                 className="rounded-full border px-2 py-0.5"
-                style={{ borderColor: `color-mix(in srgb, ${accent} 60%, transparent)`, color: accent }}
+                style={{
+                  borderColor: `color-mix(in srgb, ${accent} 60%, transparent)`,
+                  color: accent,
+                }}
               >
                 {continentalPhaseLabel(state.phase)}
               </span>
-              <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
-                {playedCount}/{fixtures.length} partidos
-              </span>
-              <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
-                {goalsCount} goles
-              </span>
+              {groupsRevealed ? (
+                <>
+                  <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
+                    {playedCount}/{fixtures.length} partidos
+                  </span>
+                  <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
+                    {goalsCount} goles
+                  </span>
+                </>
+              ) : (
+                <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
+                  {state.participants?.length ?? 0} clasificados · sorteo de grupos pendiente
+                </span>
+              )}
               {!iAmIn && (
                 <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
                   Tu club no participa esta temporada
@@ -201,7 +289,7 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
               )}
             </div>
           </div>
-          {myNext && (
+          {myNext && myNextVisible && (
             <div className="flex w-full flex-col gap-2 sm:w-auto">
               <button
                 type="button"
@@ -212,9 +300,17 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
                   Tu próximo partido
                 </span>
                 <span className="mt-0.5 flex items-center gap-1.5 font-semibold">
-                  <TeamLogo teamName={teamName(myNext.homeId)} leagueName={leagueNameOf(myNext.homeId)} size={18} />
+                  <TeamLogo
+                    teamName={teamName(myNext.homeId)}
+                    leagueName={leagueNameOf(myNext.homeId)}
+                    size={18}
+                  />
                   {teamName(myNext.homeId)} vs {teamName(myNext.awayId)}
-                  <TeamLogo teamName={teamName(myNext.awayId)} leagueName={leagueNameOf(myNext.awayId)} size={18} />
+                  <TeamLogo
+                    teamName={teamName(myNext.awayId)}
+                    leagueName={leagueNameOf(myNext.awayId)}
+                    size={18}
+                  />
                 </span>
                 <span className="text-muted-foreground">
                   {myNext.round} · {formatContinentalDate(myNext.date)}
@@ -223,11 +319,17 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
               <button
                 type="button"
                 onClick={playMyMatch}
-                className="flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-black text-black transition hover:brightness-110"
+                disabled={!myNextDue}
+                className="flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-black text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                 style={{ background: accent }}
               >
-                <Play className="h-4 w-4" /> Jugar mi partido
+                <Play className="h-4 w-4" /> Jugar en vivo
               </button>
+              <p className="text-center text-[0.65rem] leading-snug text-muted-foreground">
+                {myNextDue
+                  ? "Minuto a minuto, como la liga o Europa."
+                  : `Se juega en vivo el ${formatContinentalDate(myNext.date)}: avanza el calendario hasta esa fecha.`}
+              </p>
             </div>
           )}
         </div>
@@ -236,197 +338,233 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
       {state.champion && (
         <div
           className="flex items-center gap-3 rounded-xl border p-4"
-          style={{ borderColor: accent, background: `color-mix(in srgb, ${accent} 12%, transparent)` }}
+          style={{
+            borderColor: accent,
+            background: `color-mix(in srgb, ${accent} 12%, transparent)`,
+          }}
         >
           <Trophy className="h-6 w-6 shrink-0" style={{ color: accent }} />
-          <TeamLogo teamName={teamName(state.champion)} leagueName={leagueNameOf(state.champion)} size={40} />
+          <TeamLogo
+            teamName={teamName(state.champion)}
+            leagueName={leagueNameOf(state.champion)}
+            size={40}
+          />
           <span className="font-bold">
             {teamName(state.champion)} — campeón de la {CONTINENTAL_NAMES[comp]}
           </span>
         </div>
       )}
 
-      {/* Pestañas */}
-      <nav aria-label="Secciones de la competición" className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-        <div className="flex min-w-max gap-1 rounded-xl border border-border/70 bg-card/50 p-1">
-          {TABS.map((t) => {
-            const active = effectiveTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setTab(t.key)}
-                className={`rounded-lg px-3.5 py-1.5 text-sm font-bold transition ${
-                  active ? "text-black" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                }`}
-                style={active ? { background: accent } : undefined}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {!groupsRevealed ? (
+        <PreDrawPanel
+          title={`Clasificados · ${CONTINENTAL_NAMES[comp]}`}
+          date={groupReveal.ceremony?.date}
+          participants={state.participants ?? []}
+          myTeamId={save.myTeamId}
+          pots={groupPots.length > 0 ? groupPots : undefined}
+          note="Bombos por media: cada grupo recibirá un equipo de cada bombo. Los grupos se conocerán en el sorteo."
+        />
+      ) : (
+        <>
+          {/* Pestañas */}
+          <nav
+            aria-label="Secciones de la competición"
+            className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0"
+          >
+            <div className="flex min-w-max gap-1 rounded-xl border border-border/70 bg-card/50 p-1">
+              {TABS.map((t) => {
+                const active = effectiveTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setTab(t.key)}
+                    className={`rounded-lg px-3.5 py-1.5 text-sm font-bold transition ${
+                      active
+                        ? "text-black"
+                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    }`}
+                    style={active ? { background: accent } : undefined}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
 
-      {effectiveTab === "grupos" && (
-        <section className="grid items-start gap-4 lg:grid-cols-2">
-          {tables.map((rows, gi) => (
-            <GroupCard
-              key={gi}
-              comp={comp}
-              groupIndex={gi}
-              rows={rows}
-              fixtures={fixtures}
-              myTeamId={save.myTeamId}
-              defaultOpenMatchday={defaultMatchday(fixtures)}
-              onOpen={setSelectedId}
-            />
-          ))}
-        </section>
-      )}
-
-      {effectiveTab === "partidos" && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {matchdays.map((b) => {
-              const active = effectiveRound.kind === "md" && effectiveRound.matchday === b.matchday;
-              const hasMine = b.fixtures.some(
-                (f) => f.homeId === save.myTeamId || f.awayId === save.myTeamId,
-              );
-              return (
-                <button
-                  key={b.matchday}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setRoundSel({ kind: "md", matchday: b.matchday })}
-                  className={`relative rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                    active
-                      ? "border-transparent text-black"
-                      : "border-border/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  }`}
-                  style={active ? { background: accent } : undefined}
-                >
-                  Jornada {b.matchday}
-                  <span className="ml-1.5 font-medium opacity-75">
-                    {b.played}/{b.fixtures.length}
-                  </span>
-                  {hasMine && (
-                    <span
-                      className="absolute -right-1 -top-1 h-2 w-2 rounded-full"
-                      style={{ background: accent }}
-                      title="Juega tu equipo"
-                    />
-                  )}
-                </button>
-              );
-            })}
-            {KNOCKOUT_ROUNDS.filter((r) => ties[r.key].length > 0).map((r) => {
-              const active = effectiveRound.kind === "ko" && effectiveRound.key === r.key;
-              return (
-                <button
-                  key={r.key}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setRoundSel({ kind: "ko", key: r.key })}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                    active
-                      ? "border-transparent text-black"
-                      : "border-border/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  }`}
-                  style={active ? { background: accent } : undefined}
-                >
-                  {r.short}
-                </button>
-              );
-            })}
-            {iAmIn && (
-              <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={onlyMine}
-                  onChange={(e) => setOnlyMine(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-current"
-                />
-                Solo mi equipo
-              </label>
-            )}
-          </div>
-
-          <h2 className="text-lg font-black">
-            {effectiveRound.kind === "md"
-              ? `Partidos · Jornada ${effectiveRound.matchday}`
-              : `Partidos · ${KNOCKOUT_ROUNDS.find((r) => r.key === effectiveRound.key)?.label}`}
-            {effectiveRound.kind === "md" && (
-              <span className="ml-2 text-sm font-medium text-muted-foreground">
-                {formatContinentalDate(
-                  matchdays.find((b) => b.matchday === effectiveRound.matchday)?.date ?? undefined,
-                )}
-              </span>
-            )}
-          </h2>
-
-          {visibleRoundFixtures.length === 0 ? (
-            <p className="rounded-xl border border-border/70 bg-card/50 p-6 text-center text-sm text-muted-foreground">
-              {onlyMine
-                ? "Tu equipo no juega en esta jornada."
-                : "Todavía no hay partidos en esta ronda."}
-            </p>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              {visibleRoundFixtures.map((f) => (
-                <MatchCard
-                  key={f.id}
-                  fixture={f}
+          {effectiveTab === "grupos" && (
+            <section className="grid items-start gap-4 lg:grid-cols-2">
+              {tables.map((rows, gi) => (
+                <GroupCard
+                  key={gi}
+                  comp={comp}
+                  groupIndex={gi}
+                  rows={rows}
+                  fixtures={fixtures}
                   myTeamId={save.myTeamId}
-                  onOpen={() => setSelectedId(f.id)}
+                  defaultOpenMatchday={defaultMatchday(fixtures)}
+                  onOpen={setSelectedId}
                 />
               ))}
-            </div>
+            </section>
           )}
-          <p className="text-xs text-muted-foreground">
-            Pulsa un partido jugado para ver goleadores, tarjetas, alineaciones y valoraciones;
-            uno por jugar abre su previa. Fecha actual: {formatContinentalDate(currentDate)}.
-          </p>
-        </section>
-      )}
 
-      {effectiveTab === "eliminatorias" && (
-        <Bracket
-          comp={comp}
-          ties={ties}
-          tables={tables}
-          champion={state.champion}
-          myTeamId={save.myTeamId}
-          onOpen={setSelectedId}
-        />
-      )}
+          {effectiveTab === "partidos" && (
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {matchdays.map((b) => {
+                  const active =
+                    effectiveRound.kind === "md" && effectiveRound.matchday === b.matchday;
+                  const hasMine = b.fixtures.some(
+                    (f) => f.homeId === save.myTeamId || f.awayId === save.myTeamId,
+                  );
+                  return (
+                    <button
+                      key={b.matchday}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setRoundSel({ kind: "md", matchday: b.matchday })}
+                      className={`relative rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? "border-transparent text-black"
+                          : "border-border/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                      }`}
+                      style={active ? { background: accent } : undefined}
+                    >
+                      Jornada {b.matchday}
+                      <span className="ml-1.5 font-medium opacity-75">
+                        {b.played}/{b.fixtures.length}
+                      </span>
+                      {hasMine && (
+                        <span
+                          className="absolute -right-1 -top-1 h-2 w-2 rounded-full"
+                          style={{ background: accent }}
+                          title="Juega tu equipo"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+                {KNOCKOUT_ROUNDS.filter(
+                  (r) =>
+                    ties[r.key].length > 0 &&
+                    (knockoutRevealed ||
+                      ties[r.key].some((tie) => tie.legs.some((leg) => leg.result))),
+                ).map((r) => {
+                  const active = effectiveRound.kind === "ko" && effectiveRound.key === r.key;
+                  return (
+                    <button
+                      key={r.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setRoundSel({ kind: "ko", key: r.key })}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? "border-transparent text-black"
+                          : "border-border/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                      }`}
+                      style={active ? { background: accent } : undefined}
+                    >
+                      {r.short}
+                    </button>
+                  );
+                })}
+                {iAmIn && (
+                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={onlyMine}
+                      onChange={(e) => setOnlyMine(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-current"
+                    />
+                    Solo mi equipo
+                  </label>
+                )}
+              </div>
 
-      {effectiveTab === "goleadores" && (
-        <section className="space-y-4">
-          <h2 className="text-lg font-black">Goleadores y asistentes</h2>
-          {scorers.length === 0 ? (
-            <p className="rounded-xl border border-border/70 bg-card/50 p-6 text-center text-sm text-muted-foreground">
-              Aún no hay goles registrados en la {CONTINENTAL_NAMES[comp]} esta temporada.
-            </p>
-          ) : (
-            <div className="grid items-start gap-4 lg:grid-cols-2">
-              <ScorerList
-                title="Goleadores"
-                rows={scorers.filter((r) => r.goals > 0)}
-                metric="goals"
-                accent={accent}
-              />
-              <ScorerList
-                title="Asistencias"
-                rows={[...scorers].filter((r) => r.assists > 0)
-                  .sort((a, b) => b.assists - a.assists || b.goals - a.goals)}
-                metric="assists"
-                accent={accent}
-              />
-            </div>
+              <h2 className="text-lg font-black">
+                {effectiveRound.kind === "md"
+                  ? `Partidos · Jornada ${effectiveRound.matchday}`
+                  : `Partidos · ${KNOCKOUT_ROUNDS.find((r) => r.key === effectiveRound.key)?.label}`}
+                {effectiveRound.kind === "md" && (
+                  <span className="ml-2 text-sm font-medium text-muted-foreground">
+                    {formatContinentalDate(
+                      matchdays.find((b) => b.matchday === effectiveRound.matchday)?.date ??
+                        undefined,
+                    )}
+                  </span>
+                )}
+              </h2>
+
+              {visibleRoundFixtures.length === 0 ? (
+                <p className="rounded-xl border border-border/70 bg-card/50 p-6 text-center text-sm text-muted-foreground">
+                  {onlyMine
+                    ? "Tu equipo no juega en esta jornada."
+                    : "Todavía no hay partidos en esta ronda."}
+                </p>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {visibleRoundFixtures.map((f) => (
+                    <MatchCard
+                      key={f.id}
+                      fixture={f}
+                      myTeamId={save.myTeamId}
+                      onOpen={() => setSelectedId(f.id)}
+                    />
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Pulsa un partido jugado para ver goleadores, tarjetas, alineaciones y valoraciones;
+                uno por jugar abre su previa. Fecha actual: {formatContinentalDate(currentDate)}.
+              </p>
+            </section>
           )}
-        </section>
+
+          {effectiveTab === "eliminatorias" && (
+            <Bracket
+              comp={comp}
+              ties={ties}
+              tables={tables}
+              champion={state.champion}
+              myTeamId={save.myTeamId}
+              onOpen={setSelectedId}
+              knockoutRevealed={knockoutRevealed}
+              knockoutDrawDate={knockoutReveal.ceremony?.date}
+              knockoutQualified={knockoutReveal.ceremony?.participants ?? []}
+            />
+          )}
+
+          {effectiveTab === "goleadores" && (
+            <section className="space-y-4">
+              <h2 className="text-lg font-black">Goleadores y asistentes</h2>
+              {scorers.length === 0 ? (
+                <p className="rounded-xl border border-border/70 bg-card/50 p-6 text-center text-sm text-muted-foreground">
+                  Aún no hay goles registrados en la {CONTINENTAL_NAMES[comp]} esta temporada.
+                </p>
+              ) : (
+                <div className="grid items-start gap-4 lg:grid-cols-2">
+                  <ScorerList
+                    title="Goleadores"
+                    rows={scorers.filter((r) => r.goals > 0)}
+                    metric="goals"
+                    accent={accent}
+                  />
+                  <ScorerList
+                    title="Asistencias"
+                    rows={[...scorers]
+                      .filter((r) => r.assists > 0)
+                      .sort((a, b) => b.assists - a.assists || b.goals - a.goals)}
+                    metric="assists"
+                    accent={accent}
+                  />
+                </div>
+              )}
+            </section>
+          )}
+        </>
       )}
 
       {/* Detalle: jugado = detalle Champions; por jugar = previa */}
@@ -439,7 +577,9 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
           fixtures={fixtures}
           groupTable={selectedGroupTable}
           myTeamId={save.myTeamId}
-          onPlay={selected && myNext && selected.id === myNext.id ? playMyMatch : undefined}
+          onPlay={
+            selected && myNext && selected.id === myNext.id && myNextDue ? playMyMatch : undefined
+          }
           onClose={() => setSelectedId(null)}
         />
       )}
@@ -452,7 +592,10 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
 /* ------------------------------------------------------------------ */
 
 function MatchCard({
-  fixture, myTeamId, onOpen, compact = false,
+  fixture,
+  myTeamId,
+  onOpen,
+  compact = false,
 }: {
   fixture: Fixture;
   myTeamId?: string;
@@ -460,7 +603,8 @@ function MatchCard({
   compact?: boolean;
 }) {
   const result = fixture.result;
-  const penalties = (result as { penalties?: { homeGoals: number; awayGoals: number } } | undefined)?.penalties;
+  const penalties = (result as { penalties?: { homeGoals: number; awayGoals: number } } | undefined)
+    ?.penalties;
   const mine = fixture.homeId === myTeamId || fixture.awayId === myTeamId;
   const homeWon = !!result && result.homeGoals > result.awayGoals;
   const awayWon = !!result && result.awayGoals > result.homeGoals;
@@ -470,7 +614,11 @@ function MatchCard({
     <span
       className={`flex min-w-0 items-center gap-2 ${align === "right" ? "flex-row-reverse text-right" : ""}`}
     >
-      <TeamLogo teamName={teamName(teamId)} leagueName={leagueNameOf(teamId)} size={compact ? 22 : 28} />
+      <TeamLogo
+        teamName={teamName(teamId)}
+        leagueName={leagueNameOf(teamId)}
+        size={compact ? 22 : 28}
+      />
       <span
         className={`truncate ${compact ? "text-xs" : "text-sm"} ${
           won ? "font-black" : result ? "font-medium text-muted-foreground" : "font-semibold"
@@ -536,7 +684,13 @@ function MatchCard({
 /* ------------------------------------------------------------------ */
 
 function GroupCard({
-  comp, groupIndex, rows, fixtures, myTeamId, defaultOpenMatchday, onOpen,
+  comp,
+  groupIndex,
+  rows,
+  fixtures,
+  myTeamId,
+  defaultOpenMatchday,
+  onOpen,
 }: {
   comp: ContinentalKey;
   groupIndex: number;
@@ -604,15 +758,20 @@ function GroupCard({
                       : maybeThird
                         ? "inset 3px 0 0 oklch(0.75 0.15 75)"
                         : undefined,
-                    background: row.teamId === myTeamId
-                      ? "color-mix(in srgb, var(--comp-accent) 10%, transparent)"
-                      : undefined,
+                    background:
+                      row.teamId === myTeamId
+                        ? "color-mix(in srgb, var(--comp-accent) 10%, transparent)"
+                        : undefined,
                   }}
                 >
                   <td className="py-1.5 pl-2 pr-1 text-muted-foreground">{i + 1}</td>
                   <td className="max-w-[170px]">
                     <span className="flex items-center gap-2">
-                      <TeamLogo teamName={teamName(row.teamId)} leagueName={leagueNameOf(row.teamId)} size={22} />
+                      <TeamLogo
+                        teamName={teamName(row.teamId)}
+                        leagueName={leagueNameOf(row.teamId)}
+                        size={22}
+                      />
                       <span className="truncate">{teamName(row.teamId)}</span>
                     </span>
                   </td>
@@ -647,7 +806,8 @@ function GroupCard({
               >
                 Jornada {b.matchday}
                 <span className="font-medium text-muted-foreground">
-                  {formatContinentalDate(b.date ?? undefined)} · {b.played}/{b.fixtures.length} jugados
+                  {formatContinentalDate(b.date ?? undefined)} · {b.played}/{b.fixtures.length}{" "}
+                  jugados
                 </span>
                 <ChevronDown
                   className={`ml-auto h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
@@ -679,7 +839,15 @@ function GroupCard({
 /* ------------------------------------------------------------------ */
 
 function Bracket({
-  comp, ties, tables, champion, myTeamId, onOpen,
+  comp,
+  ties,
+  tables,
+  champion,
+  myTeamId,
+  onOpen,
+  knockoutRevealed = true,
+  knockoutDrawDate,
+  knockoutQualified = [],
 }: {
   comp: ContinentalKey;
   ties: Record<KnockoutKey, KnockoutTie[]>;
@@ -687,8 +855,16 @@ function Bracket({
   champion: string | null;
   myTeamId?: string;
   onOpen: (fixtureId: string) => void;
+  /** false hasta el sorteo de octavos: sin cruces ni nombres provisionales. */
+  knockoutRevealed?: boolean;
+  knockoutDrawDate?: string;
+  knockoutQualified?: string[];
 }) {
-  const anyTie = KNOCKOUT_ROUNDS.some((r) => ties[r.key].length > 0);
+  const anyTie = KNOCKOUT_ROUNDS.some(
+    (r) =>
+      ties[r.key].length > 0 &&
+      (knockoutRevealed || ties[r.key].some((tie) => tie.legs.some((leg) => leg.result))),
+  );
   // Cruces provisionales de octavos según la clasificación actual
   // (fórmula real de LIB/SUD: 1º de grupo contra 2º del grupo siguiente).
   const provisionalR16 = useMemo(() => {
@@ -703,7 +879,10 @@ function Bracket({
 
   const placeholderCount: Record<KnockoutKey, number> = { r16: 8, qf: 4, sf: 2, final: 1 };
   const previousLabel: Record<KnockoutKey, string> = {
-    r16: "Clasificado", qf: "Ganador octavos", sf: "Ganador cuartos", final: "Ganador semifinal",
+    r16: "Clasificado",
+    qf: "Ganador octavos",
+    sf: "Ganador cuartos",
+    final: "Ganador semifinal",
   };
 
   return (
@@ -712,12 +891,22 @@ function Bracket({
         <h2 className="text-lg font-black">Eliminatorias</h2>
         {!anyTie && (
           <span className="text-xs text-muted-foreground">
-            {provisionalR16
-              ? "Cruces provisionales según la clasificación actual de los grupos."
-              : "Las llaves se generan al terminar la fase de grupos."}
+            {!knockoutRevealed
+              ? "Los cruces de octavos se conocerán en su sorteo."
+              : provisionalR16
+                ? "Cruces provisionales según la clasificación actual de los grupos."
+                : "Las llaves se generan al terminar la fase de grupos."}
           </span>
         )}
       </div>
+      {!knockoutRevealed && knockoutQualified.length > 0 && (
+        <PreDrawPanel
+          title={`Clasificados para octavos · ${CONTINENTAL_NAMES[comp]}`}
+          date={knockoutDrawDate}
+          participants={knockoutQualified}
+          myTeamId={myTeamId}
+        />
+      )}
       <div className="-mx-4 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
         <div className="grid min-w-[880px] grid-cols-4 items-start gap-3">
           {KNOCKOUT_ROUNDS.map((round) => (
@@ -731,7 +920,9 @@ function Bracket({
               >
                 {round.label}
               </h3>
-              {ties[round.key].length > 0
+              {ties[round.key].length > 0 &&
+              (knockoutRevealed ||
+                ties[round.key].some((tie) => tie.legs.some((leg) => leg.result)))
                 ? ties[round.key].map((tie) => (
                     <TieCard key={tie.id} tie={tie} myTeamId={myTeamId} onOpen={onOpen} />
                   ))
@@ -741,11 +932,19 @@ function Bracket({
                         key={i}
                         className="rounded-xl border border-dashed border-border/70 bg-card/40 p-3 text-sm"
                       >
-                        <ProvisionalSide slot={p.homeSlot} teamId={p.homeTeam} myTeamId={myTeamId} />
+                        <ProvisionalSide
+                          slot={p.homeSlot}
+                          teamId={knockoutRevealed ? p.homeTeam : undefined}
+                          myTeamId={myTeamId}
+                        />
                         <div className="my-1.5 text-center text-[0.6rem] font-black uppercase tracking-widest text-muted-foreground">
                           vs
                         </div>
-                        <ProvisionalSide slot={p.awaySlot} teamId={p.awayTeam} myTeamId={myTeamId} />
+                        <ProvisionalSide
+                          slot={p.awaySlot}
+                          teamId={knockoutRevealed ? p.awayTeam : undefined}
+                          myTeamId={myTeamId}
+                        />
                       </div>
                     ))
                   : Array.from({ length: placeholderCount[round.key] }, (_, i) => (
@@ -766,7 +965,9 @@ function Bracket({
                         ) : (
                           <>
                             {previousLabel[round.key]} {i * 2 + 1}
-                            <span className="my-1 block text-[0.6rem] font-black uppercase tracking-widest">vs</span>
+                            <span className="my-1 block text-[0.6rem] font-black uppercase tracking-widest">
+                              vs
+                            </span>
                             {previousLabel[round.key]} {i * 2 + 2}
                           </>
                         )}
@@ -784,7 +985,9 @@ function Bracket({
 }
 
 function ProvisionalSide({
-  slot, teamId, myTeamId,
+  slot,
+  teamId,
+  myTeamId,
 }: {
   slot: string;
   teamId?: string;
@@ -795,7 +998,9 @@ function ProvisionalSide({
       {teamId && (
         <TeamLogo teamName={teamName(teamId)} leagueName={leagueNameOf(teamId)} size={22} />
       )}
-      <span className={`min-w-0 truncate ${teamId === myTeamId ? "font-black text-primary" : "font-semibold"}`}>
+      <span
+        className={`min-w-0 truncate ${teamId === myTeamId ? "font-black text-primary" : "font-semibold"}`}
+      >
         {teamId ? teamName(teamId) : slot}
       </span>
       <span className="ml-auto shrink-0 text-[0.6rem] font-bold uppercase tracking-wide text-muted-foreground">
@@ -806,7 +1011,9 @@ function ProvisionalSide({
 }
 
 function TieCard({
-  tie, myTeamId, onOpen,
+  tie,
+  myTeamId,
+  onOpen,
 }: {
   tie: KnockoutTie;
   myTeamId?: string;
@@ -816,9 +1023,7 @@ function TieCard({
   const side = (teamId: string, aggregate: number) => {
     const isWinner = tie.winnerId === teamId;
     return (
-      <div
-        className={`flex items-center gap-2 ${tie.complete && !isWinner ? "opacity-55" : ""}`}
-      >
+      <div className={`flex items-center gap-2 ${tie.complete && !isWinner ? "opacity-55" : ""}`}>
         <TeamLogo teamName={teamName(teamId)} leagueName={leagueNameOf(teamId)} size={24} />
         <span
           className={`min-w-0 flex-1 truncate text-sm ${
@@ -850,7 +1055,10 @@ function TieCard({
         {side(tie.teamB, tie.aggregateB)}
       </div>
       {tie.winnerId && (
-        <p className="mt-2 text-[0.65rem] font-black uppercase tracking-wide" style={{ color: "var(--comp-accent)" }}>
+        <p
+          className="mt-2 text-[0.65rem] font-black uppercase tracking-wide"
+          style={{ color: "var(--comp-accent)" }}
+        >
           {tie.roundKey === "final" ? "Campeón" : "Clasifica"}: {teamName(tie.winnerId)}
           {tie.penalties ? ` · Pen. ${tie.penalties.homeGoals}–${tie.penalties.awayGoals}` : ""}
         </p>
@@ -865,7 +1073,11 @@ function TieCard({
             className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-xs transition hover:bg-muted/50"
           >
             <span className="w-12 shrink-0 font-bold uppercase tracking-wide text-muted-foreground">
-              {leg.round?.includes("Ida") ? "Ida" : leg.round?.includes("Vuelta") ? "Vuelta" : "Partido"}
+              {leg.round?.includes("Ida")
+                ? "Ida"
+                : leg.round?.includes("Vuelta")
+                  ? "Vuelta"
+                  : "Partido"}
             </span>
             <span className="min-w-0 flex-1 truncate text-right font-medium">
               {teamName(leg.homeId)}
@@ -889,7 +1101,10 @@ function TieCard({
 /* ------------------------------------------------------------------ */
 
 function ScorerList({
-  title, rows, metric, accent,
+  title,
+  rows,
+  metric,
+  accent,
 }: {
   title: string;
   rows: ReturnType<typeof continentalScorers>;
@@ -920,7 +1135,11 @@ function ScorerList({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-bold">{row.playerName}</span>
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <TeamLogo teamName={teamName(row.teamId)} leagueName={leagueNameOf(row.teamId)} size={14} />
+                  <TeamLogo
+                    teamName={teamName(row.teamId)}
+                    leagueName={leagueNameOf(row.teamId)}
+                    size={14}
+                  />
                   <span className="truncate">{teamName(row.teamId)}</span>
                 </span>
               </span>

@@ -50,7 +50,7 @@ export default function HeroAAA({
               <span>ELIGE UN CLUB. CONSTRUYE ALGO GRANDE.</span>
             </div>
 
-            <h1 className="hero-editorial-title mt-5" aria-label="Dynasty Manager">
+            <h1 className="hero-editorial-title mt-5" aria-label="Modo Carrera">
               <span>DYNASTY</span>
               <span className="hero-title-second-line">MANAGER</span>
             </h1>
@@ -59,8 +59,8 @@ export default function HeroAAA({
               No se trata solo de ganar el domingo. Se trata de construir un equipo que deje huella.
             </p>
             <p className="hero-description mt-3 max-w-xl">
-              Negocia fichajes, descubre talento y toma las decisiones que marcarán el futuro de tu club.
-              Cada temporada empieza una nueva historia.
+              Negocia fichajes, descubre talento y toma las decisiones que marcarán el futuro de tu
+              club. Cada temporada empieza una nueva historia.
             </p>
 
             <MainActionCards
@@ -71,15 +71,23 @@ export default function HeroAAA({
             />
 
             <div className="hero-capabilities mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 sm:gap-x-8">
-              <span className="hero-capability"><BriefcaseBusiness aria-hidden className="h-4 w-4" /> Gestión del club</span>
-              <span className="hero-capability"><ChartNoAxesCombined aria-hidden className="h-4 w-4" /> Mercado y cantera</span>
-              <span className="hero-capability"><Trophy aria-hidden className="h-4 w-4" /> Lucha por los títulos</span>
+              <span className="hero-capability">
+                <BriefcaseBusiness aria-hidden className="h-4 w-4" /> Gestión del club
+              </span>
+              <span className="hero-capability">
+                <ChartNoAxesCombined aria-hidden className="h-4 w-4" /> Mercado y cantera
+              </span>
+              <span className="hero-capability">
+                <Trophy aria-hidden className="h-4 w-4" /> Lucha por los títulos
+              </span>
             </div>
           </div>
         </main>
 
         <footer className="hero-footer flex flex-wrap items-center justify-between gap-3 pt-4">
-          <span>72 LIGAS <i /> MÁS DE 1.500 JUGADORES</span>
+          <span>
+            72 LIGAS <i /> MÁS DE 1.500 JUGADORES
+          </span>
           <span className="hero-footer-signoff">TU CLUB. TUS DECISIONES. TU LEGADO.</span>
         </footer>
       </div>

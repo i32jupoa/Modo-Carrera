@@ -2,7 +2,12 @@ import { getCurrentSaveId } from "@/lib/savedGames";
 import { idbGetItem, idbRemoveItem, idbSetItem } from "@/lib/transfers/marketIdb";
 import { createEmptyAcademySeasonStats } from "./academyTypes";
 import { toPosCode, type PosCode } from "@/lib/positions";
-import type { AcademyMonthlyStats, AcademySeasonStats, AcademyPlayer, ClubAcademyState } from "./academyTypes";
+import type {
+  AcademyMonthlyStats,
+  AcademySeasonStats,
+  AcademyPlayer,
+  ClubAcademyState,
+} from "./academyTypes";
 
 export const ACADEMY_STATE_VERSION = 4;
 const PREFIX = "fcsim:academy:v1";
@@ -21,7 +26,9 @@ function key(saveId = getCurrentSaveId()): string | null {
 function normalizeMonthlyStats(value: unknown): AcademyMonthlyStats[] {
   if (!Array.isArray(value)) return [];
   return value
-    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
+    .filter(
+      (entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object",
+    )
     .map((entry) => {
       const ratingTotal = Number(entry.ratingTotal) || 0;
       const ratingCount = Number(entry.ratingCount) || 0;
@@ -62,8 +69,12 @@ function normalizeSeasonStats(value: unknown, season: number): AcademySeasonStat
     ratingTotal,
     ratingCount,
     averageRating: ratingCount > 0 ? ratingTotal / ratingCount : 0,
-    startingOvr: Number.isFinite(Number(raw.startingOvr)) ? Math.round(Number(raw.startingOvr)) : undefined,
-    formHistory: Array.isArray(raw.formHistory) ? raw.formHistory.map(Number).filter(Number.isFinite).slice(-10) : [],
+    startingOvr: Number.isFinite(Number(raw.startingOvr))
+      ? Math.round(Number(raw.startingOvr))
+      : undefined,
+    formHistory: Array.isArray(raw.formHistory)
+      ? raw.formHistory.map(Number).filter(Number.isFinite).slice(-10)
+      : [],
     monthlyStats: normalizeMonthlyStats(raw.monthlyStats),
     lastMatchDate: typeof raw.lastMatchDate === "string" ? raw.lastMatchDate : undefined,
     lastOpponent: typeof raw.lastOpponent === "string" ? raw.lastOpponent : undefined,
@@ -96,7 +107,9 @@ function normalizePlayer(player: AcademyPlayer, season: number): AcademyPlayer {
     potential: Math.round(Number(player.potential) || normalizedOvr),
     minutesThisSeason: Math.max(0, Math.round(Number(player.minutesThisSeason) || 0)),
     academyStats: { ...normalizedStats, startingOvr: normalizedStats.startingOvr || normalizedOvr },
-    academyCareerSeasons: Array.isArray(player.academyCareerSeasons) ? player.academyCareerSeasons.slice(-10) : [],
+    academyCareerSeasons: Array.isArray(player.academyCareerSeasons)
+      ? player.academyCareerSeasons.slice(-10)
+      : [],
     loanReports: player.loanReports ?? [],
   };
 }
@@ -110,11 +123,14 @@ function normalizeClub(club: ClubAcademyState): ClubAcademyState {
     history: club.history ?? [],
     manualPromotionAvailable: club.manualPromotionAvailable ?? true,
     lastProgressionDate: club.lastProgressionDate ?? `${season}-07-01`,
-    lastAcademyMatchDate: club.lastAcademyMatchDate ?? club.lastProgressionDate ?? `${season}-07-01`,
+    lastAcademyMatchDate:
+      club.lastAcademyMatchDate ?? club.lastProgressionDate ?? `${season}-07-01`,
   };
 }
 
-export async function loadAcademySave(saveId = getCurrentSaveId()): Promise<AcademySaveData | null> {
+export async function loadAcademySave(
+  saveId = getCurrentSaveId(),
+): Promise<AcademySaveData | null> {
   const storageKey = key(saveId);
   if (!storageKey) return null;
   const value = await idbGetItem(storageKey);
@@ -131,15 +147,21 @@ export async function loadAcademySave(saveId = getCurrentSaveId()): Promise<Acad
   }
 }
 
-export async function saveAcademySave(data: AcademySaveData, saveId = getCurrentSaveId()): Promise<boolean> {
+export async function saveAcademySave(
+  data: AcademySaveData,
+  saveId = getCurrentSaveId(),
+): Promise<boolean> {
   const storageKey = key(saveId);
   if (!storageKey) return false;
   try {
-    return await idbSetItem(storageKey, JSON.stringify({
-      ...data,
-      version: ACADEMY_STATE_VERSION,
-      savedAt: new Date().toISOString(),
-    }));
+    return await idbSetItem(
+      storageKey,
+      JSON.stringify({
+        ...data,
+        version: ACADEMY_STATE_VERSION,
+        savedAt: new Date().toISOString(),
+      }),
+    );
   } catch (error) {
     console.error("No se pudo guardar la cantera:", error);
     return false;

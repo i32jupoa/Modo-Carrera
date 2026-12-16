@@ -320,8 +320,7 @@ function analyze(f: Fixture): MatchInfo | null {
     shootout = true;
     outcome = r.penalties.homeGoals > r.penalties.awayGoals ? "home" : "away";
   }
-  const winnerId =
-    outcome === "draw" ? undefined : outcome === "home" ? f.homeId : f.awayId;
+  const winnerId = outcome === "draw" ? undefined : outcome === "home" ? f.homeId : f.awayId;
   const loserId = outcome === "draw" ? undefined : outcome === "home" ? f.awayId : f.homeId;
 
   // Línea temporal: remontada y gol decisivo (solo si es fiable).
@@ -375,7 +374,12 @@ function analyze(f: Fixture): MatchInfo | null {
 
   const redCards = (r.cards ?? [])
     .filter((c) => c.cardType === "red" || c.isSecondYellow)
-    .map((c) => ({ name: c.playerName, minute: c.minute, side: c.team }));
+    .map((c) => ({
+      // Fondo compacto (fase I-A): el nombre se resuelve por ID.
+      name: c.playerName ?? getPlayer(String(c.playerId))?.name ?? "Un jugador",
+      minute: c.minute,
+      side: c.team,
+    }));
 
   const upset =
     !!winnerId &&
@@ -470,7 +474,8 @@ function howParagraph(m: MatchInfo, rng: Rng): string {
   const score = scoreLine(m);
 
   if (!m.hasTimeline) {
-    if (m.outcome === "draw") return `El encuentro entre ${the(hName)} y ${the(aName)} acabó ${score}.`;
+    if (m.outcome === "draw")
+      return `El encuentro entre ${the(hName)} y ${the(aName)} acabó ${score}.`;
     const w = nameOf(m.winnerId!);
     const l = nameOf(m.loserId!);
     return pick(rng, [
@@ -692,7 +697,8 @@ function matchStory(o: MatchStoryOpts): NewsItem | null {
   let icon = "📰";
   if (hat) {
     const hatTeam = nameOf(hat.side === "home" ? f.homeId : f.awayId);
-    const noun = hat.goals >= 4 ? (hat.goals === 4 ? "Póker de goles" : `${hat.goals} goles`) : "Hat-trick";
+    const noun =
+      hat.goals >= 4 ? (hat.goals === 4 ? "Póker de goles" : `${hat.goals} goles`) : "Hat-trick";
     icon = "🎩";
     if (newLeader) {
       title = pick(rng, [
@@ -947,17 +953,31 @@ function leaderChangeStory(
   const oInfo = oldMatch ? analyze(oldMatch) : null;
   const gap = newL.points - (t.after[1]?.points ?? newL.points);
 
-  const nOpp = myMatch ? nameOf(myMatch.homeId === newL.teamId ? myMatch.awayId : myMatch.homeId) : "";
-  const oOpp = oldMatch ? nameOf(oldMatch.homeId === oldL.teamId ? oldMatch.awayId : oldMatch.homeId) : "";
+  const nOpp = myMatch
+    ? nameOf(myMatch.homeId === newL.teamId ? myMatch.awayId : myMatch.homeId)
+    : "";
+  const oOpp = oldMatch
+    ? nameOf(oldMatch.homeId === oldL.teamId ? oldMatch.awayId : oldMatch.homeId)
+    : "";
   const nWon = nInfo?.winnerId === newL.teamId;
   const nSc = nInfo ? scoreLine(nInfo) : "";
   const oSc = oInfo ? scoreLine(oInfo) : "";
   const oWon = oInfo?.winnerId === oldL.teamId;
   const oLost = !!oInfo && !!oInfo.loserId && oInfo.loserId === oldL.teamId;
 
-  const adj = nInfo?.late ? "agónica" : nInfo?.comeback ? "épica" : (nInfo && Math.abs(nInfo.hg - nInfo.ag) >= 3) ? "contundente" : "importante";
+  const adj = nInfo?.late
+    ? "agónica"
+    : nInfo?.comeback
+      ? "épica"
+      : nInfo && Math.abs(nInfo.hg - nInfo.ag) >= 3
+        ? "contundente"
+        : "importante";
   const how = nWon
-    ? pick(rng, [`en una ${adj} victoria ante ${the(nOpp)}`, `tras ganar ${aThe(nOpp)} por ${nSc}`, `con un triunfo ${adj} frente ${aThe(nOpp)}`])
+    ? pick(rng, [
+        `en una ${adj} victoria ante ${the(nOpp)}`,
+        `tras ganar ${aThe(nOpp)} por ${nSc}`,
+        `con un triunfo ${adj} frente ${aThe(nOpp)}`,
+      ])
     : nInfo
       ? `pese a no ganar ${the(nOpp)} (${nSc})`
       : "";
@@ -966,7 +986,10 @@ function leaderChangeStory(
     `${The(nName)} consigue el liderato ${how}${prevPos > 1 ? ` y se coloca primero tras ${md} jornadas` : ""}!`,
     `${The(nName)} manda en ${lname}: ${how || `desbanca ${aThe(oName)}`}`,
     `Cambio de líder en ${lname}: ${the(nName)} supera ${aThe(oName)} tras la jornada ${md}`,
-  ]).replace(/\s+/g, " ").replace(" !", "!").replace(" .", ".");
+  ])
+    .replace(/\s+/g, " ")
+    .replace(" !", "!")
+    .replace(" .", ".");
 
   const body: string[] = [];
   body.push(
@@ -1017,7 +1040,13 @@ function leaderChangeStory(
   };
 }
 
-function streakNews(ctx: Ctx, fixtures: Fixture[], leagueId: string, M: number, lname: string): NewsItem[] {
+function streakNews(
+  ctx: Ctx,
+  fixtures: Fixture[],
+  leagueId: string,
+  M: number,
+  lname: string,
+): NewsItem[] {
   const byTeam = new Map<string, Array<{ md: number; res: "W" | "D" | "L" }>>();
   for (const f of fixtures) {
     if (!f.result || f.matchday > M) continue;
@@ -1103,7 +1132,13 @@ function streakNews(ctx: Ctx, fixtures: Fixture[], leagueId: string, M: number, 
   return out;
 }
 
-function topScorerNews(ctx: Ctx, fixtures: Fixture[], leagueId: string, M: number, lname: string): NewsItem | null {
+function topScorerNews(
+  ctx: Ctx,
+  fixtures: Fixture[],
+  leagueId: string,
+  M: number,
+  lname: string,
+): NewsItem | null {
   const tally = (upTo: number) => {
     const map = new Map<string, { name: string; teamId: string; goals: number }>();
     for (const f of fixtures) {
@@ -1236,12 +1271,18 @@ function europeanNews(ctx: Ctx): NewsItem[] {
           body: [
             `${The(ln)} encabeza la tabla de la ${meta.label} con ${plural(leader.points, "punto", "puntos")} y diferencia de goles ${leader.gd >= 0 ? "+" : ""}${leader.gd}.`,
             ...(changed && leaderPrev
-              ? [`Supera ${aThe(nameOf(leaderPrev.teamId))}, que lideraba hasta la jornada anterior.`]
+              ? [
+                  `Supera ${aThe(nameOf(leaderPrev.teamId))}, que lideraba hasta la jornada anterior.`,
+                ]
               : []),
             ...(second
-              ? [`Le sigue ${the(nameOf(second.teamId))} con ${plural(second.points, "punto", "puntos")}.`]
+              ? [
+                  `Le sigue ${the(nameOf(second.teamId))} con ${plural(second.points, "punto", "puntos")}.`,
+                ]
               : []),
-            left > 0 ? `Quedan ${plural(left, "jornada", "jornadas")} para cerrar la fase de liga.` : "La fase de liga ha concluido.",
+            left > 0
+              ? `Quedan ${plural(left, "jornada", "jornadas")} para cerrar la fase de liga.`
+              : "La fase de liga ha concluido.",
           ],
           facts: [
             { label: "Puntos", value: String(leader.points) },
@@ -1300,8 +1341,13 @@ function europeanNews(ctx: Ctx): NewsItem[] {
         `${The(name)}, campeón de la ${meta.label}`,
       ]),
       lead: `Gloria europea para ${name}.`,
-      body: [`${The(name)} levanta el título de la ${meta.label} tras superar todas las rondas del torneo.`],
-      facts: [{ label: "Campeón", value: name }, { label: "Competición", value: meta.label }],
+      body: [
+        `${The(name)} levanta el título de la ${meta.label} tras superar todas las rondas del torneo.`,
+      ],
+      facts: [
+        { label: "Campeón", value: name },
+        { label: "Competición", value: meta.label },
+      ],
       visual: visualFor({ teams: [champ] }),
       score: 90 + (mine ? 10 : 0),
       when: meta.label,
@@ -1352,7 +1398,10 @@ function cupNews(ctx: Ctx, leagueIds: string[]): NewsItem[] {
         id: `cup-champ:${lg}:${champ}`,
         cat: "liga",
         icon: "🏆",
-        title: pick(rng, [`${The(name)} se proclama campeón de la ${label}`, `${The(name)} levanta la ${label}`]),
+        title: pick(rng, [
+          `${The(name)} se proclama campeón de la ${label}`,
+          `${The(name)} levanta la ${label}`,
+        ]),
         lead: `Título copero para ${name}.`,
         body: [`${The(name)} gana la ${label} y suma un trofeo a su palmarés.`],
         facts: [{ label: "Campeón", value: name }],
@@ -1376,23 +1425,29 @@ function dayNum(date: string): number {
 }
 
 function newsReferenceDate(save: SaveGame): string {
-  if (typeof save.currentDate === "string" && isWithinNewsWindow(save.currentDate, save.currentDate, 0)) {
+  if (
+    typeof save.currentDate === "string" &&
+    isWithinNewsWindow(save.currentDate, save.currentDate, 0)
+  ) {
     return save.currentDate.slice(0, 10);
   }
   const dates: string[] = [];
   for (const fixtures of Object.values(save.fixtures ?? {})) {
-    for (const fixture of fixtures ?? []) if (fixture.result && fixture.date) dates.push(fixture.date);
+    for (const fixture of fixtures ?? [])
+      if (fixture.result && fixture.date) dates.push(fixture.date);
   }
   for (const fixtures of Object.values(save.cupFixtures ?? {})) {
     if (!Array.isArray(fixtures)) continue;
     for (const fixture of fixtures) if (fixture.result && fixture.date) dates.push(fixture.date);
   }
   for (const fixtures of [save.uclFixtures, save.uelFixtures, save.ueclFixtures]) {
-    for (const fixture of fixtures ?? []) if (fixture.result && fixture.date) dates.push(fixture.date);
+    for (const fixture of fixtures ?? [])
+      if (fixture.result && fixture.date) dates.push(fixture.date);
   }
   for (const transfer of listTransfers(120)) if (transfer.date) dates.push(transfer.date);
   for (const renewal of listRenewals(60)) if (renewal.date) dates.push(renewal.date);
-  for (const retirement of save.retiredPlayers ?? []) if (retirement.retiredAt) dates.push(retirement.retiredAt);
+  for (const retirement of save.retiredPlayers ?? [])
+    if (retirement.retiredAt) dates.push(retirement.retiredAt);
   dates.sort((a, b) => b.localeCompare(a));
   return dates[0]?.slice(0, 10) ?? "";
 }
@@ -1401,10 +1456,13 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
   const out: NewsItem[] = [];
   const transfers = listTransfers(120);
   const renewals = listRenewals(60);
-  const allDates = [...transfers.map((t) => dayNum(t.date)), ...renewals.map((r) => dayNum(r.date))].filter(
-    (n) => Number.isFinite(n),
-  );
-  const latest = allDates.length ? Math.max(...allDates, Number.isFinite(refDay) ? refDay : 0) : refDay;
+  const allDates = [
+    ...transfers.map((t) => dayNum(t.date)),
+    ...renewals.map((r) => dayNum(r.date)),
+  ].filter((n) => Number.isFinite(n));
+  const latest = allDates.length
+    ? Math.max(...allDates, Number.isFinite(refDay) ? refDay : 0)
+    : refDay;
   const maxAge = 30;
 
   let recordFee = 0;
@@ -1428,7 +1486,7 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
     if (!isLoan && !isFree) score += Math.min(35, fee / 4_000_000);
     if (!isLoan && fee > 0 && fee === recordFee) score += 14;
     if (mine) score += 25;
-    score += 10 * (prestige(t.toClubId) + (t.fromClubId ? prestige(t.fromClubId) : 0)) / 2;
+    score += (10 * (prestige(t.toClubId) + (t.fromClubId ? prestige(t.fromClubId) : 0))) / 2;
     if (score < 38 && !mine) continue;
 
     const posTxt = p?.position ? ` ${p.position}` : "";
@@ -1437,9 +1495,17 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
     const facts: NewsFact[] = [];
     if (fromName) facts.push({ label: "Procedencia", value: fromName });
     facts.push({ label: "Destino", value: toName });
-    if (!isFree && fee > 0) facts.push({ label: t.isReleaseClause ? "Cláusula de rescisión" : isLoan ? "Cesión" : "Traspaso", value: formatM(fee) });
+    if (!isFree && fee > 0)
+      facts.push({
+        label: t.isReleaseClause ? "Cláusula de rescisión" : isLoan ? "Cesión" : "Traspaso",
+        value: formatM(fee),
+      });
     if (wageTxt) facts.push({ label: "Salario", value: wageTxt });
-    if (p) facts.push({ label: "Jugador", value: `${p.age} años · Media ${p.ovr}${posTxt ? ` · ${p.position}` : ""}` });
+    if (p)
+      facts.push({
+        label: "Jugador",
+        value: `${p.age} años · Media ${p.ovr}${posTxt ? ` · ${p.position}` : ""}`,
+      });
 
     const body: string[] = [];
     let title: string;
@@ -1450,14 +1516,18 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
         `${t.playerName} sale cedido${fromName ? ` ${deThe(fromName)}` : ""} ${aThe(toName)}`,
         `${The(toName)} se hace con la cesión de ${t.playerName}`,
       ]);
-      body.push(`${t.playerName}${age ? ` (${age})` : ""} jugará cedido ${aThe(toName)}${fromName ? `, procedente ${deThe(fromName)}` : ""}.`);
+      body.push(
+        `${t.playerName}${age ? ` (${age})` : ""} jugará cedido ${aThe(toName)}${fromName ? `, procedente ${deThe(fromName)}` : ""}.`,
+      );
     } else if (isFree) {
       icon = "✍️";
       title = pick(rng, [
         `${t.playerName} firma por ${the(toName)} como agente libre`,
         `Gratis y con ${ovr ? `media ${ovr}` : "calidad"}: ${t.playerName} ficha por ${the(toName)}`,
       ]);
-      body.push(`${The(toName)} incorpora sin pagar traspaso a ${t.playerName}${age ? `, de ${age}` : ""}.`);
+      body.push(
+        `${The(toName)} incorpora sin pagar traspaso a ${t.playerName}${age ? `, de ${age}` : ""}.`,
+      );
     } else if (t.isReleaseClause && fromName) {
       icon = "🔓";
       title = describeTransfer(t as Parameters<typeof describeTransfer>[0]);
@@ -1476,9 +1546,13 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
       body.push(
         `${The(toName)} ha cerrado la incorporación de ${t.playerName}${age ? ` (${age})` : ""}${fromName ? `, que deja ${the(fromName)}` : ""}, por ${formatM(fee)}.`,
       );
-      if (recordTag) body.push(`Es la mayor operación registrada en esta partida hasta el momento.`);
+      if (recordTag)
+        body.push(`Es la mayor operación registrada en esta partida hasta el momento.`);
     }
-    if (p && ovr >= 82) body.push(`Con una media de ${ovr}, se trata de uno de los jugadores de mayor nivel en circulación.`);
+    if (p && ovr >= 82)
+      body.push(
+        `Con una media de ${ovr}, se trata de uno de los jugadores de mayor nivel en circulación.`,
+      );
     if (wageTxt) body.push(`Su contrato le reportará ${wageTxt}.`);
 
     out.push({
@@ -1513,11 +1587,14 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
     const p = getPlayer(r.playerId);
     const ovr = p?.ovr ?? 0;
     const mine = isMine(ctx, r.clubId);
-    let score = 22 + Math.max(0, ovr - 68) * 1.7 + 8 * prestige(r.clubId) + (mine ? 24 : 0);
+    const score = 22 + Math.max(0, ovr - 68) * 1.7 + 8 * prestige(r.clubId) + (mine ? 24 : 0);
     if (score < 38 && !mine) continue;
     const rng = rngFor(`news:ren:${r.id}`);
     const club = nameOf(r.clubId);
-    const raise = r.previousWage && r.previousWage > 0 ? Math.round(((r.wage - r.previousWage) / r.previousWage) * 100) : null;
+    const raise =
+      r.previousWage && r.previousWage > 0
+        ? Math.round(((r.wage - r.previousWage) / r.previousWage) * 100)
+        : null;
     const years = r.years > 0 ? `por ${plural(r.years, "temporada", "temporadas")}` : "";
     const body = [
       `${r.playerName}${p ? ` (${p.age} años, media ${p.ovr})` : ""} ha acordado su continuidad en ${the(club)}${years ? `, ${years}` : ""}.`,
@@ -1529,7 +1606,8 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
           : `Su ficha anual queda fijada en ${formatM(r.wage)}.`,
       );
     }
-    if (r.releaseClause && r.releaseClause > 0) body.push(`Su cláusula de rescisión asciende a ${formatM(r.releaseClause)}.`);
+    if (r.releaseClause && r.releaseClause > 0)
+      body.push(`Su cláusula de rescisión asciende a ${formatM(r.releaseClause)}.`);
     out.push({
       id: `ren:${r.id}`,
       cat: "mercado",
@@ -1596,7 +1674,10 @@ function rumorNews(ctx: Ctx, referenceDate: string): NewsItem[] {
             `Crece la incertidumbre sobre el futuro de ${playerName ?? "un jugador"}`,
           ]);
         case "searching":
-          return pick(rng, [`${The(club)} rastrea el mercado`, `El mercado, en el radar ${deThe(club)}`]);
+          return pick(rng, [
+            `${The(club)} rastrea el mercado`,
+            `El mercado, en el radar ${deThe(club)}`,
+          ]);
         case "bid-war":
           return pick(rng, [
             `Varios clubes se disputan a ${playerName ?? "un objetivo"}`,
@@ -1661,7 +1742,13 @@ function rumorNews(ctx: Ctx, referenceDate: string): NewsItem[] {
 function retirementNews(ctx: Ctx, referenceDate: string): NewsItem[] {
   if (!referenceDate || !Array.isArray(ctx.save.retiredPlayers)) return [];
   return ctx.save.retiredPlayers
-    .filter((record) => record && record.playerId && record.playerName && isWithinNewsWindow(record.retiredAt, referenceDate, 45))
+    .filter(
+      (record) =>
+        record &&
+        record.playerId &&
+        record.playerName &&
+        isWithinNewsWindow(record.retiredAt, referenceDate, 45),
+    )
     .slice()
     .sort((a, b) => b.retiredAt.localeCompare(a.retiredAt))
     .slice(0, 20)
@@ -1671,11 +1758,12 @@ function retirementNews(ctx: Ctx, referenceDate: string): NewsItem[] {
       const mine = isMine(ctx, clubId);
       const rng = rngFor(`news:retirement:${record.playerId}:${record.retiredAt}`);
       const isVeteran = Number(record.age) >= 37;
-      const reason = record.reason === "age-and-injury"
-        ? "El registro atribuye la retirada a la edad y a una lesión de larga duración."
-        : record.reason === "free-agent"
-          ? "El registro indica que terminó su carrera sin pertenecer a un club."
-          : "El registro de la carrera clasifica la retirada como asociada a la edad.";
+      const reason =
+        record.reason === "age-and-injury"
+          ? "El registro atribuye la retirada a la edad y a una lesión de larga duración."
+          : record.reason === "free-agent"
+            ? "El registro indica que terminó su carrera sin pertenecer a un club."
+            : "El registro de la carrera clasifica la retirada como asociada a la edad.";
       const title = mine
         ? pick(rng, [
             `${record.playerName} se despide de ${club}`,
@@ -1702,11 +1790,25 @@ function retirementNews(ctx: Ctx, referenceDate: string): NewsItem[] {
         facts: [
           { label: "Edad", value: Number.isFinite(record.age) ? `${record.age} años` : "—" },
           { label: "Último club", value: club },
-          { label: "Media al retirarse", value: Number.isFinite(record.ovr) ? String(record.ovr) : "—" },
-          { label: "Motivo registrado", value: record.reason === "age-and-injury" ? "Edad y lesión" : record.reason === "free-agent" ? "Sin club" : "Edad" },
+          {
+            label: "Media al retirarse",
+            value: Number.isFinite(record.ovr) ? String(record.ovr) : "—",
+          },
+          {
+            label: "Motivo registrado",
+            value:
+              record.reason === "age-and-injury"
+                ? "Edad y lesión"
+                : record.reason === "free-agent"
+                  ? "Sin club"
+                  : "Edad",
+          },
           { label: "Temporada", value: record.season || "—" },
         ],
-        visual: visualFor({ teams: clubId ? [clubId] : [], players: [{ id: record.playerId, name: record.playerName }] }),
+        visual: visualFor({
+          teams: clubId ? [clubId] : [],
+          players: [{ id: record.playerId, name: record.playerName }],
+        }),
         score: clamp(58 + (mine ? 30 : 0) + (record.ovr >= 85 ? 10 : 0), 10, 100),
         when: `Retirada · ${prettyDate(record.retiredAt) ?? record.retiredAt}`,
         mine,
@@ -1756,12 +1858,32 @@ function injuryNews(ctx: Ctx, leagueIds: string[]): NewsItem[] {
     const cup = (save.cupFixtures?.[lg] ?? []) as Fixture[];
     if (cup.length) {
       const country = leagueCountry(lg);
-      sources.push({ fixtures: cup, label: country ? `Copa de ${country}` : "Copa", back: 0, compId: `cup:${lg}` });
+      sources.push({
+        fixtures: cup,
+        label: country ? `Copa de ${country}` : "Copa",
+        back: 0,
+        compId: `cup:${lg}`,
+      });
     }
   }
-  sources.push({ fixtures: (save.uclFixtures ?? []) as Fixture[], label: "Champions League", back: 0, compId: "ucl" });
-  sources.push({ fixtures: (save.uelFixtures ?? []) as Fixture[], label: "Europa League", back: 0, compId: "uel" });
-  sources.push({ fixtures: (save.ueclFixtures ?? []) as Fixture[], label: "Conference League", back: 0, compId: "uecl" });
+  sources.push({
+    fixtures: (save.uclFixtures ?? []) as Fixture[],
+    label: "Champions League",
+    back: 0,
+    compId: "ucl",
+  });
+  sources.push({
+    fixtures: (save.uelFixtures ?? []) as Fixture[],
+    label: "Europa League",
+    back: 0,
+    compId: "uel",
+  });
+  sources.push({
+    fixtures: (save.ueclFixtures ?? []) as Fixture[],
+    label: "Conference League",
+    back: 0,
+    compId: "uecl",
+  });
 
   const seen = new Set<string>();
   for (const src of sources) {
@@ -1783,14 +1905,27 @@ function injuryNews(ctx: Ctx, leagueIds: string[]): NewsItem[] {
           ...(f.result?.homeStartingLineup ?? f.result?.homeLineup ?? []),
           ...(f.result?.awayStartingLineup ?? f.result?.awayLineup ?? []),
         ];
-        const ovr = getPlayer(inj.playerId)?.ovr ?? lineup.find((p) => p.id === inj.playerId)?.rating ?? 0;
+        const ovr =
+          getPlayer(inj.playerId)?.ovr ??
+          lineup.find((p: any) => (typeof p === "string" ? p : p?.id) === inj.playerId)?.rating ??
+          0;
+        // Fondo compacto (fase I-A): nombres resueltos por ID.
+        const injuredName = inj.playerName ?? getPlayer(String(inj.playerId))?.name ?? "Un jugador";
+        const replacementName =
+          inj.replacementName ??
+          (inj.replacementId ? getPlayer(String(inj.replacementId))?.name : undefined);
         const mine = isMine(ctx, clubId);
 
         // ¿Es importante? Larga duración, jugador de nivel o jugador del usuario.
         const important = days >= 42 || (ovr >= 82 && days >= 14) || (mine && days >= 14);
         if (!important) continue;
 
-        let score = 20 + Math.min(40, days / 3) + Math.max(0, ovr - 70) * 1.4 + 12 * prestige(clubId) + (mine ? 22 : 0);
+        let score =
+          20 +
+          Math.min(40, days / 3) +
+          Math.max(0, ovr - 70) * 1.4 +
+          12 * prestige(clubId) +
+          (mine ? 22 : 0);
         score = clamp(score, 8, 98);
 
         const club = nameOf(clubId);
@@ -1807,22 +1942,22 @@ function injuryNews(ctx: Ctx, leagueIds: string[]): NewsItem[] {
 
         const title = long
           ? pick(rng, [
-              `Mazazo para ${the(club)}: ${inj.playerName} se pierde ${dur === "1 mes" ? "un mes" : `${dur}`} de competición`,
-              `Lesión de gravedad: ${inj.playerName} estará de baja ${dur}`,
-              `${inj.playerName} cae lesionado y será baja durante ${dur}`,
+              `Mazazo para ${the(club)}: ${injuredName} se pierde ${dur === "1 mes" ? "un mes" : `${dur}`} de competición`,
+              `Lesión de gravedad: ${injuredName} estará de baja ${dur}`,
+              `${injuredName} cae lesionado y será baja durante ${dur}`,
             ])
           : pick(rng, [
-              `${inj.playerName} se lesiona y estará de baja ${dur}`,
-              `Mala noticia para ${the(club)}: ${inj.playerName} se pierde ${dur}`,
+              `${injuredName} se lesiona y estará de baja ${dur}`,
+              `Mala noticia para ${the(club)}: ${injuredName} se pierde ${dur}`,
               `Baja sensible ${deThe(club)}: ${inj.playerName} estará ${dur} sin jugar`,
             ]);
 
         const body: string[] = [];
         body.push(
-          `${inj.playerName}${getPlayer(inj.playerId) ? ` (${getPlayer(inj.playerId)!.age} años)` : ""} tuvo que dejar el campo${
+          `${injuredName}${getPlayer(inj.playerId) ? ` (${getPlayer(inj.playerId)!.age} años)` : ""} tuvo que dejar el campo${
             minute != null ? ` en el minuto ${minute}'` : ""
           } del ${nameOf(f.homeId)}-${nameOf(f.awayId)} de ${src.label}${
-            inj.replacementName ? `, y ${inj.replacementName} entró en su lugar` : ""
+            replacementName ? `, y ${replacementName} entró en su lugar` : ""
           }.`,
         );
         if (diag || part) {
@@ -1834,7 +1969,7 @@ function injuryNews(ctx: Ctx, leagueIds: string[]): NewsItem[] {
         }
         if (star) {
           body.push(
-            `Es una baja de peso: con una media de ${ovr}, ${inj.playerName} es uno de los jugadores más importantes ${deThe(club)}.`,
+            `Es una baja de peso: con una media de ${ovr}, ${injuredName} es uno de los jugadores más importantes ${deThe(club)}.`,
           );
         } else if (mine) {
           body.push(`${The(club)} tendrá que reorganizar la plantilla para suplir su ausencia.`);
@@ -1842,7 +1977,7 @@ function injuryNews(ctx: Ctx, leagueIds: string[]): NewsItem[] {
         if (ret) body.push(`La fecha estimada de regreso a los terrenos de juego es el ${ret}.`);
 
         const facts: NewsFact[] = [
-          { label: "Jugador", value: inj.playerName },
+          { label: "Jugador", value: injuredName },
           { label: "Club", value: club },
           { label: "Baja estimada", value: dur },
         ];
@@ -1855,12 +1990,12 @@ function injuryNews(ctx: Ctx, leagueIds: string[]): NewsItem[] {
           cat: "lesiones",
           icon: long ? "🚑" : "🩹",
           title,
-          lead: `${inj.playerName} (${club}) · ${dur} de baja tras el partido ante ${rival}.`,
+          lead: `${injuredName} (${club}) · ${dur} de baja tras el partido ante ${rival}.`,
           body,
           facts,
           visual: visualFor({
             teams: [clubId],
-            players: [{ id: inj.playerId, name: inj.playerName }],
+            players: [{ id: inj.playerId, name: injuredName }],
             leagueId: leagueIds.includes(src.compId) ? src.compId : undefined,
           }),
           score,
@@ -1868,7 +2003,13 @@ function injuryNews(ctx: Ctx, leagueIds: string[]): NewsItem[] {
           mine,
           theme: "lesion",
           fixture: f,
-          injury: { playerId: inj.playerId, playerName: inj.playerName, clubId, days, returnDate: ret },
+          injury: {
+            playerId: inj.playerId,
+            playerName: injuredName,
+            clubId,
+            days,
+            returnDate: ret,
+          },
         });
       }
     }
@@ -1890,7 +2031,9 @@ function academyPromotionNews(ctx: Ctx): NewsItem[] {
       const club = nameOf(event.teamId);
       const mine = isMine(ctx, event.teamId);
       const rng = rngFor(`news:academy:${event.id}`);
-      const decision = event.wasUserDecision ? "El cuerpo técnico ha decidido darle la oportunidad." : event.reason;
+      const decision = event.wasUserDecision
+        ? "El cuerpo técnico ha decidido darle la oportunidad."
+        : event.reason;
       return {
         id: `academy:${event.id}`,
         cat: "jugadores",
@@ -1901,16 +2044,16 @@ function academyPromotionNews(ctx: Ctx): NewsItem[] {
           `Nueva promesa para ${club}: ${event.playerName} da el salto`,
         ]),
         lead: `${event.playerName} deja la cantera y pasa a formar parte de la primera plantilla.`,
-        body: [
-          `${event.playerName} ha sido promocionado por ${club}.`,
-          decision,
-        ],
+        body: [`${event.playerName} ha sido promocionado por ${club}.`, decision],
         facts: [
           { label: "Jugador", value: event.playerName },
           { label: "Club", value: club },
           { label: "Motivo", value: event.reason },
         ],
-        visual: visualFor({ teams: [event.teamId], players: [{ id: String(event.playerId), name: event.playerName }] }),
+        visual: visualFor({
+          teams: [event.teamId],
+          players: [{ id: String(event.playerId), name: event.playerName }],
+        }),
         score: clamp(52 + (mine ? 28 : 0) + prestige(event.teamId) * 12, 10, 96),
         when: `Cantera · ${prettyDate(event.date) ?? event.date}`,
         mine,
@@ -1961,7 +2104,9 @@ export function buildGameNews(save: SaveGame, opts: { limit?: number } = {}): Ne
   if (!save) return [];
   const ctx: Ctx = { save, myId: save.myTeamId };
   const referenceDate = newsReferenceDate(save);
-  const leagues = dedupe([save.myLeague, ...TOP_LEAGUES]).filter((lg) => (save.fixtures?.[lg]?.length ?? 0) > 0);
+  const leagues = dedupe([save.myLeague, ...TOP_LEAGUES]).filter(
+    (lg) => (save.fixtures?.[lg]?.length ?? 0) > 0,
+  );
   const all: NewsItem[] = [];
   try {
     for (const lg of leagues) all.push(...leagueNews(ctx, lg, lg === save.myLeague ? 2 : 1));

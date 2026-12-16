@@ -4,12 +4,10 @@ import { loadSave, SaveGame } from "@/lib/store";
 import { teamById, LEAGUES, type LeagueId, getAllTeams } from "@/data/teams";
 import { PlayerFace } from "@/components/PlayerFace";
 import { faceUrl } from "@/lib/playerFaces";
+import { teamLogoUrl } from "@/lib/teamLogos";
+import { getLeagueLogoUrl } from "@/components/LeagueLogo";
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
-import {
-  injuryRemainingDays,
-  selectInjuredPlayers,
-  usePlayersStore,
-} from "@/store/playersStore";
+import { injuryRemainingDays, selectInjuredPlayers, usePlayersStore } from "@/store/playersStore";
 import type { Player } from "@/data/players";
 import {
   Activity,
@@ -35,28 +33,6 @@ function getLeagueName(leagueId: string): string {
   return LEAGUES[leagueId as LeagueId]?.name || leagueId;
 }
 
-function slugifyAssetName(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/&/g, "and")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function publicLeagueLogoCandidates(leagueName: string): string[] {
-  const encodedLeague = encodeURIComponent(leagueName);
-  const slug = slugifyAssetName(leagueName);
-  return [
-    `/logos/${encodedLeague}/${slug}.svg`,
-    `/logos/${encodedLeague}/${slug}.png`,
-    `/logos/${encodedLeague}/${encodeURIComponent(leagueName)}.svg`,
-    `/logos/${encodedLeague}/${encodeURIComponent(leagueName)}.png`,
-  ];
-}
-
 function PublicLeagueLogo({
   leagueName,
   size = 28,
@@ -66,10 +42,12 @@ function PublicLeagueLogo({
   size?: number;
   className?: string;
 }) {
-  const [candidate, setCandidate] = useState(0);
-  const candidates = publicLeagueLogoCandidates(leagueName);
+  const [failed, setFailed] = useState(false);
+  // Fase I-C: ruta directa del logo de liga (antes se sondeaban 4 URL y
+  // las ligas con acento, p. ej. Brasileirão, caían a iniciales).
+  const logoUrl = getLeagueLogoUrl(leagueName);
 
-  if (candidate >= candidates.length) {
+  if (failed) {
     return (
       <span
         aria-hidden="true"
@@ -83,14 +61,14 @@ function PublicLeagueLogo({
 
   return (
     <img
-      src={candidates[candidate]}
+      src={logoUrl}
       alt={leagueName}
       width={size}
       height={size}
       className={`shrink-0 object-contain ${className}`}
       // Sin caja blanca: halo suave como LeagueLogo.
       style={{ filter: "drop-shadow(0 0 1.5px rgba(255,255,255,0.45))" }}
-      onError={() => setCandidate((value) => value + 1)}
+      onError={() => setFailed(true)}
     />
   );
 }
@@ -106,15 +84,12 @@ function PublicTeamLogo({
   size?: number;
   className?: string;
 }) {
-  const [candidate, setCandidate] = useState(0);
-  const encodedLeague = encodeURIComponent(leagueName);
-  const encodedTeam = encodeURIComponent(teamName);
-  const teamCandidates = [
-    `/logos/${encodedLeague}/${encodedTeam}.png`,
-    `/logos/${encodedLeague}/${encodedTeam}.svg`,
-  ];
+  const [failed, setFailed] = useState(false);
+  void leagueName;
+  // Fase I-C: escudo directo por manifiesto, sin sondear .png/.svg.
+  const logoUrl = teamLogoUrl(teamName);
 
-  if (candidate >= teamCandidates.length) {
+  if (!logoUrl || failed) {
     return (
       <span
         aria-hidden="true"
@@ -134,12 +109,12 @@ function PublicTeamLogo({
 
   return (
     <img
-      src={teamCandidates[candidate]}
+      src={logoUrl}
       alt={teamName}
       width={size}
       height={size}
       className={`shrink-0 object-contain ${className}`}
-      onError={() => setCandidate((value) => value + 1)}
+      onError={() => setFailed(true)}
     />
   );
 }
@@ -236,7 +211,7 @@ function InjuriesPage() {
   useEffect(() => {
     const s = loadSave();
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     setSave(s);
@@ -367,7 +342,8 @@ function InjuriesPage() {
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/35 px-2.5 py-1.5">
             <HeartPulse className="h-3.5 w-3.5 text-destructive" />
-            {filteredList.length} {filteredList.length === 1 ? "jugador de baja" : "jugadores de baja"}
+            {filteredList.length}{" "}
+            {filteredList.length === 1 ? "jugador de baja" : "jugadores de baja"}
           </span>
         </div>
       </div>
@@ -377,7 +353,9 @@ function InjuriesPage() {
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-black">Filtrar parte médico</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">Consulta las bajas de cualquier equipo o competición.</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Consulta las bajas de cualquier equipo o competición.
+              </p>
             </div>
             {activeFiltersCount > 0 && (
               <button
@@ -399,7 +377,9 @@ function InjuriesPage() {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setFilters((f) => ({ ...f, myTeam: true, league: "all", team: "all" }))}
+                  onClick={() =>
+                    setFilters((f) => ({ ...f, myTeam: true, league: "all", team: "all" }))
+                  }
                   className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
                     filters.myTeam
                       ? "border-primary bg-primary text-primary-foreground"
@@ -428,26 +408,28 @@ function InjuriesPage() {
               </label>
               <Select
                 value={filters.league}
-                onValueChange={(value) => setFilters((f) => ({ ...f, league: value as LeagueId | "all" }))}
+                onValueChange={(value) =>
+                  setFilters((f) => ({ ...f, league: value as LeagueId | "all" }))
+                }
               >
                 <SelectTrigger className="h-11 rounded-xl border-border bg-background/50">
                   <div className="flex min-w-0 items-center gap-2">
                     {filters.league === "all" ? (
-                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/60 text-[0.68rem]">🌍</span>
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/60 text-[0.68rem]">
+                        🌍
+                      </span>
                     ) : (
                       <PublicLeagueLogo leagueName={getLeagueName(filters.league)} size={22} />
                     )}
-                    <SelectValue
-                      placeholder="Seleccionar liga"
-                      className="truncate"
-                    >
+                    <SelectValue placeholder="Seleccionar liga" className="truncate">
                       {filters.league === "all" ? "Todas las ligas" : getLeagueName(filters.league)}
                     </SelectValue>
                   </div>
                 </SelectTrigger>
                 <SelectContent>
                   {leagueOptions.map((option) => {
-                    const league = option.value === "all" ? undefined : LEAGUES[option.value as LeagueId];
+                    const league =
+                      option.value === "all" ? undefined : LEAGUES[option.value as LeagueId];
                     return (
                       <SelectItem key={option.value} value={option.value}>
                         <span className="flex items-center gap-2.5">
@@ -478,17 +460,22 @@ function InjuriesPage() {
                 <SelectTrigger className="h-11 rounded-xl border-border bg-background/50">
                   <div className="flex min-w-0 items-center gap-2">
                     {filters.team === "all" ? (
-                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/60 text-[0.68rem]">⚽</span>
-                    ) : (() => {
-                      const selectedTeam = allTeams.find((t) => t.id === filters.team);
-                      return selectedTeam ? (
-                        <PublicTeamLogo teamName={selectedTeam.name} leagueName={getLeagueName(selectedTeam.league)} size={22} />
-                      ) : null;
-                    })()}
-                    <SelectValue
-                      placeholder="Seleccionar equipo"
-                      className="truncate"
-                    >
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/60 text-[0.68rem]">
+                        ⚽
+                      </span>
+                    ) : (
+                      (() => {
+                        const selectedTeam = allTeams.find((t) => t.id === filters.team);
+                        return selectedTeam ? (
+                          <PublicTeamLogo
+                            teamName={selectedTeam.name}
+                            leagueName={getLeagueName(selectedTeam.league)}
+                            size={22}
+                          />
+                        ) : null;
+                      })()
+                    )}
+                    <SelectValue placeholder="Seleccionar equipo" className="truncate">
                       {filters.team === "all"
                         ? "Todos los equipos"
                         : allTeams.find((t) => t.id === filters.team)?.name || "Seleccionar equipo"}
@@ -497,13 +484,20 @@ function InjuriesPage() {
                 </SelectTrigger>
                 <SelectContent>
                   {teamOptions.map((option) => {
-                    const team = option.value === "all" ? undefined : allTeams.find((t) => t.id === option.value);
+                    const team =
+                      option.value === "all"
+                        ? undefined
+                        : allTeams.find((t) => t.id === option.value);
                     const leagueName = team ? getLeagueName(team.league) : undefined;
                     return (
                       <SelectItem key={option.value} value={option.value}>
                         <span className="flex min-w-0 items-center gap-2.5">
                           {team ? (
-                            <PublicTeamLogo teamName={team.name} leagueName={leagueName!} size={20} />
+                            <PublicTeamLogo
+                              teamName={team.name}
+                              leagueName={leagueName!}
+                              size={20}
+                            />
                           ) : (
                             <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/60 text-[0.6rem]">
                               ⚽
@@ -540,7 +534,11 @@ function InjuriesPage() {
             const team = teamById(player.teamId);
             if (!team) return null;
 
-            const remaining = injuryRemainingDays(player, currentDate, save.currentMatchday[team.league]);
+            const remaining = injuryRemainingDays(
+              player,
+              currentDate,
+              save.currentMatchday[team.league],
+            );
             const total = Math.max(1, player.injuryDurationDays ?? remaining ?? 7);
             const elapsed = Math.max(0, Math.min(total, total - remaining));
             const progress = Math.max(3, Math.min(100, (elapsed / total) * 100));
@@ -586,14 +584,20 @@ function InjuriesPage() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="truncate text-xl font-black tracking-tight">{player.name}</h2>
-                        <span className={`rounded-full border px-2.5 py-1 text-[0.58rem] font-black uppercase tracking-wider ${tone}`}>
+                        <h2 className="truncate text-xl font-black tracking-tight">
+                          {player.name}
+                        </h2>
+                        <span
+                          className={`rounded-full border px-2.5 py-1 text-[0.58rem] font-black uppercase tracking-wider ${tone}`}
+                        >
                           {player.injuryType || "Lesión"}
                         </span>
                       </div>
 
                       <div className="mt-2 flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
-                        <span className="font-semibold text-foreground/85">OVR {player.rating}</span>
+                        <span className="font-semibold text-foreground/85">
+                          OVR {player.rating}
+                        </span>
                         <span className="text-border">·</span>
                         <span>{player.positions?.join(" / ") || "Jugador"}</span>
                         <span className="text-border">·</span>
@@ -606,21 +610,27 @@ function InjuriesPage() {
                             <Info className="h-3.5 w-3.5" />
                             Diagnóstico
                           </div>
-                          <p className="mt-1.5 text-sm font-bold">{player.injuryReason || player.injuryType || "Lesión no especificada"}</p>
+                          <p className="mt-1.5 text-sm font-bold">
+                            {player.injuryReason || player.injuryType || "Lesión no especificada"}
+                          </p>
                         </div>
                         <div className="rounded-2xl border border-border/50 bg-background/40 p-3">
                           <div className="flex items-center gap-2 text-[0.58rem] font-black uppercase tracking-[0.15em] text-muted-foreground">
                             <MapPin className="h-3.5 w-3.5" />
                             Zona afectada
                           </div>
-                          <p className="mt-1.5 text-sm font-bold">{player.injuryArea || "No especificada"}</p>
+                          <p className="mt-1.5 text-sm font-bold">
+                            {player.injuryArea || "No especificada"}
+                          </p>
                         </div>
                         <div className="rounded-2xl border border-border/50 bg-background/40 p-3">
                           <div className="flex items-center gap-2 text-[0.58rem] font-black uppercase tracking-[0.15em] text-muted-foreground">
                             <CalendarDays className="h-3.5 w-3.5" />
                             Inicio
                           </div>
-                          <p className="mt-1.5 text-sm font-bold">{formatDate(player.injuryStartDate)}</p>
+                          <p className="mt-1.5 text-sm font-bold">
+                            {formatDate(player.injuryStartDate)}
+                          </p>
                         </div>
                       </div>
                     </div>
@@ -639,7 +649,9 @@ function InjuriesPage() {
                           <p className="text-[0.6rem] font-black uppercase tracking-[0.18em] text-muted-foreground">
                             Recuperación
                           </p>
-                          <p className="mt-1 text-2xl font-black text-destructive">{remainingLabel(remaining)}</p>
+                          <p className="mt-1 text-2xl font-black text-destructive">
+                            {remainingLabel(remaining)}
+                          </p>
                         </div>
                         <div className="rounded-2xl border border-destructive/20 bg-destructive/10 p-2.5 text-destructive">
                           <Clock3 className="h-5 w-5" />
@@ -662,12 +674,18 @@ function InjuriesPage() {
 
                     <div className="mt-5 grid grid-cols-2 gap-2">
                       <div className="rounded-2xl border border-border/50 bg-background/45 p-3">
-                        <p className="text-[0.55rem] font-black uppercase tracking-wider text-muted-foreground">Baja total</p>
+                        <p className="text-[0.55rem] font-black uppercase tracking-wider text-muted-foreground">
+                          Baja total
+                        </p>
                         <p className="mt-1 text-sm font-black">{formatDuration(total)}</p>
                       </div>
                       <div className="rounded-2xl border border-border/50 bg-background/45 p-3">
-                        <p className="text-[0.55rem] font-black uppercase tracking-wider text-muted-foreground">Regreso estimado</p>
-                        <p className="mt-1 text-sm font-black">{formatDate(player.injuredUntilDate)}</p>
+                        <p className="text-[0.55rem] font-black uppercase tracking-wider text-muted-foreground">
+                          Regreso estimado
+                        </p>
+                        <p className="mt-1 text-sm font-black">
+                          {formatDate(player.injuredUntilDate)}
+                        </p>
                       </div>
                     </div>
                   </div>

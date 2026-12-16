@@ -8,7 +8,7 @@ import { useState } from "react";
 export function getLeagueLogoUrl(leagueName: string): string {
   // Convert league name to lowercase and replace spaces with hyphens
   const formattedName = leagueName.toLowerCase().replace(/\s+/g, "-").replace(/[']/g, "");
-  return `/logos/${leagueName}/${formattedName}.svg`;
+  return `/logos/${encodeURIComponent(leagueName)}/${encodeURIComponent(formattedName)}.svg`;
 }
 
 interface LeagueLogoProps {

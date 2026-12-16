@@ -4,8 +4,10 @@ import { isAiFormationAllowed } from "@/lib/teamProfile";
 
 describe("formaciones permitidas para equipos de la IA", () => {
   it("rechaza todos los esquemas que alinean con tres defensas", () => {
-    const threeDefenderFormations = ALL_FORMATIONS.filter((formation) =>
-      Object.values(FORMATION_COORDINATES[formation]).filter((slot) => slot.role === "DEF").length === 3,
+    const threeDefenderFormations = ALL_FORMATIONS.filter(
+      (formation) =>
+        Object.values(FORMATION_COORDINATES[formation]).filter((slot) => slot.role === "DEF")
+          .length === 3,
     );
 
     expect(threeDefenderFormations.length).toBeGreaterThan(0);

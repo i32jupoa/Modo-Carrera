@@ -26,7 +26,9 @@ function readSeen(key: string): Set<string> | null {
     const raw = window.localStorage.getItem(key);
     if (raw === null) return null;
     const parsed = JSON.parse(raw);
-    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []);
+    return new Set(
+      Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [],
+    );
   } catch {
     return new Set();
   }
@@ -154,11 +156,18 @@ export function TransferCeremony({
   // Situación del jugador para escoger el texto (estrella, promesa, canterano…).
   const state = usePlayersStore.getState() as { squad?: Array<{ OVR?: number }> };
   const squad = Array.isArray(state.squad) ? state.squad : [];
-  const squadAverage = squad.length ? squad.reduce((sum, p) => sum + Number(p.OVR ?? 0), 0) / squad.length : 0;
+  const squadAverage = squad.length
+    ? squad.reduce((sum, p) => sum + Number(p.OVR ?? 0), 0) / squad.length
+    : 0;
   const apps = Number(stats?.appearances ?? stats?.dynamicStats?.seasonAppearances ?? 0);
   const goals = Number(stats?.goals ?? stats?.dynamicStats?.seasonGoals ?? 0);
   const line = player?.Position ? mapEaPosition(String(player.Position)) : "MID";
-  const PUESTO: Record<string, string> = { GK: "portero", DEF: "defensa", MID: "centrocampista", FWD: "delantero" };
+  const PUESTO: Record<string, string> = {
+    GK: "portero",
+    DEF: "defensa",
+    MID: "centrocampista",
+    FWD: "delantero",
+  };
   const text = buildCeremonyText(
     record.id,
     {
@@ -193,27 +202,60 @@ export function TransferCeremony({
   const { kicker, title, lead, closing } = text;
 
   const facts: Array<{ label: string; value: string }> = [];
-  if (player?.Position) facts.push({ label: "Posición", value: POS_SHORT[String(player.Position) as keyof typeof POS_SHORT] ?? String(player.Position) });
+  if (player?.Position)
+    facts.push({
+      label: "Posición",
+      value:
+        POS_SHORT[String(player.Position) as keyof typeof POS_SHORT] ?? String(player.Position),
+    });
   if (player?.Age) facts.push({ label: "Edad", value: `${player.Age} años` });
   if (player?.OVR) facts.push({ label: "Media", value: String(Math.round(player.OVR)) });
   facts.push({
-    label: isLoan ? "Prima de cesión" : record.type === "free" ? "Traspaso" : arriving ? "Inversión" : "Ingreso",
-    value: record.fee > 0 ? formatMoney(record.fee) : record.type === "free" ? "Libre" : isLoan ? "Sin prima" : "—",
+    label: isLoan
+      ? "Prima de cesión"
+      : record.type === "free"
+        ? "Traspaso"
+        : arriving
+          ? "Inversión"
+          : "Ingreso",
+    value:
+      record.fee > 0
+        ? formatMoney(record.fee)
+        : record.type === "free"
+          ? "Libre"
+          : isLoan
+            ? "Sin prima"
+            : "—",
   });
   if (arriving) {
     facts.push({ label: "Ficha anual", value: record.wage > 0 ? formatMoney(record.wage) : "—" });
-    if (isLoan) facts.push({ label: "Duración", value: `${record.clauses?.loanDurationMonths || 12} meses` });
+    if (isLoan)
+      facts.push({ label: "Duración", value: `${record.clauses?.loanDurationMonths || 12} meses` });
     else if (record.clauses?.contractYears)
-      facts.push({ label: "Contrato", value: `${record.clauses.contractYears} ${record.clauses.contractYears === 1 ? "año" : "años"}` });
+      facts.push({
+        label: "Contrato",
+        value: `${record.clauses.contractYears} ${record.clauses.contractYears === 1 ? "año" : "años"}`,
+      });
   } else {
-    if (isLoan) facts.push({ label: "Duración", value: `${record.clauses?.loanDurationMonths || 12} meses` });
+    if (isLoan)
+      facts.push({ label: "Duración", value: `${record.clauses?.loanDurationMonths || 12} meses` });
     if (apps > 0) facts.push({ label: "Partidos esta temporada", value: String(apps) });
     if (goals > 0) facts.push({ label: "Goles", value: String(goals) });
   }
 
   const content = (
-    <div className="mk-ceremony" data-kind={arriving ? "in" : "out"} role="dialog" aria-modal="true" aria-labelledby="mk-ceremony-title">
-      <div className="mk-ceremony__bg" style={{ backgroundImage: `url("${STADIUM_IMAGE}")` }} aria-hidden="true" />
+    <div
+      className="mk-ceremony"
+      data-kind={arriving ? "in" : "out"}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mk-ceremony-title"
+    >
+      <div
+        className="mk-ceremony__bg"
+        style={{ backgroundImage: `url("${STADIUM_IMAGE}")` }}
+        aria-hidden="true"
+      />
       <div className="mk-ceremony__shade" aria-hidden="true" />
       {arriving && (
         <div className="mk-ceremony__flashes" aria-hidden="true">
@@ -226,7 +268,11 @@ export function TransferCeremony({
 
       <div className="mk-ceremony__card">
         <div className="mk-ceremony__route" aria-label={`${clubName(fromId)} → ${clubName(toId)}`}>
-          {fromId ? <TeamLogo teamName={clubName(fromId)} leagueName={leagueName(fromId)} size={40} /> : <span className="mk-free">LIBRE</span>}
+          {fromId ? (
+            <TeamLogo teamName={clubName(fromId)} leagueName={leagueName(fromId)} size={40} />
+          ) : (
+            <span className="mk-free">LIBRE</span>
+          )}
           <ArrowRight aria-hidden="true" />
           <TeamLogo teamName={clubName(toId)} leagueName={leagueName(toId)} size={40} />
         </div>

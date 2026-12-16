@@ -1,0 +1,10 @@
+      4 src/components/MatchStatsModal.tsx
+      3 src/components/match/MatchShowcase.tsx
+      3 src/lib/liveMatchEngine.ts
+      4 src/lib/season/seasonRollover.ts
+      1 src/lib/seasonInbox.ts
+      2 src/lib/simulation.ts
+      1 src/lib/transfers/BudgetManager.ts
+      1 src/lib/transfers/SalaryBudget.ts
+      1 src/routes/__root.tsx
+      1 src/routes/season.tsx

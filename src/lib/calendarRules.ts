@@ -11,7 +11,10 @@ export const NATIONAL_CUP_START = "2026-07-07";
 export function nationalCupStartForSeason(seasonStartYear = INITIAL_SEASON_START_YEAR): string {
   return getSeasonCalendarAnchors(seasonStartYear).nationalCupStart;
 }
-export function nationalCupDateForSeason(matchdayOffset: number, seasonStartYear = INITIAL_SEASON_START_YEAR): string {
+export function nationalCupDateForSeason(
+  matchdayOffset: number,
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+): string {
   return addDaysToIso(nationalCupStartForSeason(seasonStartYear), matchdayOffset);
 }
 
@@ -48,7 +51,9 @@ function previousThursdayOffset(offset: number, seasonStartYear: number): number
 }
 
 /** All Tuesday/Wednesday dates from the Champions calendar. */
-export function getChampionsMatchDateOffsets(seasonStartYear = INITIAL_SEASON_START_YEAR): number[] {
+export function getChampionsMatchDateOffsets(
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+): number[] {
   const calendar = uclCalendarForSeason(seasonStartYear);
   return [
     ...calendar.leagueDay,
@@ -67,29 +72,45 @@ export function getChampionsMatchDateOffsets(seasonStartYear = INITIAL_SEASON_ST
 /** Europa League and Conference League use the Thursday of the UEFA match week. */
 export function getEuropeanThursdayOffsets(seasonStartYear = INITIAL_SEASON_START_YEAR): number[] {
   const calendar = uclCalendarForSeason(seasonStartYear);
-  return [...new Set(getChampionsMatchDateOffsets(seasonStartYear).map((offset) =>
-    offset === calendar.final
-      ? previousThursdayOffset(offset, seasonStartYear)
-      : nextThursdayOffset(offset, seasonStartYear),
-  ))].sort((a, b) => a - b);
+  return [
+    ...new Set(
+      getChampionsMatchDateOffsets(seasonStartYear).map((offset) =>
+        offset === calendar.final
+          ? previousThursdayOffset(offset, seasonStartYear)
+          : nextThursdayOffset(offset, seasonStartYear),
+      ),
+    ),
+  ].sort((a, b) => a - b);
+}
+
+const europeanWeekStartsCache = new Map<number, Set<string>>();
+
+function europeanWeekStarts(seasonStartYear: number): Set<string> {
+  const cached = europeanWeekStartsCache.get(seasonStartYear);
+  if (cached) return cached;
+  const start = uclStartForSeason(seasonStartYear);
+  const weeks = new Set<string>();
+  for (const offset of getChampionsMatchDateOffsets(seasonStartYear)) {
+    weeks.add(weekStart(dateAtOffset(start, offset)));
+  }
+  for (const offset of getEuropeanThursdayOffsets(seasonStartYear)) {
+    weeks.add(weekStart(dateAtOffset(start, offset)));
+  }
+  europeanWeekStartsCache.set(seasonStartYear, weeks);
+  return weeks;
 }
 
 /** Weeks containing a European fixture are protected from national-cup matches. */
 export function isEuropeanMatchWeek(dateIso: string, seasonStartYear?: number): boolean {
   const resolvedYear = seasonStartYear ?? inferSeasonStartYearFromDate(dateIso);
-  const targetWeek = weekStart(dateIso);
-  const start = uclStartForSeason(resolvedYear);
-  for (const offset of getChampionsMatchDateOffsets(resolvedYear)) {
-    if (weekStart(dateAtOffset(start, offset)) === targetWeek) return true;
-  }
-  for (const offset of getEuropeanThursdayOffsets(resolvedYear)) {
-    if (weekStart(dateAtOffset(start, offset)) === targetWeek) return true;
-  }
-  return false;
+  return europeanWeekStarts(resolvedYear).has(weekStart(dateIso));
 }
 
 export function isSafeNationalCupDate(dateIso: string, seasonStartYear?: number): boolean {
-  return NATIONAL_CUP_MATCH_WEEKDAYS.has(weekday(dateIso)) && !isEuropeanMatchWeek(dateIso, seasonStartYear);
+  return (
+    NATIONAL_CUP_MATCH_WEEKDAYS.has(weekday(dateIso)) &&
+    !isEuropeanMatchWeek(dateIso, seasonStartYear)
+  );
 }
 
 export function getSafeNationalCupDatesBetween(
@@ -107,13 +128,29 @@ export function getSafeNationalCupDatesBetween(
   return dates;
 }
 
-export function findSafeNationalCupDateOnOrBefore(startIso: string, seasonStartYear?: number): string {
+export function findSafeNationalCupDateOnOrBefore(
+  startIso: string,
+  seasonStartYear?: number,
+): string {
   const resolvedYear = seasonStartYear ?? inferSeasonStartYearFromDate(startIso);
+  // Copa entre semana como en la vida real, preferiblemente miércoles:
+  // un jueves de copa bloqueaba viernes y sábado de liga (con el descanso
+  // de 2 días libres) y, combinado con Europa/continental el martes
+  // siguiente, dejaba jornadas enteras sin fin de semana posible. El
+  // miércoles deja el sábado de liga a 3 días y el anterior también.
+  const safe: string[] = [];
   let cursor = startIso;
-  for (let guard = 0; guard < 90; guard += 1) {
-    if (isSafeNationalCupDate(cursor, resolvedYear)) return cursor;
+  // Ventana de dos semanas: basta para encontrar el miércoles seguro más
+  // cercano sin escanear media temporada en cada estructura de copa.
+  for (let guard = 0; guard < 21; guard += 1) {
+    if (isSafeNationalCupDate(cursor, resolvedYear)) safe.push(cursor);
     cursor = addDaysToIso(cursor, -1);
   }
-  return startIso;
+  if (safe.length === 0) return startIso;
+  const preference = [3, 2, 4]; // miércoles, martes, jueves
+  for (const day of preference) {
+    const match = safe.find((date) => weekday(date) === day);
+    if (match) return match;
+  }
+  return safe[0];
 }
-

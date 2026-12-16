@@ -11,6 +11,7 @@
  */
 
 import rawPlayers from "@/data/playersData";
+import { baseClubIdForPlayer, isCatalogLoaded, onCatalogLoaded } from "@/data/catalog";
 import { getAllTeams, findTeamStrict, teamById, type Team } from "@/data/teams";
 import { marketValueFor } from "@/data/players";
 import { CONTRACT_RULES, SQUAD_LIMITS, WAGE_RULES, releaseClauseFor } from "./constants";
@@ -61,7 +62,13 @@ export function positionGroupOf(position: string): PositionGroup {
 }
 
 /** Contrato inicial coherente con la edad y el valor del jugador. */
-function buildContract(value: number, age: number, ovr: number, seed: string, leagueId = ""): Contract {
+function buildContract(
+  value: number,
+  age: number,
+  ovr: number,
+  seed: string,
+  leagueId = "",
+): Contract {
   const byAge = CONTRACT_RULES.yearsByAge.find((entry) => age <= entry.maxAge);
   const baseYears = byAge ? byAge.years : CONTRACT_RULES.minYears;
   // Al arrancar la partida casi nadie está en su último año: los contratos que
@@ -78,7 +85,7 @@ function buildContract(value: number, age: number, ovr: number, seed: string, le
   // venta. `eliteProtection` reduce esa probabilidad cuanto mejor es el
   // jugador, hasta casi anularla en el nivel top mundial.
   const eliteProtection = clamp((ovr - 75) / 18, 0, 1);
-  const expiringChance = 0.12 * (1 - eliteProtection * 0.9);
+  const expiringChance = CONTRACT_RULES.initialExpiringChance * (1 - eliteProtection * 0.9);
   const roll = seededUnit(seed, "years");
   // Sesgo hacia contratos largos: antes el reparto casi uniforme dejaba a
   // la mayoría de veteranos y jugadores de 28-31 años con descuento de
@@ -94,7 +101,9 @@ function buildContract(value: number, age: number, ovr: number, seed: string, le
   if (ovr >= 84 && age <= 31) yearsLeft = Math.max(yearsLeft, 3);
   else if (ovr >= 84) yearsLeft = Math.max(yearsLeft, 2);
   else if (ovr >= 80 && age <= 29) yearsLeft = Math.max(yearsLeft, 2);
-  const wage = Math.max(WAGE_RULES.minimumWage, estimateAnnualWage(value, age, ovr));
+  // Fase K: un titular de nivel no arranca en su último año salvo veterano.
+  else if (ovr >= 78 && age <= 32) yearsLeft = Math.max(yearsLeft, 2);
+  const wage = Math.max(WAGE_RULES.minimumWage, estimateAnnualWage(value, age, ovr, leagueId));
   return {
     yearsLeft,
     wage,
@@ -166,8 +175,10 @@ function normalizePlayerIdentity(name: unknown): string {
 function isRetiredIdentity(id: unknown, name: unknown): boolean {
   const key = String(id ?? "").trim();
   const normalizedName = normalizePlayerIdentity(name);
-  return (key !== "" && retiredLedgerIds.has(key))
-    || (normalizedName !== "" && retiredLedgerNames.has(normalizedName));
+  return (
+    (key !== "" && retiredLedgerIds.has(key)) ||
+    (normalizedName !== "" && retiredLedgerNames.has(normalizedName))
+  );
 }
 
 function teamLookup(): Map<string, Team> {
@@ -210,7 +221,16 @@ function buildIndex(): MarketIndex {
     // que decenas de equipos con ese id como subcadena de su nombre (o del
     // nombre del equipo) se fusionaran por error en la misma plantilla,
     // inflándola a cientos de jugadores.
-    const key = raw.Team ? (findTeamStrict(raw.Team, raw.League)?.id ?? "") : "";
+    // Club base precalculado en el índice ligero (fase I-B): es el
+    // resultado de ese emparejamiento estricto, calculado en build, sin
+    // resolver 24.931 clubes al construir el índice. El fallback cubre
+    // registros sin ID.
+    const key =
+      raw.ID != null
+        ? (baseClubIdForPlayer(raw.ID) ?? "")
+        : raw.Team
+          ? (findTeamStrict(raw.Team, raw.League)?.id ?? "")
+          : "";
     const clubId = key && teams.has(key) ? key : "";
     resolvedClub[i] = clubId;
     if (!clubId) continue;
@@ -235,7 +255,7 @@ function buildIndex(): MarketIndex {
     }
     const clubId = isRetired ? "" : resolvedClub[i];
     const team = clubId ? teams.get(clubId) : undefined;
-    const leagueId = isRetired ? "retired" : team?.league ?? "free";
+    const leagueId = isRetired ? "retired" : (team?.league ?? "free");
     const ovr = raw.OVR ?? 70;
     const age = raw.Age ?? 24;
     const position = raw.Position ?? "CM";
@@ -341,7 +361,10 @@ function groupSortedPlayers(index: MarketIndex, group: PositionGroup): MarketPla
     }
     for (const [g, list] of byGroup) {
       list.sort((a, b) => b.player.ovr - a.player.ovr || a.seq - b.seq);
-      groupSortedCache.set(g, list.map((entry) => entry.player));
+      groupSortedCache.set(
+        g,
+        list.map((entry) => entry.player),
+      );
     }
   }
   return groupSortedCache.get(group) ?? [];
@@ -371,14 +394,17 @@ function deactivateRetiredPlayer(index: MarketIndex, player: MarketPlayer): void
   invalidateGroupSortedCache();
 }
 
-type RetiredPlayerIdentityRecord = string | number | {
-  playerId?: string | number;
-  id?: string | number;
-  ID?: string | number;
-  playerName?: string;
-  name?: string;
-  Name?: string;
-};
+type RetiredPlayerIdentityRecord =
+  | string
+  | number
+  | {
+      playerId?: string | number;
+      id?: string | number;
+      ID?: string | number;
+      playerName?: string;
+      name?: string;
+      Name?: string;
+    };
 
 /** Reemplaza el ledger al cargar otra carrera y excluye sus retirados de todos los índices activos.
  * Acepta IDs y registros completos: el nombre normalizado protege también ante fichas
@@ -408,7 +434,20 @@ function insertDynamicMarketPlayer(index: MarketIndex, player: MarketPlayer): vo
     retiredLedgerIds.add(id);
     const normalizedName = normalizePlayerIdentity(player.name);
     if (normalizedName) retiredLedgerNames.add(normalizedName);
-    const retired = { ...player, id, clubId: null, leagueId: "retired", retired: true as const, transferListed: false, listReason: null, loanListed: false, loanClubId: null, loanOwnerClubId: null, loanEndDate: null, minutesShare: 0 };
+    const retired = {
+      ...player,
+      id,
+      clubId: null,
+      leagueId: "retired",
+      retired: true as const,
+      transferListed: false,
+      listReason: null,
+      loanListed: false,
+      loanClubId: null,
+      loanOwnerClubId: null,
+      loanEndDate: null,
+      minutesShare: 0,
+    };
     index.byId.set(id, retired);
     touched.add(id);
     return;
@@ -426,10 +465,20 @@ function insertDynamicMarketPlayer(index: MarketIndex, player: MarketPlayer): vo
 export function getMarketIndex(): MarketIndex {
   if (!cached) {
     cached = buildIndex();
+    cachedWithoutCatalog = !isCatalogLoaded();
     for (const player of getDynamicMarketPlayers()) insertDynamicMarketPlayer(cached, player);
   }
   return cached;
 }
+
+// Fase I-B: si el índice se construyó antes de cargar el detalle (vacío),
+// se descarta al llegar el catálogo para reconstruirlo completo. Si ya se
+// construyó con catálogo, no se toca (podría tener mutaciones del mercado).
+let cachedWithoutCatalog = false;
+onCatalogLoaded(() => {
+  if (cached && cachedWithoutCatalog) resetMarketIndex();
+  cachedWithoutCatalog = false;
+});
 
 /** Fuerza la reconstrucción (al cargar otra partida). */
 export function resetMarketIndex(): void {
@@ -437,7 +486,6 @@ export function resetMarketIndex(): void {
   touched.clear();
   invalidateGroupSortedCache();
 }
-
 
 /** Registra incrementalmente un jugador creado por la cantera/promoción. */
 export function registerDynamicMarketPlayer(player: MarketPlayer): void {
@@ -461,7 +509,6 @@ export function unregisterDynamicMarketPlayer(playerId: string): void {
   removeFrom(index.byRating, ratingBucket(player.ovr), id);
 }
 
-
 // ============================================================================
 // CONSULTAS
 // ============================================================================
@@ -483,10 +530,11 @@ function idsToPlayers(index: MarketIndex, ids: Iterable<string>): MarketPlayer[]
 /** Plantilla completa de un club. */
 export function getClubPlayers(clubId: string): MarketPlayer[] {
   const index = getMarketIndex();
-  return idsToPlayers(index, index.byClub.get(clubId) ?? [])
-    .filter((player) => !player.retired && !["academy", "loaned", "listed"].includes(player.academyStatus ?? ""));
+  return idsToPlayers(index, index.byClub.get(clubId) ?? []).filter(
+    (player) =>
+      !player.retired && !["academy", "loaned", "listed"].includes(player.academyStatus ?? ""),
+  );
 }
-
 
 /** Salario anual determinista del jugador tal y como lo usa el mercado. */
 export function getPlayerAnnualWage(playerId: string): number {
@@ -500,7 +548,9 @@ export function getClubWageBill(clubId: string): number {
 /** Jugadores de una liga. */
 export function getLeaguePlayers(leagueId: string): MarketPlayer[] {
   const index = getMarketIndex();
-  return idsToPlayers(index, index.byLeague.get(leagueId) ?? []).filter((player) => !player.retired);
+  return idsToPlayers(index, index.byLeague.get(leagueId) ?? []).filter(
+    (player) => !player.retired,
+  );
 }
 
 /** Agentes libres. */
@@ -804,9 +854,19 @@ export function restorePlayerDeltas(deltas: readonly PlayerDelta[]): void {
       : 72;
     const refreshedValue = Math.round(
       marketValueFor(
-        player.ovr, restoredAge, player.position,
-        effectiveClubId ?? "", effectiveLeague,
-        0, 0, 0, false, clubAverage, undefined, undefined, player.potential,
+        player.ovr,
+        restoredAge,
+        player.position,
+        effectiveClubId ?? "",
+        effectiveLeague,
+        0,
+        0,
+        0,
+        false,
+        clubAverage,
+        undefined,
+        undefined,
+        player.potential,
       ).value * 1_000_000,
     );
     const contract = { ...delta.contract };

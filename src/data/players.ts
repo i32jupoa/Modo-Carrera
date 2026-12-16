@@ -1,5 +1,6 @@
-import { TEAMS, teamById, findTeamStrict, type Team } from "./teams";
+import { teamById, type Team } from "./teams";
 import playersData from "./playersData";
+import { onCatalogLoaded } from "./catalog";
 import {
   buildPositions,
   canPlayPosition,
@@ -10,7 +11,12 @@ import {
   type PosCode,
 } from "@/lib/positions";
 import type { DynamicPlayerStats, PlayerAttributeRatings } from "@/types/playerStats";
-import { ALL_FORMATIONS, FORMATION_COORDINATES, slotPosCode, type FormationName } from "@/lib/formations";
+import {
+  ALL_FORMATIONS,
+  FORMATION_COORDINATES,
+  slotPosCode,
+  type FormationName,
+} from "@/lib/formations";
 
 /**
  * Estadísticas ofensivas del dataset FC26 usadas por el motor de partido.
@@ -43,29 +49,39 @@ const CREATIVE_STATS_BY_ID = new Map<string, PlayerCreativeStats>();
 const BASE_SHO_BY_ID = new Map<string, number>();
 const BASE_PAS_BY_ID = new Map<string, number>();
 
-for (const raw of Array.isArray(playersData) ? playersData : []) {
-  if (raw?.ID == null) continue;
-  SHOOTING_STATS_BY_ID.set(String(raw.ID), {
-    shooting: Number(raw.SHO ?? raw.shooting ?? 0),
-    finishing: Number(raw.Finishing ?? raw.finishing ?? 0),
-    shotPower: Number(raw["Shot Power"] ?? raw.shotPower ?? 0),
-    longShots: Number(raw["Long Shots"] ?? raw.longShots ?? 0),
-    volleys: Number(raw.Volleys ?? raw.volleys ?? 0),
-    penalties: Number(raw.Penalties ?? raw.penalties ?? 0),
-    composure: Number(raw.Composure ?? raw.composure ?? 0),
-    positioning: Number(raw.Positioning ?? raw.positioning ?? 0),
-  });
-  CREATIVE_STATS_BY_ID.set(String(raw.ID), {
-    vision: Number(raw.Vision ?? raw.vision ?? 0),
-    crossing: Number(raw.Crossing ?? raw.crossing ?? 0),
-    shortPassing: Number(raw["Short Passing"] ?? raw.shortPassing ?? raw.PAS ?? 0),
-    longPassing: Number(raw["Long Passing"] ?? raw.longPassing ?? 0),
-    dribbling: Number(raw.Dribbling ?? raw.dribbling ?? 0),
-    ballControl: Number(raw["Ball Control"] ?? raw.ballControl ?? 0),
-  });
-  BASE_SHO_BY_ID.set(String(raw.ID), Number(raw.SHO ?? raw.shooting ?? 0));
-  BASE_PAS_BY_ID.set(String(raw.ID), Number(raw.PAS ?? raw.passing ?? raw["Short Passing"] ?? 0));
+// Fase I-B: el detalle llega bajo demanda; estos mapas se (re)construyen
+// cuando el catálogo termina de cargar (o al momento si ya estaba cargado).
+function buildBaseStatsMaps() {
+  SHOOTING_STATS_BY_ID.clear();
+  CREATIVE_STATS_BY_ID.clear();
+  BASE_SHO_BY_ID.clear();
+  BASE_PAS_BY_ID.clear();
+  for (const raw of Array.isArray(playersData) ? playersData : []) {
+    if (raw?.ID == null) continue;
+    SHOOTING_STATS_BY_ID.set(String(raw.ID), {
+      shooting: Number(raw.SHO ?? raw.shooting ?? 0),
+      finishing: Number(raw.Finishing ?? raw.finishing ?? 0),
+      shotPower: Number(raw["Shot Power"] ?? raw.shotPower ?? 0),
+      longShots: Number(raw["Long Shots"] ?? raw.longShots ?? 0),
+      volleys: Number(raw.Volleys ?? raw.volleys ?? 0),
+      penalties: Number(raw.Penalties ?? raw.penalties ?? 0),
+      composure: Number(raw.Composure ?? raw.composure ?? 0),
+      positioning: Number(raw.Positioning ?? raw.positioning ?? 0),
+    });
+    CREATIVE_STATS_BY_ID.set(String(raw.ID), {
+      vision: Number(raw.Vision ?? raw.vision ?? 0),
+      crossing: Number(raw.Crossing ?? raw.crossing ?? 0),
+      shortPassing: Number(raw["Short Passing"] ?? raw.shortPassing ?? raw.PAS ?? 0),
+      longPassing: Number(raw["Long Passing"] ?? raw.longPassing ?? 0),
+      dribbling: Number(raw.Dribbling ?? raw.dribbling ?? 0),
+      ballControl: Number(raw["Ball Control"] ?? raw.ballControl ?? 0),
+    });
+    BASE_SHO_BY_ID.set(String(raw.ID), Number(raw.SHO ?? raw.shooting ?? 0));
+    BASE_PAS_BY_ID.set(String(raw.ID), Number(raw.PAS ?? raw.passing ?? raw["Short Passing"] ?? 0));
+  }
 }
+
+onCatalogLoaded(buildBaseStatsMaps);
 
 export function getPlayerShootingStats(
   playerId: string | number | undefined,
@@ -88,18 +104,22 @@ export function getPlayerShootingStats(
   // hacia arriba/abajo a medida que progresa.
   const baseSHO = playerId != null ? BASE_SHO_BY_ID.get(String(playerId)) : undefined;
   const dynamicSHO = Number(dynamicAttributes?.SHO);
-  const deltaSHO = baseSHO !== undefined && Number.isFinite(baseSHO) && Number.isFinite(dynamicSHO) ? (dynamicSHO - baseSHO) : 0;
-  const adjust = (value: number, influence: number) => Math.max(1, Math.min(99, value + deltaSHO * influence));
+  const deltaSHO =
+    baseSHO !== undefined && Number.isFinite(baseSHO) && Number.isFinite(dynamicSHO)
+      ? dynamicSHO - baseSHO
+      : 0;
+  const adjust = (value: number, influence: number) =>
+    Math.max(1, Math.min(99, value + deltaSHO * influence));
 
   return {
-    shooting: adjust(base.shooting, 0.70),
+    shooting: adjust(base.shooting, 0.7),
     finishing: adjust(base.finishing, 0.82),
     shotPower: adjust(base.shotPower, 0.55),
-    longShots: adjust(base.longShots, 0.60),
+    longShots: adjust(base.longShots, 0.6),
     volleys: adjust(base.volleys, 0.65),
     penalties: adjust(base.penalties, 0.35),
     composure: adjust(base.composure, 0.45),
-    positioning: adjust(base.positioning, 0.60),
+    positioning: adjust(base.positioning, 0.6),
   };
 }
 
@@ -117,15 +137,19 @@ export function getPlayerCreativeStats(
   };
   const basePAS = playerId != null ? BASE_PAS_BY_ID.get(String(playerId)) : undefined;
   const dynamicPAS = Number(dynamicAttributes?.PAS);
-  const deltaPAS = basePAS !== undefined && Number.isFinite(basePAS) && Number.isFinite(dynamicPAS) ? (dynamicPAS - basePAS) : 0;
-  const adjust = (value: number, influence: number) => Math.max(1, Math.min(99, value + deltaPAS * influence));
+  const deltaPAS =
+    basePAS !== undefined && Number.isFinite(basePAS) && Number.isFinite(dynamicPAS)
+      ? dynamicPAS - basePAS
+      : 0;
+  const adjust = (value: number, influence: number) =>
+    Math.max(1, Math.min(99, value + deltaPAS * influence));
 
   return {
     vision: adjust(base.vision, 0.75),
     crossing: adjust(base.crossing, 0.65),
-    shortPassing: adjust(base.shortPassing, 0.80),
+    shortPassing: adjust(base.shortPassing, 0.8),
     longPassing: adjust(base.longPassing, 0.55),
-    dribbling: adjust(base.dribbling, 0.60),
+    dribbling: adjust(base.dribbling, 0.6),
     ballControl: adjust(base.ballControl, 0.55),
   };
 }
@@ -324,15 +348,40 @@ const MID_LEAGUES = new Set([
 const SECOND_DIVISION_LEAGUES = new Set(["laliga2", "serieb", "bundesliga2", "ligue2"]);
 const LOWER_DIVISION_LEAGUES = new Set(["leagueone", "liga3", "leaguetwo"]);
 const OTHER_PRO_LEAGUES = new Set([
-  "mls", "lpf", "scottish", "ekstraklasa", "pkobpekstraklaska",
-  "bracksuperleague", "3fsuperliga", "allsvenskan", "eliteserien",
-  "austrianbundesliga", "superliga",
+  "mls",
+  "lpf",
+  "scottish",
+  "ekstraklasa",
+  "pkobpekstraklaska",
+  "bracksuperleague",
+  "3fsuperliga",
+  "allsvenskan",
+  "eliteserien",
+  "austrianbundesliga",
+  "superliga",
   // Ligas nuevas: primera división profesional con mercado propio.
-  "hellasliga", "brasileirao", "ligabbvamx", "ligabetplay", "chileprimera",
-  "ligaproecuador", "uruguayprimera", "paraguayprimera", "ceskaliga",
-  "ukrayinaliha", "ligahrvatska", "ligacyprus", "magyarliga", "sseairtricitypd",
-  "kleague1", "csl", "aleague", "isl", "j1league",
-  "liga1peru", "divisionprofesionalbolivia", "ligafutve",
+  "hellasliga",
+  "brasileirao",
+  "ligabbvamx",
+  "ligabetplay",
+  "chileprimera",
+  "ligaproecuador",
+  "uruguayprimera",
+  "paraguayprimera",
+  "ceskaliga",
+  "ukrayinaliha",
+  "ligahrvatska",
+  "ligacyprus",
+  "magyarliga",
+  "sseairtricitypd",
+  "kleague1",
+  "csl",
+  "aleague",
+  "isl",
+  "j1league",
+  "liga1peru",
+  "divisionprofesionalbolivia",
+  "ligafutve",
 ]);
 
 /**
@@ -343,7 +392,9 @@ const OTHER_PRO_LEAGUES = new Set([
  * o de reventa, aunque no pertenezcan al top 5.
  */
 function leagueValueMultiplier(leagueId: string): number {
-  const id = String(leagueId || "").toLowerCase().trim();
+  const id = String(leagueId || "")
+    .toLowerCase()
+    .trim();
   if (TOP_LEAGUES.has(id)) return 1.0;
   if (id === "championship") return 0.68;
   if (id === "roshnsaudileague") return 0.8;
@@ -362,9 +413,22 @@ function leagueValueMultiplier(leagueId: string): number {
 
 /** Prima de reputación para clubes con una marca y capacidad de retención global. */
 const CLUB_PRESTIGE_BONUS: Record<string, number> = {
-  rma: 0.065, bar: 0.06, psg: 0.06, mci: 0.055, liv: 0.05, bay: 0.055,
-  ars: 0.04, che: 0.04, mun: 0.04, atm: 0.035, juv: 0.04, int: 0.035,
-  mil: 0.03, bvb: 0.025, nap: 0.025, tot: 0.025,
+  rma: 0.065,
+  bar: 0.06,
+  psg: 0.06,
+  mci: 0.055,
+  liv: 0.05,
+  bay: 0.055,
+  ars: 0.04,
+  che: 0.04,
+  mun: 0.04,
+  atm: 0.035,
+  juv: 0.04,
+  int: 0.035,
+  mil: 0.03,
+  bvb: 0.025,
+  nap: 0.025,
+  tot: 0.025,
 };
 
 /**
@@ -388,9 +452,8 @@ function teamValueMultiplier(teamAvgRating: number, teamId = ""): number {
   let categoryBonus = 0;
   if (team) {
     const registeredRating = (team.att + team.mid + team.def) / 3;
-    effectiveRating = effectiveRating > 50
-      ? effectiveRating * 0.68 + registeredRating * 0.32
-      : registeredRating;
+    effectiveRating =
+      effectiveRating > 50 ? effectiveRating * 0.68 + registeredRating * 0.32 : registeredRating;
     if (team.category === "Gigante") categoryBonus = 0.055;
     else if (team.category === "Aspirante") categoryBonus = 0.025;
   }
@@ -401,7 +464,6 @@ function teamValueMultiplier(teamAvgRating: number, teamId = ""): number {
   const prestigeBonus = CLUB_PRESTIGE_BONUS[team?.id ?? teamId] ?? 0;
   return clamp(0.62 + sportingLevel * 0.46 + categoryBonus + prestigeBonus, 0.58, 1.18);
 }
-
 
 /**
  * Ajuste de poder adquisitivo del club. La fórmula de reputación anterior se
@@ -423,9 +485,8 @@ function clubMarketAccessibilityMultiplier(teamAvgRating: number, teamId = ""): 
 
   const registeredRating = (team.att + team.mid + team.def) / 3;
   const suppliedRating = Number.isFinite(teamAvgRating) ? teamAvgRating : registeredRating;
-  const effectiveRating = suppliedRating > 50
-    ? suppliedRating * 0.68 + registeredRating * 0.32
-    : registeredRating;
+  const effectiveRating =
+    suppliedRating > 50 ? suppliedRating * 0.68 + registeredRating * 0.32 : registeredRating;
   const normalizedLevel = clamp((effectiveRating - 60) / 25, 0, 1);
   return 0.78 + normalizedLevel * 0.22;
 }
@@ -522,9 +583,8 @@ export function marketValueFor(
   // con un precipicio del +71% al pasar a 88. Las plantillas modestas de
   // nivel medio (<80) no se inflan: la atenuación es solo para su estrella.
   const starClubShield = clamp((effectiveRating - 79) / 9, 0, 1);
-  const rawAccessibility = effectiveRating >= 88
-    ? 1
-    : clubMarketAccessibilityMultiplier(teamAvgRating, teamId);
+  const rawAccessibility =
+    effectiveRating >= 88 ? 1 : clubMarketAccessibilityMultiplier(teamAvgRating, teamId);
   const clubAccessibilityMult = 1 - (1 - rawAccessibility) * (1 - 0.55 * starClubShield);
   const versatilityMult = positions ? calculateVersatilityBonus(positions) : 1.0;
 
@@ -538,21 +598,35 @@ export function marketValueFor(
   const effectivePotential = clamp(potential ?? effectiveRating, effectiveRating, 99);
   const potentialGap = Math.max(0, effectivePotential - effectiveRating);
   const potentialWeight =
-    age <= 19 ? 0.06 :
-    age <= 21 ? 0.05 :
-    age <= 23 ? 0.04 :
-    age <= 25 ? 0.025 :
-    age <= 27 ? 0.015 :
-    0.005;
+    age <= 19
+      ? 0.06
+      : age <= 21
+        ? 0.05
+        : age <= 23
+          ? 0.04
+          : age <= 25
+            ? 0.025
+            : age <= 27
+              ? 0.015
+              : 0.005;
   const potentialPremium = clamp(1 + potentialGap * potentialWeight, 1, 1.45);
 
-  const rawModestClubMult = effectiveRating >= 88
-    ? 1
-    : modestClubMarketMultiplier(teamAvgRating, teamId);
+  const rawModestClubMult =
+    effectiveRating >= 88 ? 1 : modestClubMarketMultiplier(teamAvgRating, teamId);
   const modestClubMult = rawModestClubMult + (1 - rawModestClubMult) * 0.7 * starClubShield;
 
   let finalValue =
-    cap * curve * ageMult * roleMult * leagueMult * teamMult * qualityMarketMult * clubAccessibilityMult * modestClubMult * versatilityMult * potentialPremium;
+    cap *
+    curve *
+    ageMult *
+    roleMult *
+    leagueMult *
+    teamMult *
+    qualityMarketMult *
+    clubAccessibilityMult *
+    modestClubMult *
+    versatilityMult *
+    potentialPremium;
 
   // Techo absoluto global: ni el mejor jugador del juego en las mejores
   // condiciones puede superar el fichaje más caro de la historia real.
@@ -586,7 +660,8 @@ export function marketValueFor(
 
   if (TOP_LEAGUES.has(effectiveLeagueId)) reasons.push("liga top");
   else if (SECOND_DIVISION_LEAGUES.has(effectiveLeagueId)) reasons.push("segunda división");
-  else if (MID_LEAGUES.has(effectiveLeagueId) || OTHER_PRO_LEAGUES.has(effectiveLeagueId)) reasons.push("liga profesional secundaria");
+  else if (MID_LEAGUES.has(effectiveLeagueId) || OTHER_PRO_LEAGUES.has(effectiveLeagueId))
+    reasons.push("liga profesional secundaria");
   else reasons.push("liga de menor nivel");
 
   if (teamMult >= 1.05) reasons.push("club de gran prestigio");
@@ -609,207 +684,15 @@ export function legacyMarketValueFor(
   return result.value;
 }
 
-// Vincula el string de club del dataset con los IDs de teams.ts usando SOLO
-// coincidencias exactas o alias declarados (y la liga, si está disponible).
-// Cualquier club que no exista en el juego devuelve "free_agent", de forma que
-// las plantillas iniciales son exactamente las de la base de datos.
-function findTeamIdForPlayer(jsonTeamName: string, jsonLeagueName?: string): string {
-  if (!jsonTeamName) return "free_agent";
-  const team = findTeamStrict(jsonTeamName, jsonLeagueName);
-  return team ? team.id : "free_agent";
-}
-
-let cachedSquads: Record<string, Player[]> | null = null;
-let cachedSquadsFor: Record<string, any> | undefined;
-let hasCachedSquads = false;
-const CACHE_VERSION = 14; // Added discount logging for debugging
-
-export function invalidateSquadsCache() {
-  cachedSquads = null;
-  cachedSquadsFor = undefined;
-  hasCachedSquads = false;
-}
-
-export function generateAllSquads(dynamicStatsMap?: Record<string, any>): Record<string, Player[]> {
-  // Memoización por identidad: el mapa de stats dinámicas se sustituye por
-  // una referencia nueva cuando cambia (setState en progresión), así que la
-  // misma referencia implica los mismos valores de mercado. Sin argumento
-  // el catálogo es estático. invalidateSquadsCache() fuerza regeneración.
-  if (hasCachedSquads && cachedSquads && cachedSquadsFor === dynamicStatsMap) {
-    return cachedSquads;
-  }
-
-  const map: Record<string, Player[]> = {};
-
-  // Inicializamos las listas de todos los equipos registrados en el sistema
-  TEAMS.forEach((t) => {
-    map[t.id] = [];
-  });
-  map["free_agent"] = [];
-
-  const dataArray = Array.isArray(playersData) ? playersData : [];
-
-  // PASO 1: Primero recolectamos todos los jugadores sin calcular valores de mercado
-  const rawPlayers: Array<{
-    id: string;
-    name: string;
-    rating: number;
-    age: number;
-    teamId: string;
-    leagueId: string;
-    pos: string;
-    cardImage: string;
-    rawData: any;
-    idx: number;
-  }> = [];
-
-  const teamRatings: Record<string, number[]> = {};
-
-  dataArray.forEach((p: any, idx: number) => {
-    const rating = p.OVR || p.rating || 70;
-    const age = p.Age || p.age || 24;
-    const pos = p.Position || p.position || "MID";
-    const jsonTeamName = p.Team || p.Club || p.team || p.club || "";
-    const jsonLeagueName = p.League || p.league || "";
-
-    const teamId = findTeamIdForPlayer(jsonTeamName, jsonLeagueName);
-    const team = teamId === "free_agent" ? null : teamById(teamId);
-    const leagueId = team?.league || "";
-    const effectiveTeamId = map[teamId] ? teamId : "free_agent";
-
-    // Acumulamos ratings por equipo para calcular la media
-    if (!teamRatings[effectiveTeamId]) {
-      teamRatings[effectiveTeamId] = [];
-    }
-    teamRatings[effectiveTeamId].push(rating);
-
-    rawPlayers.push({
-      id: p.ID ? String(p.ID) : `p-${idx}`,
-      name: p.Name || p.name || "Jugador",
-      rating,
-      age,
-      teamId: effectiveTeamId,
-      leagueId,
-      pos,
-      cardImage: p.card || p.cardImage || p.PhotoUrl || "",
-      rawData: p,
-      idx,
-    });
-  });
-
-  // Calculamos la media de cada equipo
-  const teamAverages: Record<string, number> = {};
-  for (const [tid, ratings] of Object.entries(teamRatings)) {
-    teamAverages[tid] =
-      ratings.length > 0 ? Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length) : 75;
-  }
-
-  // PASO 2: Calculamos valores de mercado con las medias de equipo reales
-  rawPlayers.forEach((rp) => {
-    const teamAvgRating = teamAverages[rp.teamId] || 75;
-
-    // Use dynamic OVR if available, otherwise use static rating
-    const dynamicOVR = dynamicStatsMap?.[rp.id]?.dynamicStats?.currentOVR;
-    const effectiveRating = Math.round(Number(dynamicOVR ?? rp.rating));
-
-    const playerPositions = buildPositions(
-      rp.rawData?.Position ?? rp.pos,
-      rp.rawData?.["Alternative positions"],
-    );
-
-    const marketValueResult = marketValueFor(
-      effectiveRating,
-      rp.age,
-      rp.pos,
-      rp.teamId,
-      rp.leagueId,
-      0,
-      0,
-      0,
-      false,
-      teamAvgRating,
-      playerPositions,
-      Math.round(Number(dynamicOVR ?? effectiveRating)),
-      Math.round(Number(rp.rawData?.potential ?? rp.rating)),
-    );
-
-    const playerObj: Player = {
-      id: rp.id,
-      name: rp.name,
-      positions: buildPositions(
-        rp.rawData?.Position ?? rp.pos,
-        rp.rawData?.["Alternative positions"],
-      ),
-      rating: effectiveRating,
-      potential: Math.max(effectiveRating, Math.round(Number(rp.rawData?.potential ?? rp.rating))),
-      age: rp.age,
-      teamId: rp.teamId,
-      marketValue: marketValueResult.value,
-      isReal: true,
-      goals: 0,
-      assists: 0,
-      appearances: 0,
-      injuredUntil: 0,
-      injuredUntilDate: undefined,
-      injuryStartDate: undefined,
-      injuryDurationDays: undefined,
-      injuryType: undefined,
-      injuryArea: undefined,
-      morale: 70,
-      formHistory: [],
-      cardImage: rp.cardImage,
-      penalties: Number(rp.rawData?.Penalties ?? rp.rawData?.penalties ?? 0),
-      passing: Number(rp.rawData?.PAS ?? rp.rawData?.Passing ?? rp.rawData?.['Short Passing'] ?? 0),
-      longPassing: Number(rp.rawData?.['Long Passing'] ?? rp.rawData?.longPassing ?? 0),
-      freeKickAccuracy: Number(
-        rp.rawData?.['Free Kick Accuracy'] ?? rp.rawData?.freeKickAccuracy ?? 0,
-      ),
-    };
-
-    if (map[rp.teamId]) {
-      map[rp.teamId].push(playerObj);
-    } else {
-      map["free_agent"].push(playerObj);
-    }
-  });
-
-  // Ordenamos las plantillas (mejores arriba). NO se inyectan jugadores de
-  // relleno: la plantilla inicial de cada equipo es exactamente la que
-  // aparece en la base de datos.
-  const positionOrder: Record<PosCode, number> = {
-    GK: 0,
-    DFC: 1,
-    LD: 2,
-    LI: 3,
-    MCD: 4,
-    MC: 5,
-    MCO: 6,
-    MD: 7,
-    MI: 8,
-    ED: 9,
-    EI: 10,
-    DC: 11,
-  };
-  TEAMS.forEach((t) => {
-    if (map[t.id]) {
-      map[t.id].sort((a, b) => {
-        const aPos = a.positions[0] || "MC";
-        const bPos = b.positions[0] || "MC";
-        return (positionOrder[aPos] ?? 99) - (positionOrder[bPos] ?? 99) || b.rating - a.rating;
-      });
-    }
-  });
-
-  cachedSquads = map;
-  cachedSquadsFor = dynamicStatsMap;
-  hasCachedSquads = true;
-  return map;
-}
-
-export function generateSquad(team: Team, dynamicStatsMap?: Record<string, any>): Player[] {
-  const all = generateAllSquads(dynamicStatsMap);
-  return all[team.id] || [];
-}
+/**
+ * Fase M: `generateAllSquads`/`generateSquad` borradas (muertas en
+ * producción y peligrosas: recorrían el catálogo completo calculando
+ * valores de mercado y volcaban a `free_agent` los clubes no registrados;
+ * solo las usaban dos tests, que ahora usan `@/test/squadsFixture`).
+ * `invalidateSquadsCache` se conserva como no-op porque store/rollover la
+ * siguen llamando al cambiar de partida; ya no hay caché que invalidar.
+ */
+export function invalidateSquadsCache() {}
 
 /** Resultado de elegir automáticamente el sistema que mejor encaja con una plantilla. */
 export type BestStartingLineup = {
@@ -824,7 +707,8 @@ export function maximumWeightLineupAssignment(weights: number[][]): number[] {
   const rowCount = weights.length;
   if (!rowCount) return [];
   const columnCount = weights[0]?.length ?? 0;
-  if (columnCount < rowCount) throw new Error("La matriz de alineación debe tener suficientes columnas");
+  if (columnCount < rowCount)
+    throw new Error("La matriz de alineación debe tener suficientes columnas");
 
   const u = new Array(rowCount + 1).fill(0);
   const v = new Array(columnCount + 1).fill(0);
@@ -895,7 +779,8 @@ export function bestStartingLineup(
   for (const formation of ALL_FORMATIONS) {
     const coordinates = FORMATION_COORDINATES[formation];
     const slotKeys = Object.keys(coordinates ?? {});
-    if (slotKeys.length !== 11 || slotKeys.filter((key) => slotPosCode(key) === "GK").length !== 1) continue;
+    if (slotKeys.length !== 11 || slotKeys.filter((key) => slotPosCode(key) === "GK").length !== 1)
+      continue;
 
     // Primero se maximiza el número de huecos cubiertos; después, el nivel del
     // once y la preferencia por la posición principal frente a una alternativa.
@@ -918,32 +803,39 @@ export function bestStartingLineup(
       const player = available[playerIndex];
       return playerPosCodes(player).includes(slotPosCode(key)) ? player.id : "";
     });
-    const selected = ids.map((id, index) => ({
-      player: id ? available.find((candidate) => candidate.id === id) : undefined,
-      required: slotPosCode(slotKeys[index]),
-    })).filter((entry): entry is { player: Player; required: PosCode } => !!entry.player);
+    const selected = ids
+      .map((id, index) => ({
+        player: id ? available.find((candidate) => candidate.id === id) : undefined,
+        required: slotPosCode(slotKeys[index]),
+      }))
+      .filter((entry): entry is { player: Player; required: PosCode } => !!entry.player);
     const setup: BestStartingLineup = {
       formation,
       ids,
       filledSlots: selected.length,
       totalRating: selected.reduce((sum, entry) => sum + (Number(entry.player.rating) || 0), 0),
     };
-    const positionFit = selected.reduce((sum, entry) =>
-      sum + (playerPosCodes(entry.player)[0] === entry.required ? 4 : 2), 0);
+    const positionFit = selected.reduce(
+      (sum, entry) => sum + (playerPosCodes(entry.player)[0] === entry.required ? 4 : 2),
+      0,
+    );
     candidates.push({ setup, positionFit });
   }
 
-  return candidates.sort((a, b) =>
-    b.setup.filledSlots - a.setup.filledSlots ||
-    b.setup.totalRating - a.setup.totalRating ||
-    b.positionFit - a.positionFit ||
-    ALL_FORMATIONS.indexOf(a.setup.formation) - ALL_FORMATIONS.indexOf(b.setup.formation),
-  )[0]?.setup ?? {
-    formation: "Táctica 4-3-3",
-    ids: new Array(11).fill(""),
-    filledSlots: 0,
-    totalRating: 0,
-  };
+  return (
+    candidates.sort(
+      (a, b) =>
+        b.setup.filledSlots - a.setup.filledSlots ||
+        b.setup.totalRating - a.setup.totalRating ||
+        b.positionFit - a.positionFit ||
+        ALL_FORMATIONS.indexOf(a.setup.formation) - ALL_FORMATIONS.indexOf(b.setup.formation),
+    )[0]?.setup ?? {
+      formation: "Táctica 4-3-3",
+      ids: new Array(11).fill(""),
+      filledSlots: 0,
+      totalRating: 0,
+    }
+  );
 }
 
 /**
@@ -983,16 +875,23 @@ export function defaultLineup(squad: Player[], unavailable: Set<string> = new Se
   // una demarcación que tenga declarada; los huecos sin especialista quedan libres.
   const keeperIndex = DEFAULT_LINEUP_SLOTS.findIndex((slot) => slot === "GK");
   if (keeperIndex >= 0) {
-    const keeper = available.filter((p) => !used.has(p.id) && playerPosCodes(p).includes("GK"))
+    const keeper = available
+      .filter((p) => !used.has(p.id) && playerPosCodes(p).includes("GK"))
       .sort((a, b) => scoreFor(b, "GK") - scoreFor(a, "GK"))[0];
-    if (keeper) { lineup[keeperIndex] = keeper.id; used.add(keeper.id); }
+    if (keeper) {
+      lineup[keeperIndex] = keeper.id;
+      used.add(keeper.id);
+    }
   }
   DEFAULT_LINEUP_SLOTS.forEach((slot, i) => {
     if (slot === "GK") return;
     const pick = available
       .filter((p) => !used.has(p.id) && playerPosCodes(p).includes(slot))
       .sort((a, b) => scoreFor(b, slot) - scoreFor(a, slot) || b.rating - a.rating)[0];
-    if (pick) { used.add(pick.id); lineup[i] = pick.id; }
+    if (pick) {
+      used.add(pick.id);
+      lineup[i] = pick.id;
+    }
   });
   // Los huecos sin especialista se dejan vacíos: nunca se completa el once
   // colocando a un delantero como centrocampista o viceversa.

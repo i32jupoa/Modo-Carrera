@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Player } from "@/data/players";
-import {
-  selectDeadBallTaker,
-  selectPenaltyTaker,
-  simulatePenaltyShootout,
-} from "@/lib/simulation";
+import { selectDeadBallTaker, selectPenaltyTaker, simulatePenaltyShootout } from "@/lib/simulation";
 
 function player(id: string, position = "MC", shooting = 70): Player {
   return {
@@ -58,10 +54,14 @@ describe("lanzadores de balón parado", () => {
     const sequence = [0.1, 0.9];
     let index = 0;
     Math.random = () => sequence[index++ % sequence.length];
-    const result = simulatePenaltyShootout(xi, [player("away-keeper", "GK"), player("away-taker"), player("away-2", "DC")], {
-      homePenaltyTakerId: "assigned",
-      awayPenaltyTakerId: "away-2",
-    });
+    const result = simulatePenaltyShootout(
+      xi,
+      [player("away-keeper", "GK"), player("away-taker"), player("away-2", "DC")],
+      {
+        homePenaltyTakerId: "assigned",
+        awayPenaltyTakerId: "away-2",
+      },
+    );
     expect(result.shootout[0]?.playerId).toBe("assigned");
     expect(result.shootout[1]?.playerId).toBe("away-2");
   });

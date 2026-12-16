@@ -1,7 +1,14 @@
 import { findTeamByName, getAllTeams, type Team } from "@/data/teams";
 import { UCL_START, uclCalendarForSeason, uclStartForSeason, type UCLState } from "@/data/ucl";
-import { inferSeasonStartYearFromDate, INITIAL_SEASON_START_YEAR } from "@/lib/season/calendarFactory";
-import { getInitialEuropeanParticipants, getEuropeanParticipantsForSave, type EuropeanQualificationSave } from "@/lib/season/europeanQualification";
+import {
+  inferSeasonStartYearFromDate,
+  INITIAL_SEASON_START_YEAR,
+} from "@/lib/season/calendarFactory";
+import {
+  getInitialEuropeanParticipants,
+  getEuropeanParticipantsForSave,
+  type EuropeanQualificationSave,
+} from "@/lib/season/europeanQualification";
 
 type EuropeanCompetitionId = "uel" | "uecl";
 
@@ -58,9 +65,12 @@ const NAME_ALIASES: Record<string, string[]> = {
   "F.C. København": ["F.C. København", "FC København", "København"],
 };
 
-
 function normalize(value: string): string {
-  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
 }
 
 function resolveByName(name: string): string | null {
@@ -148,7 +158,10 @@ function nextThursdayOffset(offset: number, seasonStartYear = INITIAL_SEASON_STA
   return offset + (delta === 0 ? 7 : delta);
 }
 
-function previousThursdayOffset(offset: number, seasonStartYear = INITIAL_SEASON_START_YEAR): number {
+function previousThursdayOffset(
+  offset: number,
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+): number {
   const start = new Date(`${uclStartForSeason(seasonStartYear)}T00:00:00Z`);
   const date = new Date(start.getTime() + offset * 86400000);
   const day = date.getUTCDay();
@@ -161,7 +174,9 @@ function previousThursdayOffset(offset: number, seasonStartYear = INITIAL_SEASON
 // byte compatible; subsequent seasons derive weekdays from their real year.
 export function europeanCalendar(seasonStartYear = INITIAL_SEASON_START_YEAR) {
   const champions = uclCalendarForSeason(seasonStartYear);
-  const leagueDays = champions.leagueDay.map((offset) => nextThursdayOffset(offset, seasonStartYear));
+  const leagueDays = champions.leagueDay.map((offset) =>
+    nextThursdayOffset(offset, seasonStartYear),
+  );
   const playoffLeg1 = nextThursdayOffset(champions.playoffLeg1, seasonStartYear);
   const playoffLeg2 = nextThursdayOffset(champions.playoffLeg2, seasonStartYear);
 
@@ -191,7 +206,10 @@ export function isEuropeanCompetition(value: unknown): value is EuropeanCompetit
   return value === "uel" || value === "uecl";
 }
 
-export function europeanCalendarDate(offset: number, seasonStartYear = INITIAL_SEASON_START_YEAR): string {
+export function europeanCalendarDate(
+  offset: number,
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+): string {
   const start = new Date(`${uclStartForSeason(seasonStartYear)}T00:00:00Z`);
   return new Date(start.getTime() + offset * 86400000).toISOString().slice(0, 10);
 }

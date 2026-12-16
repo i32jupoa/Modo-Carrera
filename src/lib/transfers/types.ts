@@ -50,12 +50,7 @@ export interface PlayerPersonality {
 
 /** Motivo por el que un club pone a un jugador en la lista de transferibles. */
 export type TransferListReason =
-  | "surplus"
-  | "no-minutes"
-  | "contract-ending"
-  | "too-old"
-  | "needs-cash"
-  | "user";
+  "surplus" | "no-minutes" | "contract-ending" | "too-old" | "needs-cash" | "user";
 
 /** Jugador tal y como lo entiende el mercado. */
 export interface MarketPlayer {
@@ -238,13 +233,7 @@ export interface MarketValuation {
 export type TransferType = "permanent" | "loan" | "loan-option" | "loan-obligation" | "free";
 
 export type NegotiationStatus =
-  | "pending"
-  | "accepted"
-  | "rejected"
-  | "counter"
-  | "final-rejection"
-  | "withdrawn"
-  | "expired";
+  "pending" | "accepted" | "rejected" | "counter" | "final-rejection" | "withdrawn" | "expired";
 
 /** Cláusulas adicionales de una oferta. */
 export type SquadRole = "star" | "starter" | "rotation" | "secondary" | "prospect";
@@ -437,10 +426,7 @@ export interface TransferResult {
 
 /** Resultado de la decisión de un jugador ante una oferta. */
 export type PlayerDecisionVerdict =
-  | "accepted"
-  | "negotiating"
-  | "rejected-wage"
-  | "rejected-project";
+  "accepted" | "negotiating" | "rejected-wage" | "rejected-project";
 
 /** Respuesta del jugador a una propuesta de traspaso o cesión. */
 export interface PlayerDecision {

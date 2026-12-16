@@ -23,11 +23,12 @@ type ClubProfile = {
   countryPercentile: number;
 };
 
-const normalized = (value: string): string => value
-  .normalize("NFD")
-  .replace(/[\u0300-\u036f]/g, "")
-  .toLowerCase()
-  .replace(/[^a-z0-9]/g, "");
+const normalized = (value: string): string =>
+  value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
 
 /**
  * Dos colocaciones editoriales explícitas solicitadas para el catálogo actual:
@@ -80,17 +81,21 @@ function buildProfiles(teams: readonly Team[]): ClubProfile[] {
   const leagueRanks = new Map<string, { rank: number; size: number }>();
   const countryRanks = new Map<string, { rank: number; size: number }>();
   const sortByStrength = (a: Team, b: Team) =>
-    rawClubStrength(b) - rawClubStrength(a)
-      || a.name.localeCompare(b.name, "es", { sensitivity: "base", numeric: true });
+    rawClubStrength(b) - rawClubStrength(a) ||
+    a.name.localeCompare(b.name, "es", { sensitivity: "base", numeric: true });
 
   for (const [leagueId, leagueTeams] of byLeague) {
     const sorted = leagueTeams.slice().sort(sortByStrength);
-    sorted.forEach((team, index) => leagueRanks.set(team.id, { rank: index + 1, size: sorted.length }));
+    sorted.forEach((team, index) =>
+      leagueRanks.set(team.id, { rank: index + 1, size: sorted.length }),
+    );
   }
 
   for (const [country, countryTeams] of byCountry) {
     const sorted = countryTeams.slice().sort(sortByStrength);
-    sorted.forEach((team, index) => countryRanks.set(team.id, { rank: index + 1, size: sorted.length }));
+    sorted.forEach((team, index) =>
+      countryRanks.set(team.id, { rank: index + 1, size: sorted.length }),
+    );
   }
 
   return teams.map((team) => {
@@ -165,31 +170,42 @@ function classifyRemainingClub(profile: ClubProfile): ClubChallengeLevel {
  * Cada club aparece una sola vez. La clasificación evita ordenar únicamente
  * por OVR, ya que las ligas inferiores y el peso competitivo del país cuentan.
  */
-export function buildBalancedChallengePools(teams: readonly Team[]): Record<ClubChallengeLevel, Team[]> {
+export function buildBalancedChallengePools(
+  teams: readonly Team[],
+): Record<ClubChallengeLevel, Team[]> {
   const uniqueTeams = Array.from(new Map(teams.map((team) => [team.id, team])).values());
-  const orderedProfiles = buildProfiles(uniqueTeams).sort((a, b) =>
-    b.score - a.score
-      || a.team.name.localeCompare(b.team.name, "es", { sensitivity: "base", numeric: true }),
+  const orderedProfiles = buildProfiles(uniqueTeams).sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.team.name.localeCompare(b.team.name, "es", { sensitivity: "base", numeric: true }),
   );
 
   // Leicester se evalúa como proyecto de una división inferior, no como una
   // elección fácil por su media. Se retira del ranking global antes de fijar
   // los primeros 15 y los siguientes 75; después se añade a Difícil.
-  const leicester = orderedProfiles.find((profile) =>
-    normalized(profile.team.id) === "leicestercity" || normalized(profile.team.name) === "leicestercity",
+  const leicester = orderedProfiles.find(
+    (profile) =>
+      normalized(profile.team.id) === "leicestercity" ||
+      normalized(profile.team.name) === "leicestercity",
   );
-  const legia = orderedProfiles.find((profile) =>
-    normalized(profile.team.id) === "legiawarszawa" || normalized(profile.team.name) === "legiawarszawa",
+  const legia = orderedProfiles.find(
+    (profile) =>
+      normalized(profile.team.id) === "legiawarszawa" ||
+      normalized(profile.team.name) === "legiawarszawa",
   );
   const editoriallyPlacedIds = new Set([leicester?.team.id, legia?.team.id].filter(Boolean));
-  const topRanking = orderedProfiles.filter((profile) => !editoriallyPlacedIds.has(profile.team.id));
+  const topRanking = orderedProfiles.filter(
+    (profile) => !editoriallyPlacedIds.has(profile.team.id),
+  );
 
   const easyProfiles = topRanking.slice(0, 15);
   // Intermedio escala con el catálogo (con las 19 ligas nuevas hay ~900
   // clubes; un corte fijo de 75 dejaba fuera a gigantes de su país).
   const mediumCount = Math.min(140, Math.max(75, Math.round(uniqueTeams.length * 0.12)));
   let mediumProfiles = topRanking.slice(15, 15 + mediumCount);
-  const selectedIds = new Set([...easyProfiles, ...mediumProfiles].map((profile) => profile.team.id));
+  const selectedIds = new Set(
+    [...easyProfiles, ...mediumProfiles].map((profile) => profile.team.id),
+  );
 
   // Legia se mantiene como reto intermedio por el contexto competitivo de su
   // país, aunque el OVR absoluto de la plantilla sea inferior al de grandes

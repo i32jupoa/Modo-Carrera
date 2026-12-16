@@ -101,14 +101,15 @@ function allPlayoffFixtures(save: Pick<SaveGame, "cupFixtures">): Fixture[] {
 }
 
 function tieFixtures(save: Pick<SaveGame, "cupFixtures">, tieId: string): Fixture[] {
-  return allPlayoffFixtures(save).filter(
-    (fixture) => fixture.promotionPlayoff?.tieId === tieId,
-  );
+  return allPlayoffFixtures(save).filter((fixture) => fixture.promotionPlayoff?.tieId === tieId);
 }
 
 function addFixtures(save: SaveGame, hostLeague: string, fixtures: Fixture[]): SaveGame {
-  const fresh = fixtures.filter((fixture) => tieFixtures(save, fixture.promotionPlayoff!.tieId)
-    .every((existing) => existing.promotionPlayoff?.leg !== fixture.promotionPlayoff?.leg));
+  const fresh = fixtures.filter((fixture) =>
+    tieFixtures(save, fixture.promotionPlayoff!.tieId).every(
+      (existing) => existing.promotionPlayoff?.leg !== fixture.promotionPlayoff?.leg,
+    ),
+  );
   if (fresh.length === 0) return save;
   const list = Array.isArray(save.cupFixtures?.[hostLeague as LeagueId])
     ? save.cupFixtures[hostLeague as LeagueId]
@@ -176,7 +177,13 @@ function makeTieFixtures(params: TieParams): Fixture[] {
   }
   return [
     make(1, worse, better, params.dates[0], params.matchdays[0]),
-    make(2, better, worse, params.dates[1] ?? params.dates[0], params.matchdays[1] ?? params.matchdays[0] + 1),
+    make(
+      2,
+      better,
+      worse,
+      params.dates[1] ?? params.dates[0],
+      params.matchdays[1] ?? params.matchdays[0] + 1,
+    ),
   ];
 }
 
@@ -258,9 +265,9 @@ function ensureBracket(
     // Si se creó una ronda nueva, puede desbloquear la siguiente en la
     // misma llamada solo si ya hay resultados (no es el caso habitual).
     const nextRounds = params.rounds(winners);
-    const pending = (nextRounds ?? []).flat().some(
-      (tie) => tieFixtures(save, tie.tieKey).length === 0,
-    );
+    const pending = (nextRounds ?? [])
+      .flat()
+      .some((tie) => tieFixtures(save, tie.tieKey).length === 0);
     if (!pending) return save;
   }
   return save;
@@ -310,8 +317,24 @@ function promotionBracketRounds(
       case "semis-double-final": {
         const rounds: BracketRound[] = [
           [
-            tie("semi1", "semifinal", 2, [calendar.semifinalLeg1, calendar.semifinalLeg2], [901, 902], at(seeds[0]), at(seeds[3])),
-            tie("semi2", "semifinal", 2, [calendar.semifinalLeg1, calendar.semifinalLeg2], [901, 902], at(seeds[1]), at(seeds[2])),
+            tie(
+              "semi1",
+              "semifinal",
+              2,
+              [calendar.semifinalLeg1, calendar.semifinalLeg2],
+              [901, 902],
+              at(seeds[0]),
+              at(seeds[3]),
+            ),
+            tie(
+              "semi2",
+              "semifinal",
+              2,
+              [calendar.semifinalLeg1, calendar.semifinalLeg2],
+              [901, 902],
+              at(seeds[1]),
+              at(seeds[2]),
+            ),
           ],
         ];
         const semi1 = winnerOf("semi1", [at(seeds[0]), at(seeds[3])]);
@@ -320,7 +343,15 @@ function promotionBracketRounds(
           rounds.push([
             spec.finalSingleLeg
               ? tie("final", "final", 1, [calendar.singleLegFinal], [903], semi1, semi2)
-              : tie("final", "final", 2, [calendar.finalLeg1, calendar.finalLeg2], [903, 904], semi1, semi2),
+              : tie(
+                  "final",
+                  "final",
+                  2,
+                  [calendar.finalLeg1, calendar.finalLeg2],
+                  [903, 904],
+                  semi1,
+                  semi2,
+                ),
           ]);
         }
         return rounds;
@@ -328,8 +359,24 @@ function promotionBracketRounds(
       case "eliminators-semis-double-final-single": {
         const rounds: BracketRound[] = [
           [
-            tie("elim1", "eliminator", 1, [calendar.preliminary], [900], at(seeds[2]), at(seeds[5])),
-            tie("elim2", "eliminator", 1, [calendar.preliminary], [900], at(seeds[3]), at(seeds[4])),
+            tie(
+              "elim1",
+              "eliminator",
+              1,
+              [calendar.preliminary],
+              [900],
+              at(seeds[2]),
+              at(seeds[5]),
+            ),
+            tie(
+              "elim2",
+              "eliminator",
+              1,
+              [calendar.preliminary],
+              [900],
+              at(seeds[3]),
+              at(seeds[4]),
+            ),
           ],
         ];
         const elim1 = winnerOf("elim1", [at(seeds[2]), at(seeds[5])]);
@@ -337,8 +384,24 @@ function promotionBracketRounds(
         if (elim1 && elim2) {
           const ordered = [elim1, elim2].sort((x, y) => x.seed - y.seed);
           rounds.push([
-            tie("semi1", "semifinal", 2, [calendar.semifinalLeg1, calendar.semifinalLeg2], [901, 902], at(seeds[0]), ordered[1]),
-            tie("semi2", "semifinal", 2, [calendar.semifinalLeg1, calendar.semifinalLeg2], [901, 902], at(seeds[1]), ordered[0]),
+            tie(
+              "semi1",
+              "semifinal",
+              2,
+              [calendar.semifinalLeg1, calendar.semifinalLeg2],
+              [901, 902],
+              at(seeds[0]),
+              ordered[1],
+            ),
+            tie(
+              "semi2",
+              "semifinal",
+              2,
+              [calendar.semifinalLeg1, calendar.semifinalLeg2],
+              [901, 902],
+              at(seeds[1]),
+              ordered[0],
+            ),
           ]);
           const semi1 = winnerOf("semi1", [at(seeds[0]), ordered[1]]);
           const semi2 = winnerOf("semi2", [at(seeds[1]), ordered[0]]);
@@ -351,22 +414,62 @@ function promotionBracketRounds(
       case "preliminary-semis-final-double": {
         const rounds: BracketRound[] = [
           [
-            tie("prelim1", "preliminary", 1, [calendar.preliminary], [900], at(seeds[2]), at(seeds[5])),
-            tie("prelim2", "preliminary", 1, [calendar.preliminary], [900], at(seeds[3]), at(seeds[4])),
+            tie(
+              "prelim1",
+              "preliminary",
+              1,
+              [calendar.preliminary],
+              [900],
+              at(seeds[2]),
+              at(seeds[5]),
+            ),
+            tie(
+              "prelim2",
+              "preliminary",
+              1,
+              [calendar.preliminary],
+              [900],
+              at(seeds[3]),
+              at(seeds[4]),
+            ),
           ],
         ];
         const prelim1 = winnerOf("prelim1", [at(seeds[2]), at(seeds[5])]);
         const prelim2 = winnerOf("prelim2", [at(seeds[3]), at(seeds[4])]);
         if (prelim1 && prelim2) {
           rounds.push([
-            tie("semi1", "semifinal", 2, [calendar.semifinalLeg1, calendar.semifinalLeg2], [901, 902], at(seeds[0]), prelim2),
-            tie("semi2", "semifinal", 2, [calendar.semifinalLeg1, calendar.semifinalLeg2], [901, 902], at(seeds[1]), prelim1),
+            tie(
+              "semi1",
+              "semifinal",
+              2,
+              [calendar.semifinalLeg1, calendar.semifinalLeg2],
+              [901, 902],
+              at(seeds[0]),
+              prelim2,
+            ),
+            tie(
+              "semi2",
+              "semifinal",
+              2,
+              [calendar.semifinalLeg1, calendar.semifinalLeg2],
+              [901, 902],
+              at(seeds[1]),
+              prelim1,
+            ),
           ]);
           const semi1 = winnerOf("semi1", [at(seeds[0]), prelim2]);
           const semi2 = winnerOf("semi2", [at(seeds[1]), prelim1]);
           if (semi1 && semi2) {
             rounds.push([
-              tie("final", "final", 2, [calendar.finalLeg1, calendar.finalLeg2], [903, 904], semi1, semi2),
+              tie(
+                "final",
+                "final",
+                2,
+                [calendar.finalLeg1, calendar.finalLeg2],
+                [903, 904],
+                semi1,
+                semi2,
+              ),
             ]);
           }
         }
@@ -411,8 +514,24 @@ function promotionBracketRounds(
       case "semis-final-single": {
         const rounds: BracketRound[] = [
           [
-            tie("semi1", "semifinal", 1, [calendar.semifinalLeg1], [901], at(seeds[0]), at(seeds[3])),
-            tie("semi2", "semifinal", 1, [calendar.semifinalLeg1], [901], at(seeds[1]), at(seeds[2])),
+            tie(
+              "semi1",
+              "semifinal",
+              1,
+              [calendar.semifinalLeg1],
+              [901],
+              at(seeds[0]),
+              at(seeds[3]),
+            ),
+            tie(
+              "semi2",
+              "semifinal",
+              1,
+              [calendar.semifinalLeg1],
+              [901],
+              at(seeds[1]),
+              at(seeds[2]),
+            ),
           ],
         ];
         const semi1 = winnerOf("semi1", [at(seeds[0]), at(seeds[3])]);
@@ -425,8 +544,24 @@ function promotionBracketRounds(
       case "ladder-turkey": {
         const rounds: BracketRound[] = [
           [
-            tie("quarter1", "quarterfinal", 1, [calendar.quarterFinal], [900], at(seeds[1]), at(seeds[4])),
-            tie("quarter2", "quarterfinal", 1, [calendar.quarterFinal], [900], at(seeds[2]), at(seeds[3])),
+            tie(
+              "quarter1",
+              "quarterfinal",
+              1,
+              [calendar.quarterFinal],
+              [900],
+              at(seeds[1]),
+              at(seeds[4]),
+            ),
+            tie(
+              "quarter2",
+              "quarterfinal",
+              1,
+              [calendar.quarterFinal],
+              [900],
+              at(seeds[2]),
+              at(seeds[3]),
+            ),
           ],
         ];
         const quarter1 = winnerOf("quarter1", [at(seeds[1]), at(seeds[4])]);
@@ -438,7 +573,16 @@ function promotionBracketRounds(
           const semi = winnerOf("semi", [quarter1, quarter2]);
           if (semi) {
             rounds.push([
-              tie("final", "final", 1, [calendar.singleLegFinal], [903], at(seeds[0]), semi, at(seeds[0]).teamId),
+              tie(
+                "final",
+                "final",
+                1,
+                [calendar.singleLegFinal],
+                [903],
+                at(seeds[0]),
+                semi,
+                at(seeds[0]).teamId,
+              ),
             ]);
           }
         }
@@ -688,9 +832,11 @@ function ensureLeaguePlayoffs(save: SaveGame): SaveGame {
             ],
           ];
           const elim1 =
-            winners.get("elim1") ?? winnerSeeded(save, "aleague-finals:elim1", [seeded(3), seeded(6)]);
+            winners.get("elim1") ??
+            winnerSeeded(save, "aleague-finals:elim1", [seeded(3), seeded(6)]);
           const elim2 =
-            winners.get("elim2") ?? winnerSeeded(save, "aleague-finals:elim2", [seeded(4), seeded(5)]);
+            winners.get("elim2") ??
+            winnerSeeded(save, "aleague-finals:elim2", [seeded(4), seeded(5)]);
           if (elim1 && elim2) {
             const ordered = [elim1, elim2].sort((x, y) => x.seed - y.seed);
             rounds.push([
@@ -839,8 +985,18 @@ function ensureLeaguePlayoffs(save: SaveGame): SaveGame {
     kind: LeaguePlayoffKind;
     label: string;
   }> = [
-    { league: "seriea", country: "Italia", kind: "seriea-title-spareggio", label: "Spareggio por el título Serie A" },
-    { league: "chileprimera", country: "Chile", kind: "chile-definition", label: "Partido de definición Chile" },
+    {
+      league: "seriea",
+      country: "Italia",
+      kind: "seriea-title-spareggio",
+      label: "Spareggio por el título Serie A",
+    },
+    {
+      league: "chileprimera",
+      country: "Chile",
+      kind: "chile-definition",
+      label: "Partido de definición Chile",
+    },
   ];
   for (const titlePlayoff of titlePlayoffs) {
     if (!regularSeasonIsComplete(save, titlePlayoff.league)) continue;
@@ -915,12 +1071,30 @@ function ensureLegacyPlayoffs(save: SaveGame): SaveGame {
   if (regularSeasonIsComplete(save, "laliga2")) {
     const ranked = rankedTeamIds(save, "laliga2");
     if (ranked.length >= 6) {
-      legacyTie("España", "laliga2", "es-laliga2-sf-3-6", "semifinal", "Playoff ascenso · Semifinal 3.º-6.º",
-        { teamId: ranked[2], seed: 3 }, { teamId: ranked[5], seed: 6 }, 2,
-        [calendar.semifinalLeg1, calendar.semifinalLeg2], [901, 902]);
-      legacyTie("España", "laliga2", "es-laliga2-sf-4-5", "semifinal", "Playoff ascenso · Semifinal 4.º-5.º",
-        { teamId: ranked[3], seed: 4 }, { teamId: ranked[4], seed: 5 }, 2,
-        [calendar.semifinalLeg1, calendar.semifinalLeg2], [901, 902]);
+      legacyTie(
+        "España",
+        "laliga2",
+        "es-laliga2-sf-3-6",
+        "semifinal",
+        "Playoff ascenso · Semifinal 3.º-6.º",
+        { teamId: ranked[2], seed: 3 },
+        { teamId: ranked[5], seed: 6 },
+        2,
+        [calendar.semifinalLeg1, calendar.semifinalLeg2],
+        [901, 902],
+      );
+      legacyTie(
+        "España",
+        "laliga2",
+        "es-laliga2-sf-4-5",
+        "semifinal",
+        "Playoff ascenso · Semifinal 4.º-5.º",
+        { teamId: ranked[3], seed: 4 },
+        { teamId: ranked[4], seed: 5 },
+        2,
+        [calendar.semifinalLeg1, calendar.semifinalLeg2],
+        [901, 902],
+      );
       const semi1 = winnerSeeded(save, "es-laliga2-sf-3-6", [
         { teamId: ranked[2], seed: 3 },
         { teamId: ranked[5], seed: 6 },
@@ -930,8 +1104,18 @@ function ensureLegacyPlayoffs(save: SaveGame): SaveGame {
         { teamId: ranked[4], seed: 5 },
       ]);
       if (semi1 && semi2) {
-        legacyTie("España", "laliga2", "es-laliga2-final", "final", "Playoff ascenso · Final",
-          semi1, semi2, 2, [calendar.finalLeg1, calendar.finalLeg2], [903, 904]);
+        legacyTie(
+          "España",
+          "laliga2",
+          "es-laliga2-final",
+          "final",
+          "Playoff ascenso · Final",
+          semi1,
+          semi2,
+          2,
+          [calendar.finalLeg1, calendar.finalLeg2],
+          [903, 904],
+        );
       }
     }
   }
@@ -939,12 +1123,30 @@ function ensureLegacyPlayoffs(save: SaveGame): SaveGame {
   if (regularSeasonIsComplete(save, "championship")) {
     const ranked = rankedTeamIds(save, "championship");
     if (ranked.length >= 6) {
-      legacyTie("Inglaterra", "championship", "en-championship-sf-3-6", "semifinal", "Playoff ascenso Championship · Semifinal 3.º-6.º",
-        { teamId: ranked[2], seed: 3 }, { teamId: ranked[5], seed: 6 }, 2,
-        [calendar.semifinalLeg1, calendar.semifinalLeg2], [931, 932]);
-      legacyTie("Inglaterra", "championship", "en-championship-sf-4-5", "semifinal", "Playoff ascenso Championship · Semifinal 4.º-5.º",
-        { teamId: ranked[3], seed: 4 }, { teamId: ranked[4], seed: 5 }, 2,
-        [calendar.semifinalLeg1, calendar.semifinalLeg2], [931, 932]);
+      legacyTie(
+        "Inglaterra",
+        "championship",
+        "en-championship-sf-3-6",
+        "semifinal",
+        "Playoff ascenso Championship · Semifinal 3.º-6.º",
+        { teamId: ranked[2], seed: 3 },
+        { teamId: ranked[5], seed: 6 },
+        2,
+        [calendar.semifinalLeg1, calendar.semifinalLeg2],
+        [931, 932],
+      );
+      legacyTie(
+        "Inglaterra",
+        "championship",
+        "en-championship-sf-4-5",
+        "semifinal",
+        "Playoff ascenso Championship · Semifinal 4.º-5.º",
+        { teamId: ranked[3], seed: 4 },
+        { teamId: ranked[4], seed: 5 },
+        2,
+        [calendar.semifinalLeg1, calendar.semifinalLeg2],
+        [931, 932],
+      );
       const semi1 = winnerSeeded(save, "en-championship-sf-3-6", [
         { teamId: ranked[2], seed: 3 },
         { teamId: ranked[5], seed: 6 },
@@ -954,8 +1156,18 @@ function ensureLegacyPlayoffs(save: SaveGame): SaveGame {
         { teamId: ranked[4], seed: 5 },
       ]);
       if (semi1 && semi2) {
-        legacyTie("Inglaterra", "championship", "en-championship-final", "final", "Playoff ascenso Championship · Final",
-          semi1, semi2, 1, [calendar.singleLegFinal], [933]);
+        legacyTie(
+          "Inglaterra",
+          "championship",
+          "en-championship-final",
+          "final",
+          "Playoff ascenso Championship · Final",
+          semi1,
+          semi2,
+          1,
+          [calendar.singleLegFinal],
+          [933],
+        );
       }
     }
   }
@@ -964,10 +1176,18 @@ function ensureLegacyPlayoffs(save: SaveGame): SaveGame {
     const upper = rankedTeamIds(save, "ligue1");
     const lower = rankedTeamIds(save, "ligue2");
     if (upper.length >= 3 && lower.length >= 3) {
-      legacyTie("Francia", "ligue2", "fr-ligue1-ligue2-survival", "survival", "Playoff permanencia Ligue 1-Ligue 2",
+      legacyTie(
+        "Francia",
+        "ligue2",
+        "fr-ligue1-ligue2-survival",
+        "survival",
+        "Playoff permanencia Ligue 1-Ligue 2",
         { teamId: upper[upper.length - 3], seed: upper.length - 2 },
-        { teamId: lower[2], seed: 3 }, 2,
-        [calendar.survivalLeg1, calendar.survivalLeg2], [911, 912]);
+        { teamId: lower[2], seed: 3 },
+        2,
+        [calendar.survivalLeg1, calendar.survivalLeg2],
+        [911, 912],
+      );
     }
   }
 
@@ -975,10 +1195,18 @@ function ensureLegacyPlayoffs(save: SaveGame): SaveGame {
     const upper = rankedTeamIds(save, "bundesliga");
     const lower = rankedTeamIds(save, "bundesliga2");
     if (upper.length >= 3 && lower.length >= 3) {
-      legacyTie("Alemania", "bundesliga2", "de-bundesliga-bundesliga2-survival", "survival", "Playoff permanencia Bundesliga-2. Bundesliga",
+      legacyTie(
+        "Alemania",
+        "bundesliga2",
+        "de-bundesliga-bundesliga2-survival",
+        "survival",
+        "Playoff permanencia Bundesliga-2. Bundesliga",
         { teamId: upper[upper.length - 3], seed: upper.length - 2 },
-        { teamId: lower[2], seed: 3 }, 2,
-        [calendar.survivalLeg1, calendar.survivalLeg2], [921, 922]);
+        { teamId: lower[2], seed: 3 },
+        2,
+        [calendar.survivalLeg1, calendar.survivalLeg2],
+        [921, 922],
+      );
     }
   }
   return save;
@@ -1007,7 +1235,8 @@ function scheduledPromotionPlayoffDate(
 ): string {
   if (meta.boundaryId || meta.leaguePlayoffKind) return "";
   if (meta.country === "España" || meta.country === "Inglaterra") {
-    if (meta.stage === "semifinal") return meta.leg === 1 ? calendar.semifinalLeg1 : calendar.semifinalLeg2;
+    if (meta.stage === "semifinal")
+      return meta.leg === 1 ? calendar.semifinalLeg1 : calendar.semifinalLeg2;
     if (meta.stage === "final") {
       if (meta.country === "Inglaterra") return calendar.singleLegFinal;
       return meta.leg === 1 ? calendar.finalLeg1 : calendar.finalLeg2;
@@ -1064,9 +1293,7 @@ export function ensurePromotionPlayoffFixtures(save: SaveGame, _currentDate?: st
  * Ganadores ya jugados por clave de frontera para el motor de movimientos:
  * `<boundaryId>:promotion|ladder|survival:<posición>|internal`.
  */
-export function getPlayedTieWinners(
-  save: Pick<SaveGame, "cupFixtures">,
-): Record<string, string> {
+export function getPlayedTieWinners(save: Pick<SaveGame, "cupFixtures">): Record<string, string> {
   const winners: Record<string, string> = {};
   const byTie = new Map<string, Fixture[]>();
   for (const fixture of allPlayoffFixtures(save)) {
@@ -1114,11 +1341,13 @@ export function getPlayedPromotionPlayoffWinners(
 ): Partial<Record<string, string>> {
   const tieWinners = getPlayedTieWinners(save);
   const winners: Partial<Record<string, string>> = {};
-  if (tieWinners["laliga-laliga2:promotion"]) winners["España"] = tieWinners["laliga-laliga2:promotion"];
+  if (tieWinners["laliga-laliga2:promotion"])
+    winners["España"] = tieWinners["laliga-laliga2:promotion"];
   if (tieWinners["premier-championship:promotion"]) {
     winners["Inglaterra"] = tieWinners["premier-championship:promotion"];
   }
-  if (tieWinners["ligue1-ligue2:survival:16"]) winners["Francia"] = tieWinners["ligue1-ligue2:survival:16"];
+  if (tieWinners["ligue1-ligue2:survival:16"])
+    winners["Francia"] = tieWinners["ligue1-ligue2:survival:16"];
   if (tieWinners["bundesliga-bundesliga2:survival:16"]) {
     winners["Alemania"] = tieWinners["bundesliga-bundesliga2:survival:16"];
   }

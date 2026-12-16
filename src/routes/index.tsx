@@ -2,7 +2,14 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { getAllTeams, teamById, LEAGUES } from "@/data/teams";
-import { loadSave, newSave, saveSave, initializeUserSquadRoles, grantEuropeanParticipationAtSeasonStart } from "@/lib/store";
+import { loadCatalog } from "@/data/catalog";
+import {
+  loadSave,
+  newSave,
+  saveSave,
+  initializeUserSquadRoles,
+  grantEuropeanParticipationAtSeasonStart,
+} from "@/lib/store";
 import {
   loadAllSaves,
   addSaveToMultiple,
@@ -36,6 +43,9 @@ function Index() {
   const [showWizard, setShowWizard] = useState(false);
   const [selectedTeamColor, setSelectedTeamColor] = useState<string | null>(null);
   const [savedGamesOpen, setSavedGamesOpen] = useState(false);
+  // Nombre de mánager de la nueva carrera: opcional y fijo para esta
+  // partida; se guarda como campo propio, sin pestaña de ajustes.
+  const [managerName, setManagerName] = useState("");
 
   const setMyTeam = usePlayersStore((s) => s.setMyTeam);
   const initPlayers = usePlayersStore((s) => s.init);
@@ -64,10 +74,14 @@ function Index() {
     }
   }, []);
 
-  function pickTeam(id: string) {
+  async function pickTeam(id: string) {
     setLoaderTeamId(id);
     setLoading(true);
     try {
+      // Fase I-B: crear la partida necesita el detalle del catálogo
+      // (plantillas, medias, mercado). Se carga bajo demanda aquí, con la
+      // pantalla de carga ya visible; el menú previo solo usó el índice.
+      await loadCatalog();
       // IMPORTANTE: crear una partida nueva NO debe borrar ni tocar los datos
       // de las demás carreras. Cada sistema persistente está ligado al id de
       // esta carrera y el mercado se reseteará en memoria al cambiar de id.
@@ -93,7 +107,16 @@ function Index() {
 
       initPlayers();
       const s = initializeUserSquadRoles(newSave(id));
+      s.managerName = managerName.trim().slice(0, 40);
       setMyTeam(id);
+      // Invitados pool del primer año (Torreense en Supertaça, Mamelodi en
+      // Intercontinental) con plantilla creíble antes del primer partido.
+      try {
+        const { ensurePoolSquadsForSave } = await import("@/lib/poolSquads");
+        ensurePoolSquadsForSave(s);
+      } catch (error) {
+        console.warn("No se pudieron materializar los clubes pool al crear la carrera:", error);
+      }
       // addSaveToMultiple captura el estado del playersStore para independencia
       addSaveToMultiple(s);
       // Guardar en el sistema antiguo para compatibilidad con SeasonPage
@@ -113,11 +136,16 @@ function Index() {
       console.error("Failed to start career:", err);
       setLoading(false);
       setLoaderTeamId(null);
-      toast.error("Error al crear la partida: " + (err instanceof Error ? err.message : String(err)));
+      toast.error(
+        "Error al crear la partida: " + (err instanceof Error ? err.message : String(err)),
+      );
     }
   }
 
   async function continueGame(save: any, id?: string) {
+    // Fase I-B: continuar necesita el detalle del catálogo antes de
+    // restaurar la partida (plantillas y mercado se resuelven contra él).
+    await loadCatalog();
     // Vaciar los contextos en memoria antes de restaurar el nuevo save.
     // Los datos persistidos de cada partida permanecen intactos y se cargan
     // a continuación desde su propio id.
@@ -141,6 +169,15 @@ function Index() {
     // Restaurar el snapshot completo (NO llamar a setMyTeam ni init después:
     // ambas reescribirían rosterIds/squad y perderías los fichajes).
     restorePlayersStoreState(save);
+    // Fase H: reparar clubes pool ascendidos sin plantilla (partidas
+    // anteriores jugaban con juveniles de emergencia de media 48-52) y
+    // garantizar rivales creíbles si el usuario está en la segunda pool.
+    try {
+      const { ensurePoolSquadsForSave } = await import("@/lib/poolSquads");
+      ensurePoolSquadsForSave(save);
+    } catch (error) {
+      console.warn("No se pudieron materializar los clubes pool al cargar:", error);
+    }
     save = initializeUserSquadRoles(save);
     // Para partidas heredadas que todavía no han cobrado este hito, abónalo al
     // cargar el guardado. Si ya se cobró tras el primer partido, solo se corrige
@@ -153,7 +190,8 @@ function Index() {
     const activeSaveId = id ?? window.localStorage.getItem("fcsim:save:current");
     if (activeSaveId) {
       try {
-        const { hydrateAcademyAiRuntimeForSave } = await import("@/lib/academy/academyAiMatchdayRunner");
+        const { hydrateAcademyAiRuntimeForSave } =
+          await import("@/lib/academy/academyAiMatchdayRunner");
         await hydrateAcademyAiRuntimeForSave(
           activeSaveId,
           save.playersStoreState?.currentDate ?? "2026-08-01",
@@ -217,6 +255,25 @@ function Index() {
         </div>
       ) : (
         <div className="animate-slide-in">
+          <div className="mx-auto w-full max-w-xl px-4 pt-6">
+            <label htmlFor="manager-name-new" className="text-sm font-black tracking-tight">
+              Tu nombre de mánager{" "}
+              <span className="font-semibold text-muted-foreground">(opcional)</span>
+            </label>
+            <input
+              id="manager-name-new"
+              type="text"
+              value={managerName}
+              maxLength={40}
+              autoComplete="name"
+              placeholder="Ej.: Álvaro"
+              onChange={(event) => setManagerName(event.target.value)}
+              className="mt-2 min-h-11 w-full rounded-md border border-input bg-background/70 px-3 py-2.5 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            />
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Se guarda en tu nueva partida y te acompañará durante toda la carrera.
+            </p>
+          </div>
           <MainMenuWizard
             onPickTeam={(id) => {
               const team = teamById(id, { teamLeagueOverrides: {} });

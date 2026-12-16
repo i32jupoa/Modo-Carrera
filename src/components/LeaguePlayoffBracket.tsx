@@ -14,7 +14,13 @@
  */
 import { useMemo, useState } from "react";
 import { CalendarDays, Eye, Play, Trophy } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { TeamLogo } from "@/components/TeamLogo";
 import { MatchStatsModal } from "@/components/MatchStatsModal";
 import { FormChips } from "@/components/ContinentalMatchPreview";
@@ -318,8 +324,7 @@ export function LeaguePlayoffBracket({
               const first = tie.fixtures[0];
               const score = playoffTieScore(tie);
               const penalties = tie.fixtures[tie.fixtures.length - 1]?.result?.penalties;
-              const mine =
-                first && (first.homeId === myTeamId || first.awayId === myTeamId);
+              const mine = first && (first.homeId === myTeamId || first.awayId === myTeamId);
               return (
                 <article
                   key={tie.tieId}
@@ -335,13 +340,21 @@ export function LeaguePlayoffBracket({
                           leagueName={leagueNameOf(first.homeId)}
                           size={24}
                         />
-                        <span className={tie.winnerId === first.homeId ? "font-black text-emerald-300" : ""}>
+                        <span
+                          className={
+                            tie.winnerId === first.homeId ? "font-black text-emerald-300" : ""
+                          }
+                        >
                           {teamName(first.homeId)}
                         </span>
                         <span className="font-black tabular-nums">
                           {score.played ? `${score.a} – ${score.b}` : "vs"}
                         </span>
-                        <span className={tie.winnerId === first.awayId ? "font-black text-emerald-300" : ""}>
+                        <span
+                          className={
+                            tie.winnerId === first.awayId ? "font-black text-emerald-300" : ""
+                          }
+                        >
                           {teamName(first.awayId)}
                         </span>
                         <TeamLogo

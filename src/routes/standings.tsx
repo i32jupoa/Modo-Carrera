@@ -35,7 +35,7 @@ function StandingsPage() {
   useEffect(() => {
     const s = loadSave();
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     setSave(s);

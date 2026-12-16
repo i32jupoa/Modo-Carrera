@@ -72,12 +72,18 @@ export function MarketHeader({
       tone: wageRoom <= 0 ? "muted" : undefined,
       hint: "Presupuesto salarial que aún no está comprometido",
     },
-    { label: "Salarios", value: formatMoney(wageBill), size: "sm", hint: "Salarios de la plantilla al año" },
+    {
+      label: "Salarios",
+      value: formatMoney(wageBill),
+      size: "sm",
+      hint: "Salarios de la plantilla al año",
+    },
     {
       label: "Negociaciones",
       value: <CountUp value={openDeals} />,
       tone: dealsToAnswer > 0 ? "action" : openDeals === 0 ? "muted" : undefined,
-      hint: dealsToAnswer > 0 ? `${dealsToAnswer} esperan tu respuesta` : "Operaciones que has abierto",
+      hint:
+        dealsToAnswer > 0 ? `${dealsToAnswer} esperan tu respuesta` : "Operaciones que has abierto",
     },
     {
       label: "Ofertas",
@@ -94,7 +100,10 @@ export function MarketHeader({
         </>
       ),
       tone: maxScouts === 0 ? "muted" : undefined,
-      hint: maxScouts === 0 ? "No tienes ojeador contratado" : "Informes en curso sobre el máximo de tu ojeador",
+      hint:
+        maxScouts === 0
+          ? "No tienes ojeador contratado"
+          : "Informes en curso sobre el máximo de tu ojeador",
     },
   ];
 
@@ -112,7 +121,9 @@ export function MarketHeader({
               {statusText}
             </span>
             <span>
-              {[isMarketOpen ? windowLabel : null, season ? `Temporada ${season}` : null].filter(Boolean).join(" · ")}
+              {[isMarketOpen ? windowLabel : null, season ? `Temporada ${season}` : null]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           </p>
         </div>

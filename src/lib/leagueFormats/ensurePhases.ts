@@ -76,9 +76,7 @@ export function ensureParallelTables(save: PhaseSaveLike): boolean {
       teamIds.map((teamId) => ({ id: teamId, rating: teamRating(save, teamId) })),
       existing,
     );
-    const missing = teamIds.some(
-      (teamId) => !existing?.entriesByTeam[teamId]?.length,
-    );
+    const missing = teamIds.some((teamId) => !existing?.entriesByTeam[teamId]?.length);
     if (missing) {
       save.leagueParallelTables = {
         ...(save.leagueParallelTables ?? {}),
@@ -91,21 +89,14 @@ export function ensureParallelTables(save: PhaseSaveLike): boolean {
 }
 
 /** Último del cociente mexicano en este momento (excluido de la Liguilla). */
-export function cocienteExcludedTeamId(
-  save: PhaseSaveLike,
-  leagueId: string,
-): string | null {
+export function cocienteExcludedTeamId(save: PhaseSaveLike, leagueId: string): string | null {
   const fixtures = save.fixtures[leagueId] ?? [];
   const teamIds = teamIdsOf(fixtures);
   const format = getShortLeagueFormat(leagueId, teamIds.length);
   if (!format || format.parallelTable.kind !== "cociente") return null;
   ensureParallelTables(save);
   const accumulated = computeAccumulatedStandings(format, fixtures, teamIds);
-  const parallel = computeParallelTable(
-    format,
-    save.leagueParallelTables?.[leagueId],
-    accumulated,
-  );
+  const parallel = computeParallelTable(format, save.leagueParallelTables?.[leagueId], accumulated);
   return parallel[parallel.length - 1]?.teamId ?? null;
 }
 
@@ -119,11 +110,7 @@ export function refreshSplitStandings(save: PhaseSaveLike, leagueId: string): bo
   }
   const shortFormat = getShortLeagueFormat(leagueId, teamIds.length);
   if (shortFormat && hasShortTournamentFixtures(fixtures)) {
-    save.standings[leagueId] = computeShortLeagueStandings(
-      shortFormat,
-      fixtures,
-      teamIds,
-    );
+    save.standings[leagueId] = computeShortLeagueStandings(shortFormat, fixtures, teamIds);
     return true;
   }
   // F5 MLS: la clasificación guardada es la tabla general (Shield).
@@ -192,22 +179,15 @@ function dateGeneratedFixtures(
     // Semifinales/finales a partido único: misma fecha para todas las
     // llaves (el reparto general las desparrama y la final queda sin
     // descanso); van directas al fallback anclado de abajo.
-    if (
-      generated.length <= 8 &&
-      new Set(generated.map((f) => f.matchday)).size === 1
-    ) {
+    if (generated.length <= 8 && new Set(generated.map((f) => f.matchday)).size === 1) {
       throw new Error("single-matchday playoff");
     }
     dates = assignFixtureDates(generated, protectedDates, {
       seasonStartYear: seasonStartYear(save),
       seed: save.calendarSeed,
-      plannedTotalRounds: getPlannedLeagueTotalRounds(
-        leagueId,
-        teamIdsOf(existing).length,
-      ),
-      notBeforeDate: notBeforeDate
-        ? new Date(notBeforeDate).toISOString().slice(0, 10)
-        : undefined,
+      plannedTotalRounds: getPlannedLeagueTotalRounds(leagueId, teamIdsOf(existing).length),
+      notBeforeDate: notBeforeDate ? new Date(notBeforeDate).toISOString().slice(0, 10) : undefined,
+      disableForwardFallback: true,
     });
   } catch {
     // Fase densa sin hueco en el reparto por jornadas objetivo (p. ej.
@@ -217,12 +197,8 @@ function dateGeneratedFixtures(
     dates = new Map();
     const dayMs = 86_400_000;
     const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
-    const diffDays = (a: string, b: string) =>
-      Math.round((Date.parse(a) - Date.parse(b)) / dayMs);
-    const plannedTotal = getPlannedLeagueTotalRounds(
-      leagueId,
-      teamIdsOf(existing).length,
-    );
+    const diffDays = (a: string, b: string) => Math.round((Date.parse(a) - Date.parse(b)) / dayMs);
+    const plannedTotal = getPlannedLeagueTotalRounds(leagueId, teamIdsOf(existing).length);
     let targets: string[] = [];
     try {
       targets = plannedTotal
@@ -254,11 +230,8 @@ function dateGeneratedFixtures(
       addActual(fixture.homeId, fixture.date);
       addActual(fixture.awayId, fixture.date);
     }
-    let cursor =
-      (notBeforeDate ?? Date.UTC(seasonStartYear(save), 7, 15)) + 2 * dayMs;
-    const matchdays = [...new Set(generated.map((f) => f.matchday))].sort(
-      (a, b) => a - b,
-    );
+    let cursor = (notBeforeDate ?? Date.UTC(seasonStartYear(save), 7, 15)) + 2 * dayMs;
+    const matchdays = [...new Set(generated.map((f) => f.matchday))].sort((a, b) => a - b);
     for (const matchday of matchdays) {
       const target = targets[matchday - 1];
       if (target) {
@@ -271,11 +244,13 @@ function dateGeneratedFixtures(
         const date = iso(candidate);
         const weekday = new Date(candidate).getUTCDay();
         const safe =
-          [0, 2, 3, 5, 6].includes(weekday) &&
+          [0, 1, 2, 3, 5, 6].includes(weekday) &&
           [...involved].every(
             (teamId) =>
-              !(protectedDates.get(teamId)?.has(date) &&
-                ![...(actualDates.get(teamId) ?? [])].includes(date)) &&
+              !(
+                protectedDates.get(teamId)?.has(date) &&
+                ![...(actualDates.get(teamId) ?? [])].includes(date)
+              ) &&
               [...(actualDates.get(teamId) ?? [])].every(
                 (actualDate) => Math.abs(diffDays(date, actualDate)) >= 3,
               ),
@@ -304,10 +279,7 @@ function dateGeneratedFixtures(
  * saves antiguos sin metadatos de fase (no toca nada). Devuelve los
  * fixtures creados.
  */
-export function ensureLeaguePhaseFixtures(
-  save: PhaseSaveLike,
-  leagueId: string,
-): Fixture[] {
+export function ensureLeaguePhaseFixtures(save: PhaseSaveLike, leagueId: string): Fixture[] {
   const fixtures = save.fixtures[leagueId] ?? [];
   const teamIds = teamIdsOf(fixtures);
   const splitFormat = getSplitLeagueFormat(leagueId, teamIds.length);
@@ -369,6 +341,19 @@ export function ensureAllLeaguePhaseFixtures(save: PhaseSaveLike): Fixture[] {
   ensureParallelTables(save);
   const created: Fixture[] = [];
   for (const leagueId of Object.keys(save.fixtures ?? {})) {
+    // Fase M (P2): solo las ligas con formato de fases (split F1, torneos
+    // cortos F3/F4 o MLS F5) pueden generar fixtures aquí; el resto de
+    // ramas de ensureLeaguePhaseFixtures están gateadas por esos formatos
+    // y devuelven [] sin efectos. Saltarlas evita recorrer los fixtures de
+    // las ~47 ligas en cada carga/jornada. Sin teamCount, los getters solo
+    // comprueban si la liga tiene formato, que es el filtro exacto.
+    if (
+      !getSplitLeagueFormat(leagueId) &&
+      !getShortLeagueFormat(leagueId) &&
+      !getMlsFormat(leagueId)
+    ) {
+      continue;
+    }
     created.push(...ensureLeaguePhaseFixtures(save, leagueId));
   }
   return created;

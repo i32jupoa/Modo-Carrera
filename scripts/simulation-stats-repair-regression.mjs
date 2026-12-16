@@ -5,10 +5,16 @@ const source = fs.readFileSync(new URL("../src/lib/store.ts", import.meta.url), 
 
 assert.match(source, /export function repairCurrentSeasonPlayerStats\(save: SaveGame\)/);
 assert.match(source, /statsCommittedFixtureIds/);
-assert.match(source, /function generateFakeStatsForBackgroundLeagues[\s\S]*?Disabled intentionally/);
+assert.match(
+  source,
+  /function generateFakeStatsForBackgroundLeagues[\s\S]*?Disabled intentionally/,
+);
 assert.match(source, /simulateMatchFast/);
 assert.doesNotMatch(
-  source.slice(source.indexOf("function generateFakeStatsForBackgroundLeagues"), source.indexOf("// Big 5 European leagues")),
+  source.slice(
+    source.indexOf("function generateFakeStatsForBackgroundLeagues"),
+    source.indexOf("// Big 5 European leagues"),
+  ),
   /recordGoal\(|recordAppearance\(/,
 );
 

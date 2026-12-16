@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEAMS } from "@/data/teams";
-import { defaultLineup, generateAllSquads, type Player } from "@/data/players";
+import { defaultLineup, type Player } from "@/data/players";
+import { allSquadPlayers } from "@/test/squadsFixture";
 import { expectedGoals, sampleScoreline } from "@/lib/simulation";
 import { DEFAULT_TACTICS, setTacticalSystem, TACTICAL_SYSTEMS_FOR_UI } from "@/lib/teamTactics";
 
@@ -15,18 +16,31 @@ function seededRandom(seed: number) {
   };
 }
 
-function balancedTeams(): { home: (typeof TEAMS)[number]; away: (typeof TEAMS)[number]; homeXI: Player[]; awayXI: Player[] } {
-  const squads = generateAllSquads();
+function balancedTeams(): {
+  home: (typeof TEAMS)[number];
+  away: (typeof TEAMS)[number];
+  homeXI: Player[];
+  awayXI: Player[];
+} {
+  const squads = allSquadPlayers();
   const candidates = TEAMS.flatMap((team) => {
     const squad = squads[team.id] ?? [];
     const ids = defaultLineup(squad);
-    const xi = ids.map((id) => squad.find((player) => player.id === id)).filter(Boolean) as Player[];
+    const xi = ids
+      .map((id) => squad.find((player) => player.id === id))
+      .filter(Boolean) as Player[];
     if (xi.length !== 11) return [];
     const average = xi.reduce((sum, player) => sum + player.rating, 0) / xi.length;
     return [{ team, xi, average }];
   });
 
-  let best: { home: (typeof TEAMS)[number]; away: (typeof TEAMS)[number]; homeXI: Player[]; awayXI: Player[]; gap: number } | null = null;
+  let best: {
+    home: (typeof TEAMS)[number];
+    away: (typeof TEAMS)[number];
+    homeXI: Player[];
+    awayXI: Player[];
+    gap: number;
+  } | null = null;
   for (let i = 0; i < candidates.length; i += 1) {
     for (let j = i + 1; j < candidates.length; j += 1) {
       const first = candidates[i];
@@ -49,7 +63,9 @@ describe("equilibrio entre sistemas tácticos", () => {
     Math.random = random;
     try {
       const { home, away, homeXI, awayXI } = balancedTeams();
-      const plans = TACTICAL_SYSTEMS_FOR_UI.map((system) => setTacticalSystem(DEFAULT_TACTICS, system.id));
+      const plans = TACTICAL_SYSTEMS_FOR_UI.map((system) =>
+        setTacticalSystem(DEFAULT_TACTICS, system.id),
+      );
       // Recalibrado fase C: con 100 partidos por sede el ruido de muestreo
       // (sigma ~3,5 pp en % de puntos) hacía fallar emparejamientos con
       // tasa real ~44 % dentro de la banda 40-60. Ahora se promedia el

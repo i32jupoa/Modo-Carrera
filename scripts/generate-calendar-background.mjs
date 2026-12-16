@@ -20,7 +20,9 @@ const push = (s) => out.push(s);
 const affine = (o, u, v) =>
   `matrix(${(u[0] - o[0]).toFixed(3)} ${(u[1] - o[1]).toFixed(3)} ${(v[0] - o[0]).toFixed(3)} ${(v[1] - o[1]).toFixed(3)} ${o[0].toFixed(1)} ${o[1].toFixed(1)})`;
 
-push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">`);
+push(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">`,
+);
 push(`<defs>
   <linearGradient id="wallL" x1="0" x2="1"><stop offset="0" stop-color="#151a21"/><stop offset="1" stop-color="#262d37"/></linearGradient>
   <linearGradient id="wallR" x1="1" x2="0"><stop offset="0" stop-color="#151a21"/><stop offset="1" stop-color="#262d37"/></linearGradient>
@@ -52,25 +54,35 @@ push(poly([c(-1, 1), c(1, 1), c(1, 0), c(-1, 0)], 'fill="url(#wallB)"'));
 // Juntas del suelo de caucho (líneas hacia el punto de fuga y transversales)
 for (let i = -10; i <= 10; i++) {
   const X = i / 10;
-  push(`<line x1="${P(X, 0, 1)[0]}" y1="${P(X, 0, 1)[1]}" x2="${c(X, 0)[0]}" y2="${c(X, 0)[1]}" stroke="#000" stroke-opacity=".22" stroke-width="2"/>`);
+  push(
+    `<line x1="${P(X, 0, 1)[0]}" y1="${P(X, 0, 1)[1]}" x2="${c(X, 0)[0]}" y2="${c(X, 0)[1]}" stroke="#000" stroke-opacity=".22" stroke-width="2"/>`,
+  );
 }
 for (let d = 1.08; d < DB; d *= 1.1) {
   const a = P(-1, 0, d);
   const b = P(1, 0, d);
-  push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#000" stroke-opacity=".2" stroke-width="2"/>`);
+  push(
+    `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#000" stroke-opacity=".2" stroke-width="2"/>`,
+  );
 }
 // Círculo central en el suelo (como el escudo del vestuario)
 {
   const ctr = P(0, 0, 1.45);
-  const rx = 1000 * 0.38 / 1.45;
+  const rx = (1000 * 0.38) / 1.45;
   const ry = rx * 0.32;
-  push(`<ellipse cx="${ctr[0]}" cy="${ctr[1]}" rx="${rx}" ry="${ry}" fill="none" stroke="#e9edf2" stroke-opacity=".18" stroke-width="10"/>`);
-  push(`<ellipse cx="${ctr[0]}" cy="${ctr[1]}" rx="${rx * 0.72}" ry="${ry * 0.72}" fill="none" stroke="#e9edf2" stroke-opacity=".1" stroke-width="5"/>`);
+  push(
+    `<ellipse cx="${ctr[0]}" cy="${ctr[1]}" rx="${rx}" ry="${ry}" fill="none" stroke="#e9edf2" stroke-opacity=".18" stroke-width="10"/>`,
+  );
+  push(
+    `<ellipse cx="${ctr[0]}" cy="${ctr[1]}" rx="${rx * 0.72}" ry="${ry * 0.72}" fill="none" stroke="#e9edf2" stroke-opacity=".1" stroke-width="5"/>`,
+  );
 }
 
 // Rodapié y franja horizontal pintada en las tres paredes
 const band = (h0, h1, fill, op) => {
-  push(poly([P(-1, h1, 1), c(-1, h1), c(-1, h0), P(-1, h0, 1)], `fill="${fill}" fill-opacity="${op}"`));
+  push(
+    poly([P(-1, h1, 1), c(-1, h1), c(-1, h0), P(-1, h0, 1)], `fill="${fill}" fill-opacity="${op}"`),
+  );
   push(poly([P(1, h1, 1), c(1, h1), c(1, h0), P(1, h0, 1)], `fill="${fill}" fill-opacity="${op}"`));
   push(poly([c(-1, h1), c(1, h1), c(1, h0), c(-1, h0)], `fill="${fill}" fill-opacity="${op}"`));
 };
@@ -79,12 +91,17 @@ band(0.845, 0.855, "#d7dde4", 0.12);
 band(0, 0.03, "#0a0c10", 0.7);
 
 // --- Luces del techo ---
-for (const [x0, x1] of [[-0.55, -0.25], [0.25, 0.55]]) {
+for (const [x0, x1] of [
+  [-0.55, -0.25],
+  [0.25, 0.55],
+]) {
   for (let d = 1.15; d < 2.0; d += 0.3) {
     const q = [P(x0, 1, d), P(x1, 1, d), P(x1, 1, d + 0.12), P(x0, 1, d + 0.12)];
     push(poly(q, 'fill="#fff4dc" fill-opacity=".9"'));
     const m = P((x0 + x1) / 2, 1, d + 0.06);
-    push(`<ellipse cx="${m[0]}" cy="${m[1] + 10}" rx="${260 / d}" ry="${70 / d}" fill="url(#lamp)" opacity=".55"/>`);
+    push(
+      `<ellipse cx="${m[0]}" cy="${m[1] + 10}" rx="${260 / d}" ry="${70 / d}" fill="url(#lamp)" opacity=".55"/>`,
+    );
   }
 }
 
@@ -117,21 +134,57 @@ function lockerOnSideWall(side, d0, d1) {
   const n = numbers[(num++ - 1) % numbers.length];
   const pm = P(X, top - 0.015, (d0 + d1) / 2);
   const s = 1 / ((d0 + d1) / 2);
-  push(`<g transform="${affine(P(X, top - 0.0, d0 + (d1 - d0) * 0.3), P(X, top - 0.0, d0 + (d1 - d0) * 0.7), P(X, top - 0.035, d0 + (d1 - d0) * 0.3))}"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>`);
-  push(`<text x="${pm[0]}" y="${pm[1] + 9 * s}" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${30 * s}" text-anchor="middle" fill="#1e2530">${n}</text>`);
+  push(
+    `<g transform="${affine(P(X, top - 0.0, d0 + (d1 - d0) * 0.3), P(X, top - 0.0, d0 + (d1 - d0) * 0.7), P(X, top - 0.035, d0 + (d1 - d0) * 0.3))}"><rect x="0" y="0" width="1" height="1" fill="#d9dee4"/></g>`,
+  );
+  push(
+    `<text x="${pm[0]}" y="${pm[1] + 9 * s}" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${30 * s}" text-anchor="middle" fill="#1e2530">${n}</text>`,
+  );
   // Balda
-  push(poly([P(X, top - 0.12, di0), P(X, top - 0.12, di1), P(X * 0.93, top - 0.12, di1), P(X * 0.93, top - 0.12, di0)], 'fill="#5c3f28"'));
+  push(
+    poly(
+      [
+        P(X, top - 0.12, di0),
+        P(X, top - 0.12, di1),
+        P(X * 0.93, top - 0.12, di1),
+        P(X * 0.93, top - 0.12, di0),
+      ],
+      'fill="#5c3f28"',
+    ),
+  );
   // Camiseta colgada (aproximación afín sobre la pared, separada un poco)
   const sx = X * 0.985;
   const o = P(sx, top - 0.14, di0 + (di1 - di0) * 0.08);
   const u = P(sx, top - 0.14, di1 - (di1 - di0) * 0.08);
   const v = P(sx, top - 0.4, di0 + (di1 - di0) * 0.08);
-  push(`<g transform="${affine(o, u, v)}"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="${shirtPath}" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">${n}</text></g>`);
+  push(
+    `<g transform="${affine(o, u, v)}"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="${shirtPath}" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">${n}</text></g>`,
+  );
   // Asiento corrido delante
   const sh = 0.27;
-  push(poly([P(X, sh, d0), P(X, sh, d1), P(X * 0.86, sh, d1), P(X * 0.86, sh, d0)], 'fill="url(#bench)"'));
-  push(poly([P(X * 0.86, sh, d0), P(X * 0.86, sh, d1), P(X * 0.86, 0.03, d1), P(X * 0.86, 0.03, d0)], 'fill="#2a1d13"'));
-  push(poly([P(X * 0.86, sh, d0), P(X * 0.86, sh, d1), P(X * 0.86, sh - 0.025, d1), P(X * 0.86, sh - 0.025, d0)], 'fill="#6b4a30"'));
+  push(
+    poly(
+      [P(X, sh, d0), P(X, sh, d1), P(X * 0.86, sh, d1), P(X * 0.86, sh, d0)],
+      'fill="url(#bench)"',
+    ),
+  );
+  push(
+    poly(
+      [P(X * 0.86, sh, d0), P(X * 0.86, sh, d1), P(X * 0.86, 0.03, d1), P(X * 0.86, 0.03, d0)],
+      'fill="#2a1d13"',
+    ),
+  );
+  push(
+    poly(
+      [
+        P(X * 0.86, sh, d0),
+        P(X * 0.86, sh, d1),
+        P(X * 0.86, sh - 0.025, d1),
+        P(X * 0.86, sh - 0.025, d0),
+      ],
+      'fill="#6b4a30"',
+    ),
+  );
 }
 
 // Izquierda y derecha: de cerca (d=1) hacia el fondo. En la pared derecha,
@@ -153,14 +206,26 @@ function lockerOnBack(x0, x1) {
   const h = br[1] - tl[1];
   push(`<rect x="${tl[0]}" y="${tl[1]}" width="${w}" height="${h}" fill="url(#wood)"/>`);
   push(`<rect x="${tl[0]}" y="${tl[1]}" width="${w}" height="${h}" fill="url(#grain)"/>`);
-  push(`<rect x="${tl[0] + w * 0.1}" y="${tl[1] + h * 0.06}" width="${w * 0.8}" height="${h * 0.9}" fill="url(#woodDark)"/>`);
+  push(
+    `<rect x="${tl[0] + w * 0.1}" y="${tl[1] + h * 0.06}" width="${w * 0.8}" height="${h * 0.9}" fill="url(#woodDark)"/>`,
+  );
   const n = numbers[(num++ - 1) % numbers.length];
-  push(`<g transform="translate(${tl[0] + w * 0.1} ${tl[1] + h * 0.17}) scale(${w * 0.8} ${h * 0.55})"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="${shirtPath}" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">${n}</text></g>`);
-  push(`<rect x="${tl[0] + w * 0.3}" y="${tl[1] + 3}" width="${w * 0.4}" height="${h * 0.045}" fill="#d9dee4"/>`);
-  push(`<text x="${tl[0] + w / 2}" y="${tl[1] + 3 + h * 0.038}" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${h * 0.035}" text-anchor="middle" fill="#1e2530">${n}</text>`);
+  push(
+    `<g transform="translate(${tl[0] + w * 0.1} ${tl[1] + h * 0.17}) scale(${w * 0.8} ${h * 0.55})"><path d="M.5 .02v.12M.3 .2 .5 .13l.2 .07" stroke="#9aa2ad" stroke-width=".02" fill="none"/><path d="${shirtPath}" fill="url(#shirt)" stroke="#8a929c" stroke-width=".008"/><path d="M.34 .2c.03 .07 .09 .11 .16 .11s.13-.04 .16-.11" stroke="#1d2a44" stroke-width=".03" fill="none"/><text x=".5" y=".7" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size=".24" text-anchor="middle" fill="#1d2a44">${n}</text></g>`,
+  );
+  push(
+    `<rect x="${tl[0] + w * 0.3}" y="${tl[1] + 3}" width="${w * 0.4}" height="${h * 0.045}" fill="#d9dee4"/>`,
+  );
+  push(
+    `<text x="${tl[0] + w / 2}" y="${tl[1] + 3 + h * 0.038}" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${h * 0.035}" text-anchor="middle" fill="#1e2530">${n}</text>`,
+  );
   const bt = c(x0, 0.27);
-  push(`<rect x="${tl[0] - 2}" y="${bt[1]}" width="${w + 4}" height="${br[1] - bt[1]}" fill="#2a1d13"/>`);
-  push(`<rect x="${tl[0] - 2}" y="${bt[1]}" width="${w + 4}" height="${h * 0.045}" fill="url(#bench)"/>`);
+  push(
+    `<rect x="${tl[0] - 2}" y="${bt[1]}" width="${w + 4}" height="${br[1] - bt[1]}" fill="#2a1d13"/>`,
+  );
+  push(
+    `<rect x="${tl[0] - 2}" y="${bt[1]}" width="${w + 4}" height="${h * 0.045}" fill="url(#bench)"/>`,
+  );
 }
 for (let i = 0; i < 11; i++) lockerOnBack(-1 + (i * 2) / 11, -1 + ((i + 1) * 2) / 11);
 
@@ -174,8 +239,38 @@ push(`<defs><g id="board">
   <g fill="none" stroke="#c62828" stroke-width="3.6" stroke-linecap="round"><path d="M400 150c-20-30-40-35-60-38" marker-end="url(#arwR)"/><path d="M455 240c-15 25-40 40-80 42" marker-end="url(#arwR)"/><ellipse cx="430" cy="190" rx="52" ry="78" stroke-dasharray="5 6"/></g>
   <text x="372" y="44" transform="rotate(-4 372 44)" font-family="Arial Black, Arial, sans-serif" font-style="italic" font-size="24" fill="#14181f">PRESIÓN ALTA</text>
   <text x="120" y="362" transform="rotate(-3 120 362)" font-family="Arial, sans-serif" font-style="italic" font-weight="700" font-size="17" fill="#fff" fill-opacity=".9">salida por banda</text>
-  ${[[450, 140], [455, 240], [505, 90], [510, 190], [505, 290], [400, 150], [405, 230]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/>`).join("")}
-  ${[[40, 190], [130, 80], [120, 160], [120, 220], [130, 300], [230, 120], [215, 190], [230, 260], [345, 85], [370, 190], [345, 295]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">${i + 1}</text>`).join("")}
+  ${[
+    [450, 140],
+    [455, 240],
+    [505, 90],
+    [510, 190],
+    [505, 290],
+    [400, 150],
+    [405, 230],
+  ]
+    .map(
+      ([x, y]) =>
+        `<circle cx="${x}" cy="${y}" r="11" fill="#c62828" stroke="#fff" stroke-width="2.5"/>`,
+    )
+    .join("")}
+  ${[
+    [40, 190],
+    [130, 80],
+    [120, 160],
+    [120, 220],
+    [130, 300],
+    [230, 120],
+    [215, 190],
+    [230, 260],
+    [345, 85],
+    [370, 190],
+    [345, 295],
+  ]
+    .map(
+      ([x, y], i) =>
+        `<circle cx="${x}" cy="${y}" r="12" fill="#f2f4f7" stroke="#1d2a44" stroke-width="2.5"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="12" fill="#1d2a44">${i + 1}</text>`,
+    )
+    .join("")}
   <circle cx="372" cy="210" r="6" fill="#fff" stroke="#111" stroke-width="2"/>
 </g></defs>`);
 {
@@ -188,8 +283,28 @@ push(`<defs><g id="board">
   const dAt = (u) => d1 - (d1 - d0) * u;
   // Marco de aluminio (exacto) y sombra
   const fr = 0.022;
-  push(poly([P(X, hT + fr, dAt(0) - 0.012), P(X, hT + fr, dAt(1) + 0.012), P(X, hB - fr, dAt(1) + 0.012), P(X, hB - fr, dAt(0) - 0.012)], 'fill="#000" fill-opacity=".35" transform="translate(-14 18)"'));
-  push(poly([P(X, hT + fr, dAt(0) - 0.012), P(X, hT + fr, dAt(1) + 0.012), P(X, hB - fr, dAt(1) + 0.012), P(X, hB - fr, dAt(0) - 0.012)], 'fill="url(#alu)" stroke="#000" stroke-opacity=".45" stroke-width="2"'));
+  push(
+    poly(
+      [
+        P(X, hT + fr, dAt(0) - 0.012),
+        P(X, hT + fr, dAt(1) + 0.012),
+        P(X, hB - fr, dAt(1) + 0.012),
+        P(X, hB - fr, dAt(0) - 0.012),
+      ],
+      'fill="#000" fill-opacity=".35" transform="translate(-14 18)"',
+    ),
+  );
+  push(
+    poly(
+      [
+        P(X, hT + fr, dAt(0) - 0.012),
+        P(X, hT + fr, dAt(1) + 0.012),
+        P(X, hB - fr, dAt(1) + 0.012),
+        P(X, hB - fr, dAt(0) - 0.012),
+      ],
+      'fill="url(#alu)" stroke="#000" stroke-opacity=".45" stroke-width="2"',
+    ),
+  );
   const N = 16;
   for (let i = 0; i < N; i++) {
     const u0 = i / N;
@@ -203,22 +318,100 @@ push(`<defs><g id="board">
     const dd = (C[1] - A[1]) / 380;
     const e = A[0] - a * 600 * u0;
     const f = A[1] - b * 600 * u0;
-    push(`<clipPath id="bs${i}"><rect x="${(600 * u0 - 0.6).toFixed(2)}" y="0" width="${(600 * (u1 - u0) + 1.2).toFixed(2)}" height="380"/></clipPath>`);
-    push(`<g transform="matrix(${a.toFixed(5)} ${b.toFixed(5)} ${cc.toFixed(5)} ${dd.toFixed(5)} ${e.toFixed(2)} ${f.toFixed(2)})"><use href="#board" clip-path="url(#bs${i})"/></g>`);
+    push(
+      `<clipPath id="bs${i}"><rect x="${(600 * u0 - 0.6).toFixed(2)}" y="0" width="${(600 * (u1 - u0) + 1.2).toFixed(2)}" height="380"/></clipPath>`,
+    );
+    push(
+      `<g transform="matrix(${a.toFixed(5)} ${b.toFixed(5)} ${cc.toFixed(5)} ${dd.toFixed(5)} ${e.toFixed(2)} ${f.toFixed(2)})"><use href="#board" clip-path="url(#bs${i})"/></g>`,
+    );
   }
   // Bandeja con rotuladores
   const tY = hB - fr;
-  push(poly([P(X, tY, dAt(0.06)), P(X, tY, dAt(0.94)), P(X * 0.975, tY, dAt(0.94)), P(X * 0.975, tY, dAt(0.06))], 'fill="#c3c9cf" stroke="#6f7781" stroke-width="1.5"'));
-  for (const [k, col] of [[0.14, "#14181f"], [0.26, "#c62828"], [0.38, "#1d4ed8"]]) {
-    push(poly([P(X * 0.99, tY + 0.006, dAt(k)), P(X * 0.99, tY + 0.006, dAt(k + 0.08)), P(X * 0.985, tY, dAt(k + 0.08)), P(X * 0.985, tY, dAt(k))], 'fill="#f3f4f6"'));
-    push(poly([P(X * 0.99, tY + 0.006, dAt(k + 0.06)), P(X * 0.99, tY + 0.006, dAt(k + 0.08)), P(X * 0.985, tY, dAt(k + 0.08)), P(X * 0.985, tY, dAt(k + 0.06))], `fill="${col}"`));
+  push(
+    poly(
+      [
+        P(X, tY, dAt(0.06)),
+        P(X, tY, dAt(0.94)),
+        P(X * 0.975, tY, dAt(0.94)),
+        P(X * 0.975, tY, dAt(0.06)),
+      ],
+      'fill="#c3c9cf" stroke="#6f7781" stroke-width="1.5"',
+    ),
+  );
+  for (const [k, col] of [
+    [0.14, "#14181f"],
+    [0.26, "#c62828"],
+    [0.38, "#1d4ed8"],
+  ]) {
+    push(
+      poly(
+        [
+          P(X * 0.99, tY + 0.006, dAt(k)),
+          P(X * 0.99, tY + 0.006, dAt(k + 0.08)),
+          P(X * 0.985, tY, dAt(k + 0.08)),
+          P(X * 0.985, tY, dAt(k)),
+        ],
+        'fill="#f3f4f6"',
+      ),
+    );
+    push(
+      poly(
+        [
+          P(X * 0.99, tY + 0.006, dAt(k + 0.06)),
+          P(X * 0.99, tY + 0.006, dAt(k + 0.08)),
+          P(X * 0.985, tY, dAt(k + 0.08)),
+          P(X * 0.985, tY, dAt(k + 0.06)),
+        ],
+        `fill="${col}"`,
+      ),
+    );
   }
-  push(poly([P(X * 0.99, tY + 0.01, dAt(0.74)), P(X * 0.99, tY + 0.01, dAt(0.86)), P(X * 0.985, tY, dAt(0.86)), P(X * 0.985, tY, dAt(0.74))], 'fill="#2b3038"'));
+  push(
+    poly(
+      [
+        P(X * 0.99, tY + 0.01, dAt(0.74)),
+        P(X * 0.99, tY + 0.01, dAt(0.86)),
+        P(X * 0.985, tY, dAt(0.86)),
+        P(X * 0.985, tY, dAt(0.74)),
+      ],
+      'fill="#2b3038"',
+    ),
+  );
   // Banco corrido bajo la pizarra
   const sh = 0.27;
-  push(poly([P(X, sh, BOARD_D0), P(X, sh, BOARD_D1), P(X * 0.86, sh, BOARD_D1), P(X * 0.86, sh, BOARD_D0)], 'fill="url(#bench)"'));
-  push(poly([P(X * 0.86, sh, BOARD_D0), P(X * 0.86, sh, BOARD_D1), P(X * 0.86, 0.03, BOARD_D1), P(X * 0.86, 0.03, BOARD_D0)], 'fill="#2a1d13"'));
-  push(poly([P(X * 0.86, sh, BOARD_D0), P(X * 0.86, sh, BOARD_D1), P(X * 0.86, sh - 0.025, BOARD_D1), P(X * 0.86, sh - 0.025, BOARD_D0)], 'fill="#6b4a30"'));
+  push(
+    poly(
+      [
+        P(X, sh, BOARD_D0),
+        P(X, sh, BOARD_D1),
+        P(X * 0.86, sh, BOARD_D1),
+        P(X * 0.86, sh, BOARD_D0),
+      ],
+      'fill="url(#bench)"',
+    ),
+  );
+  push(
+    poly(
+      [
+        P(X * 0.86, sh, BOARD_D0),
+        P(X * 0.86, sh, BOARD_D1),
+        P(X * 0.86, 0.03, BOARD_D1),
+        P(X * 0.86, 0.03, BOARD_D0),
+      ],
+      'fill="#2a1d13"',
+    ),
+  );
+  push(
+    poly(
+      [
+        P(X * 0.86, sh, BOARD_D0),
+        P(X * 0.86, sh, BOARD_D1),
+        P(X * 0.86, sh - 0.025, BOARD_D1),
+        P(X * 0.86, sh - 0.025, BOARD_D0),
+      ],
+      'fill="#6b4a30"',
+    ),
+  );
 }
 
 // --- Iluminación general y viñeta ---

@@ -47,12 +47,7 @@ export type ScoutingState = {
   dismissedScoutIds: string[];
 };
 
-export type ScoutField =
-  | "potential"
-  | "marketValue"
-  | "salary"
-  | "askingPrice"
-  | "wageDemand";
+export type ScoutField = "potential" | "marketValue" | "salary" | "askingPrice" | "wageDemand";
 
 export type ScoutCapabilities = {
   /** Rango de jugadores que este nivel puede investigar simultáneamente. */
@@ -67,16 +62,96 @@ export type ScoutCapabilities = {
 };
 
 const CAPABILITIES: Record<ScoutRating, ScoutCapabilities> = {
-  0.5: { minSlots: 2, maxSlots: 2, slots: 2, minDays: 11, maxDays: 12, precision: 2, fieldsDetected: 2 },
-  1:   { minSlots: 2, maxSlots: 2, slots: 2, minDays: 10, maxDays: 11, precision: 2.5, fieldsDetected: 2 },
-  1.5: { minSlots: 2, maxSlots: 3, slots: 3, minDays: 9, maxDays: 10, precision: 2.5, fieldsDetected: 3 },
-  2:   { minSlots: 3, maxSlots: 4, slots: 4, minDays: 8, maxDays: 9, precision: 3, fieldsDetected: 3 },
-  2.5: { minSlots: 4, maxSlots: 4, slots: 4, minDays: 7, maxDays: 8, precision: 3.5, fieldsDetected: 3 },
-  3:   { minSlots: 4, maxSlots: 5, slots: 5, minDays: 6, maxDays: 7, precision: 3.5, fieldsDetected: 4 },
-  3.5: { minSlots: 5, maxSlots: 6, slots: 6, minDays: 5, maxDays: 6, precision: 4, fieldsDetected: 4 },
-  4:   { minSlots: 7, maxSlots: 8, slots: 8, minDays: 4, maxDays: 5, precision: 4, fieldsDetected: 5 },
-  4.5: { minSlots: 8, maxSlots: 9, slots: 9, minDays: 3, maxDays: 4, precision: 4.5, fieldsDetected: 5 },
-  5:   { minSlots: 10, maxSlots: 10, slots: 10, minDays: 2, maxDays: 3, precision: 5, fieldsDetected: 5 },
+  0.5: {
+    minSlots: 2,
+    maxSlots: 2,
+    slots: 2,
+    minDays: 11,
+    maxDays: 12,
+    precision: 2,
+    fieldsDetected: 2,
+  },
+  1: {
+    minSlots: 2,
+    maxSlots: 2,
+    slots: 2,
+    minDays: 10,
+    maxDays: 11,
+    precision: 2.5,
+    fieldsDetected: 2,
+  },
+  1.5: {
+    minSlots: 2,
+    maxSlots: 3,
+    slots: 3,
+    minDays: 9,
+    maxDays: 10,
+    precision: 2.5,
+    fieldsDetected: 3,
+  },
+  2: {
+    minSlots: 3,
+    maxSlots: 4,
+    slots: 4,
+    minDays: 8,
+    maxDays: 9,
+    precision: 3,
+    fieldsDetected: 3,
+  },
+  2.5: {
+    minSlots: 4,
+    maxSlots: 4,
+    slots: 4,
+    minDays: 7,
+    maxDays: 8,
+    precision: 3.5,
+    fieldsDetected: 3,
+  },
+  3: {
+    minSlots: 4,
+    maxSlots: 5,
+    slots: 5,
+    minDays: 6,
+    maxDays: 7,
+    precision: 3.5,
+    fieldsDetected: 4,
+  },
+  3.5: {
+    minSlots: 5,
+    maxSlots: 6,
+    slots: 6,
+    minDays: 5,
+    maxDays: 6,
+    precision: 4,
+    fieldsDetected: 4,
+  },
+  4: {
+    minSlots: 7,
+    maxSlots: 8,
+    slots: 8,
+    minDays: 4,
+    maxDays: 5,
+    precision: 4,
+    fieldsDetected: 5,
+  },
+  4.5: {
+    minSlots: 8,
+    maxSlots: 9,
+    slots: 9,
+    minDays: 3,
+    maxDays: 4,
+    precision: 4.5,
+    fieldsDetected: 5,
+  },
+  5: {
+    minSlots: 10,
+    maxSlots: 10,
+    slots: 10,
+    minDays: 2,
+    maxDays: 3,
+    precision: 5,
+    fieldsDetected: 5,
+  },
 };
 
 /**
@@ -186,7 +261,9 @@ function seededPick<T>(items: T[], seed: string): T {
 }
 
 function detectedFieldsForAssignment(rating: ScoutRating, seed: string): ScoutField[] {
-  const count = DETECTED_FIELD_COUNT[CAPABILITIES[rating].fieldsDetected] ?? CAPABILITIES[rating].fieldsDetected;
+  const count =
+    DETECTED_FIELD_COUNT[CAPABILITIES[rating].fieldsDetected] ??
+    CAPABILITIES[rating].fieldsDetected;
   const pool = [...ALL_SCOUT_FIELDS];
 
   // Fisher-Yates determinista por semilla (antes Math.random pese al
@@ -199,16 +276,17 @@ function detectedFieldsForAssignment(rating: ScoutRating, seed: string): ScoutFi
   return pool.slice(0, count);
 }
 
-function sanitizeDetectedFields(
-  rating: ScoutRating,
-  raw: unknown,
-  seed: string,
-): ScoutField[] {
+function sanitizeDetectedFields(rating: ScoutRating, raw: unknown, seed: string): ScoutField[] {
   const allowed = new Set<ScoutField>(ALL_SCOUT_FIELDS);
   const clean = Array.isArray(raw)
-    ? raw.filter((field): field is ScoutField => typeof field === "string" && allowed.has(field as ScoutField))
+    ? raw.filter(
+        (field): field is ScoutField =>
+          typeof field === "string" && allowed.has(field as ScoutField),
+      )
     : [];
-  const required = DETECTED_FIELD_COUNT[CAPABILITIES[rating].fieldsDetected] ?? CAPABILITIES[rating].fieldsDetected;
+  const required =
+    DETECTED_FIELD_COUNT[CAPABILITIES[rating].fieldsDetected] ??
+    CAPABILITIES[rating].fieldsDetected;
   const unique = Array.from(new Set(clean));
 
   if (unique.length === required) return unique;
@@ -287,7 +365,13 @@ function isValidRating(value: unknown): value is ScoutRating {
 
 function sanitizeState(raw: unknown): ScoutingState {
   if (!raw || typeof raw !== "object") {
-    return { catalogMonth: "", catalog: [], hiredScout: null, assignments: [], dismissedScoutIds: [] };
+    return {
+      catalogMonth: "",
+      catalog: [],
+      hiredScout: null,
+      assignments: [],
+      dismissedScoutIds: [],
+    };
   }
   const source = raw as Partial<ScoutingState>;
   const catalog = Array.isArray(source.catalog)
@@ -303,9 +387,10 @@ function sanitizeState(raw: unknown): ScoutingState {
           typeof item.catalogMonth === "string",
       )
     : [];
-  const hiredScout = source.hiredScout && typeof source.hiredScout === "object"
-    ? source.hiredScout as HiredScout
-    : null;
+  const hiredScout =
+    source.hiredScout && typeof source.hiredScout === "object"
+      ? (source.hiredScout as HiredScout)
+      : null;
   const assignments = Array.isArray(source.assignments)
     ? source.assignments.reduce<StoredScoutingEntry[]>((result, entry) => {
         if (
@@ -352,13 +437,33 @@ function sanitizeState(raw: unknown): ScoutingState {
 }
 
 function readState(): ScoutingState {
-  if (typeof window === "undefined") return { catalogMonth: "", catalog: [], hiredScout: null, assignments: [], dismissedScoutIds: [] };
+  if (typeof window === "undefined")
+    return {
+      catalogMonth: "",
+      catalog: [],
+      hiredScout: null,
+      assignments: [],
+      dismissedScoutIds: [],
+    };
   const key = storageKey();
-  if (!key) return { catalogMonth: "", catalog: [], hiredScout: null, assignments: [], dismissedScoutIds: [] };
+  if (!key)
+    return {
+      catalogMonth: "",
+      catalog: [],
+      hiredScout: null,
+      assignments: [],
+      dismissedScoutIds: [],
+    };
   try {
     return sanitizeState(JSON.parse(window.localStorage.getItem(key) || "null"));
   } catch {
-    return { catalogMonth: "", catalog: [], hiredScout: null, assignments: [], dismissedScoutIds: [] };
+    return {
+      catalogMonth: "",
+      catalog: [],
+      hiredScout: null,
+      assignments: [],
+      dismissedScoutIds: [],
+    };
   }
 }
 
@@ -430,11 +535,18 @@ export function getScoutSlots(scoutId: string, rating: ScoutRating): number {
   return seededInt(`${scoutId}:capacity`, capabilities.minSlots, capabilities.maxSlots);
 }
 
-export function getDetectedScoutFields(rating: ScoutRating, seed = `rating:${rating}`): readonly ScoutField[] {
+export function getDetectedScoutFields(
+  rating: ScoutRating,
+  seed = `rating:${rating}`,
+): readonly ScoutField[] {
   return detectedFieldsForAssignment(rating, seed);
 }
 
-export function scoutFieldIsDetected(rating: ScoutRating, field: ScoutField, seed = `rating:${rating}`): boolean {
+export function scoutFieldIsDetected(
+  rating: ScoutRating,
+  field: ScoutField,
+  seed = `rating:${rating}`,
+): boolean {
   return getDetectedScoutFields(rating, seed).includes(field);
 }
 
@@ -447,9 +559,7 @@ export function getScoutCapacity(currentDate: string): number {
   return scout ? getScoutSlots(scout.id, scout.rating) : 0;
 }
 
-export type HireScoutResult =
-  | { ok: true; scout: HiredScout }
-  | { ok: false; reason: string };
+export type HireScoutResult = { ok: true; scout: HiredScout } | { ok: false; reason: string };
 
 export function hireScout(scoutId: string, currentDate: string): HireScoutResult {
   const state = ensureScoutingState(currentDate);
@@ -457,7 +567,10 @@ export function hireScout(scoutId: string, currentDate: string): HireScoutResult
     return { ok: false, reason: `Ya tienes contratado a ${state.hiredScout.name}.` };
   }
   if (state.dismissedScoutIds.includes(scoutId)) {
-    return { ok: false, reason: "Este ojeador ha sido despedido y ya no puede volver a contratarse." };
+    return {
+      ok: false,
+      reason: "Este ojeador ha sido despedido y ya no puede volver a contratarse.",
+    };
   }
   const candidate = state.catalog.find((item) => item.id === scoutId);
   if (!candidate) return { ok: false, reason: "Ese ojeador ya no está disponible en el catálogo." };
@@ -493,7 +606,12 @@ function statusOf(entry: StoredScoutingEntry, currentDate: string): ScoutingStat
   return currentDate >= entry.readyAt ? "completed" : "pending";
 }
 
-function daysForScout(playerId: string, startedAt: string, scoutId: string, rating: ScoutRating): number {
+function daysForScout(
+  playerId: string,
+  startedAt: string,
+  scoutId: string,
+  rating: ScoutRating,
+): number {
   const { minDays, maxDays } = CAPABILITIES[rating];
   return seededInt(`${playerId}:${startedAt}:${scoutId}:duration`, minDays, maxDays);
 }
@@ -515,18 +633,22 @@ export function getScoutingEntry(playerId: string, currentDate: string): Scoutin
 }
 
 export type StartScoutingResult =
-  | { ok: true; entry: ScoutingEntry }
-  | { ok: false; reason: string };
+  { ok: true; entry: ScoutingEntry } | { ok: false; reason: string };
 
 export type StartScoutingBatchResult =
-  | { ok: true; entries: ScoutingEntry[] }
-  | { ok: false; reason: string };
+  { ok: true; entries: ScoutingEntry[] } | { ok: false; reason: string };
 
-export function startScoutingBatch(playerIds: string[], currentDate: string): StartScoutingBatchResult {
+export function startScoutingBatch(
+  playerIds: string[],
+  currentDate: string,
+): StartScoutingBatchResult {
   const state = ensureScoutingState(currentDate);
   const scout = state.hiredScout;
   if (!scout) {
-    return { ok: false, reason: "Tu club no dispone de ningún ojeador. Contrata uno antes de enviar jugadores." };
+    return {
+      ok: false,
+      reason: "Tu club no dispone de ningún ojeador. Contrata uno antes de enviar jugadores.",
+    };
   }
 
   const requestedIds = Array.from(new Set(playerIds.map((id) => String(id)).filter(Boolean)));
@@ -557,10 +679,7 @@ export function startScoutingBatch(playerIds: string[], currentDate: string): St
   const records: StoredScoutingEntry[] = requestedIds.map((playerId) => ({
     playerId,
     startedAt: currentDate,
-    readyAt: addDaysToIso(
-      currentDate,
-      daysForScout(playerId, currentDate, scout.id, scout.rating),
-    ),
+    readyAt: addDaysToIso(currentDate, daysForScout(playerId, currentDate, scout.id, scout.rating)),
     scoutId: scout.id,
     scoutRating: scout.rating,
     scoutName: scout.name,
@@ -586,7 +705,10 @@ export function startScouting(playerId: string, currentDate: string): StartScout
 
 export function removeScouting(playerId: string): void {
   const state = readState();
-  writeState({ ...state, assignments: state.assignments.filter((record) => record.playerId !== playerId) });
+  writeState({
+    ...state,
+    assignments: state.assignments.filter((record) => record.playerId !== playerId),
+  });
 }
 
 /** Encargos en curso que ocupan huecos del ojeador contratado. */
@@ -600,13 +722,15 @@ export function activeScoutingCount(currentDate: string): number {
 }
 
 /** Nombre del ojeador que hizo un encargo, aunque ya no esté en el club. */
-export function scoutNameForEntry(entry: Pick<ScoutingEntry, "scoutId" | "scoutName">, currentDate: string): string {
+export function scoutNameForEntry(
+  entry: Pick<ScoutingEntry, "scoutId" | "scoutName">,
+  currentDate: string,
+): string {
   if (entry.scoutName) return entry.scoutName;
   const state = ensureScoutingState(currentDate);
   if (state.hiredScout?.id === entry.scoutId) return state.hiredScout.name;
   return state.catalog.find((scout) => scout.id === entry.scoutId)?.name ?? "Ojeador anterior";
 }
-
 
 const SCOUTING_NOTIFICATIONS_STORAGE_PREFIX = "fcsim:scouting-notifications:v2:";
 const SCOUTING_CATALOG_EVENT_STORAGE_PREFIX = "fcsim:scouting-catalog-event:v1:";
@@ -713,9 +837,7 @@ export function hasScoutingNotifications(currentDate: string): boolean {
 
   const catalogChanged =
     seen.catalogMonth !== state.catalogMonth || catalogEvent === state.catalogMonth;
-  const readyReportAvailable = completedIds.some(
-    (id) => !seen.completedAssignmentIds.includes(id),
-  );
+  const readyReportAvailable = completedIds.some((id) => !seen.completedAssignmentIds.includes(id));
 
   return catalogChanged || readyReportAvailable;
 }

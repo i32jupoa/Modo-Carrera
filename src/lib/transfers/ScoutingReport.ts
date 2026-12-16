@@ -19,16 +19,76 @@ const QUALITY: Record<number, ReportQuality> = {
   // El potencial se muestra con una incertidumbre mucho mayor en los ojeadores
   // de baja calidad. El intervalo se interpreta como ANCHO TOTAL, no como
   // distancia a cada lado del potencial real.
-  0.5: { salarySpread: 0.30, valueSpread: 0.28, potentialSpreadMin: 10, potentialSpreadMax: 16, unknownChance: 0 },
-  1:   { salarySpread: 0.25, valueSpread: 0.22, potentialSpreadMin: 9, potentialSpreadMax: 14, unknownChance: 0 },
-  1.5: { salarySpread: 0.22, valueSpread: 0.19, potentialSpreadMin: 8, potentialSpreadMax: 12, unknownChance: 0 },
-  2:   { salarySpread: 0.17, valueSpread: 0.15, potentialSpreadMin: 6, potentialSpreadMax: 10, unknownChance: 0 },
-  2.5: { salarySpread: 0.14, valueSpread: 0.12, potentialSpreadMin: 5, potentialSpreadMax: 8, unknownChance: 0 },
-  3:   { salarySpread: 0.11, valueSpread: 0.09, potentialSpreadMin: 4, potentialSpreadMax: 7, unknownChance: 0 },
-  3.5: { salarySpread: 0.085, valueSpread: 0.07, potentialSpreadMin: 3, potentialSpreadMax: 5, unknownChance: 0 },
-  4:   { salarySpread: 0.065, valueSpread: 0.055, potentialSpreadMin: 2, potentialSpreadMax: 4, unknownChance: 0 },
-  4.5: { salarySpread: 0.045, valueSpread: 0.035, potentialSpreadMin: 1, potentialSpreadMax: 2, unknownChance: 0 },
-  5:   { salarySpread: 0, valueSpread: 0, potentialSpreadMin: 0, potentialSpreadMax: 0, unknownChance: 0 },
+  0.5: {
+    salarySpread: 0.3,
+    valueSpread: 0.28,
+    potentialSpreadMin: 10,
+    potentialSpreadMax: 16,
+    unknownChance: 0,
+  },
+  1: {
+    salarySpread: 0.25,
+    valueSpread: 0.22,
+    potentialSpreadMin: 9,
+    potentialSpreadMax: 14,
+    unknownChance: 0,
+  },
+  1.5: {
+    salarySpread: 0.22,
+    valueSpread: 0.19,
+    potentialSpreadMin: 8,
+    potentialSpreadMax: 12,
+    unknownChance: 0,
+  },
+  2: {
+    salarySpread: 0.17,
+    valueSpread: 0.15,
+    potentialSpreadMin: 6,
+    potentialSpreadMax: 10,
+    unknownChance: 0,
+  },
+  2.5: {
+    salarySpread: 0.14,
+    valueSpread: 0.12,
+    potentialSpreadMin: 5,
+    potentialSpreadMax: 8,
+    unknownChance: 0,
+  },
+  3: {
+    salarySpread: 0.11,
+    valueSpread: 0.09,
+    potentialSpreadMin: 4,
+    potentialSpreadMax: 7,
+    unknownChance: 0,
+  },
+  3.5: {
+    salarySpread: 0.085,
+    valueSpread: 0.07,
+    potentialSpreadMin: 3,
+    potentialSpreadMax: 5,
+    unknownChance: 0,
+  },
+  4: {
+    salarySpread: 0.065,
+    valueSpread: 0.055,
+    potentialSpreadMin: 2,
+    potentialSpreadMax: 4,
+    unknownChance: 0,
+  },
+  4.5: {
+    salarySpread: 0.045,
+    valueSpread: 0.035,
+    potentialSpreadMin: 1,
+    potentialSpreadMax: 2,
+    unknownChance: 0,
+  },
+  5: {
+    salarySpread: 0,
+    valueSpread: 0,
+    potentialSpreadMin: 0,
+    potentialSpreadMax: 0,
+    unknownChance: 0,
+  },
 };
 
 function hashString(value: string): number {
@@ -56,7 +116,11 @@ function seededInt(seed: string, min: number, max: number): number {
 export function isScoutingFieldDetected(entry: ScoutingEntry, field: ScoutField): boolean {
   if (Array.isArray(entry.detectedFields) && entry.detectedFields.includes(field)) return true;
   if (Array.isArray(entry.detectedFields) && entry.detectedFields.length > 0) return false;
-  return scoutFieldIsDetected(entry.scoutRating, field, `${entry.playerId}:${entry.startedAt}:${entry.scoutId}`);
+  return scoutFieldIsDetected(
+    entry.scoutRating,
+    field,
+    `${entry.playerId}:${entry.startedAt}:${entry.scoutId}`,
+  );
 }
 
 export function estimateScoutingMoney(
@@ -73,7 +137,10 @@ export function estimateScoutingMoney(
     return { kind: "exact", value: safeValue };
   }
 
-  if (seededUnit(`${entry.playerId}:${entry.startedAt}:${field}:unknown`) < quality.unknownChance * 0.9) {
+  if (
+    seededUnit(`${entry.playerId}:${entry.startedAt}:${field}:unknown`) <
+    quality.unknownChance * 0.9
+  ) {
     return { kind: "unknown" };
   }
 
@@ -90,8 +157,12 @@ export function estimateScoutingMoney(
   // ancho total del intervalo y después una posición aleatoria del dato real
   // dentro de ese intervalo. Así un informe puede dar, por ejemplo, 105–205
   // cuando el valor real es 200, en vez de obligarlo a quedar cerca del centro.
-  const widthFactor = Math.max(0.03, spread * (1.6 + seededUnit(`${entry.playerId}:${entry.startedAt}:${field}:width`) * 0.8));
-  const actualPosition = 0.08 + seededUnit(`${entry.playerId}:${entry.startedAt}:${field}:position`) * 0.84;
+  const widthFactor = Math.max(
+    0.03,
+    spread * (1.6 + seededUnit(`${entry.playerId}:${entry.startedAt}:${field}:width`) * 0.8),
+  );
+  const actualPosition =
+    0.08 + seededUnit(`${entry.playerId}:${entry.startedAt}:${field}:position`) * 0.84;
   const lowFactor = Math.max(0.02, 1 - widthFactor * actualPosition);
   const highFactor = 1 + widthFactor * (1 - actualPosition);
   const unit = value >= 10_000_000 ? 100_000 : 50_000;
@@ -114,11 +185,16 @@ export function estimateScoutingPotential(
     : safeActualPotential;
   const quality = QUALITY[entry.scoutRating] ?? QUALITY[0.5];
 
-  if (entry.scoutRating === 5 || (quality.potentialSpreadMin === 0 && quality.potentialSpreadMax === 0)) {
+  if (
+    entry.scoutRating === 5 ||
+    (quality.potentialSpreadMin === 0 && quality.potentialSpreadMax === 0)
+  ) {
     return { kind: "exact", value: safeActualPotential };
   }
 
-  if (seededUnit(`${entry.playerId}:${entry.startedAt}:potential:unknown`) < quality.unknownChance) {
+  if (
+    seededUnit(`${entry.playerId}:${entry.startedAt}:potential:unknown`) < quality.unknownChance
+  ) {
     return { kind: "unknown" };
   }
 
@@ -174,18 +250,23 @@ export function scoutingNegotiationDisplay(
 ) {
   const minimum = estimateScoutingMoney(report.valuation.minimumPrice, entry, "club-minimum");
   const ideal = estimateScoutingMoney(report.valuation.idealPrice, entry, "club-ideal");
-  const clubRange = minimum.kind === "unknown" || ideal.kind === "unknown"
-    ? "No encontrado"
-    : formatMoney(minimum.kind === "range" ? minimum.min : minimum.value) +
-      " – " +
-      formatMoney(ideal.kind === "range" ? ideal.max : ideal.value);
+  const clubRange =
+    minimum.kind === "unknown" || ideal.kind === "unknown"
+      ? "No encontrado"
+      : formatMoney(minimum.kind === "range" ? minimum.min : minimum.value) +
+        " – " +
+        formatMoney(ideal.kind === "range" ? ideal.max : ideal.value);
 
   const marketDetected = isScoutingFieldDetected(entry, "marketValue");
   const askingDetected = isScoutingFieldDetected(entry, "askingPrice");
 
   return {
-    marketValue: marketDetected ? formatScoutingEstimate(report.valuation.marketValue, entry, "value", formatMoney) : "—",
-    askingPrice: askingDetected ? formatScoutingEstimate(report.askingPrice, entry, "asking", formatMoney) : "—",
+    marketValue: marketDetected
+      ? formatScoutingEstimate(report.valuation.marketValue, entry, "value", formatMoney)
+      : "—",
+    askingPrice: askingDetected
+      ? formatScoutingEstimate(report.askingPrice, entry, "asking", formatMoney)
+      : "—",
     clubRange,
     maximumPrice: askingDetected
       ? formatScoutingEstimate(report.valuation.maximumPrice, entry, "maximum-price", formatMoney)

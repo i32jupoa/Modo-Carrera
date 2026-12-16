@@ -16,22 +16,29 @@ import { Route as AwardsRouteImport } from './routes/awards'
 import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as CanteraRouteImport } from './routes/cantera'
 import { Route as ChatRouteImport } from './routes/chat'
+import { Route as ConcacafRouteImport } from './routes/concacaf'
 import { Route as ConferenceLeagueRouteImport } from './routes/conference-league'
 import { Route as CupRouteImport } from './routes/cup'
 import { Route as EuropaLeagueRouteImport } from './routes/europa-league'
+import { Route as FinancesRouteImport } from './routes/finances'
 import { Route as FixturesRouteImport } from './routes/fixtures'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as InjuriesRouteImport } from './routes/injuries'
+import { Route as IntercontinentalRouteImport } from './routes/intercontinental'
 import { Route as LibertadoresRouteImport } from './routes/libertadores'
 import { Route as LineupRouteImport } from './routes/lineup'
 import { Route as MailboxRouteImport } from './routes/mailbox'
 import { Route as MatchRouteImport } from './routes/match'
+import { Route as MundialClubesRouteImport } from './routes/mundial-clubes'
+import { Route as PreviasEuropeasRouteImport } from './routes/previas-europeas'
 import { Route as ScorersRouteImport } from './routes/scorers'
 import { Route as ScoutingRouteImport } from './routes/scouting'
 import { Route as SeasonRouteImport } from './routes/season'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SquadRouteImport } from './routes/squad'
 import { Route as StandingsRouteImport } from './routes/standings'
 import { Route as SudamericanaRouteImport } from './routes/sudamericana'
+import { Route as SupercopasRouteImport } from './routes/supercopas'
 import { Route as TeamStatsRouteImport } from './routes/team-stats'
 import { Route as TeamsRouteImport } from './routes/teams'
 import { Route as TransfersRouteImport } from './routes/transfers'
@@ -72,6 +79,11 @@ const ChatRoute = ChatRouteImport.update({
   path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConcacafRoute = ConcacafRouteImport.update({
+  id: '/concacaf',
+  path: '/concacaf',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConferenceLeagueRoute = ConferenceLeagueRouteImport.update({
   id: '/conference-league',
   path: '/conference-league',
@@ -87,6 +99,11 @@ const EuropaLeagueRoute = EuropaLeagueRouteImport.update({
   path: '/europa-league',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FinancesRoute = FinancesRouteImport.update({
+  id: '/finances',
+  path: '/finances',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FixturesRoute = FixturesRouteImport.update({
   id: '/fixtures',
   path: '/fixtures',
@@ -100,6 +117,11 @@ const HistoryRoute = HistoryRouteImport.update({
 const InjuriesRoute = InjuriesRouteImport.update({
   id: '/injuries',
   path: '/injuries',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IntercontinentalRoute = IntercontinentalRouteImport.update({
+  id: '/intercontinental',
+  path: '/intercontinental',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibertadoresRoute = LibertadoresRouteImport.update({
@@ -122,6 +144,16 @@ const MatchRoute = MatchRouteImport.update({
   path: '/match',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MundialClubesRoute = MundialClubesRouteImport.update({
+  id: '/mundial-clubes',
+  path: '/mundial-clubes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PreviasEuropeasRoute = PreviasEuropeasRouteImport.update({
+  id: '/previas-europeas',
+  path: '/previas-europeas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ScorersRoute = ScorersRouteImport.update({
   id: '/scorers',
   path: '/scorers',
@@ -137,6 +169,11 @@ const SeasonRoute = SeasonRouteImport.update({
   path: '/season',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SquadRoute = SquadRouteImport.update({
   id: '/squad',
   path: '/squad',
@@ -150,6 +187,11 @@ const StandingsRoute = StandingsRouteImport.update({
 const SudamericanaRoute = SudamericanaRouteImport.update({
   id: '/sudamericana',
   path: '/sudamericana',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupercopasRoute = SupercopasRouteImport.update({
+  id: '/supercopas',
+  path: '/supercopas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TeamStatsRoute = TeamStatsRouteImport.update({
@@ -181,22 +223,29 @@ export interface FileRoutesByFullPath {
   '/calendar': typeof CalendarRoute
   '/cantera': typeof CanteraRoute
   '/chat': typeof ChatRoute
+  '/concacaf': typeof ConcacafRoute
   '/conference-league': typeof ConferenceLeagueRoute
   '/cup': typeof CupRoute
   '/europa-league': typeof EuropaLeagueRoute
+  '/finances': typeof FinancesRoute
   '/fixtures': typeof FixturesRoute
   '/history': typeof HistoryRoute
   '/injuries': typeof InjuriesRoute
+  '/intercontinental': typeof IntercontinentalRoute
   '/libertadores': typeof LibertadoresRoute
   '/lineup': typeof LineupRoute
   '/mailbox': typeof MailboxRoute
   '/match': typeof MatchRoute
+  '/mundial-clubes': typeof MundialClubesRoute
+  '/previas-europeas': typeof PreviasEuropeasRoute
   '/scorers': typeof ScorersRoute
   '/scouting': typeof ScoutingRoute
   '/season': typeof SeasonRoute
+  '/settings': typeof SettingsRoute
   '/squad': typeof SquadRoute
   '/standings': typeof StandingsRoute
   '/sudamericana': typeof SudamericanaRoute
+  '/supercopas': typeof SupercopasRoute
   '/team-stats': typeof TeamStatsRoute
   '/teams': typeof TeamsRoute
   '/transfers': typeof TransfersRoute
@@ -210,22 +259,29 @@ export interface FileRoutesByTo {
   '/calendar': typeof CalendarRoute
   '/cantera': typeof CanteraRoute
   '/chat': typeof ChatRoute
+  '/concacaf': typeof ConcacafRoute
   '/conference-league': typeof ConferenceLeagueRoute
   '/cup': typeof CupRoute
   '/europa-league': typeof EuropaLeagueRoute
+  '/finances': typeof FinancesRoute
   '/fixtures': typeof FixturesRoute
   '/history': typeof HistoryRoute
   '/injuries': typeof InjuriesRoute
+  '/intercontinental': typeof IntercontinentalRoute
   '/libertadores': typeof LibertadoresRoute
   '/lineup': typeof LineupRoute
   '/mailbox': typeof MailboxRoute
   '/match': typeof MatchRoute
+  '/mundial-clubes': typeof MundialClubesRoute
+  '/previas-europeas': typeof PreviasEuropeasRoute
   '/scorers': typeof ScorersRoute
   '/scouting': typeof ScoutingRoute
   '/season': typeof SeasonRoute
+  '/settings': typeof SettingsRoute
   '/squad': typeof SquadRoute
   '/standings': typeof StandingsRoute
   '/sudamericana': typeof SudamericanaRoute
+  '/supercopas': typeof SupercopasRoute
   '/team-stats': typeof TeamStatsRoute
   '/teams': typeof TeamsRoute
   '/transfers': typeof TransfersRoute
@@ -240,22 +296,29 @@ export interface FileRoutesById {
   '/calendar': typeof CalendarRoute
   '/cantera': typeof CanteraRoute
   '/chat': typeof ChatRoute
+  '/concacaf': typeof ConcacafRoute
   '/conference-league': typeof ConferenceLeagueRoute
   '/cup': typeof CupRoute
   '/europa-league': typeof EuropaLeagueRoute
+  '/finances': typeof FinancesRoute
   '/fixtures': typeof FixturesRoute
   '/history': typeof HistoryRoute
   '/injuries': typeof InjuriesRoute
+  '/intercontinental': typeof IntercontinentalRoute
   '/libertadores': typeof LibertadoresRoute
   '/lineup': typeof LineupRoute
   '/mailbox': typeof MailboxRoute
   '/match': typeof MatchRoute
+  '/mundial-clubes': typeof MundialClubesRoute
+  '/previas-europeas': typeof PreviasEuropeasRoute
   '/scorers': typeof ScorersRoute
   '/scouting': typeof ScoutingRoute
   '/season': typeof SeasonRoute
+  '/settings': typeof SettingsRoute
   '/squad': typeof SquadRoute
   '/standings': typeof StandingsRoute
   '/sudamericana': typeof SudamericanaRoute
+  '/supercopas': typeof SupercopasRoute
   '/team-stats': typeof TeamStatsRoute
   '/teams': typeof TeamsRoute
   '/transfers': typeof TransfersRoute
@@ -271,22 +334,29 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/cantera'
     | '/chat'
+    | '/concacaf'
     | '/conference-league'
     | '/cup'
     | '/europa-league'
+    | '/finances'
     | '/fixtures'
     | '/history'
     | '/injuries'
+    | '/intercontinental'
     | '/libertadores'
     | '/lineup'
     | '/mailbox'
     | '/match'
+    | '/mundial-clubes'
+    | '/previas-europeas'
     | '/scorers'
     | '/scouting'
     | '/season'
+    | '/settings'
     | '/squad'
     | '/standings'
     | '/sudamericana'
+    | '/supercopas'
     | '/team-stats'
     | '/teams'
     | '/transfers'
@@ -300,22 +370,29 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/cantera'
     | '/chat'
+    | '/concacaf'
     | '/conference-league'
     | '/cup'
     | '/europa-league'
+    | '/finances'
     | '/fixtures'
     | '/history'
     | '/injuries'
+    | '/intercontinental'
     | '/libertadores'
     | '/lineup'
     | '/mailbox'
     | '/match'
+    | '/mundial-clubes'
+    | '/previas-europeas'
     | '/scorers'
     | '/scouting'
     | '/season'
+    | '/settings'
     | '/squad'
     | '/standings'
     | '/sudamericana'
+    | '/supercopas'
     | '/team-stats'
     | '/teams'
     | '/transfers'
@@ -329,22 +406,29 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/cantera'
     | '/chat'
+    | '/concacaf'
     | '/conference-league'
     | '/cup'
     | '/europa-league'
+    | '/finances'
     | '/fixtures'
     | '/history'
     | '/injuries'
+    | '/intercontinental'
     | '/libertadores'
     | '/lineup'
     | '/mailbox'
     | '/match'
+    | '/mundial-clubes'
+    | '/previas-europeas'
     | '/scorers'
     | '/scouting'
     | '/season'
+    | '/settings'
     | '/squad'
     | '/standings'
     | '/sudamericana'
+    | '/supercopas'
     | '/team-stats'
     | '/teams'
     | '/transfers'
@@ -359,22 +443,29 @@ export interface RootRouteChildren {
   CalendarRoute: typeof CalendarRoute
   CanteraRoute: typeof CanteraRoute
   ChatRoute: typeof ChatRoute
+  ConcacafRoute: typeof ConcacafRoute
   ConferenceLeagueRoute: typeof ConferenceLeagueRoute
   CupRoute: typeof CupRoute
   EuropaLeagueRoute: typeof EuropaLeagueRoute
+  FinancesRoute: typeof FinancesRoute
   FixturesRoute: typeof FixturesRoute
   HistoryRoute: typeof HistoryRoute
   InjuriesRoute: typeof InjuriesRoute
+  IntercontinentalRoute: typeof IntercontinentalRoute
   LibertadoresRoute: typeof LibertadoresRoute
   LineupRoute: typeof LineupRoute
   MailboxRoute: typeof MailboxRoute
   MatchRoute: typeof MatchRoute
+  MundialClubesRoute: typeof MundialClubesRoute
+  PreviasEuropeasRoute: typeof PreviasEuropeasRoute
   ScorersRoute: typeof ScorersRoute
   ScoutingRoute: typeof ScoutingRoute
   SeasonRoute: typeof SeasonRoute
+  SettingsRoute: typeof SettingsRoute
   SquadRoute: typeof SquadRoute
   StandingsRoute: typeof StandingsRoute
   SudamericanaRoute: typeof SudamericanaRoute
+  SupercopasRoute: typeof SupercopasRoute
   TeamStatsRoute: typeof TeamStatsRoute
   TeamsRoute: typeof TeamsRoute
   TransfersRoute: typeof TransfersRoute
@@ -432,6 +523,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/concacaf': {
+      id: '/concacaf'
+      path: '/concacaf'
+      fullPath: '/concacaf'
+      preLoaderRoute: typeof ConcacafRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/conference-league': {
       id: '/conference-league'
       path: '/conference-league'
@@ -453,6 +551,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EuropaLeagueRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/finances': {
+      id: '/finances'
+      path: '/finances'
+      fullPath: '/finances'
+      preLoaderRoute: typeof FinancesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/fixtures': {
       id: '/fixtures'
       path: '/fixtures'
@@ -472,6 +577,13 @@ declare module '@tanstack/react-router' {
       path: '/injuries'
       fullPath: '/injuries'
       preLoaderRoute: typeof InjuriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/intercontinental': {
+      id: '/intercontinental'
+      path: '/intercontinental'
+      fullPath: '/intercontinental'
+      preLoaderRoute: typeof IntercontinentalRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/libertadores': {
@@ -502,6 +614,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MatchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mundial-clubes': {
+      id: '/mundial-clubes'
+      path: '/mundial-clubes'
+      fullPath: '/mundial-clubes'
+      preLoaderRoute: typeof MundialClubesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/previas-europeas': {
+      id: '/previas-europeas'
+      path: '/previas-europeas'
+      fullPath: '/previas-europeas'
+      preLoaderRoute: typeof PreviasEuropeasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/scorers': {
       id: '/scorers'
       path: '/scorers'
@@ -523,6 +649,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SeasonRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/squad': {
       id: '/squad'
       path: '/squad'
@@ -542,6 +675,13 @@ declare module '@tanstack/react-router' {
       path: '/sudamericana'
       fullPath: '/sudamericana'
       preLoaderRoute: typeof SudamericanaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/supercopas': {
+      id: '/supercopas'
+      path: '/supercopas'
+      fullPath: '/supercopas'
+      preLoaderRoute: typeof SupercopasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/team-stats': {
@@ -583,22 +723,29 @@ const rootRouteChildren: RootRouteChildren = {
   CalendarRoute: CalendarRoute,
   CanteraRoute: CanteraRoute,
   ChatRoute: ChatRoute,
+  ConcacafRoute: ConcacafRoute,
   ConferenceLeagueRoute: ConferenceLeagueRoute,
   CupRoute: CupRoute,
   EuropaLeagueRoute: EuropaLeagueRoute,
+  FinancesRoute: FinancesRoute,
   FixturesRoute: FixturesRoute,
   HistoryRoute: HistoryRoute,
   InjuriesRoute: InjuriesRoute,
+  IntercontinentalRoute: IntercontinentalRoute,
   LibertadoresRoute: LibertadoresRoute,
   LineupRoute: LineupRoute,
   MailboxRoute: MailboxRoute,
   MatchRoute: MatchRoute,
+  MundialClubesRoute: MundialClubesRoute,
+  PreviasEuropeasRoute: PreviasEuropeasRoute,
   ScorersRoute: ScorersRoute,
   ScoutingRoute: ScoutingRoute,
   SeasonRoute: SeasonRoute,
+  SettingsRoute: SettingsRoute,
   SquadRoute: SquadRoute,
   StandingsRoute: StandingsRoute,
   SudamericanaRoute: SudamericanaRoute,
+  SupercopasRoute: SupercopasRoute,
   TeamStatsRoute: TeamStatsRoute,
   TeamsRoute: TeamsRoute,
   TransfersRoute: TransfersRoute,

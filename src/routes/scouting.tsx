@@ -116,7 +116,7 @@ function ScoutingPage() {
   const [search, setSearch] = useState<SubmittedSearch | null>(() => readSearch());
 
   useEffect(() => {
-    if (!loadSave()) navigate({ to: "/" });
+    // Sin partida no se redirige en silencio: la raíz muestra NoSaveState (fase J).
   }, [navigate]);
 
   useEffect(() => writePref("scouting.tab", tab), [tab]);

@@ -5,13 +5,19 @@ import { europeanCalendar } from "../src/data/europeanCompetitions.ts";
 import { getInitialEuropeanQualification } from "../src/lib/season/europeanQualification.ts";
 import { generateLeagueFixtures } from "../src/lib/season.ts";
 import { getLeagueCupProtectedDates } from "../src/lib/leagueSchedule.ts";
-import { assignFixtureDates, getLeagueSchedulingDeadline, MIN_REST_DAYS } from "../src/lib/fixtureScheduler.ts";
+import {
+  assignFixtureDates,
+  getLeagueSchedulingDeadline,
+  MIN_REST_DAYS,
+} from "../src/lib/fixtureScheduler.ts";
 import { addDaysToIso, parseDateOnly } from "../src/lib/transferWindows.ts";
 import { deriveCareerCalendarSeed } from "../src/lib/season/calendarFactory.ts";
 
 const seasonStartYear = 2026;
 const qualification = getInitialEuropeanQualification(seasonStartYear, {});
-const participants = [...new Set([...qualification.ucl, ...qualification.uel, ...qualification.uecl])];
+const participants = [
+  ...new Set([...qualification.ucl, ...qualification.uel, ...qualification.uecl]),
+];
 const exactEuropeanDates = new Map();
 const addProtectedDate = (teamId, date) => {
   const dates = exactEuropeanDates.get(teamId) ?? new Set();
@@ -22,13 +28,28 @@ const ucl = uclCalendarForSeason(seasonStartYear);
 const uclStart = uclStartForSeason(seasonStartYear);
 const european = europeanCalendar(seasonStartYear);
 const uclOffsets = [
-  ...ucl.leagueDay, ucl.playoffLeg1, ucl.playoffLeg2, ucl.r16Leg1,
-  ucl.r16Leg2, ucl.qfLeg1, ucl.qfLeg2, ucl.sfLeg1, ucl.sfLeg2, ucl.final,
+  ...ucl.leagueDay,
+  ucl.playoffLeg1,
+  ucl.playoffLeg2,
+  ucl.r16Leg1,
+  ucl.r16Leg2,
+  ucl.qfLeg1,
+  ucl.qfLeg2,
+  ucl.sfLeg1,
+  ucl.sfLeg2,
+  ucl.final,
 ];
 const europeanOffsets = [
-  ...european.leagueDay, european.playoffLeg1, european.playoffLeg2,
-  european.r16Leg1, european.r16Leg2, european.qfLeg1, european.qfLeg2,
-  european.sfLeg1, european.sfLeg2, european.final,
+  ...european.leagueDay,
+  european.playoffLeg1,
+  european.playoffLeg2,
+  european.r16Leg1,
+  european.r16Leg2,
+  european.qfLeg1,
+  european.qfLeg2,
+  european.sfLeg1,
+  european.sfLeg2,
+  european.final,
 ];
 for (const teamId of qualification.ucl) {
   for (const offset of uclOffsets) addProtectedDate(teamId, addDaysToIso(uclStart, offset));
@@ -54,7 +75,10 @@ for (const leagueId of Object.keys(LEAGUES)) {
     const seed = deriveCareerCalendarSeed(userTeam.id, seasonStartYear);
     const fixtures = generateLeagueFixtures(leagueId, { seasonStartYear, seed });
     const protectedDates = new Map(
-      [...getLeagueCupProtectedDates(leagueId, seasonStartYear)].map(([id, dates]) => [id, new Set(dates)]),
+      [...getLeagueCupProtectedDates(leagueId, seasonStartYear)].map(([id, dates]) => [
+        id,
+        new Set(dates),
+      ]),
     );
     for (const [teamId, dates] of exactEuropeanDates) {
       if (!teams.some((team) => team.id === teamId)) continue;
@@ -68,14 +92,25 @@ for (const leagueId of Object.keys(LEAGUES)) {
       seed,
       europeanTeamIds: participants,
     });
-    assert.equal(dates.size, fixtures.length, `${leagueId}/${userTeam.id}: no debe faltar ningún partido`);
+    assert.equal(
+      dates.size,
+      fixtures.length,
+      `${leagueId}/${userTeam.id}: no debe faltar ningún partido`,
+    );
 
     const datesByTeam = new Map(teams.map((team) => [team.id, []]));
     for (const fixture of fixtures) {
       const date = dates.get(fixture.id);
       assert.ok(date, `${fixture.id}: fecha asignada`);
-      assert.ok(date <= getLeagueSchedulingDeadline(leagueId, Math.max(...fixtures.map((f) => f.matchday)), seasonStartYear),
-        `${leagueId}/${userTeam.id}: ${fixture.id} debe quedar antes del cierre liguero`);
+      assert.ok(
+        date <=
+          getLeagueSchedulingDeadline(
+            leagueId,
+            Math.max(...fixtures.map((f) => f.matchday)),
+            seasonStartYear,
+          ),
+        `${leagueId}/${userTeam.id}: ${fixture.id} debe quedar antes del cierre liguero`,
+      );
       datesByTeam.get(fixture.homeId).push(date);
       datesByTeam.get(fixture.awayId).push(date);
     }
@@ -83,13 +118,17 @@ for (const leagueId of Object.keys(LEAGUES)) {
     for (const [teamId, teamDates] of datesByTeam) {
       const ordered = teamDates.sort();
       for (let index = 1; index < ordered.length; index += 1) {
-        assert.ok(daysBetween(ordered[index - 1], ordered[index]) >= MIN_REST_DAYS,
-          `${leagueId}/${userTeam.id}/${teamId}: descanso insuficiente entre jornadas`);
+        assert.ok(
+          daysBetween(ordered[index - 1], ordered[index]) >= MIN_REST_DAYS,
+          `${leagueId}/${userTeam.id}/${teamId}: descanso insuficiente entre jornadas`,
+        );
       }
       for (const protectedDate of protectedDates.get(teamId) ?? []) {
         for (const leagueDate of ordered) {
-          assert.ok(Math.abs(daysBetween(protectedDate, leagueDate)) >= MIN_REST_DAYS,
-            `${leagueId}/${userTeam.id}/${teamId}: descanso insuficiente respecto a ${protectedDate}`);
+          assert.ok(
+            Math.abs(daysBetween(protectedDate, leagueDate)) >= MIN_REST_DAYS,
+            `${leagueId}/${userTeam.id}/${teamId}: descanso insuficiente respecto a ${protectedDate}`,
+          );
         }
       }
     }
@@ -97,4 +136,6 @@ for (const leagueId of Object.keys(LEAGUES)) {
   }
 }
 
-console.log(`OK: ${checkedSchedules} calendarios reales generados (uno por cada equipo seleccionable), con cierre de liga y descansos protegidos`);
+console.log(
+  `OK: ${checkedSchedules} calendarios reales generados (uno por cada equipo seleccionable), con cierre de liga y descansos protegidos`,
+);

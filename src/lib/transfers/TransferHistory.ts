@@ -8,7 +8,13 @@
 
 import { resetRenewals } from "./RenewalLog";
 import { teamById } from "@/data/teams";
-import { lockPlayer, registerArrival, registerCoreSigning, registerDeparture, registerHistoricalMove } from "./MarketLocks";
+import {
+  lockPlayer,
+  registerArrival,
+  registerCoreSigning,
+  registerDeparture,
+  registerHistoricalMove,
+} from "./MarketLocks";
 import { getPlayer } from "./PlayerIndex";
 import type { TransferRecord, TransferType } from "./types";
 
@@ -124,7 +130,8 @@ export function describeTransfer(record: TransferRecord): string {
   const to = teamById(record.toClubId)?.name ?? record.toClubId;
   const from = record.fromClubId ? (teamById(record.fromClubId)?.name ?? record.fromClubId) : null;
   const fee = formatFee(record.fee, record.type);
-  if (record.isReleaseClause && from) return `El ${to} ha pagado al ${from} la cláusula de ${record.playerName} (${fee})`;
+  if (record.isReleaseClause && from)
+    return `El ${to} ha pagado al ${from} la cláusula de ${record.playerName} (${fee})`;
   if (!from) return `${record.playerName} firma por el ${to} como agente libre.`;
   if (record.type.startsWith("loan"))
     return `${record.playerName} sale cedido del ${from} al ${to}.`;

@@ -1,13 +1,29 @@
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { toast } from "sonner";
-import { Trophy } from "lucide-react";
+import { Pause, Play, SkipForward, Trophy } from "lucide-react";
 import {
   SaveGame,
   applyUCLLeagueDraw,
   applyUCLPlayoffDraw,
   applyUCLKnockoutDraw,
 } from "@/lib/store";
-import { assignUCLPots, UCL_SEASON1_IDS, emptyTableEntry } from "@/data/ucl";
+import {
+  assignUCLPots,
+  sortUCLTable,
+  uclCalendarForSeason,
+  UCL_SEASON1_IDS,
+  emptyTableEntry,
+} from "@/data/ucl";
+import { europeanCalendarDate } from "@/data/europeanCompetitions";
+import { getSeasonStartYear } from "@/lib/season/calendarFactory";
+import { isDrawRevealed } from "@/lib/drawCeremonies";
+import { PreDrawPanel } from "@/components/PreDrawPanel";
+import {
+  DrawExtractionStage,
+  DrawPotsPanel,
+  TeamMediaBadge,
+  useAutoReveal,
+} from "@/components/drawCeremonyShared";
 import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
 import { TeamLogo } from "@/components/TeamLogo";
 import { runSwissDraw } from "@/lib/uclDraw";
@@ -45,12 +61,6 @@ function TeamIcon({ id, size = 32 }: { id: string; size?: number }) {
   return <TeamLogo teamName={t.name} leagueName={leagueDisplayName(t.league)} size={size} />;
 }
 
-const POT_COLORS = [
-  "from-yellow-900/40 border-yellow-600/40",
-  "from-slate-700/40 border-slate-400/40",
-  "from-amber-900/40 border-amber-700/40",
-  "from-zinc-700/40 border-zinc-500/40",
-];
 const POT_TEXT = ["text-yellow-400", "text-slate-300", "text-amber-400", "text-zinc-400"];
 
 interface UCLDrawModalProps {
@@ -58,9 +68,20 @@ interface UCLDrawModalProps {
   save: SaveGame;
   onClose: () => void;
   onComplete: (updated: SaveGame) => void;
+  /** Consulta del resultado ya sorteado (también sin participar): no re-sortea. */
+  readOnly?: boolean;
+  /** Fecha actual: en consulta previa al sorteo no se revelan cruces. */
+  currentDate?: string;
 }
 
-export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalProps) {
+export function UCLDrawModal({
+  type,
+  save,
+  onClose,
+  onComplete,
+  readOnly = false,
+  currentDate,
+}: UCLDrawModalProps) {
   const [step, setStep] = useState<"intro" | "revealing" | "done">("intro");
   const [result, setResult] = useState<SaveGame | null>(null);
   const [myFixtures, setMyFixtures] = useState<Fixture[]>([]);
@@ -71,38 +92,51 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
   const [showMatrixModal, setShowMatrixModal] = useState(false);
   // How many fixtures revealed so far (manual button)
   const [visibleCount, setVisibleCount] = useState(0);
-  const participants = save.ucl?.participants?.length === 36 ? save.ucl.participants : UCL_SEASON1_IDS;
+  const [allPairings, setAllPairings] = useState<Array<[string, string]>>([]);
+  const [autoPlay, setAutoPlay] = useState(false);
+  // Rivales reales del sorteo celebrado (nunca se re-sortea para pintar).
+  const [drawAssignments, setDrawAssignments] = useState<Map<
+    string,
+    Array<{ teamId: string; isHome: boolean }>
+  > | null>(null);
+  // Sin duplicados: un clasificado repetido salía dos veces en los bombos.
+  const participants = [
+    ...new Set(save.ucl?.participants?.length === 36 ? save.ucl.participants : UCL_SEASON1_IDS),
+  ];
 
-  // Transform matrix data to team-with-opponents format
+  // Rivales por equipo desde el sorteo real ya celebrado (o, en consulta,
+  // desde los cruces guardados). Antes esto re-ejecutaba el sorteo en cada
+  // render y la matriz enseñaba rivales distintos a los sorteados.
   const getTeamOpponents = () => {
-    if (!drawMatrix || !drawTeamIndex) return [];
-
-    const introPots = assignUCLPots(participants);
-
-    // Re-run draw to get assignments with correct home/away info
-    const { assignments } = runSwissDraw(participants);
-
-    return introPots.map((pot, potIndex) => {
-      return pot.map((teamId) => {
-        const teamOpponents = assignments.get(teamId) || [];
-
-        return {
-          team: teamId,
-          pot: potIndex + 1,
-          opponents: teamOpponents.map((opp) => ({
-            opponent: opp.teamId,
-            isHome: opp.isHome,
-          })),
-        };
-      });
-    });
+    const pots = assignUCLPots(participants);
+    const opponentsOf = (teamId: string) => {
+      if (drawAssignments) return drawAssignments.get(teamId) ?? [];
+      return allPairings.flatMap(([home, away]) =>
+        home === teamId
+          ? [{ teamId: away, isHome: true }]
+          : away === teamId
+            ? [{ teamId: home, isHome: false }]
+            : [],
+      );
+    };
+    return pots.map((pot, potIndex) =>
+      pot.map((teamId) => ({
+        team: teamId,
+        pot: potIndex + 1,
+        opponents: opponentsOf(teamId).map((opp) => ({
+          opponent: opp.teamId,
+          isHome: opp.isHome,
+        })),
+      })),
+    );
   };
 
   const teamOpponents = getTeamOpponents();
 
   // Always use canonical IDs regardless of stale save
   function ensureUcl(s: SaveGame): SaveGame {
-    const participantsForSave = s.ucl?.participants?.length === 36 ? s.ucl.participants : participants;
+    const participantsForSave =
+      s.ucl?.participants?.length === 36 ? s.ucl.participants : participants;
     return {
       ...s,
       ucl: {
@@ -129,13 +163,62 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
     }
   }, [type, save]);
 
-  function revealNext() {
+  useEffect(() => {
+    if (!readOnly) return;
+    const source =
+      type === "league"
+        ? save.uclFixtures.filter((f) => f.round?.startsWith("Jornada"))
+        : type === "playoff"
+          ? save.uclFixtures.filter((f) => f.round === "Playoff-Leg1")
+          : save.uclFixtures.filter((f) => f.round === "R16-Leg1");
+    const seen = new Set<string>();
+    setAllPairings(
+      source
+        .filter((f) => {
+          const key = [f.homeId, f.awayId].sort().join(":");
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .map((f) => [f.homeId, f.awayId] as [string, string]),
+    );
+    const mine = source.filter((f) => f.homeId === save.myTeamId || f.awayId === save.myTeamId);
+    if (type === "league") {
+      const potOf = new Map<string, number>();
+      assignUCLPots(participants).forEach((pot, i) => pot.forEach((id) => potOf.set(id, i)));
+      const sortedMine = [...mine].sort((a, b) => {
+        const rA = a.homeId === save.myTeamId ? a.awayId : a.homeId;
+        const rB = b.homeId === save.myTeamId ? b.awayId : b.homeId;
+        return (potOf.get(rA) ?? 9) - (potOf.get(rB) ?? 9);
+      });
+      setMyFixtures(sortedMine);
+      setFixturePotIdx(
+        sortedMine.map((f) => potOf.get(f.homeId === save.myTeamId ? f.awayId : f.homeId) ?? 0),
+      );
+    } else {
+      setMyFixtures(mine);
+    }
+    setVisibleCount(mine.length);
+    setResult(ensureUcl(save));
+    setStep("done");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly]);
+
+  const revealNext = useCallback(() => {
     setVisibleCount((c) => {
       const next = c + 1;
       if (next >= myFixtures.length) setStep("done");
       return next;
     });
-  }
+  }, [myFixtures.length]);
+  // Extracción automática paso a paso: pausable y saltable, nunca bloquea.
+  useAutoReveal({
+    active: autoPlay && step === "revealing",
+    visible: visibleCount,
+    total: myFixtures.length,
+    onNext: revealNext,
+    intervalMs: 1000,
+  });
 
   function runDraw() {
     const currentSave = ensureUcl(save);
@@ -147,8 +230,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
       if (type === "league") {
         // Capture matrix from runSwissDraw before applying
         const drawResult = runSwissDraw(participants);
-        console.log("drawResult.matrix:", drawResult.matrix);
-        console.log("drawResult.teamIndex:", drawResult.teamIndex);
+        setDrawAssignments(drawResult.assignments);
         setDrawMatrix(drawResult.matrix);
         setDrawTeamIndex(drawResult.teamIndex);
 
@@ -176,9 +258,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
           ? currentSave
           : applyUCLPlayoffDraw(currentSave);
         fixtures = updated.uclFixtures.filter(
-          (f) =>
-            (f.homeId === myTeamId || f.awayId === myTeamId) &&
-            (f.round === "Playoff-Leg1" || f.round === "Playoff-Leg2"),
+          (f) => (f.homeId === myTeamId || f.awayId === myTeamId) && f.round === "Playoff-Leg1",
         );
       } else {
         updated = applyUCLKnockoutDraw(currentSave);
@@ -187,6 +267,25 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
         );
       }
 
+      {
+        const source =
+          type === "league"
+            ? updated.uclFixtures.filter((f) => f.round?.startsWith("Jornada"))
+            : type === "playoff"
+              ? updated.uclFixtures.filter((f) => f.round === "Playoff-Leg1")
+              : updated.uclFixtures.filter((f) => f.round === "R16-Leg1");
+        const seen = new Set<string>();
+        setAllPairings(
+          source
+            .filter((f) => {
+              const key = [f.homeId, f.awayId].sort().join(":");
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            })
+            .map((f) => [f.homeId, f.awayId] as [string, string]),
+        );
+      }
       if (fixtures.length === 0) {
         setResult(updated);
         setMyFixtures([]);
@@ -198,6 +297,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
       setMyFixtures(fixtures);
       setVisibleCount(0);
       setStep("revealing");
+      setAutoPlay(true);
     } catch (e) {
       console.error(e);
       toast.error(`Error en el sorteo: ${String(e)}`);
@@ -214,9 +314,82 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
     knockout: "Sorteo · Octavos de Final UCL",
   };
 
+  // Anti-spoiler en consulta: antes del sorteo (o con la ceremonia del
+  // usuario pendiente) solo clasificados/bombos y fecha.
+  const seasonStartYear = getSeasonStartYear(save.season);
+  const drawCalendar = uclCalendarForSeason(seasonStartYear);
+  const drawDate = europeanCalendarDate(
+    type === "league"
+      ? drawCalendar.leagueDraw
+      : type === "playoff"
+        ? drawCalendar.playoffDraw
+        : drawCalendar.knockoutDraw,
+    seasonStartYear,
+  );
+  const sortedTable = sortUCLTable(save.ucl?.table ?? []);
+  const qualified =
+    type === "league"
+      ? participants
+      : type === "playoff"
+        ? sortedTable.slice(8, 24).map((entry) => entry.teamId)
+        : sortedTable.slice(0, 24).map((entry) => entry.teamId);
+  const relevantFixtures = (save.uclFixtures ?? []).filter((fixture) =>
+    type === "league"
+      ? fixture.round?.startsWith("Jornada")
+      : type === "playoff"
+        ? fixture.round?.startsWith("Playoff")
+        : fixture.round?.startsWith("R16"),
+  );
+  const drawRevealed = isDrawRevealed({
+    date: drawDate,
+    currentDate,
+    userParticipates: qualified.includes(save.myTeamId),
+    recordDone:
+      type === "league"
+        ? save.ucl?.drawState?.leagueDone
+        : type === "playoff"
+          ? save.ucl?.drawState?.playoffDone
+          : false,
+    hasPlayed: relevantFixtures.some((fixture) => fixture.result),
+  });
+  if (readOnly && !drawRevealed) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2"
+        role="dialog"
+        aria-modal="true"
+        aria-label={titles[type]}
+      >
+        <div className="max-h-[calc(100vh-1rem)] w-full max-w-3xl overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-2xl">
+          <PreDrawPanel
+            title={titles[type]}
+            date={drawDate}
+            participants={qualified}
+            myTeamId={save.myTeamId}
+            pots={type === "league" && qualified.length === 36 ? introPots : undefined}
+          />
+          <div className="mt-4 flex justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg bg-primary px-5 py-2 text-sm font-black text-primary-foreground transition hover:brightness-110"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2">
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2"
+        role="dialog"
+        aria-modal="true"
+        aria-label={titles[type]}
+      >
         <div
           className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-5xl flex flex-col"
           style={{ height: "calc(100vh - 2rem)" }}
@@ -234,58 +407,19 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
           <div className="flex-1 overflow-hidden flex gap-0 min-h-0">
             {/* LEFT: Pots panel (league draw always; others single col) */}
             {type === "league" && (
-              <div className="w-72 shrink-0 border-r border-border overflow-y-auto p-3 space-y-2 bg-black/10">
-                <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2">
-                  Bombos
-                </p>
-                {potsToShow.map((pot, i) => {
-                  // Rivals of my team in this pot (revealed so far)
-                  const myRivalsInPot = myFixtures
-                    .filter((_, fi) => fixturePotIdx[fi] === i)
-                    .map((f) => (f.homeId === save.myTeamId ? f.awayId : f.homeId));
-
-                  return (
-                    <div
-                      key={i}
-                      className={`rounded-lg border bg-gradient-to-b p-2 ${POT_COLORS[i]}`}
-                    >
-                      <div
-                        className={`text-[0.65rem] font-bold uppercase tracking-widest mb-1.5 ${POT_TEXT[i]}`}
-                      >
-                        Bombo {i + 1}
-                      </div>
-                      <div className="flex flex-col gap-0.5">
-                        {pot.map((id) => {
-                          const isMyTeam = id === save.myTeamId;
-                          const isRival = myRivalsInPot.includes(id);
-                          return (
-                            <span
-                              key={id}
-                              className={`flex items-center gap-1.5 rounded px-1 py-0.5 text-[0.7rem] transition-colors
-                              ${isMyTeam ? "bg-blue-500/30 text-blue-200 font-bold" : ""}
-                              ${isRival ? "bg-white/10 text-white font-semibold" : ""}
-                              ${!isMyTeam && !isRival ? "text-muted-foreground" : ""}
-                            `}
-                            >
-                              <TeamIcon id={id} size={14} />
-                              <span className="truncate">{teamName(id)}</span>
-                              {isMyTeam && (
-                                <span className="ml-auto text-[0.55rem] text-blue-300 font-bold shrink-0">
-                                  TÚ
-                                </span>
-                              )}
-                              {isRival && (
-                                <span className="ml-auto text-[0.55rem] text-green-400 font-bold shrink-0">
-                                  RIVAL
-                                </span>
-                              )}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="w-80 shrink-0 border-r border-border overflow-y-auto p-3 bg-black/10">
+                <DrawPotsPanel
+                  pots={potsToShow}
+                  myTeamId={save.myTeamId}
+                  rivalIds={
+                    new Set(
+                      myFixtures
+                        .slice(0, visibleCount)
+                        .map((f) => (f.homeId === save.myTeamId ? f.awayId : f.homeId)),
+                    )
+                  }
+                  compact
+                />
               </div>
             )}
 
@@ -298,7 +432,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                   <h3 className="text-lg font-bold text-white">¿Listo para el sorteo?</h3>
                   <p className="text-sm text-muted-foreground max-w-xs">
                     {type === "league"
-                      ? "Se sortearán 8 rivales para tu equipo: 2 de cada bombo. Pulsa para revelarlos uno a uno."
+                      ? "Bombos ordenados por media: se sortearán 8 rivales para tu equipo, 2 de cada bombo, revelados uno a uno. Puedes pausar o saltar al resultado."
                       : type === "playoff"
                         ? "Los clasificados 9º–24º disputarán una eliminatoria a ida y vuelta."
                         : "Los 8 mejores se enfrentan a los ganadores del play-off."}
@@ -316,6 +450,38 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                         ? "Tu eliminatoria de play-off:"
                         : "Tu eliminatoria de octavos:"}
                   </p>
+
+                  <div
+                    className="h-1.5 overflow-hidden rounded-full bg-muted shrink-0"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={myFixtures.length}
+                    aria-valuenow={Math.min(visibleCount, myFixtures.length)}
+                  >
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-500"
+                      style={{
+                        width: `${myFixtures.length ? (Math.min(visibleCount, myFixtures.length) / myFixtures.length) * 100 : 100}%`,
+                      }}
+                    />
+                  </div>
+
+                  {!readOnly &&
+                    visibleCount > 0 &&
+                    myFixtures[Math.min(visibleCount, myFixtures.length) - 1] && (
+                      <DrawExtractionStage
+                        label={
+                          type === "league"
+                            ? `Rival ${Math.min(visibleCount, myFixtures.length)} de ${myFixtures.length} · Bombo ${(fixturePotIdx[Math.min(visibleCount, myFixtures.length) - 1] ?? 0) + 1}`
+                            : "Tu eliminatoria"
+                        }
+                        teams={[
+                          myFixtures[Math.min(visibleCount, myFixtures.length) - 1].homeId,
+                          myFixtures[Math.min(visibleCount, myFixtures.length) - 1].awayId,
+                        ]}
+                        myTeamId={save.myTeamId}
+                      />
+                    )}
 
                   {/* League: group by pot */}
                   {type === "league" ? (
@@ -348,6 +514,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                                         <span className="text-[0.65rem] font-semibold text-center leading-tight max-w-[70px] truncate">
                                           {teamName(isHome ? save.myTeamId : rivalId)}
                                         </span>
+                                        <TeamMediaBadge id={isHome ? save.myTeamId : rivalId} />
                                         {isHome && (
                                           <span className="text-[0.55rem] text-blue-400 font-bold">
                                             TÚ
@@ -367,6 +534,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                                         <span className="text-[0.65rem] font-semibold text-center leading-tight max-w-[70px] truncate">
                                           {teamName(isHome ? rivalId : save.myTeamId)}
                                         </span>
+                                        <TeamMediaBadge id={isHome ? rivalId : save.myTeamId} />
                                         {!isHome && (
                                           <span className="text-[0.55rem] text-blue-400 font-bold">
                                             TÚ
@@ -398,6 +566,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                                 <span className="text-xs font-semibold text-center max-w-[90px] truncate">
                                   {teamName(isHome ? save.myTeamId : rivalId)}
                                 </span>
+                                <TeamMediaBadge id={isHome ? save.myTeamId : rivalId} />
                                 {isHome && (
                                   <span className="text-[0.6rem] text-blue-400 font-bold">TÚ</span>
                                 )}
@@ -413,6 +582,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                                 <span className="text-xs font-semibold text-center max-w-[90px] truncate">
                                   {teamName(isHome ? rivalId : save.myTeamId)}
                                 </span>
+                                <TeamMediaBadge id={isHome ? rivalId : save.myTeamId} />
                                 {!isHome && (
                                   <span className="text-[0.6rem] text-blue-400 font-bold">TÚ</span>
                                 )}
@@ -424,11 +594,47 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                     </div>
                   )}
 
+                  {step === "done" && type !== "league" && allPairings.length > 0 && (
+                    <section aria-label="Todos los cruces" className="space-y-2">
+                      <h3 className="text-xs font-black uppercase tracking-widest text-muted-foreground">
+                        Todos los cruces
+                      </h3>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {allPairings.map(([home, away], index) => {
+                          const mine = home === save.myTeamId || away === save.myTeamId;
+                          return (
+                            <div
+                              key={`${home}-${away}-${index}`}
+                              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm ${
+                                mine
+                                  ? "border-primary/70 bg-primary/10 font-black"
+                                  : "border-border bg-muted/30"
+                              }`}
+                            >
+                              <TeamIcon id={home} size={22} />
+                              <span className="min-w-0 flex-1 truncate">{teamName(home)}</span>
+                              <TeamMediaBadge id={home} />
+                              <span className="text-[0.65rem] font-black text-muted-foreground">
+                                VS
+                              </span>
+                              <TeamMediaBadge id={away} />
+                              <span className="min-w-0 flex-1 truncate text-right">
+                                {teamName(away)}
+                              </span>
+                              <TeamIcon id={away} size={22} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
                   {step === "done" && (
                     <p className="text-sm text-green-400 font-semibold text-center py-2 shrink-0">
                       {type === "playoff" && myFixtures.length === 0
                         ? "✓ Clasificación directa a octavos — cuadro completo generado"
-                        : `✓ Sorteo completado — ${myFixtures.length} partidos generados`}
+                        : type === "league"
+                          ? `✓ Sorteo completado — tus ${myFixtures.length} rivales de la fase de liga`
+                          : "✓ Sorteo completado — eliminatoria generada"}
                     </p>
                   )}
                 </>
@@ -451,7 +657,32 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                   onClick={runDraw}
                   className="px-5 py-2 rounded bg-primary text-primary-foreground text-sm font-bold hover:brightness-110 transition"
                 >
-                  🎰 Realizar Sorteo
+                  Realizar sorteo
+                </button>
+              )}
+              {step === "revealing" && visibleCount < myFixtures.length && (
+                <button
+                  onClick={() => setAutoPlay((value) => !value)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded border border-border text-sm font-bold hover:bg-muted transition"
+                  aria-label={
+                    autoPlay ? "Pausar extracción automática" : "Reanudar extracción automática"
+                  }
+                >
+                  {autoPlay ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                  {autoPlay ? "Pausar" : "Automático"}
+                </button>
+              )}
+              {step === "revealing" && visibleCount < myFixtures.length && (
+                <button
+                  onClick={() => {
+                    setAutoPlay(false);
+                    setVisibleCount(myFixtures.length);
+                    setStep("done");
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded border border-border text-sm font-bold hover:bg-muted transition"
+                >
+                  <SkipForward className="h-4 w-4" aria-hidden="true" />
+                  Saltar al resultado
                 </button>
               )}
               {step === "revealing" && visibleCount < myFixtures.length && (
@@ -465,12 +696,11 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
               {step === "done" && type === "league" && !showMatrixModal && (
                 <button
                   onClick={() => {
-                    console.log("Ver Matriz clicked, opening modal");
                     setShowMatrixModal(true);
                   }}
                   className="px-5 py-2 rounded bg-purple-600 text-white text-sm font-bold hover:bg-purple-500 transition"
                 >
-                  Ver Matriz
+                  Ver todos los rivales
                 </button>
               )}
               {step === "done" && result && (
@@ -478,7 +708,7 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                   onClick={() => onComplete(result)}
                   className="px-5 py-2 rounded bg-primary text-primary-foreground text-sm font-bold hover:brightness-110 transition"
                 >
-                  Continuar →
+                  {readOnly ? "Cerrar" : "Continuar"}
                 </button>
               )}
             </div>
@@ -522,8 +752,14 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                           className="flex items-center gap-2 p-2 rounded hover:bg-white/5 transition cursor-pointer group"
                         >
                           {/* Team Logo (Left Column) */}
-                          <div className="w-10 h-10 shrink-0 bg-white/10 border border-white/15 rounded flex items-center justify-center shadow-lg">
-                            <TeamIcon id={teamData.team} size={20} />
+                          <div className="flex w-36 shrink-0 items-center gap-1.5">
+                            <span className="grid h-10 w-10 shrink-0 place-items-center rounded border border-white/15 bg-white/10 shadow-lg">
+                              <TeamIcon id={teamData.team} size={20} />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-white">
+                              {teamName(teamData.team)}
+                            </span>
+                            <TeamMediaBadge id={teamData.team} />
                           </div>
 
                           {/* 8 Opponents (Right Columns) */}
@@ -536,9 +772,9 @@ export function UCLDrawModal({ type, save, onClose, onComplete }: UCLDrawModalPr
                                 {/* Home/Away Badge */}
                                 <div className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full flex items-center justify-center text-[0.5rem] font-bold shadow">
                                   {opp.isHome ? (
-                                    <span className="bg-green-500 text-white">🏠</span>
+                                    <span className="bg-green-500 text-white">L</span>
                                   ) : (
-                                    <span className="bg-blue-500 text-white">✈️</span>
+                                    <span className="bg-blue-500 text-white">V</span>
                                   )}
                                 </div>
                               </div>

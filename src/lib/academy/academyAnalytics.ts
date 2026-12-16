@@ -56,7 +56,11 @@ function playerScore(player: AcademyPlayer): number {
   const visiblePotential = player.potentialEstimate.max;
   const currentOvr = Number(player.internalOvr ?? player.ovr);
   const gap = Math.max(0, visiblePotential - currentOvr);
-  const traitBonus = player.traits.includes("diamond") ? 3.5 : player.traits.includes("hard-worker") ? 1.5 : 0;
+  const traitBonus = player.traits.includes("diamond")
+    ? 3.5
+    : player.traits.includes("hard-worker")
+      ? 1.5
+      : 0;
   return currentOvr * 0.9 + visiblePotential * 0.95 + gap * 0.35 + ageBonus + traitBonus;
 }
 
@@ -69,16 +73,19 @@ export function getAcademyClubRanking(date: string, limit = 20): AcademyClubRank
       const state = academyStateFor(team.id, saveId, season, date);
       const profile = getClubProfile(team.id);
       const candidates = state.players.slice().sort((a, b) => playerScore(b) - playerScore(a));
-      const averageOvr = candidates.length ? candidates.reduce((sum, p) => sum + p.ovr, 0) / candidates.length : 0;
-      const prospectCount = candidates.filter((p) => p.potentialEstimate.max >= 75 && p.age <= 19).length;
+      const averageOvr = candidates.length
+        ? candidates.reduce((sum, p) => sum + p.ovr, 0) / candidates.length
+        : 0;
+      const prospectCount = candidates.filter(
+        (p) => p.potentialEstimate.max >= 75 && p.age <= 19,
+      ).length;
       const bestProspect = candidates[0] ?? null;
-      const score = (
-        profile.academyFocus * 42
-        + state.facilityLevel * 7
-        + averageOvr * 0.36
-        + prospectCount * 2.2
-        + (bestProspect?.potentialEstimate.max ?? 0) * 0.12
-      );
+      const score =
+        profile.academyFocus * 42 +
+        state.facilityLevel * 7 +
+        averageOvr * 0.36 +
+        prospectCount * 2.2 +
+        (bestProspect?.potentialEstimate.max ?? 0) * 0.12;
       return {
         teamId: team.id,
         teamName: team.name,
@@ -121,12 +128,16 @@ export function getAcademyProspectRanking(date: string, limit = 30): AcademyPros
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-export function getAcademyHighlightsForClub(teamId: string, date: string, limit = 5): AcademyPlayer[] {
+export function getAcademyHighlightsForClub(
+  teamId: string,
+  date: string,
+  limit = 5,
+): AcademyPlayer[] {
   const saveId = getCurrentSaveId();
   if (!saveId) return [];
   const season = seasonFromDate(date);
-  return academyStateFor(teamId, saveId, season, date).players
-    .slice()
+  return academyStateFor(teamId, saveId, season, date)
+    .players.slice()
     .sort((a, b) => playerScore(b) - playerScore(a))
     .slice(0, limit);
 }

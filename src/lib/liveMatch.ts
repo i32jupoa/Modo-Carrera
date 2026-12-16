@@ -16,7 +16,12 @@ export type LiveMatchState = {
   fixtureId: string;
   minute: number;
   /** Added-time duration and live progress (optional for older snapshots). */
-  stoppageTime?: { firstHalf: number; secondHalf: number; extraFirstHalf: number; extraSecondHalf: number };
+  stoppageTime?: {
+    firstHalf: number;
+    secondHalf: number;
+    extraFirstHalf: number;
+    extraSecondHalf: number;
+  };
   stoppagePeriod?: "firstHalf" | "secondHalf" | "extraFirstHalf" | "extraSecondHalf" | null;
   stoppageElapsed?: number;
   phase: LivePhase;
@@ -158,10 +163,15 @@ function sanitizeLoadedLiveState(raw: any): LiveMatchState {
             firstHalf: Math.max(1, Math.min(10, Number(raw.stoppageTime.firstHalf) || 2)),
             secondHalf: Math.max(1, Math.min(10, Number(raw.stoppageTime.secondHalf) || 4)),
             extraFirstHalf: Math.max(1, Math.min(10, Number(raw.stoppageTime.extraFirstHalf) || 1)),
-            extraSecondHalf: Math.max(1, Math.min(10, Number(raw.stoppageTime.extraSecondHalf) || 2)),
+            extraSecondHalf: Math.max(
+              1,
+              Math.min(10, Number(raw.stoppageTime.extraSecondHalf) || 2),
+            ),
           }
         : undefined,
-    stoppagePeriod: ["firstHalf", "secondHalf", "extraFirstHalf", "extraSecondHalf"].includes(String(raw?.stoppagePeriod))
+    stoppagePeriod: ["firstHalf", "secondHalf", "extraFirstHalf", "extraSecondHalf"].includes(
+      String(raw?.stoppagePeriod),
+    )
       ? raw.stoppagePeriod
       : null,
     stoppageElapsed: Math.max(0, Number(raw?.stoppageElapsed) || 0),
@@ -177,9 +187,7 @@ function sanitizeLoadedLiveState(raw: any): LiveMatchState {
     formation: typeof raw?.formation === "string" ? raw.formation : "Táctica 4-4-2",
     gone: safeIdList(raw?.gone),
     goneSlotIndexes:
-      raw?.goneSlotIndexes && typeof raw.goneSlotIndexes === "object"
-        ? raw.goneSlotIndexes
-        : {},
+      raw?.goneSlotIndexes && typeof raw.goneSlotIndexes === "object" ? raw.goneSlotIndexes : {},
     pendingForcedInjurySlots:
       raw?.pendingForcedInjurySlots && typeof raw.pendingForcedInjurySlots === "object"
         ? raw.pendingForcedInjurySlots
@@ -210,10 +218,17 @@ function sanitizeLoadedLiveState(raw: any): LiveMatchState {
     opponentPlan: safeArray(raw?.opponentPlan),
     opponentSubsDone: safeArray(raw?.opponentSubsDone),
     outcomeBias: Number.isFinite(Number(raw?.outcomeBias)) ? Number(raw.outcomeBias) : 0,
-    activeTactics: raw?.activeTactics && typeof raw.activeTactics === "object" ? raw.activeTactics : undefined,
-    lastTacticChangeMinute: Number.isFinite(Number(raw?.lastTacticChangeMinute)) ? Number(raw.lastTacticChangeMinute) : -99,
-    coachDecision: raw?.coachDecision && typeof raw.coachDecision === "object" ? raw.coachDecision : undefined,
-    lastCoachDecision: raw?.lastCoachDecision && typeof raw.lastCoachDecision === "object" ? raw.lastCoachDecision : null,
+    activeTactics:
+      raw?.activeTactics && typeof raw.activeTactics === "object" ? raw.activeTactics : undefined,
+    lastTacticChangeMinute: Number.isFinite(Number(raw?.lastTacticChangeMinute))
+      ? Number(raw.lastTacticChangeMinute)
+      : -99,
+    coachDecision:
+      raw?.coachDecision && typeof raw.coachDecision === "object" ? raw.coachDecision : undefined,
+    lastCoachDecision:
+      raw?.lastCoachDecision && typeof raw.lastCoachDecision === "object"
+        ? raw.lastCoachDecision
+        : null,
     scene: raw?.scene && typeof raw.scene === "object" ? raw.scene : null,
   } as LiveMatchState;
 }
@@ -223,7 +238,14 @@ export function loadLive(fixtureId?: string): LiveMatchState | null {
     const raw = sessionStorage.getItem(KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as any;
-    if (parsed?.v !== LIVE_VERSION && parsed?.v !== 8 && parsed?.v !== 5 && parsed?.v !== 4 && parsed?.v !== 3) return null;
+    if (
+      parsed?.v !== LIVE_VERSION &&
+      parsed?.v !== 8 &&
+      parsed?.v !== 5 &&
+      parsed?.v !== 4 &&
+      parsed?.v !== 3
+    )
+      return null;
     if (fixtureId && parsed.fixtureId !== fixtureId) return null;
     return sanitizeLoadedLiveState(parsed);
   } catch {
@@ -319,7 +341,7 @@ export function staminaPerformanceMultiplier(stamina: number): number {
   if (e >= 60) return 0.82 + (e - 60) * 0.007;
   if (e >= 50) return 0.73 + (e - 50) * 0.009;
   if (e >= 40) return 0.62 + (e - 40) * 0.011;
-  if (e >= 30) return 0.50 + (e - 30) * 0.012;
+  if (e >= 30) return 0.5 + (e - 30) * 0.012;
   if (e >= 20) return 0.36 + (e - 20) * 0.014;
   if (e >= 10) return 0.25 + (e - 10) * 0.011;
   return 0.15 + e * 0.01;

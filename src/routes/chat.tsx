@@ -52,7 +52,9 @@ const CHAT_ROOM_IMAGE = "/chat/vestuario.webp";
 const SORT_KEYS = Object.keys(CHAT_SORT_LABEL) as ChatSort[];
 const TEAM_NAMES = new Map(TEAMS.map((team) => [team.id, team.name]));
 
-type ChatRecentMatchContext = NonNullable<import("@/lib/playerChatLocal").PlayerChatSeasonContext["recentMatch"]>;
+type ChatRecentMatchContext = NonNullable<
+  import("@/lib/playerChatLocal").PlayerChatSeasonContext["recentMatch"]
+>;
 
 /** Busca el último partido en el que el jugador aparece en el acta guardada. */
 function findRecentPlayerMatchContext(
@@ -81,41 +83,57 @@ function findRecentPlayerMatchContext(
   for (const fixture of fixtures) {
     if (!fixture?.result || !fixture?.date || String(fixture.date) > currentDate) continue;
     if (fixture.homeId !== teamId && fixture.awayId !== teamId) continue;
-    unique.set(String(fixture.id ?? `${fixture.date}:${fixture.homeId}:${fixture.awayId}`), fixture);
+    unique.set(
+      String(fixture.id ?? `${fixture.date}:${fixture.homeId}:${fixture.awayId}`),
+      fixture,
+    );
   }
   const ordered = [...unique.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
   for (const fixture of ordered) {
     const result = fixture.result as any;
-    const playerIdIn = (entry: any) => String(entry?.id ?? entry?.playerId ?? entry ?? "") === playerId;
+    const playerIdIn = (entry: any) =>
+      String(entry?.id ?? entry?.playerId ?? entry ?? "") === playerId;
     const lineups = [
-      result.homeStartingLineup, result.awayStartingLineup,
-      result.homeLineup, result.awayLineup,
-      result.homeFinalLineup, result.awayFinalLineup,
+      result.homeStartingLineup,
+      result.awayStartingLineup,
+      result.homeLineup,
+      result.awayLineup,
+      result.homeFinalLineup,
+      result.awayFinalLineup,
       result.ratings,
-    ].flatMap((list: any) => Array.isArray(list) ? list : []);
+    ].flatMap((list: any) => (Array.isArray(list) ? list : []));
     const substitutions = Array.isArray(result.substitutions) ? result.substitutions : [];
     const cards = Array.isArray(result.cards) ? result.cards : [];
-    const appeared = lineups.some(playerIdIn)
-      || substitutions.some((item: any) => String(item?.playerOutId ?? "") === playerId || String(item?.playerInId ?? "") === playerId)
-      || cards.some((card: any) => String(card?.playerId ?? "") === playerId);
+    const appeared =
+      lineups.some(playerIdIn) ||
+      substitutions.some(
+        (item: any) =>
+          String(item?.playerOutId ?? "") === playerId ||
+          String(item?.playerInId ?? "") === playerId,
+      ) ||
+      cards.some((card: any) => String(card?.playerId ?? "") === playerId);
     if (!appeared) continue;
 
-    const sentOff = cards.find((card: any) =>
-      String(card?.playerId ?? "") === playerId && (card?.cardType === "red" || card?.isSecondYellow === true),
+    const sentOff = cards.find(
+      (card: any) =>
+        String(card?.playerId ?? "") === playerId &&
+        (card?.cardType === "red" || card?.isSecondYellow === true),
     );
     const opponentId = fixture.homeId === teamId ? fixture.awayId : fixture.homeId;
     return {
       date: String(fixture.date),
       opponent: TEAM_NAMES.get(String(opponentId)),
       played: true,
-      ...(sentOff ? {
-        redCard: {
-          minute: Number.isFinite(Number(sentOff.minute)) ? Number(sentOff.minute) : undefined,
-          reason: typeof sentOff.reason === "string" ? sentOff.reason : undefined,
-          secondYellow: sentOff.isSecondYellow === true,
-        },
-      } : {}),
+      ...(sentOff
+        ? {
+            redCard: {
+              minute: Number.isFinite(Number(sentOff.minute)) ? Number(sentOff.minute) : undefined,
+              reason: typeof sentOff.reason === "string" ? sentOff.reason : undefined,
+              secondYellow: sentOff.isSecondYellow === true,
+            },
+          }
+        : {}),
     };
   }
   return undefined;
@@ -390,7 +408,9 @@ function ChatPage() {
 
   const openConversation = (playerId: string, showThread: boolean) => {
     const latest = loadSave() ?? save;
-    const hadConversation = latest?.mailbox?.conversations.some((conversation) => conversation.playerId === playerId) ?? false;
+    const hadConversation =
+      latest?.mailbox?.conversations.some((conversation) => conversation.playerId === playerId) ??
+      false;
     if (latest) {
       const mailboxState = ensureMailboxConversation(
         latest.mailbox ?? createEmptyMailbox(),
@@ -465,12 +485,20 @@ function ChatPage() {
         appearances: stat?.appearances,
         redCards: stat?.redCards,
         yellowCards: stat?.yellowCards,
-        recentMatch: findRecentPlayerMatchContext(latest, selectedPlayer.id, selectedPlayer.teamId, currentDate),
+        recentMatch: findRecentPlayerMatchContext(
+          latest,
+          selectedPlayer.id,
+          selectedPlayer.teamId,
+          currentDate,
+        ),
       },
     );
     if (!result.applied) return;
     if (stat) {
-      const morale = Math.max(0, Math.min(100, Math.round((stat.morale ?? 70) + result.moraleDelta)));
+      const morale = Math.max(
+        0,
+        Math.min(100, Math.round((stat.morale ?? 70) + result.moraleDelta)),
+      );
       usePlayersStore.setState({
         stats: { ...currentStats, [selectedPlayer.id]: { ...stat, morale } },
       });

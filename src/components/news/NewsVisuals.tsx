@@ -50,7 +50,10 @@ export function LeagueCrest({ leagueId, size = 20 }: { leagueId: string; size?: 
 }
 
 /** Ligas implicadas en una noticia (liga indicada + ligas de sus clubes), sin repetir. */
-export function leaguesOfVisual(visual: { teamIds: string[]; leagueId?: string }, max = 2): string[] {
+export function leaguesOfVisual(
+  visual: { teamIds: string[]; leagueId?: string },
+  max = 2,
+): string[] {
   const ids: string[] = [];
   const push = (id?: string) => {
     if (id && (LEAGUES as Record<string, unknown>)[id] && !ids.includes(id)) ids.push(id);
@@ -96,10 +99,15 @@ export function TransferArrow({
       {fromId ? (
         <>
           <TeamCrest teamId={fromId} size={size} />
-          <ArrowRight className="shrink-0 text-muted-foreground" style={{ width: size * 0.6, height: size * 0.6 }} />
+          <ArrowRight
+            className="shrink-0 text-muted-foreground"
+            style={{ width: size * 0.6, height: size * 0.6 }}
+          />
         </>
       ) : (
-        <span className="text-[0.55rem] font-bold uppercase tracking-wider text-muted-foreground">Libre</span>
+        <span className="text-[0.55rem] font-bold uppercase tracking-wider text-muted-foreground">
+          Libre
+        </span>
       )}
       <TeamCrest teamId={toId} size={size} />
     </div>

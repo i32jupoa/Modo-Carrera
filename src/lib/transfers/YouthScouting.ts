@@ -1,10 +1,21 @@
 import { getCurrentSaveId } from "@/lib/savedGames";
 import { addDaysToIso } from "@/lib/transferWindows";
 import { getAllTeams, LEAGUES } from "@/data/teams";
-import { getScoutCostForSeed, type ScoutCandidate, type ScoutRating } from "@/lib/transfers/Scouting";
+import {
+  getScoutCostForSeed,
+  type ScoutCandidate,
+  type ScoutRating,
+} from "@/lib/transfers/Scouting";
 import { scoutFallbackPhoto } from "@/lib/transfers/scoutPhotos";
-import { ACADEMY_GROWTH_PROFILES, ACADEMY_SECONDARY_POSITION_COMPATIBILITY } from "@/lib/academy/academyConstants";
-import { academyCountryKey, academyCountryLabel, getAcademyNamePool } from "@/lib/academy/academyNames";
+import {
+  ACADEMY_GROWTH_PROFILES,
+  ACADEMY_SECONDARY_POSITION_COMPATIBILITY,
+} from "@/lib/academy/academyConstants";
+import {
+  academyCountryKey,
+  academyCountryLabel,
+  getAcademyNamePool,
+} from "@/lib/academy/academyNames";
 import type { AcademyGrowthProfile, AcademyTrait } from "@/lib/academy/academyTypes";
 import type { PlayerAttributeRatings } from "@/types/playerStats";
 import { ALL_POS_CODES, type PosCode } from "@/lib/positions";
@@ -82,7 +93,14 @@ const EMPTY_STATE: YouthScoutingState = {
 
 function sanitizePositions(raw: unknown): PosCode[] {
   return Array.isArray(raw)
-    ? Array.from(new Set(raw.filter((position): position is PosCode => typeof position === "string" && ALL_POS_CODES.includes(position as PosCode)))).slice(0, 3)
+    ? Array.from(
+        new Set(
+          raw.filter(
+            (position): position is PosCode =>
+              typeof position === "string" && ALL_POS_CODES.includes(position as PosCode),
+          ),
+        ),
+      ).slice(0, 3)
     : [];
 }
 
@@ -136,14 +154,31 @@ function readState(): YouthScoutingState {
   const key = storageKey();
   if (!key) return { ...EMPTY_STATE };
   try {
-    const raw = JSON.parse(window.localStorage.getItem(key) || "null") as (Partial<YouthScoutingState> & { hiredScout?: HiredYouthScout | null }) | null;
+    const raw = JSON.parse(window.localStorage.getItem(key) || "null") as
+      (Partial<YouthScoutingState> & { hiredScout?: HiredYouthScout | null }) | null;
     if (!raw || typeof raw !== "object") return { ...EMPTY_STATE };
     return {
       catalogMonth: typeof raw.catalogMonth === "string" ? raw.catalogMonth : "",
       catalog: Array.isArray(raw.catalog) ? raw.catalog.filter(isScoutCandidate) : [],
       hiredScouts: Array.isArray(raw.hiredScouts)
-        ? raw.hiredScouts.filter(isScoutCandidate).slice(0, 3).map((scout) => ({ ...scout, hiredAt: typeof (scout as HiredYouthScout).hiredAt === "string" ? (scout as HiredYouthScout).hiredAt : "" }))
-        : raw.hiredScout && isScoutCandidate(raw.hiredScout) ? [{ ...raw.hiredScout, hiredAt: typeof raw.hiredScout.hiredAt === "string" ? raw.hiredScout.hiredAt : "" }] : [],
+        ? raw.hiredScouts
+            .filter(isScoutCandidate)
+            .slice(0, 3)
+            .map((scout) => ({
+              ...scout,
+              hiredAt:
+                typeof (scout as HiredYouthScout).hiredAt === "string"
+                  ? (scout as HiredYouthScout).hiredAt
+                  : "",
+            }))
+        : raw.hiredScout && isScoutCandidate(raw.hiredScout)
+          ? [
+              {
+                ...raw.hiredScout,
+                hiredAt: typeof raw.hiredScout.hiredAt === "string" ? raw.hiredScout.hiredAt : "",
+              },
+            ]
+          : [],
       dismissedScoutIds: Array.isArray(raw.dismissedScoutIds)
         ? raw.dismissedScoutIds.filter((id): id is string => typeof id === "string")
         : [],
@@ -162,26 +197,39 @@ function readState(): YouthScoutingState {
 function isScoutCandidate(value: unknown): value is YouthScoutCandidate {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<YouthScoutCandidate>;
-  return typeof item.id === "string" && typeof item.name === "string" && typeof item.country === "string"
-    && typeof item.cost === "number" && typeof item.photoUrl === "string" && typeof item.catalogMonth === "string"
-    && typeof item.rating === "number" && [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].includes(item.rating);
+  return (
+    typeof item.id === "string" &&
+    typeof item.name === "string" &&
+    typeof item.country === "string" &&
+    typeof item.cost === "number" &&
+    typeof item.photoUrl === "string" &&
+    typeof item.catalogMonth === "string" &&
+    typeof item.rating === "number" &&
+    [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].includes(item.rating)
+  );
 }
 
 function isYouthReport(value: unknown): value is YouthScoutReport {
   if (!value || typeof value !== "object") return false;
   const report = value as Partial<YouthScoutReport>;
-  return typeof report.id === "string" && typeof report.month === "string" && typeof report.scoutId === "string"
-    && typeof report.scoutName === "string" && typeof report.country === "string" && Array.isArray(report.candidates);
+  return (
+    typeof report.id === "string" &&
+    typeof report.month === "string" &&
+    typeof report.scoutId === "string" &&
+    typeof report.scoutName === "string" &&
+    typeof report.country === "string" &&
+    Array.isArray(report.candidates)
+  );
 }
 
 function normalizeStoredReport(report: YouthScoutReport): YouthScoutReport {
   // Informes creados antes del plazo de 30 días: conservarlos como completados.
   const legacyStart = `${report.month}-01`;
-  const startedAt = typeof report.startedAt === "string" && report.startedAt ? report.startedAt : legacyStart;
+  const startedAt =
+    typeof report.startedAt === "string" && report.startedAt ? report.startedAt : legacyStart;
   const readyAt = typeof report.readyAt === "string" && report.readyAt ? report.readyAt : startedAt;
-  const status = report.status === "pending" || report.status === "completed"
-    ? report.status
-    : "completed";
+  const status =
+    report.status === "pending" || report.status === "completed" ? report.status : "completed";
   return { ...report, startedAt, readyAt, status };
 }
 
@@ -219,11 +267,20 @@ const YOUTH_SCOUT_POOL: ReadonlyArray<{ name: string; country: string }> = [
 ];
 
 const YOUTH_SCOUT_RATING_WEIGHTS: ReadonlyArray<readonly [ScoutRating, number]> = [
-  [1, 7], [1.5, 11], [2, 16], [2.5, 19], [3, 19], [3.5, 14], [4, 8], [4.5, 4], [5, 2],
+  [1, 7],
+  [1.5, 11],
+  [2, 16],
+  [2.5, 19],
+  [3, 19],
+  [3.5, 14],
+  [4, 8],
+  [4.5, 4],
+  [5, 2],
 ];
 
 function youthScoutRating(seed: string): ScoutRating {
-  const roll = seededUnit(seed) * YOUTH_SCOUT_RATING_WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0);
+  const roll =
+    seededUnit(seed) * YOUTH_SCOUT_RATING_WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0);
   let cumulative = 0;
   for (const [rating, weight] of YOUTH_SCOUT_RATING_WEIGHTS) {
     cumulative += weight;
@@ -261,7 +318,9 @@ function buildYouthScoutCandidate(
 
 function buildCatalog(currentDate: string): YouthScoutCandidate[] {
   const usedNames = new Set<string>();
-  return Array.from({ length: 3 }, (_, index) => buildYouthScoutCandidate(currentDate, index, usedNames));
+  return Array.from({ length: 3 }, (_, index) =>
+    buildYouthScoutCandidate(currentDate, index, usedNames),
+  );
 }
 
 export function candidateCount(rating: ScoutRating): number {
@@ -306,12 +365,20 @@ function attributesFor(position: PosCode, ovr: number, seed: string): PlayerAttr
   return attributes;
 }
 
-function askingPrice(ovr: number, potential: number, age: number, traits: AcademyTrait[], growthProfile: AcademyGrowthProfile, position: PosCode): number {
+function askingPrice(
+  ovr: number,
+  potential: number,
+  age: number,
+  traits: AcademyTrait[],
+  growthProfile: AcademyGrowthProfile,
+  position: PosCode,
+): number {
   // La ficha de incorporación refleja media, potencial y margen de crecimiento;
   // ser más joven y tener rasgos poco comunes aumenta el coste.
   const base = ovr * ovr * 100 + potential * potential * 90 + Math.max(0, potential - ovr) * 18_000;
   const ageMultiplier = 1 + (18 - age) * 0.055;
-  const traitMultiplier = (traits.includes("diamond") ? 1.12 : 1) * (traits.includes("hard-worker") ? 1.035 : 1);
+  const traitMultiplier =
+    (traits.includes("diamond") ? 1.12 : 1) * (traits.includes("hard-worker") ? 1.035 : 1);
   const growthMultiplier = growthProfile === "late" ? 1.06 : growthProfile === "early" ? 1.025 : 1;
   const positionMultiplier = position === "DC" ? 1.04 : position === "GK" ? 0.98 : 1;
   const raw = base * ageMultiplier * traitMultiplier * growthMultiplier * positionMultiplier;
@@ -319,10 +386,16 @@ function askingPrice(ovr: number, potential: number, age: number, traits: Academ
 }
 
 function normalizeCountryName(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es-ES");
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("es-ES");
 }
 
-function sourceClubForCountry(country: string, seed: string): { id: string; name: string; leagueId: string; leagueName: string } {
+function sourceClubForCountry(
+  country: string,
+  seed: string,
+): { id: string; name: string; leagueId: string; leagueName: string } {
   const teams = getAllTeams({ teamLeagueOverrides: {} });
   const normalizedCountry = normalizeCountryName(academyCountryLabel(country));
   const nationalAcademies = teams.filter((team) => {
@@ -364,12 +437,15 @@ function makeProspect(
       break;
     }
   }
-  if (!name) name = `${seededPick(pool.first, seed)} ${seededPick(pool.last, `${seed}:last`)} ${index + 1}`;
+  if (!name)
+    name = `${seededPick(pool.first, seed)} ${seededPick(pool.last, `${seed}:last`)} ${index + 1}`;
 
   const quality = scout.rating / 5;
   const age = seededInt(`${seed}:age`, 15, 18);
   const primary = seededPick(wantedPositions, `${seed}:position`) ?? "MC";
-  const compatible = ACADEMY_SECONDARY_POSITION_COMPATIBILITY[primary].filter((position) => wantedPositions.includes(position as PosCode)) as PosCode[];
+  const compatible = ACADEMY_SECONDARY_POSITION_COMPATIBILITY[primary].filter((position) =>
+    wantedPositions.includes(position as PosCode),
+  ) as PosCode[];
   const positions: PosCode[] = [primary];
   if (compatible.length > 0 && seededUnit(`${seed}:secondary`) < 0.24) {
     const secondary = seededPick(compatible, `${seed}:secondary-position`);
@@ -377,19 +453,38 @@ function makeProspect(
   }
 
   const ovrRoll = seededUnit(`${seed}:ovr`);
-  const ovr = Math.max(38, Math.min(68, 38 + Math.round(Math.pow(ovrRoll, 0.68) * (19 + quality * 8)) + Math.round(quality * 3)));
-  const elitePotentialChance = 0.025 + quality * 0.20;
-  const rolledPotential = seededUnit(`${seed}:elite`) < elitePotentialChance
-    ? Math.min(99, 82 + seededInt(`${seed}:elite-potential`, 0, 13 + Math.round(quality * 4)))
-    : Math.max(55, Math.min(88, 55 + Math.round(Math.pow(seededUnit(`${seed}:potential`), 0.72) * (23 + quality * 6)) + Math.round(quality * 3)));
+  const ovr = Math.max(
+    38,
+    Math.min(
+      68,
+      38 + Math.round(Math.pow(ovrRoll, 0.68) * (19 + quality * 8)) + Math.round(quality * 3),
+    ),
+  );
+  const elitePotentialChance = 0.025 + quality * 0.2;
+  const rolledPotential =
+    seededUnit(`${seed}:elite`) < elitePotentialChance
+      ? Math.min(99, 82 + seededInt(`${seed}:elite-potential`, 0, 13 + Math.round(quality * 4)))
+      : Math.max(
+          55,
+          Math.min(
+            88,
+            55 +
+              Math.round(Math.pow(seededUnit(`${seed}:potential`), 0.72) * (23 + quality * 6)) +
+              Math.round(quality * 3),
+          ),
+        );
   const potential = Math.max(ovr, rolledPotential);
 
   const selectedTraits: AcademyTrait[] = [];
-  if (potential >= 85 && seededUnit(`${seed}:diamond`) < 0.12 + quality * 0.20) selectedTraits.push("diamond");
+  if (potential >= 85 && seededUnit(`${seed}:diamond`) < 0.12 + quality * 0.2)
+    selectedTraits.push("diamond");
   if (seededUnit(`${seed}:worker`) < 0.28) selectedTraits.push("hard-worker");
   if (seededUnit(`${seed}:late`) < 0.13) selectedTraits.push("late-bloomer");
-  if (seededUnit(`${seed}:early`) < 0.10) selectedTraits.push("early");
-  const traits = (selectedTraits.length ? selectedTraits : ["hard-worker"]).slice(0, 2) as AcademyTrait[];
+  if (seededUnit(`${seed}:early`) < 0.1) selectedTraits.push("early");
+  const traits = (selectedTraits.length ? selectedTraits : ["hard-worker"]).slice(
+    0,
+    2,
+  ) as AcademyTrait[];
   const growthProfile = seededPick(ACADEMY_GROWTH_PROFILES, `${seed}:growth`) ?? "normal";
   const year = Number(periodStart.slice(0, 4)) || 2026;
   const birthYear = year - age;
@@ -471,7 +566,11 @@ function ensureState(currentDate: string): YouthScoutingState {
   let next: YouthScoutingState = state;
   let changed = false;
 
-  if (state.catalogMonth !== month || state.catalog.length !== 3 || state.catalog.some((scout) => !scout.id.startsWith("academy-scout-"))) {
+  if (
+    state.catalogMonth !== month ||
+    state.catalog.length !== 3 ||
+    state.catalog.some((scout) => !scout.id.startsWith("academy-scout-"))
+  ) {
     next = { ...next, catalogMonth: month, catalog: buildCatalog(currentDate) };
     changed = true;
   }
@@ -480,22 +579,25 @@ function ensureState(currentDate: string): YouthScoutingState {
     const usedNames = new Set(next.catalog.map((scout) => scout.name));
     const migrated = next.hiredScouts.map((legacyScout, index) => {
       if (!legacyScout.id.startsWith("youth-scout-")) return legacyScout;
-      const replacement = buildYouthScoutCandidate(currentDate, index + 3, usedNames, legacyScout.rating);
+      const replacement = buildYouthScoutCandidate(
+        currentDate,
+        index + 3,
+        usedNames,
+        legacyScout.rating,
+      );
       return { ...replacement, hiredAt: legacyScout.hiredAt, cost: legacyScout.cost };
     });
     next = { ...next, hiredScouts: migrated };
     changed = true;
   }
 
-  let reports = next.reports.map((report) => {
+  const reports = next.reports.map((report) => {
     if (report.status === "pending" && today >= report.readyAt) {
       changed = true;
       return { ...report, status: "completed" as const };
     }
     return report;
   });
-
-
 
   next = { ...next, reports };
   if (changed) writeState(next);
@@ -506,13 +608,19 @@ export function getYouthScoutingState(currentDate: string): YouthScoutingState {
   return ensureState(currentDate);
 }
 
-export function hireYouthScout(scoutId: string, currentDate: string): { ok: true; scout: HiredYouthScout } | { ok: false; reason: string } {
+export function hireYouthScout(
+  scoutId: string,
+  currentDate: string,
+): { ok: true; scout: HiredYouthScout } | { ok: false; reason: string } {
   const state = ensureState(currentDate);
-  if (state.hiredScouts.length >= 3) return { ok: false, reason: "Ya tienes contratados los 3 ojeadores de cantera permitidos." };
-  if (state.dismissedScoutIds.includes(scoutId)) return { ok: false, reason: "Este ojeador fue despedido y ya no se puede volver a contratar." };
+  if (state.hiredScouts.length >= 3)
+    return { ok: false, reason: "Ya tienes contratados los 3 ojeadores de cantera permitidos." };
+  if (state.dismissedScoutIds.includes(scoutId))
+    return { ok: false, reason: "Este ojeador fue despedido y ya no se puede volver a contratar." };
   const candidate = state.catalog.find((scout) => scout.id === scoutId);
   if (!candidate) return { ok: false, reason: "Ese ojeador ya no está disponible en el catálogo." };
-  if (state.hiredScouts.some((item) => item.id === scoutId)) return { ok: false, reason: "Este ojeador ya está contratado." };
+  if (state.hiredScouts.some((item) => item.id === scoutId))
+    return { ok: false, reason: "Este ojeador ya está contratado." };
   const scout: HiredYouthScout = { ...candidate, hiredAt: currentDate };
   writeState({ ...state, hiredScouts: [...state.hiredScouts, scout] });
   return { ok: true, scout };
@@ -520,22 +628,37 @@ export function hireYouthScout(scoutId: string, currentDate: string): { ok: true
 
 export function releaseYouthScout(scoutId?: string): void {
   const state = readState();
-  writeState({ ...state, hiredScouts: scoutId ? state.hiredScouts.filter((scout) => scout.id !== scoutId) : [] });
+  writeState({
+    ...state,
+    hiredScouts: scoutId ? state.hiredScouts.filter((scout) => scout.id !== scoutId) : [],
+  });
 }
 
 export function dismissYouthScout(scoutId?: string): HiredYouthScout | null {
   const state = readState();
-  const scout = state.hiredScouts.find((item) => item.id === scoutId) ?? (scoutId ? null : state.hiredScouts[0]);
+  const scout =
+    state.hiredScouts.find((item) => item.id === scoutId) ??
+    (scoutId ? null : state.hiredScouts[0]);
   if (!scout) return null;
-  const dismissedScoutIds = state.dismissedScoutIds.includes(scout.id) ? state.dismissedScoutIds : [...state.dismissedScoutIds, scout.id];
+  const dismissedScoutIds = state.dismissedScoutIds.includes(scout.id)
+    ? state.dismissedScoutIds
+    : [...state.dismissedScoutIds, scout.id];
   const searches = { ...state.searches };
   delete searches[scout.id];
-  writeState({ ...state, hiredScouts: state.hiredScouts.filter((item) => item.id !== scout.id), dismissedScoutIds, searches });
+  writeState({
+    ...state,
+    hiredScouts: state.hiredScouts.filter((item) => item.id !== scout.id),
+    dismissedScoutIds,
+    searches,
+  });
   return scout;
 }
 
 /** Búsqueda guardada de un ojeador concreto (vacía si aún no ha configurado ninguna). */
-export function getYouthScoutSearch(state: YouthScoutingState, scoutId: string | null | undefined): YouthScoutSearch {
+export function getYouthScoutSearch(
+  state: YouthScoutingState,
+  scoutId: string | null | undefined,
+): YouthScoutSearch {
   if (!scoutId) return { country: "", positions: [] };
   const saved = state.searches[scoutId];
   if (saved) return { country: saved.country, positions: [...saved.positions] };
@@ -547,8 +670,14 @@ export function getYouthScoutSearch(state: YouthScoutingState, scoutId: string |
 }
 
 /** Búsqueda en curso de un ojeador, si tiene alguna. */
-export function pendingYouthReportFor(state: YouthScoutingState, scoutId: string): YouthScoutReport | null {
-  return state.reports.find((report) => report.scoutId === scoutId && report.status === "pending") ?? null;
+export function pendingYouthReportFor(
+  state: YouthScoutingState,
+  scoutId: string,
+): YouthScoutReport | null {
+  return (
+    state.reports.find((report) => report.scoutId === scoutId && report.status === "pending") ??
+    null
+  );
 }
 
 export function deleteYouthScoutReport(reportId: string): boolean {
@@ -559,25 +688,40 @@ export function deleteYouthScoutReport(reportId: string): boolean {
   return true;
 }
 
-export function saveYouthScoutingSearch(currentDate: string, country: string, positions: PosCode[], scoutId?: string): { ok: true; generatedReport: boolean } | { ok: false; reason: string } {
+export function saveYouthScoutingSearch(
+  currentDate: string,
+  country: string,
+  positions: PosCode[],
+  scoutId?: string,
+): { ok: true; generatedReport: boolean } | { ok: false; reason: string } {
   const state = ensureState(currentDate);
-  const scout = state.hiredScouts.find((item) => item.id === scoutId) ?? (scoutId ? undefined : state.hiredScouts[0]);
+  const scout =
+    state.hiredScouts.find((item) => item.id === scoutId) ??
+    (scoutId ? undefined : state.hiredScouts[0]);
   if (!scout) return { ok: false, reason: "Contrata primero un ojeador de canteras." };
   const normalizedCountry = academyCountryKey(country.trim());
-  const validPositions = Array.from(new Set(positions.filter((position) => ALL_POS_CODES.includes(position))));
+  const validPositions = Array.from(
+    new Set(positions.filter((position) => ALL_POS_CODES.includes(position))),
+  );
   if (!normalizedCountry) return { ok: false, reason: "Selecciona un país para la búsqueda." };
-  if (validPositions.length === 0) return { ok: false, reason: "Selecciona al menos una posición." };
-  if (validPositions.length > 3) return { ok: false, reason: "Solo puedes buscar un máximo de 3 posiciones a la vez." };
+  if (validPositions.length === 0)
+    return { ok: false, reason: "Selecciona al menos una posición." };
+  if (validPositions.length > 3)
+    return { ok: false, reason: "Solo puedes buscar un máximo de 3 posiciones a la vez." };
   const saveId = getCurrentSaveId();
   if (!saveId) return { ok: false, reason: "No hay una partida activa para iniciar la búsqueda." };
   const today = currentDate.slice(0, 10);
-  if (state.reports.some((report) => report.scoutId === scout.id && report.status === "pending")) return { ok: false, reason: "Este ojeador ya tiene una búsqueda en curso." };
+  if (state.reports.some((report) => report.scoutId === scout.id && report.status === "pending"))
+    return { ok: false, reason: "Este ojeador ya tiene una búsqueda en curso." };
   const report = generateReport(today, saveId, scout, normalizedCountry, validPositions);
   writeState({
     ...state,
     country: normalizedCountry,
     positions: validPositions,
-    searches: { ...state.searches, [scout.id]: { country: normalizedCountry, positions: validPositions } },
+    searches: {
+      ...state.searches,
+      [scout.id]: { country: normalizedCountry, positions: validPositions },
+    },
     reports: [...state.reports, report].slice(-60),
   });
   return { ok: true, generatedReport: true };
@@ -600,7 +744,9 @@ function readYouthSeen(): string[] | null {
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : null;
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : null;
   } catch {
     return null;
   }
@@ -608,7 +754,9 @@ function readYouthSeen(): string[] | null {
 
 /** Hay algún informe de cantera terminado que todavía no se ha visto en Ojeador. */
 export function hasYouthScoutingNotifications(currentDate: string): boolean {
-  const completed = ensureState(currentDate).reports.filter((report) => report.status === "completed");
+  const completed = ensureState(currentDate).reports.filter(
+    (report) => report.status === "completed",
+  );
   if (completed.length === 0) return false;
   const seen = readYouthSeen();
   if (!seen) return true;
@@ -620,7 +768,9 @@ export function markYouthScoutingNotificationsSeen(currentDate: string): void {
   if (typeof window === "undefined") return;
   const key = youthNotificationsKey();
   if (!key) return;
-  const ids = ensureState(currentDate).reports.filter((report) => report.status === "completed").map((report) => report.id);
+  const ids = ensureState(currentDate)
+    .reports.filter((report) => report.status === "completed")
+    .map((report) => report.id);
   try {
     window.localStorage.setItem(key, JSON.stringify(ids.slice(-120)));
   } catch {
@@ -628,7 +778,11 @@ export function markYouthScoutingNotificationsSeen(currentDate: string): void {
   }
 }
 
-export function markYouthProspectSigned(prospectId: string, currentDate: string, academyPlayerId: number): boolean {
+export function markYouthProspectSigned(
+  prospectId: string,
+  currentDate: string,
+  academyPlayerId: number,
+): boolean {
   const state = ensureState(currentDate);
   let found = false;
   const reports = state.reports.map((report) => ({

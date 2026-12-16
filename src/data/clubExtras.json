@@ -470,7 +470,7 @@
  "VfL Osnabrück": {
   "stadium": "Bremer Brücke",
   "year": 1953,
-  "capacity": "16 000",
+  "capacity": 16000,
   "rival1": "Arminia Bielefeld",
   "rival2": null,
   "country": "Alemania",
@@ -2286,13 +2286,13 @@
   "league": "Ligue 1"
  },
  "Red Star FC": {
-  "stadium": "Rajko Mitić",
-  "year": 1963,
-  "capacity": 55538,
-  "rival1": "Partizan",
+  "stadium": "Stade Bauer",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
   "rival2": null,
-  "country": "Serbia",
-  "league": "Superliga"
+  "country": "Francia",
+  "league": "Ligue 2"
  },
  "Rodez AF": {
   "stadium": "Paul Lignon",
@@ -7873,5 +7873,716 @@
   "rival2": null,
   "country": "India",
   "league": "Indian Super League"
+ },
+ "Oldham Athletic": {
+  "stadium": "Boundary Park",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Inglaterra",
+  "league": "League Two"
+ },
+ "Ascoli": {
+  "stadium": "Stadio Cino e Lillo Del Duca",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Italia",
+  "league": "Serie B"
+ },
+ "Lommel SK": {
+  "stadium": "Soeverein Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bélgica",
+  "league": "1A Pro League"
+ },
+ "FC Voluntari": {
+  "stadium": "Stadionul Anghel Iordănescu",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Rumanía",
+  "league": "SUPERLIGA"
+ },
+ "SC Fortuna Colonia": {
+  "stadium": "Südstadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Alemania",
+  "league": "3. Liga"
+ },
+ "Çorum Futbol Kulübü": {
+  "stadium": "Çorum Şehir Stadyumu",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Turquía",
+  "league": "Süper Lig"
+ },
+ "Erzurumspor Futbol Kulübü": {
+  "stadium": "Kazım Karabekir Stadyumu",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Turquía",
+  "league": "Süper Lig"
+ },
+ "Wisła Kraków": {
+  "stadium": "Stadion Miejski im. Henryka Reymana",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Polonia",
+  "league": "Ekstraklasa"
+ },
+ "KS Wieczysta Kraków": {
+  "stadium": "Stadion Miejski im. Henryka Reymana",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Polonia",
+  "league": "Ekstraklasa"
+ },
+ "York City": {
+  "stadium": "LNER Community Stadium",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Inglaterra",
+  "league": "League Two"
+ },
+ "Hapoel Be'er Sheva": {
+  "stadium": "Turner Stadium",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Israel",
+  "league": "Liga Israel"
+ },
+ "Lincoln Red Imps": {
+  "stadium": "Victoria Stadium",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Gibraltar",
+  "league": "Liga Gibraltar"
+ },
+ "Celta Fortuna": {
+  "stadium": "Estadio Municipal de Barreiro",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "España",
+  "league": "LALIGA HYPERMOTION"
+ },
+ "Newcastle Utd": {
+  "stadium": "St James' Park",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Inglaterra",
+  "league": "Premier League"
+ },
+ "CD Eldense": {
+  "stadium": "Nuevo Pepico Amat",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "España",
+  "league": "LALIGA HYPERMOTION"
+ },
+ "CD Tenerife": {
+  "stadium": "Heliodoro Rodríguez López",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "España",
+  "league": "LALIGA HYPERMOTION"
+ },
+ "CE Sabadell FC": {
+  "stadium": "Nova Creu Alta",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "España",
+  "league": "LALIGA HYPERMOTION"
+ },
+ "ES Troyes AC": {
+  "stadium": "Stade de l'Aube",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Francia",
+  "league": "Ligue 1"
+ },
+ "Belgrano": {
+  "stadium": "Estadio Julio César Villagra",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Argentina",
+  "league": "LPF"
+ },
+ "Abha Club": {
+  "stadium": "Prince Sultan bin Abdulaziz Stadium",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Arabia Saudí",
+  "league": "ROSHN Saudi League"
+ },
+ "N.E.C. Nimega": {
+  "stadium": "Stadion de Goffert",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Países Bajos",
+  "league": "Eredivisie"
+ },
+ "Al Diriyah": {
+  "stadium": "Al Diriyah Club Stadium",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Arabia Saudí",
+  "league": "ROSHN Saudi League"
+ },
+ "Al Faisaly": {
+  "stadium": "Al Majma'ah Sports City",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Arabia Saudí",
+  "league": "ROSHN Saudi League"
+ },
+ "FC Basilea 1893": {
+  "stadium": "St. Jakob-Park",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Suiza",
+  "league": "Brack Super League"
+ },
+ "Standard Lieja": {
+  "stadium": "Stade Maurice Dufrasne",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bélgica",
+  "league": "1A Pro League"
+ },
+ "FC Malinas": {
+  "stadium": "AFAS Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bélgica",
+  "league": "1A Pro League"
+ },
+ "Royal Amberes FC": {
+  "stadium": "Bosuilstadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bélgica",
+  "league": "1A Pro League"
+ },
+ "Círculo Brujas": {
+  "stadium": "Jan Breydelstadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bélgica",
+  "league": "1A Pro League"
+ },
+ "Buriram United": {
+  "stadium": "Chang Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Tailandia",
+  "league": "Thailand League"
+ },
+ "Amed Sportif Faaliyetler": {
+  "stadium": "Diyarbakır Stadyumu",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Turquía",
+  "league": "Süper Lig"
+ },
+ "KV Cortrique": {
+  "stadium": "Guldensporen Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bélgica",
+  "league": "1A Pro League"
+ },
+ "Benevento": {
+  "stadium": "Stadio Ciro Vigorito",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Italia",
+  "league": "Serie B"
+ },
+ "Austria Viena": {
+  "stadium": "Generali Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Austria",
+  "league": "Ö. Bundesliga"
+ },
+ "Académico de Viseu FC": {
+  "stadium": "Estádio do Fontelo",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Portugal",
+  "league": "Liga Portugal"
+ },
+ "Waasland-Beveren": {
+  "stadium": "Freethiel Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bélgica",
+  "league": "1A Pro League"
+ },
+ "Willem II": {
+  "stadium": "Koning Willem II Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Países Bajos",
+  "league": "Eredivisie"
+ },
+ "Arezzo": {
+  "stadium": "Stadio Città di Arezzo",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Italia",
+  "league": "Serie B"
+ },
+ "SC Cambuur": {
+  "stadium": "Kooi Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Países Bajos",
+  "league": "Eredivisie"
+ },
+ "L. R. Vicenza": {
+  "stadium": "Stadio Romeo Menti",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Italia",
+  "league": "Serie B"
+ },
+ "Lyngby BK": {
+  "stadium": "Lyngby Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Dinamarca",
+  "league": "3F Superliga"
+ },
+ "Marítimo da Madeira": {
+  "stadium": "Estádio do Marítimo",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Portugal",
+  "league": "Liga Portugal"
+ },
+ "Lillestrøm SK": {
+  "stadium": "Åråsen Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Noruega",
+  "league": "Eliteserien"
+ },
+ "Ś. Wrocław": {
+  "stadium": "Tarczyński Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Polonia",
+  "league": "Ekstraklasa"
+ },
+ "ADO Den Haag": {
+  "stadium": "WerkTalent Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Países Bajos",
+  "league": "Eredivisie"
+ },
+ "IK Start": {
+  "stadium": "Sparebanken Sør Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Noruega",
+  "league": "Eliteserien"
+ },
+ "Västerås SK": {
+  "stadium": "Hitachi Energy Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Suecia",
+  "league": "Allsvenskan"
+ },
+ "FC Sochaux-Montbéliard": {
+  "stadium": "Stade Auguste Bonal",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Francia",
+  "league": "Ligue 2"
+ },
+ "Sepsi OSK": {
+  "stadium": "Sepsi OSK Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Rumanía",
+  "league": "SUPERLIGA"
+ },
+ "FC Corvinul 1921 Hunedoara": {
+  "stadium": "Stadionul Michael Klein",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Rumanía",
+  "league": "SUPERLIGA"
+ },
+ "Aalesunds FK": {
+  "stadium": "Color Line Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Noruega",
+  "league": "Eliteserien"
+ },
+ "SG Sonnenhof Großaspach": {
+  "stadium": "WIRmachenDRUCK Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Alemania",
+  "league": "3. Liga"
+ },
+ "SC Austria": {
+  "stadium": "Reichshofstadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Austria",
+  "league": "Ö. Bundesliga"
+ },
+ "AC Horsens": {
+  "stadium": "Nordstern Arena Horsens",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Dinamarca",
+  "league": "3F Superliga"
+ },
+ "FC Vaduz": {
+  "stadium": "Rheinpark Stadion",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Liechtenstein",
+  "league": "Brack Super League"
+ },
+ "Dijon Football Côte d’Or": {
+  "stadium": "Stade Gaston Gérard",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Francia",
+  "league": "Ligue 2"
+ },
+ "Kalmar FF": {
+  "stadium": "Guldfågeln Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Suecia",
+  "league": "Allsvenskan"
+ },
+ "Örgryte IS": {
+  "stadium": "Gamla Ullevi",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Suecia",
+  "league": "Allsvenskan"
+ },
+ "St. Johnstone": {
+  "stadium": "McDiarmid Park",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Escocia",
+  "league": "Scottish Premiership"
+ },
+ "FC Würzburger Kickers": {
+  "stadium": "Flyeralarm Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Alemania",
+  "league": "3. Liga"
+ },
+ "Rotherham United": {
+  "stadium": "New York Stadium",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Inglaterra",
+  "league": "League Two"
+ },
+ "SV Meppen": {
+  "stadium": "Hänsch-Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Alemania",
+  "league": "3. Liga"
+ },
+ "Rochdale": {
+  "stadium": "Crown Oil Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Inglaterra",
+  "league": "League Two"
+ },
+ "Red Star Belgrade": {
+  "stadium": "Stadion Rajko Mitić",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Serbia",
+  "league": "Liga Serbia"
+ },
+ "Kairat": {
+  "stadium": "Estadio Central de Almaty",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Kazajistán",
+  "league": "Liga Kazajistán"
+ },
+ "Sabah": {
+  "stadium": "Bank Respublika Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Azerbaiyán",
+  "league": "Liga Azerbaiyán"
+ },
+ "Slovan Bratislava": {
+  "stadium": "Tehelné pole",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Eslovaquia",
+  "league": "Liga Eslovaquia"
+ },
+ "Torreense": {
+  "stadium": "Estádio Manuel Marques",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Portugal",
+  "league": "Liga Portugal 2"
+ },
+ "Celje": {
+  "stadium": "Stadion Z'dežele",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Eslovenia",
+  "league": "Liga Eslovenia"
+ },
+ "Levski Sofia": {
+  "stadium": "Stadion Georgi Asparuhov",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bulgaria",
+  "league": "Liga Bulgaria"
+ },
+ "Ararat-Armenia": {
+  "stadium": "Vazgen Sargsyan Republican Stadium",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Armenia",
+  "league": "Liga Armenia"
+ },
+ "CSKA Sofia": {
+  "stadium": "Stadion Balgarska Armiya",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bulgaria",
+  "league": "Liga Bulgaria"
+ },
+ "Kauno Žalgiris": {
+  "stadium": "Dariaus ir Girėno stadionas",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Lituania",
+  "league": "Liga Lituania"
+ },
+ "Egnatia": {
+  "stadium": "Egnatia Arena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Albania",
+  "league": "Liga Albania"
+ },
+ "Iberia 1999": {
+  "stadium": "Mikheil Meskhi Stadium",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Georgia",
+  "league": "Liga Georgia"
+ },
+ "Borac Banja Luka": {
+  "stadium": "Gradski stadion Banja Luka",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Bosnia y Herzegovina",
+  "league": "Liga Bosnia"
+ },
+ "Riga": {
+  "stadium": "Skonto stadions",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Letonia",
+  "league": "Liga Letonia"
+ },
+ "KuPS": {
+  "stadium": "Väre Areena",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Finlandia",
+  "league": "Liga Finlandia"
+ },
+ "Inter Club d'Escaldes": {
+  "stadium": "Estadi Comunal d'Andorra la Vella",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Andorra",
+  "league": "Liga Andorra"
+ },
+ "Asociación Atlética Estudiantes": {
+  "stadium": "Estadio Ciudad de Río Cuarto",
+  "year": 0,
+  "capacity": 0,
+  "rival1": null,
+  "rival2": null,
+  "country": "Argentina",
+  "league": "LPF"
  }
 }

@@ -13,7 +13,14 @@ export function migrateSeasonEconomyFields<T extends Record<string, any>>(
     save.seasonEconomyLedger = [];
     changed = true;
   } else {
-    const ledger = [...new Set(save.seasonEconomyLedger.filter((entry: unknown): entry is string => typeof entry === "string" && /^\d{4}\/\d{2}$/.test(entry)))];
+    const ledger = [
+      ...new Set(
+        save.seasonEconomyLedger.filter(
+          (entry: unknown): entry is string =>
+            typeof entry === "string" && /^\d{4}\/\d{2}$/.test(entry),
+        ),
+      ),
+    ];
     if (JSON.stringify(ledger) !== JSON.stringify(save.seasonEconomyLedger)) {
       save.seasonEconomyLedger = ledger.slice(-80);
       changed = true;

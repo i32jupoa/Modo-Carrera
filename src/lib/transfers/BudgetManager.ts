@@ -8,7 +8,11 @@
  */
 
 import { BUDGET_RULES, WAGE_RULES } from "./constants";
-import { normalizeUserWageBudget, preserveUserWageBudget, wageReserveForBill } from "./SalaryBudget";
+import {
+  normalizeUserWageBudget,
+  preserveUserWageBudget,
+  wageReserveForBill,
+} from "./SalaryBudget";
 import { getClubProfile, SAUDI_LEAGUE_ID } from "./ClubStrategy";
 import { getClubPlayers } from "./PlayerIndex";
 import { clamp } from "./random";
@@ -60,13 +64,30 @@ function leagueBudgetMultiplier(leagueId: string): number {
     leagueone: 0.2,
     leaguetwo: 0.16,
     ekstraklasa: 0.48,
+    // Fase H: Bélgica ("1aproleague", arriba) con multiplicador propio.
     // Ligas nuevas
-    brasileirao: 0.78, ligabbvamx: 0.74, hellasliga: 0.58, ceskaliga: 0.46,
-    ukrayinaliha: 0.4, ligahrvatska: 0.42, ligacyprus: 0.36, magyarliga: 0.4,
-    sseairtricitypd: 0.28, ligabetplay: 0.5, chileprimera: 0.46,
-    ligaproecuador: 0.44, uruguayprimera: 0.46, paraguayprimera: 0.42,
-    j1league: 0.66, kleague1: 0.56, csl: 0.62, aleague: 0.46, isl: 0.38,
-    liga1peru: 0.4, divisionprofesionalbolivia: 0.3, ligafutve: 0.3,
+    brasileirao: 0.78,
+    ligabbvamx: 0.74,
+    hellasliga: 0.58,
+    ceskaliga: 0.46,
+    ukrayinaliha: 0.4,
+    ligahrvatska: 0.42,
+    ligacyprus: 0.36,
+    magyarliga: 0.4,
+    sseairtricitypd: 0.28,
+    ligabetplay: 0.5,
+    chileprimera: 0.46,
+    ligaproecuador: 0.44,
+    uruguayprimera: 0.46,
+    paraguayprimera: 0.42,
+    j1league: 0.66,
+    kleague1: 0.56,
+    csl: 0.62,
+    aleague: 0.46,
+    isl: 0.38,
+    liga1peru: 0.4,
+    divisionprofesionalbolivia: 0.3,
+    ligafutve: 0.3,
   };
   return multipliers[leagueId] ?? 0.3;
 }
@@ -255,7 +276,34 @@ const CLUB_BUDGET_OVERRIDES: Record<string, number> = {
  * vez de las cifras infladas de antes (+40% de "identidad de mercado" plano
  * que no representaba nada concreto).
  */
-const GLOBAL_BUDGET_MULTIPLIER = 0.70; // Ajuste para clubes sin una cifra manual; los clubes anclados usan su cifra exacta.
+const GLOBAL_BUDGET_MULTIPLIER = 0.7; // Ajuste para clubes sin una cifra manual; los clubes anclados usan su cifra exacta.
+
+/** Suelo de presupuesto inicial por liga (fase H), en euros. */
+const LEAGUE_BUDGET_FLOOR: Record<string, number> = {
+  premier: 12_000_000,
+  laliga: 10_000_000,
+  seriea: 9_000_000,
+  bundesliga: 9_000_000,
+  ligue1: 8_000_000,
+  championship: 4_000_000,
+  laliga2: 3_000_000,
+  bundesliga2: 3_000_000,
+  serieb: 3_000_000,
+  ligue2: 3_000_000,
+  leagueone: 2_000_000,
+  ligaportugal: 4_000_000,
+  eredivisie: 4_000_000,
+  trendyolsperlig: 4_000_000,
+  "1aproleague": 4_000_000,
+  mls: 3_500_000,
+  brasileirao: 3_500_000,
+  ligabbvamx: 3_500_000,
+  j1league: 3_500_000,
+  kleague1: 3_000_000,
+  csl: 3_000_000,
+  lpf: 3_000_000,
+  scottish: 2_500_000,
+};
 
 export function initialBudget(profile: ClubProfile): number {
   const override = CLUB_BUDGET_OVERRIDES[profile.clubId];
@@ -265,11 +313,17 @@ export function initialBudget(profile: ClubProfile): number {
 
   const power = clamp(profile.financialPower, 0, 1);
 
-  // Mantener los grandes en la escala que ya estaba funcionando, pero evitar
-  // que los clubes medios/bajos arranquen con presupuestos desproporcionados.
-  // El ancla de 0.72 conserva aproximadamente el presupuesto de un club
-  // grande como el Barcelona; por debajo, la curva cae de forma mucho más
-  // pronunciada para que equipos como Ipswich se muevan alrededor de 20M.
+  // Fase H (mercado largo): la curva anterior caía con potencia^7,5 bajo el
+  // ancla de 0,72 y aplastaba a todo club sin override manual contra el
+  // suelo de 1,4 M€ (mediana mundial 1,41 M€; Championship máximo 2,0 M€;
+  // 17+ ligas con techo en el suelo). Esos clubes no podían pagar ni un
+  // traspaso normal de su nivel, así que el mercado de pago era solo de
+  // las ligas con overrides y se apagaba cuando los contratos iniciales
+  // expiraban en masa. La curva ahora es continua con el tramo alto
+  // (potencia^3,0 bajo el ancla frente a ^3,2 sobre él): un Championship
+  // medio arranca ~7 M€, un Portugal/Eredivisie medio ~8-9 M€ y un club
+  // modesto sigue en 1,4-2,5 M€. Los overrides de los grandes no cambian,
+  // así que la ventana 1 conserva su escala de bombazos.
   let budget: number;
   if (power >= 0.72) {
     const base = 2_000_000 + Math.pow(power, 3.2) * 260_000_000;
@@ -279,11 +333,14 @@ export function initialBudget(profile: ClubProfile): number {
     const referenceBase = 2_000_000 + Math.pow(referencePower, 3.2) * 260_000_000;
     const referenceBudget = referenceBase * leagueBudgetMultiplier(profile.leagueId);
     const referenceFloor = 2_000_000;
-    const ratio = Math.pow(power / referencePower, 7.5);
+    const ratio = Math.pow(power / referencePower, 3.0);
     budget = referenceFloor + (referenceBudget - referenceFloor) * ratio;
   }
 
-  return Math.max(BUDGET_RULES.floor, Math.round(budget * GLOBAL_BUDGET_MULTIPLIER));
+  // Suelo por liga: ni el club más débil de una liga con TV decente puede
+  // arrancar sin dinero para un fichaje de rotación de su nivel.
+  const leagueFloor = LEAGUE_BUDGET_FLOOR[profile.leagueId] ?? 0;
+  return Math.max(BUDGET_RULES.floor, leagueFloor, Math.round(budget * GLOBAL_BUDGET_MULTIPLIER));
 }
 
 /** Masa salarial comprometida hoy por el club. */
@@ -476,9 +533,10 @@ export function maxWageOffer(clubId: string): number {
   // conserva cuota mayor, pero también con tope.
   const profile = getClubProfile(clubId);
   const room = Math.max(0, entry.wageBudget - entry.wageBill);
-  const share = profile.leagueId === SAUDI_LEAGUE_ID
-    ? WAGE_RULES.saudiMaxShareSingle
-    : WAGE_RULES.maxShareSingle;
+  const share =
+    profile.leagueId === SAUDI_LEAGUE_ID
+      ? WAGE_RULES.saudiMaxShareSingle
+      : WAGE_RULES.maxShareSingle;
   const singleCap = entry.wageBudget * share;
   return Math.round(Math.min(room, Math.max(singleCap, Math.min(room, WAGE_RULES.minimumWage))));
 }
@@ -577,7 +635,12 @@ export function registerRenewal(
     return;
   }
 
-  entry.budget = Math.max(0, entry.budget - delta - bonus);
+  // Fase H: la subida salarial consume margen salarial (vía wageBill), no
+  // caja de fichajes. Descontar también el delta del presupuesto era un
+  // doble cargo que drenaba a los clubes modestos en cada ciclo de
+  // renovaciones y empujaba a dejar expirar contratos. Solo la prima es
+  // pago inmediato de caja (como en el club del usuario).
+  entry.budget = Math.max(0, entry.budget - bonus);
   entry.spent += bonus;
   entry.wageBill = Math.max(0, Math.round(entry.wageBill + delta));
   // Para la IA wageBudget es el tope salarial fijo hasta la próxima
@@ -610,11 +673,7 @@ export function registerSale(
     // presupuesto de fichajes. La bolsa salarial asignada no se recalcula ni
     // absorbe parte del ingreso: permanece como estaba, mientras la masa real
     // baja al desaparecer el contrato del jugador vendido.
-    const nextWageBudget = preserveUserWageBudget(
-      nextTotal,
-      nextBill,
-      entry.wageBudget,
-    );
+    const nextWageBudget = preserveUserWageBudget(nextTotal, nextBill, entry.wageBudget);
 
     entry.budget = nextTotal;
     entry.wageBill = nextBill;
@@ -710,8 +769,15 @@ export function needsToSell(clubId: string): boolean {
   return entry.budget < entry.initialBudget * 0.1 || entry.wageBill > entry.wageBudget;
 }
 
-/** Reinicia la ventana: ingresos por premios y nuevo colchón. */
-export function refillForNewWindow(clubId: string): void {
+/**
+ * Reinicia la ventana: ingresos por premios y nuevo colchón.
+ * `window` permite aplicar el suelo de actividad de fase H solo al abrir
+ * una ventana de fichajes (verano/invierno), no al cerrarla.
+ */
+export function refillForNewWindow(
+  clubId: string,
+  window: "summer" | "winter" | "closed" = "summer",
+): void {
   const entry = getFinances(clubId);
   // El presupuesto del usuario lo gestiona la partida (temporadas, premios).
   if (bridgeFor(clubId)) {
@@ -725,10 +791,33 @@ export function refillForNewWindow(clubId: string): void {
     return;
   }
 
-  // Fase B (P1-1): sin refill infinito. Solo liquidez del 2% del
-  // presupuesto inicial si la caja está por debajo de ese inicial; los
-  // ingresos de verdad llegan en la liquidación de temporada (con gastos).
-  if (entry.budget < entry.initialBudget) {
+  // Fase B (P1-1): sin refill infinito; los ingresos de verdad llegan en
+  // la liquidación de temporada (con gastos).
+  // Fase H (suelo de actividad): al abrir el verano ningún club IA entra
+  // con menos del 50% de su presupuesto de referencia ni en invierno con
+  // menos del 30% (adelanto de TV/patrocinios). Sin este suelo, un club
+  // que gastó fuerte un verano quedaba fuera del mercado de pago durante
+  // años y el mundo entero se apagaba en cascada; con él, la actividad de
+  // la ventana 10 se mantiene del mismo orden que la de la 1 sin crear
+  // dinero por encima del techo anti-saturación (capBudget).
+  const activityFloorShare =
+    window === "summer"
+      ? BUDGET_RULES.summerActivityFloorShare
+      : window === "winter"
+        ? BUDGET_RULES.winterActivityFloorShare
+        : 0;
+  if (activityFloorShare > 0) {
+    // El suelo es proporcional pero con techo blando: un gigante no
+    // necesita que le repongan 100 M€ cada verano para seguir activo, y
+    // hacerlo inflaba el gasto total y el fichaje récord temporada a
+    // temporada (ronda 2 del harness fase H: gasto t5 > t1 x1,2).
+    const proportional = entry.initialBudget * activityFloorShare;
+    const softCap =
+      window === "summer"
+        ? 45_000_000 + entry.initialBudget * 0.18
+        : 25_000_000 + entry.initialBudget * 0.1;
+    entry.budget = Math.max(entry.budget, Math.round(Math.min(proportional, softCap)));
+  } else if (entry.budget < entry.initialBudget) {
     entry.budget = Math.max(
       BUDGET_RULES.floor,
       Math.round(entry.budget + entry.initialBudget * BUDGET_RULES.windowRefill),

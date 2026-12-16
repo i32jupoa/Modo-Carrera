@@ -163,8 +163,11 @@ export function computeLeagueStandings(
       homeScore: fixture.isPlayed ? fixture.homeScore : null,
       awayScore: fixture.isPlayed ? fixture.awayScore : null,
     }));
-  return sortRowsWithTiebreaks(rows, resolvedLeagueId, tiebreakFixtures, (teamId) =>
-    teamById(teamId).name,
+  return sortRowsWithTiebreaks(
+    rows,
+    resolvedLeagueId,
+    tiebreakFixtures,
+    (teamId) => teamById(teamId).name,
   ).map((row, index) => ({ ...row, position: index + 1 }));
 }
 

@@ -99,7 +99,8 @@ export function computeTeamRatingFromSquad(
 
   // Media general del equipo (todas las posiciones); sirve de respaldo cuando
   // una línea concreta no tiene jugadores clasificados (p. ej. datos raros).
-  const overallAvg = weightedAverage(() => true) ?? (fallback.att + fallback.mid + fallback.def) / 3;
+  const overallAvg =
+    weightedAverage(() => true) ?? (fallback.att + fallback.mid + fallback.def) / 3;
 
   const attAvg = weightedAverage((m) => m.position === "FWD");
   const midAvg = weightedAverage((m) => m.position === "MID");

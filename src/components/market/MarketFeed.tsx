@@ -262,14 +262,14 @@ export function MarketFeed({
     return { ...summary, total: scoped.length, totalFees: fees, record };
   }, [summary, history, clubInScope, noFilter]);
 
-
-  const scopeLabel = teamId !== "all"
-    ? clubName(teamId)
-    : scope === "all"
-      ? "Todas las ligas"
-      : scope === "top5"
-        ? "5 grandes ligas"
-        : getLeagueName(scope);
+  const scopeLabel =
+    teamId !== "all"
+      ? clubName(teamId)
+      : scope === "all"
+        ? "Todas las ligas"
+        : scope === "top5"
+          ? "5 grandes ligas"
+          : getLeagueName(scope);
 
   return (
     <div className="mk-section">
@@ -351,10 +351,17 @@ export function MarketFeed({
             </div>
           </div>
           <div className="ct-card__body flex flex-col gap-3">
-            <div className="mk-fields" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(9.5rem, 1fr))" }}>
+            <div
+              className="mk-fields"
+              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(9.5rem, 1fr))" }}
+            >
               <label className="mk-field">
                 <span className="mk-field__label">Orden</span>
-                <select className="mk-select" value={historySort} onChange={(e) => setHistorySort(e.target.value as HistorySort)}>
+                <select
+                  className="mk-select"
+                  value={historySort}
+                  onChange={(e) => setHistorySort(e.target.value as HistorySort)}
+                >
                   <option value="recent">Más recientes</option>
                   <option value="fee-desc">Más caros</option>
                   <option value="fee-asc">Más baratos</option>
@@ -362,7 +369,11 @@ export function MarketFeed({
               </label>
               <label className="mk-field">
                 <span className="mk-field__label">Importe</span>
-                <select className="mk-select" value={minFee} onChange={(e) => setMinFee(e.target.value as MinFee)}>
+                <select
+                  className="mk-select"
+                  value={minFee}
+                  onChange={(e) => setMinFee(e.target.value as MinFee)}
+                >
                   {(Object.keys(MIN_FEE_LABELS) as MinFee[]).map((key) => (
                     <option key={key} value={key}>
                       {MIN_FEE_LABELS[key]}
@@ -457,7 +468,9 @@ export function MarketFeed({
           </div>
 
           {feedItems.length === 0 ? (
-            <p className="mk-paper-empty">Sin rumores para este filtro. Prueba con otra liga u otro equipo.</p>
+            <p className="mk-paper-empty">
+              Sin rumores para este filtro. Prueba con otra liga u otro equipo.
+            </p>
           ) : (
             <ul className="mk-paper-list">
               {feedItems.map((item) => {
@@ -467,7 +480,11 @@ export function MarketFeed({
                   const rawPlayer = fcPlayerById(deal.playerId);
                   const playerPosition = rawPlayer?.Position ?? marketPlayer?.position ?? "MID";
                   const isFreeAgentDeal = deal.offer.type === "free";
-                  const sellerClubId = isFreeAgentDeal ? null : (deal.direction === "in" ? deal.otherClubId : deal.userClubId);
+                  const sellerClubId = isFreeAgentDeal
+                    ? null
+                    : deal.direction === "in"
+                      ? deal.otherClubId
+                      : deal.userClubId;
                   const buyerClubId = deal.direction === "in" ? deal.userClubId : deal.otherClubId;
                   return (
                     <li key={`deal:${deal.id}`} className="mk-paper-item">
@@ -485,17 +502,23 @@ export function MarketFeed({
                         </p>
                         <p className="mk-paper-item__head">
                           {deal.direction === "in"
-                            ? (isFreeAgentDeal
+                            ? isFreeAgentDeal
                               ? `Tu club negocia el fichaje de ${deal.playerName}, agente libre.`
-                              : `Tu club negocia el fichaje de ${deal.playerName} con el ${clubName(deal.otherClubId)}.`)
+                              : `Tu club negocia el fichaje de ${deal.playerName} con el ${clubName(deal.otherClubId)}.`
                             : `El ${clubName(deal.otherClubId)} negocia el fichaje de ${deal.playerName}.`}
                         </p>
                         <p className="mk-paper-item__route">
-                          {sellerClubId ? <ClubBadge clubId={sellerClubId} size={16} /> : <span>Libre</span>}
+                          {sellerClubId ? (
+                            <ClubBadge clubId={sellerClubId} size={16} />
+                          ) : (
+                            <span>Libre</span>
+                          )}
                           <ArrowRight aria-hidden="true" />
                           <ClubBadge clubId={buyerClubId} size={16} />
                           <span>
-                            {isFreeAgentDeal ? `Agente libre → ${clubName(buyerClubId)}` : `${clubName(sellerClubId!)} → ${clubName(buyerClubId)}`}
+                            {isFreeAgentDeal
+                              ? `Agente libre → ${clubName(buyerClubId)}`
+                              : `${clubName(sellerClubId!)} → ${clubName(buyerClubId)}`}
                           </span>
                         </p>
                       </div>
@@ -537,7 +560,9 @@ export function MarketFeed({
                         {sellerClubId && <ArrowRight aria-hidden="true" />}
                         <ClubBadge clubId={rumor.clubId} size={16} />
                         <span>
-                          {sellerClubId ? `${clubName(sellerClubId)} → ${clubName(rumor.clubId)}` : clubName(rumor.clubId)}
+                          {sellerClubId
+                            ? `${clubName(sellerClubId)} → ${clubName(rumor.clubId)}`
+                            : clubName(rumor.clubId)}
                         </span>
                       </p>
                     </div>
@@ -547,7 +572,6 @@ export function MarketFeed({
             </ul>
           )}
         </section>
-
       </div>
     </div>
   );

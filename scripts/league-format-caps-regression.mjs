@@ -13,12 +13,12 @@ import {
   applyResult,
   sortStandings,
 } from "../src/lib/season.ts";
-import {
-  buildFullLeagueSchedule,
-  getLeagueProtectedDates,
-} from "../src/lib/leagueSchedule.ts";
+import { buildFullLeagueSchedule, getLeagueProtectedDates } from "../src/lib/leagueSchedule.ts";
 import { getLeagueSchedulingDeadline, MIN_REST_DAYS } from "../src/lib/fixtureScheduler.ts";
-import { getSeasonCalendarAnchors, getDomesticSeasonEndDate } from "../src/lib/season/calendarFactory.ts";
+import {
+  getSeasonCalendarAnchors,
+  getDomesticSeasonEndDate,
+} from "../src/lib/season/calendarFactory.ts";
 import { rescheduleLeagueAroundSpecialFixtures } from "../src/lib/fixtureScheduler.ts";
 import { getSplitLeagueFormat } from "../src/lib/leagueFormats/splitFormats.ts";
 import { getShortLeagueFormat } from "../src/lib/leagueFormats/shortTournaments.ts";
@@ -94,47 +94,82 @@ for (const leagueId of leagueIds) {
       ligabetplay: 56,
       uruguayprimera: 43,
     }[leagueId];
-    assert.equal(shortFormat.totalRounds, expectedSeasonRounds,
-      `${leagueId}: jornadas de temporada torneos cortos`);
+    assert.equal(
+      shortFormat.totalRounds,
+      expectedSeasonRounds,
+      `${leagueId}: jornadas de temporada torneos cortos`,
+    );
     assert.equal(format.totalRounds, EXPECTED_ROUNDS[leagueId], `${leagueId}: Apertura inicial`);
   } else if (splitFormat) {
     // F1: los topes se miden sobre la temporada completa (regular + split).
-    assert.ok(splitFormat.leagueRounds >= LEAGUE_MIN_ROUNDS && splitFormat.leagueRounds <= LEAGUE_MAX_ROUNDS,
-      `${leagueId}: jornadas de temporada fuera de topes`);
-    assert.ok(splitFormat.matchesPerTeamMin >= LEAGUE_MIN_ROUNDS && splitFormat.matchesPerTeamMax <= LEAGUE_MAX_ROUNDS,
-      `${leagueId}: partidos/equipo de temporada fuera de topes`);
+    assert.ok(
+      splitFormat.leagueRounds >= LEAGUE_MIN_ROUNDS &&
+        splitFormat.leagueRounds <= LEAGUE_MAX_ROUNDS,
+      `${leagueId}: jornadas de temporada fuera de topes`,
+    );
+    assert.ok(
+      splitFormat.matchesPerTeamMin >= LEAGUE_MIN_ROUNDS &&
+        splitFormat.matchesPerTeamMax <= LEAGUE_MAX_ROUNDS,
+      `${leagueId}: partidos/equipo de temporada fuera de topes`,
+    );
   } else if (["championship", "leagueone", "leaguetwo", "aleague", "isl"].includes(leagueId)) {
     assert.equal(format.totalRounds, EXPECTED_ROUNDS[leagueId], `${leagueId}: formato F2`);
   } else {
-    assert.ok(leagueFormatWithinCaps(format), `${leagueId}: formato fuera de topes ${JSON.stringify(format)}`);
+    assert.ok(
+      leagueFormatWithinCaps(format),
+      `${leagueId}: formato fuera de topes ${JSON.stringify(format)}`,
+    );
   }
   if (EXPECTED_ROUNDS[leagueId] !== undefined) {
-    assert.equal(splitFormat?.regularRounds ?? format.totalRounds, EXPECTED_ROUNDS[leagueId], `${leagueId}: jornadas esperadas`);
+    assert.equal(
+      splitFormat?.regularRounds ?? format.totalRounds,
+      EXPECTED_ROUNDS[leagueId],
+      `${leagueId}: jornadas esperadas`,
+    );
   }
 
   for (const seed of [1, 12345]) {
     const fixtures = generateLeagueFixtures(leagueId, { seasonStartYear: 2026, seed });
     const rounds = Math.max(...fixtures.map((f) => f.matchday));
-    assert.equal(rounds, splitFormat?.regularRounds ?? format.totalRounds, `${leagueId}: jornadas generadas`);
+    assert.equal(
+      rounds,
+      splitFormat?.regularRounds ?? format.totalRounds,
+      `${leagueId}: jornadas generadas`,
+    );
     if (!splitFormat && !getShortLeagueFormat(leagueId)) {
-      const maxRounds = ["championship", "leagueone", "leaguetwo"].includes(leagueId) ? 46 : LEAGUE_MAX_ROUNDS;
-      assert.ok(rounds >= LEAGUE_MIN_ROUNDS && rounds <= maxRounds, `${leagueId}: ${rounds} jornadas`);
+      const maxRounds = ["championship", "leagueone", "leaguetwo"].includes(leagueId)
+        ? 46
+        : LEAGUE_MAX_ROUNDS;
+      assert.ok(
+        rounds >= LEAGUE_MIN_ROUNDS && rounds <= maxRounds,
+        `${leagueId}: ${rounds} jornadas`,
+      );
     }
-    assert.equal(new Set(fixtures.map((f) => f.id)).size, fixtures.length, `${leagueId}: ids únicos`);
+    assert.equal(
+      new Set(fixtures.map((f) => f.id)).size,
+      fixtures.length,
+      `${leagueId}: ids únicos`,
+    );
 
     const played = new Map(teams.map((t) => [t.id, 0]));
     const home = new Map(teams.map((t) => [t.id, 0]));
     const perRound = new Map();
     for (const fixture of fixtures) {
-      assert.notEqual(fixture.homeId, fixture.awayId, `${leagueId}: un equipo no juega contra sí mismo`);
+      assert.notEqual(
+        fixture.homeId,
+        fixture.awayId,
+        `${leagueId}: un equipo no juega contra sí mismo`,
+      );
       played.set(fixture.homeId, played.get(fixture.homeId) + 1);
       played.set(fixture.awayId, played.get(fixture.awayId) + 1);
       home.set(fixture.homeId, home.get(fixture.homeId) + 1);
       perRound.set(fixture.matchday, (perRound.get(fixture.matchday) ?? 0) + 1);
       // Nadie juega dos veces en la misma jornada.
       const roundTeams = perRound.get(`teams:${fixture.matchday}`) ?? new Set();
-      assert.ok(!roundTeams.has(fixture.homeId) && !roundTeams.has(fixture.awayId),
-        `${leagueId}: equipo repetido en la jornada ${fixture.matchday}`);
+      assert.ok(
+        !roundTeams.has(fixture.homeId) && !roundTeams.has(fixture.awayId),
+        `${leagueId}: equipo repetido en la jornada ${fixture.matchday}`,
+      );
       roundTeams.add(fixture.homeId);
       roundTeams.add(fixture.awayId);
       perRound.set(`teams:${fixture.matchday}`, roundTeams);
@@ -142,20 +177,32 @@ for (const leagueId of leagueIds) {
     for (const team of teams) {
       const matches = played.get(team.id);
       if (splitFormat) {
-        assert.equal(matches, splitFormat.regularLegs * (splitFormat.teamCount - 1),
-          `${leagueId}/${team.id}: partidos de fase regular`);
+        assert.equal(
+          matches,
+          splitFormat.regularLegs * (splitFormat.teamCount - 1),
+          `${leagueId}/${team.id}: partidos de fase regular`,
+        );
       } else if (getShortLeagueFormat(leagueId)) {
-        assert.equal(matches, EXPECTED_ROUNDS[leagueId],
-          `${leagueId}/${team.id}: partidos del Apertura inicial`);
+        assert.equal(
+          matches,
+          EXPECTED_ROUNDS[leagueId],
+          `${leagueId}/${team.id}: partidos del Apertura inicial`,
+        );
       } else {
         const minMatches = leagueId === "isl" ? 24 : LEAGUE_MIN_ROUNDS;
-        const maxMatches = ["championship", "leagueone", "leaguetwo"].includes(leagueId) ? 46 : LEAGUE_MAX_ROUNDS;
-        assert.ok(matches >= minMatches && matches <= maxMatches,
-          `${leagueId}/${team.id}: ${matches} partidos/equipo fuera de rango`);
+        const maxMatches = ["championship", "leagueone", "leaguetwo"].includes(leagueId)
+          ? 46
+          : LEAGUE_MAX_ROUNDS;
+        assert.ok(
+          matches >= minMatches && matches <= maxMatches,
+          `${leagueId}/${team.id}: ${matches} partidos/equipo fuera de rango`,
+        );
       }
       const homeMatches = home.get(team.id);
-      assert.ok(Math.abs(homeMatches - (matches - homeMatches)) <= 2,
-        `${leagueId}/${team.id}: local/visitante descompensado ${homeMatches}/${matches - homeMatches}`);
+      assert.ok(
+        Math.abs(homeMatches - (matches - homeMatches)) <= 2,
+        `${leagueId}/${team.id}: local/visitante descompensado ${homeMatches}/${matches - homeMatches}`,
+      );
     }
     // Todas las jornadas 1..N existen y están pobladas.
     for (let round = 1; round <= rounds; round += 1) {
@@ -179,24 +226,37 @@ for (const leagueId of leagueIds) {
   const protectedDates = getLeagueProtectedDates(leagueId, seasonStartYear);
   const datesByTeam = new Map();
   for (const fixture of schedule) {
-    assert.ok(fixture.date >= anchors.leagueMatchday1Friday, `${leagueId}: fecha antes del inicio ${fixture.date}`);
-    assert.ok(fixture.date <= deadline, `${leagueId}: fecha tras el cierre ${fixture.date} > ${deadline}`);
-    assert.ok(fixture.date <= getDomesticSeasonEndDate(seasonStartYear), `${leagueId}: fecha fuera de temporada`);
+    assert.ok(
+      fixture.date >= anchors.leagueMatchday1Friday,
+      `${leagueId}: fecha antes del inicio ${fixture.date}`,
+    );
+    assert.ok(
+      fixture.date <= deadline,
+      `${leagueId}: fecha tras el cierre ${fixture.date} > ${deadline}`,
+    );
+    assert.ok(
+      fixture.date <= getDomesticSeasonEndDate(seasonStartYear),
+      `${leagueId}: fecha fuera de temporada`,
+    );
     for (const teamId of [fixture.homeTeam, fixture.awayTeam]) {
       const list = datesByTeam.get(teamId) ?? [];
       list.push(fixture.date);
       datesByTeam.set(teamId, list);
       for (const reserved of protectedDates.get(teamId) ?? []) {
-        assert.ok(Math.abs(daysBetween(reserved, fixture.date)) >= MIN_REST_DAYS,
-          `${leagueId}/${teamId}: liga a menos de 72h de copa/continental ${reserved} vs ${fixture.date}`);
+        assert.ok(
+          Math.abs(daysBetween(reserved, fixture.date)) >= MIN_REST_DAYS,
+          `${leagueId}/${teamId}: liga a menos de 72h de copa/continental ${reserved} vs ${fixture.date}`,
+        );
       }
     }
   }
   for (const [teamId, dates] of datesByTeam) {
     const ordered = dates.slice().sort();
     for (let i = 1; i < ordered.length; i += 1) {
-      assert.ok(daysBetween(ordered[i - 1], ordered[i]) >= MIN_REST_DAYS,
-        `${leagueId}/${teamId}: descanso insuficiente entre jornadas`);
+      assert.ok(
+        daysBetween(ordered[i - 1], ordered[i]) >= MIN_REST_DAYS,
+        `${leagueId}/${teamId}: descanso insuficiente entre jornadas`,
+      );
     }
   }
 }
@@ -207,7 +267,10 @@ for (const leagueId of leagueIds) {
 // que se verifica es el formato/calendario/clasificación, no el motor.
 for (let seasonStartYear = 2026; seasonStartYear <= 2030; seasonStartYear += 1) {
   for (const leagueId of leagueIds) {
-    const fixtures = generateLeagueFixtures(leagueId, { seasonStartYear, seed: 9000 + seasonStartYear });
+    const fixtures = generateLeagueFixtures(leagueId, {
+      seasonStartYear,
+      seed: 9000 + seasonStartYear,
+    });
     assert.ok(fixtures.length > 0, `${leagueId} ${seasonStartYear}: calendario vacío`);
     let standings = emptyStandings(leagueId);
     fixtures.forEach((fixture, index) => {
@@ -220,16 +283,26 @@ for (let seasonStartYear = 2026; seasonStartYear <= 2030; seasonStartYear += 1) 
     const splitFormat = getSplitLeagueFormat(leagueId, teamsByLeague(leagueId).length);
     for (const row of sorted) {
       if (splitFormat) {
-        assert.equal(row.played, splitFormat.regularLegs * (splitFormat.teamCount - 1),
-          `${leagueId} ${seasonStartYear}/${row.teamId}: jugados de fase regular`);
+        assert.equal(
+          row.played,
+          splitFormat.regularLegs * (splitFormat.teamCount - 1),
+          `${leagueId} ${seasonStartYear}/${row.teamId}: jugados de fase regular`,
+        );
       } else if (getShortLeagueFormat(leagueId)) {
-        assert.equal(row.played, EXPECTED_ROUNDS[leagueId],
-          `${leagueId} ${seasonStartYear}/${row.teamId}: jugados del Apertura inicial`);
+        assert.equal(
+          row.played,
+          EXPECTED_ROUNDS[leagueId],
+          `${leagueId} ${seasonStartYear}/${row.teamId}: jugados del Apertura inicial`,
+        );
       } else {
         const minPlayed = leagueId === "isl" ? 24 : LEAGUE_MIN_ROUNDS;
-        const maxPlayed = ["championship", "leagueone", "leaguetwo"].includes(leagueId) ? 46 : LEAGUE_MAX_ROUNDS;
-        assert.ok(row.played >= minPlayed && row.played <= maxPlayed,
-          `${leagueId} ${seasonStartYear}/${row.teamId}: ${row.played} jugados`);
+        const maxPlayed = ["championship", "leagueone", "leaguetwo"].includes(leagueId)
+          ? 46
+          : LEAGUE_MAX_ROUNDS;
+        assert.ok(
+          row.played >= minPlayed && row.played <= maxPlayed,
+          `${leagueId} ${seasonStartYear}/${row.teamId}: ${row.played} jugados`,
+        );
       }
     }
   }
@@ -263,9 +336,17 @@ for (let seasonStartYear = 2026; seasonStartYear <= 2030; seasonStartYear += 1) 
     seed: 7,
   });
   assert.equal(rescheduled.length, legacy.length, "save antiguo: no se pierden partidos");
-  assert.equal(Math.max(...rescheduled.map((f) => f.matchday)), 58, "save antiguo: conserva sus 58 jornadas");
-  assert.ok(rescheduled.filter((f) => f.isPlayed).every((f) => f.homeScore === 2 && f.awayScore === 1),
-    "save antiguo: resultados intactos");
+  assert.equal(
+    Math.max(...rescheduled.map((f) => f.matchday)),
+    58,
+    "save antiguo: conserva sus 58 jornadas",
+  );
+  assert.ok(
+    rescheduled.filter((f) => f.isPlayed).every((f) => f.homeScore === 2 && f.awayScore === 1),
+    "save antiguo: resultados intactos",
+  );
 }
 
-console.log("OK: topes C4a/F2/F3/F5 (EFL 46, A-League 26, ISL 26/24, Paraguay 44, México 46, Ecuador 36-40, MLS 34+playoffs) en las 47 ligas, fechas sin solapes con copa/continentales, rollover de formato a 5 temporadas con campeón y save antiguo intacto");
+console.log(
+  "OK: topes C4a/F2/F3/F5 (EFL 46, A-League 26, ISL 26/24, Paraguay 44, México 46, Ecuador 36-40, MLS 34+playoffs) en las 47 ligas, fechas sin solapes con copa/continentales, rollover de formato a 5 temporadas con campeón y save antiguo intacto",
+);

@@ -1,6 +1,13 @@
-import { teamById } from "@/data/teams";
+import { leagueCountry, teamById } from "@/data/teams";
 import { getClubProfile } from "@/lib/transfers/ClubStrategy";
-import { hashString, seededInt, seededPick, seededRange, seededUnit, clamp } from "@/lib/transfers/random";
+import {
+  hashString,
+  seededInt,
+  seededPick,
+  seededRange,
+  seededUnit,
+  clamp,
+} from "@/lib/transfers/random";
 import { type PosCode } from "@/lib/positions";
 import {
   ACADEMY_FACILITIES,
@@ -13,11 +20,27 @@ import {
   ACADEMY_TARGET_POSITION_COUNTS,
   ACADEMY_TRAITS,
 } from "./academyConstants";
-import { COUNTRY_NAMES, academyCountryKey, academyCountryLabel, getAcademyNamePool } from "./academyNames";
+import {
+  COUNTRY_NAMES,
+  academyCountryKey,
+  academyCountryLabel,
+  getAcademyNamePool,
+} from "./academyNames";
 import { createEmptyAcademySeasonStats } from "./academyTypes";
-import type { AcademyGrowthProfile, AcademyPlayer, AcademyTrait, ClubAcademyState } from "./academyTypes";
+import type {
+  AcademyGrowthProfile,
+  AcademyPlayer,
+  AcademyTrait,
+  ClubAcademyState,
+} from "./academyTypes";
 
 const RESERVED_IDS = new Set<number>();
+// Memo semilla -> id: regenerar la misma cantera (misma partida/club/temporada)
+// debe devolver los mismos ids; la reserva solo desempata colisiones de hash
+// entre semillas distintas dentro de la sesión.
+const ID_BY_SEED = new Map<string, number>();
+/** Siguiente índice de emergencia a probar por partida/club/temporada. */
+const EMERGENCY_ATTEMPT_HINT = new Map<string, number>();
 const ACADEMY_POSITION_ORDER = Object.keys(ACADEMY_TARGET_POSITION_COUNTS) as PosCode[];
 
 function seasonNumber(season: number | string): number {
@@ -27,8 +50,12 @@ function seasonNumber(season: number | string): number {
 
 const ELITE_ACADEMY_LEAGUES = new Set(["laliga", "premier", "seriea", "bundesliga", "ligue1"]);
 const STRONG_ACADEMY_LEAGUES = new Set([
-  "championship", "ligaportugal", "eredivisie", "roshnsaudileague",
-  "trendyolsperlig", "1aproleague",
+  "championship",
+  "ligaportugal",
+  "eredivisie",
+  "roshnsaudileague",
+  "trendyolsperlig",
+  "1aproleague",
 ]);
 const SECOND_TIER_ACADEMY_LEAGUES = new Set(["laliga2", "serieb", "bundesliga2", "ligue2"]);
 const LOWER_TIER_ACADEMY_LEAGUES = new Set(["leagueone", "liga3", "leaguetwo"]);
@@ -37,16 +64,45 @@ const LOWER_TIER_ACADEMY_LEAGUES = new Set(["leagueone", "liga3", "leaguetwo"]);
  * menos recursos y exposición que las de Primera, con diferencias adicionales
  * para categorías inferiores y ligas de menor alcance. */
 function academyLeagueStrength(leagueId: string): number {
-  const id = String(leagueId || "").toLowerCase().trim();
+  // Club pool: su liga es `pool-<liga>`; la fuerza es la de la liga madre.
+  const id = String(leagueId || "")
+    .toLowerCase()
+    .trim()
+    .replace(/^pool-/, "");
   if (ELITE_ACADEMY_LEAGUES.has(id)) return 1;
   if (id === "championship") return 0.76;
   if (STRONG_ACADEMY_LEAGUES.has(id)) return 0.75;
   if (SECOND_TIER_ACADEMY_LEAGUES.has(id)) return 0.62;
   if (LOWER_TIER_ACADEMY_LEAGUES.has(id)) return id === "leagueone" ? 0.48 : 0.43;
-  if (["mls", "lpf", "scottish", "ekstraklasa", "pkobpekstraklaska", "bracksuperleague", "3fsuperliga", "allsvenskan", "eliteserien", "austrianbundesliga", "superliga",
-    // Ligas nuevas de nivel medio-alto; el resto cae al 0.56 genérico.
-    "brasileirao", "ligabbvamx", "hellasliga", "ceskaliga", "ukrayinaliha", "ligahrvatska",
-    "ligabetplay", "chileprimera", "uruguayprimera", "j1league", "kleague1", "csl"].includes(id)) return 0.66;
+  if (
+    [
+      "mls",
+      "lpf",
+      "scottish",
+      "ekstraklasa",
+      "pkobpekstraklaska",
+      "bracksuperleague",
+      "3fsuperliga",
+      "allsvenskan",
+      "eliteserien",
+      "austrianbundesliga",
+      "superliga",
+      // Ligas nuevas de nivel medio-alto; el resto cae al 0.56 genérico.
+      "brasileirao",
+      "ligabbvamx",
+      "hellasliga",
+      "ceskaliga",
+      "ukrayinaliha",
+      "ligahrvatska",
+      "ligabetplay",
+      "chileprimera",
+      "uruguayprimera",
+      "j1league",
+      "kleague1",
+      "csl",
+    ].includes(id)
+  )
+    return 0.66;
   return 0.56;
 }
 
@@ -61,16 +117,36 @@ function academyDevelopmentQuality(teamId: string): number {
   return clamp(clubQuality * 0.72 + leagueQuality * 0.28, 0, 1);
 }
 
+/**
+ * Perfil del club con país garantizado: un club pool (`pool-ceskaliga`)
+ * no está en la tabla país-por-liga del mercado y su cantera nacía sin
+ * nacionalidad y con nombres españoles. El país sale de su división pool.
+ */
+function profileFor(teamId: string): ReturnType<typeof getClubProfile> {
+  const profile = getClubProfile(teamId);
+  if (profile.country) return profile;
+  const country = leagueCountry(teamById(teamId).league);
+  return country ? { ...profile, country } : profile;
+}
+
 function ageFromBirthdate(birthdate: string, currentSeason: number): number {
   return Math.max(15, Math.min(21, currentSeason - Number(birthdate.slice(0, 4))));
 }
 
-function randomDate(seed: string, season: number, minAge: number, maxAge: number): { birthdate: string; age: number } {
+function randomDate(
+  seed: string,
+  season: number,
+  minAge: number,
+  maxAge: number,
+): { birthdate: string; age: number } {
   const age = seededInt(minAge, maxAge, seed, "age");
   const year = season - age;
   const month = seededInt(1, 12, seed, "birth-month");
   const day = seededInt(1, month === 2 ? 28 : 28 + (month % 2), seed, "birth-day");
-  return { birthdate: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`, age };
+  return {
+    birthdate: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    age,
+  };
 }
 
 function nameFor(country: string, seed: string, usedNames: Set<string>): string {
@@ -93,7 +169,11 @@ function nameFor(country: string, seed: string, usedNames: Set<string>): string 
  * Escoge la posición que está más infrarepresentada respecto a la composición
  * objetivo. Los empates se resuelven de forma determinista.
  */
-function mostDeficientPosition(currentCounts: Partial<Record<PosCode, number>>, seed: string, stage: string): PosCode {
+function mostDeficientPosition(
+  currentCounts: Partial<Record<PosCode, number>>,
+  seed: string,
+  stage: string,
+): PosCode {
   let bestRatio = Number.POSITIVE_INFINITY;
   let candidates: PosCode[] = [];
   for (const position of ACADEMY_POSITION_ORDER) {
@@ -140,7 +220,15 @@ function roleAttributes(positions: readonly PosCode[], ovr: number, seed: string
     DEF: clamp(base + spread(), 20, 90),
     PHY: clamp(base + spread(), 25, 90),
   };
-  if (primary === "GK") return { PAC: 40, SHO: 20, PAS: clamp(ovr + spread(), 25, 90), DRI: 35, DEF: clamp(ovr + 4 + spread(), 25, 92), PHY: clamp(ovr + spread(), 25, 92) };
+  if (primary === "GK")
+    return {
+      PAC: 40,
+      SHO: 20,
+      PAS: clamp(ovr + spread(), 25, 90),
+      DRI: 35,
+      DEF: clamp(ovr + 4 + spread(), 25, 92),
+      PHY: clamp(ovr + spread(), 25, 92),
+    };
   if (["DFC", "LD", "LI"].includes(primary)) {
     attrs.DEF = clamp(ovr + 6 + spread(), 35, 94);
     attrs.PHY = clamp(ovr + 3 + spread(), 30, 92);
@@ -158,6 +246,8 @@ function roleAttributes(positions: readonly PosCode[], ovr: number, seed: string
 
 function uniqueAcademyId(saveId: string, teamId: string, season: number, index: number): number {
   const baseSeed = `${saveId}|${teamId}|${season}|${index}`;
+  const memoized = ID_BY_SEED.get(baseSeed);
+  if (memoized !== undefined) return memoized;
   let offset = hashString(baseSeed) % ACADEMY_ID_SPAN;
   let id = ACADEMY_ID_BASE + offset;
   while (RESERVED_IDS.has(id)) {
@@ -165,6 +255,7 @@ function uniqueAcademyId(saveId: string, teamId: string, season: number, index: 
     id = ACADEMY_ID_BASE + offset;
   }
   RESERVED_IDS.add(id);
+  ID_BY_SEED.set(baseSeed, id);
   return id;
 }
 
@@ -179,24 +270,25 @@ function potentialFor(
   // cantera/liga. Un club modesto casi nunca genera un 82+; una cantera
   // top con instalaciones de nivel 5 llega a ~6-8% de altas.
   const highChance = clamp(
-    ACADEMY_LIMITS.highPotentialChance
-      + developmentQuality * developmentQuality * 0.05
-      + (academyFocus - 0.5) * 0.02
-      + (facility - 1) * 0.006,
-    0.003,
-    0.08,
+    ACADEMY_LIMITS.highPotentialChance +
+      developmentQuality * developmentQuality * 0.065 +
+      (academyFocus - 0.5) * 0.02 +
+      (facility - 1) * 0.006,
+    0.004,
+    0.09,
   );
   const facilityPotentialBonus = ACADEMY_FACILITIES.potentialBonusByLevel[facility] ?? 0;
   if (roll < highChance) {
-    // Dentro de la élite, 82-84 es lo normal y 87-88 una rareza.
-    const elite = 82 + Math.floor(Math.pow(seededUnit(seed, "elite-shape"), 1.7) * 7);
+    // Dentro de la élite, 82-84 es lo normal y 89-91 una rareza
+    // generacional (fase H: antes el techo era 88 y no nacía ningún 89+).
+    const elite = 82 + Math.floor(Math.pow(seededUnit(seed, "elite-shape"), 1.9) * 10);
     return clamp(elite + facilityPotentialBonus, 82, ACADEMY_LIMITS.maxPotential);
   }
 
   // Incluso fuera del grupo de talentos excepcionales, las mejores canteras
   // tienen una distribución de potencial algo más alta que los clubes humildes.
   const low = ACADEMY_LIMITS.minPotential;
-  const high = Math.round(73 + developmentQuality * 7);
+  const high = Math.round(74 + developmentQuality * 8);
   const shaped = Math.pow(seededUnit(seed, "potential-shape"), 1.55);
   return clamp(
     Math.round(low + shaped * (high - low)) + facilityPotentialBonus,
@@ -240,9 +332,16 @@ function basePlayer(
   const national = seededUnit(seed, "nation") >= ACADEMY_LIMITS.foreignNationChance;
   const homeCountry = academyCountryKey(profile.country);
   const availableCountries = Object.keys(COUNTRY_NAMES).filter((value) => value !== homeCountry);
-  const nationKey = national ? homeCountry : (seededPick(availableCountries, seed, "foreign") ?? homeCountry);
+  const nationKey = national
+    ? homeCountry
+    : (seededPick(availableCountries, seed, "foreign") ?? homeCountry);
   const nation = academyCountryLabel(nationKey);
-  const birth = randomDate(seed, numericSeason, intake ? ACADEMY_LIMITS.intakeMinAge : 16, intake ? ACADEMY_LIMITS.intakeMaxAge : 20);
+  const birth = randomDate(
+    seed,
+    numericSeason,
+    intake ? ACADEMY_LIMITS.intakeMinAge : 16,
+    intake ? ACADEMY_LIMITS.intakeMaxAge : 20,
+  );
   const positions = forcedPrimaryPosition
     ? [forcedPrimaryPosition]
     : candidatePositions(seed, currentCounts, intake ? "annual-intake" : "initial-squad");
@@ -254,7 +353,12 @@ function basePlayer(
   // reciben un ajuste negativo, no solo una prima pequeña frente a los grandes.
   const clubBonus = (developmentQuality - 0.5) * (intake ? 8 : 10);
   const focusBonus = intake ? profile.academyFocus * 2.5 : profile.academyFocus * 3.5;
-  const rawOvr = Math.round(seededRange(ovrLow, ovrHigh, seed, "ovr") + focusBonus + (intake ? 0 : facilityBonus) + clubBonus);
+  const rawOvr = Math.round(
+    seededRange(ovrLow, ovrHigh, seed, "ovr") +
+      focusBonus +
+      (intake ? 0 : facilityBonus) +
+      clubBonus,
+  );
   const ovr = clamp(rawOvr, ACADEMY_LIMITS.minOvr, ACADEMY_LIMITS.maxOvr);
   const potential = potentialFor(seed, developmentQuality, profile.academyFocus, facility);
   const estimateWidth = Math.max(3, Math.round(10 - profile.academyFocus * 4));
@@ -288,7 +392,6 @@ function basePlayer(
   };
 }
 
-
 /**
  * Genera una promesa de emergencia con una demarcación primaria exacta. Solo
  * se usa cuando una IA no tiene ningún canterano disponible para completar un
@@ -303,7 +406,7 @@ export function generateEmergencyAcademyProspect(
   unavailableIds: Iterable<string> = [],
 ): AcademyPlayer {
   const numericSeason = seasonNumber(season);
-  const profile = getClubProfile(teamId);
+  const profile = profileFor(teamId);
   const developmentQuality = academyDevelopmentQuality(teamId);
   const facility = currentState.facilityLevel;
   const usedNames = new Set(currentState.players.map((player) => player.name));
@@ -318,37 +421,97 @@ export function generateEmergencyAcademyProspect(
 
   // La reserva de IDs del generador evita colisiones dentro de la sesión; la
   // comprobación adicional cubre canteras hidratadas desde un guardado antiguo.
-  for (let attempt = 0; attempt < 256; attempt += 1) {
+  //
+  // NUNCA lanza. Causa raíz del bloqueo 2026-12-16: el índice base depende
+  // de `currentState.players.length`, que NO cambia cuando el candidato de
+  // emergencia se promociona (nunca estuvo en la cantera), así que cada
+  // reintento del mismo partido volvía a escanear los mismos índices ya
+  // consumidos. Con el tope de 256 intentos, tras ~256 reintentos todos
+  // los candidatos ya existían y la función lanzaba, bloqueando el playoff
+  // de ascenso, el salto de calendario y el rollover. Ahora el escaneo
+  // sigue hasta encontrar un ID libre (cada índice nuevo reserva un ID
+  // distinto en sesión, y los IDs ocupados son finitos) y, en el límite
+  // teórico, se sintetiza un ID fuera del rango de cantera.
+  // Pista de sesión: sin ella, un partido reintentado a diario reescanea
+  // (y regenera) todos los candidatos ya consumidos en cada intento.
+  const hintKey = `${saveId}|${teamId}|${numericSeason}`;
+  const startAttempt = EMERGENCY_ATTEMPT_HINT.get(hintKey) ?? 0;
+  let lastCandidate: AcademyPlayer | null = null;
+  for (let attempt = startAttempt; attempt < startAttempt + 100_000; attempt += 1) {
     const index = 100_000 + currentState.players.length + attempt;
     const candidate = basePlayer(
-      saveId, teamId, numericSeason, index, profile, developmentQuality,
-      facility, usedNames, positionCounts, false, requiredPosition,
+      saveId,
+      teamId,
+      numericSeason,
+      index,
+      profile,
+      developmentQuality,
+      facility,
+      usedNames,
+      positionCounts,
+      false,
+      requiredPosition,
     );
-    if (!existingIds.has(String(candidate.id))) return candidate;
+    lastCandidate = candidate;
+    if (!existingIds.has(String(candidate.id))) {
+      EMERGENCY_ATTEMPT_HINT.set(hintKey, attempt + 1);
+      return candidate;
+    }
   }
 
-  throw new Error(`No se pudo generar un canterano de emergencia para ${teamId} (${requiredPosition}).`);
+  // Límite teórico inalcanzable en la práctica: ID determinista por encima
+  // del rango de cantera, incrementando hasta que no colisione.
+  const base = lastCandidate as AcademyPlayer;
+  let fallbackId = ACADEMY_ID_BASE + ACADEMY_ID_SPAN + (hashString(`${saveId}|${teamId}`) % 1_000_000);
+  while (existingIds.has(String(fallbackId))) fallbackId += 1;
+  return { ...base, id: fallbackId };
 }
 
-export function generateAcademyState(saveId: string, teamId: string, season: number | string): ClubAcademyState {
+export function generateAcademyState(
+  saveId: string,
+  teamId: string,
+  season: number | string,
+): ClubAcademyState {
   const numericSeason = seasonNumber(season);
-  const profile = getClubProfile(teamId);
+  const profile = profileFor(teamId);
   const facility = ACADEMY_FACILITIES.default;
-  const targetSize = seededInt(ACADEMY_LIMITS.minPlayers, ACADEMY_LIMITS.maxPlayers, saveId, teamId, numericSeason, "size");
+  const targetSize = seededInt(
+    ACADEMY_LIMITS.minPlayers,
+    ACADEMY_LIMITS.maxPlayers,
+    saveId,
+    teamId,
+    numericSeason,
+    "size",
+  );
   const players: AcademyPlayer[] = [];
   const developmentQuality = academyDevelopmentQuality(teamId);
   const usedNames = new Set<string>();
   const positionCounts: Partial<Record<PosCode, number>> = {};
 
   for (let i = 0; i < targetSize; i += 1) {
-    players.push(basePlayer(saveId, teamId, numericSeason, i, profile, developmentQuality, facility, usedNames, positionCounts, false));
+    players.push(
+      basePlayer(
+        saveId,
+        teamId,
+        numericSeason,
+        i,
+        profile,
+        developmentQuality,
+        facility,
+        usedNames,
+        positionCounts,
+        false,
+      ),
+    );
   }
 
   return {
     teamId,
     facilityLevel: facility,
     youthCoach: {
-      specialty: seededPick(["GK", "DEF", "MID", "ATT"] as const, saveId, teamId, numericSeason, "coach") ?? "MID",
+      specialty:
+        seededPick(["GK", "DEF", "MID", "ATT"] as const, saveId, teamId, numericSeason, "coach") ??
+        "MID",
       level: 1,
     },
     players,
@@ -362,27 +525,37 @@ export function generateAcademyState(saveId: string, teamId: string, season: num
   };
 }
 
-export function generateAnnualIntake(saveId: string, state: ClubAcademyState, season: number | string): AcademyPlayer[] {
+export function generateAnnualIntake(
+  saveId: string,
+  state: ClubAcademyState,
+  season: number | string,
+): AcademyPlayer[] {
   const numericSeason = seasonNumber(season);
-  const profile = getClubProfile(state.teamId);
+  const profile = profileFor(state.teamId);
   const facilityBonus = ACADEMY_FACILITIES.annualIntakeBonusByLevel[state.facilityLevel] ?? 0;
-  const count = seededInt(
-    ACADEMY_LIMITS.annualIntakeMin,
-    ACADEMY_LIMITS.annualIntakeMax,
-    saveId,
-    state.teamId,
-    numericSeason,
-    "intake-count",
-  ) + facilityBonus;
+  const count =
+    seededInt(
+      ACADEMY_LIMITS.annualIntakeMin,
+      ACADEMY_LIMITS.annualIntakeMax,
+      saveId,
+      state.teamId,
+      numericSeason,
+      "intake-count",
+    ) + facilityBonus;
   const existing = new Set(state.players.map((player) => player.id));
   const baseSeed = state.players.length + 100;
   const developmentQuality = academyDevelopmentQuality(state.teamId);
   const players: AcademyPlayer[] = [];
   const usedNames = new Set(state.players.map((player) => player.name));
   const positionCounts: Partial<Record<PosCode, number>> = {};
-  for (const player of state.players) incrementPositionCount(positionCounts, player.positions[0] ?? "MC");
+  for (const player of state.players)
+    incrementPositionCount(positionCounts, player.positions[0] ?? "MC");
 
-  for (let i = 0; i < count && state.players.length + players.length < ACADEMY_LIMITS.maxPlayers; i += 1) {
+  for (
+    let i = 0;
+    i < count && state.players.length + players.length < ACADEMY_LIMITS.maxPlayers;
+    i += 1
+  ) {
     const player = basePlayer(
       saveId,
       state.teamId,

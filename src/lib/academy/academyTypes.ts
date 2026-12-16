@@ -2,7 +2,8 @@ import type { PosCode } from "@/lib/positions";
 import type { PlayerAttributeRatings } from "@/types/playerStats";
 import { ACADEMY_GROWTH_PROFILES, ACADEMY_TRAITS } from "./academyConstants";
 
-export type AcademyStatus = "academy" | "loaned" | "called-up" | "listed" | "promoted" | "released" | "sold";
+export type AcademyStatus =
+  "academy" | "loaned" | "called-up" | "listed" | "promoted" | "released" | "sold";
 export type AcademyTrait = (typeof ACADEMY_TRAITS)[number];
 export type AcademyGrowthProfile = (typeof ACADEMY_GROWTH_PROFILES)[number];
 export type YouthCoachSpecialty = "GK" | "DEF" | "MID" | "ATT";

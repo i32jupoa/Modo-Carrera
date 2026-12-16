@@ -5,7 +5,7 @@ export type PlayerForm = "up" | "flat" | "down";
 export function recentFiveRatings(stats?: PlayerStats): number[] {
   const history = stats?.dynamicStats?.formHistory?.length
     ? stats.dynamicStats.formHistory
-    : stats?.formHistory ?? [];
+    : (stats?.formHistory ?? []);
   return history.slice(-5);
 }
 

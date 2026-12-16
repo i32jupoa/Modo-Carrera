@@ -1,4 +1,10 @@
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { TeamLogo } from "@/components/TeamLogo";
 import { MiniPitch } from "@/components/MiniPitch";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
@@ -29,7 +35,14 @@ import type { FormationName } from "@/lib/formations";
 import { MatchFinalSummary } from "@/components/match/MatchShowcase";
 import { MatchChronicle } from "@/components/match/MatchChronicle";
 import { buildMatchChronicleItems } from "@/lib/matchChronicle";
-import { formatMatchMinuteWithMark, getMatchMinuteElapsedValue, getMatchMinuteSortValue, markExtraTimeEvent } from "@/lib/matchTime";
+import {
+  formatMatchMinuteWithMark,
+  getMatchMinuteElapsedValue,
+  getMatchMinuteSortValue,
+  markExtraTimeEvent,
+} from "@/lib/matchTime";
+import { expandCompactResultForActa, isBackgroundCompactResult } from "@/lib/saveSlim";
+import { buildMatchPostReport } from "@/lib/matchReport";
 
 interface MatchStatsModalProps {
   fixture: Fixture | null;
@@ -55,51 +68,60 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   if (!fixture.result) {
     // Libertadores/Sudamericana/AFC reutilizan el motor "ucl" pero su
     // round ya viene en español ("Grupo A · J1", "Octavos · Ida"...).
-    const continentalName = fixture.league === "libertadores"
-      ? "Copa Libertadores"
-      : fixture.league === "sudamericana"
-        ? "Copa Sudamericana"
-        : fixture.league === "afc"
-          ? "AFC Champions League Elite"
-          : null;
+    const continentalName =
+      fixture.league === "libertadores"
+        ? "Copa Libertadores"
+        : fixture.league === "sudamericana"
+          ? "Copa Sudamericana"
+          : fixture.league === "afc"
+            ? "AFC Champions League Elite"
+            : ((fixture as any).faseLName ?? null);
     const roundLabel = continentalName
       ? `${continentalName} · ${fixture.round || "Eliminatoria"}`
       : fixture.leaguePlayoff || fixture.promotionPlayoff
-      ? fixture.phaseLabel || fixture.round || "Playoff"
-      : fixture.round?.startsWith("Playoff")
-      ? "Play-off"
-      : fixture.round?.startsWith("R16")
-        ? "Octavos de final"
-        : fixture.round?.startsWith("QF")
-          ? "Cuartos de final"
-          : fixture.round?.startsWith("SF")
-            ? "Semifinal"
-            : fixture.round === "Final"
-              ? "Final"
-              : "Champions League";
-    const legLabel = fixture.leaguePlayoff?.kind === "mls-playoff"
-      ? `Partido ${fixture.leaguePlayoff.leg} de la serie`
-      : fixture.leaguePlayoff || fixture.promotionPlayoff
-      ? (fixture.leaguePlayoff?.leg ?? fixture.promotionPlayoff?.leg) === 1
-        ? "Ida"
-        : (fixture.leaguePlayoff?.leg ?? fixture.promotionPlayoff?.leg) === 2
-          ? "Vuelta"
-          : "Partido único"
-      : fixture.round?.endsWith("Leg1") || fixture.round?.endsWith("· Ida")
-      ? "Ida"
-      : fixture.round?.endsWith("Leg2") || fixture.round?.endsWith("· Vuelta")
-        ? "Vuelta"
-        : "Partido único";
-    const formattedDate = fixture.date && /^\d{4}-\d{2}-\d{2}$/.test(fixture.date)
-      ? new Date(`${fixture.date}T12:00:00`).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })
-      : "Fecha por confirmar";
+        ? fixture.phaseLabel || fixture.round || "Playoff"
+        : fixture.round?.startsWith("Playoff")
+          ? "Play-off"
+          : fixture.round?.startsWith("R16")
+            ? "Octavos de final"
+            : fixture.round?.startsWith("QF")
+              ? "Cuartos de final"
+              : fixture.round?.startsWith("SF")
+                ? "Semifinal"
+                : fixture.round === "Final"
+                  ? "Final"
+                  : "Champions League";
+    const legLabel =
+      fixture.leaguePlayoff?.kind === "mls-playoff"
+        ? `Partido ${fixture.leaguePlayoff.leg} de la serie`
+        : fixture.leaguePlayoff || fixture.promotionPlayoff
+          ? (fixture.leaguePlayoff?.leg ?? fixture.promotionPlayoff?.leg) === 1
+            ? "Ida"
+            : (fixture.leaguePlayoff?.leg ?? fixture.promotionPlayoff?.leg) === 2
+              ? "Vuelta"
+              : "Partido único"
+          : fixture.round?.endsWith("Leg1") || fixture.round?.endsWith("· Ida")
+            ? "Ida"
+            : fixture.round?.endsWith("Leg2") || fixture.round?.endsWith("· Vuelta")
+              ? "Vuelta"
+              : "Partido único";
+    const formattedDate =
+      fixture.date && /^\d{4}-\d{2}-\d{2}$/.test(fixture.date)
+        ? new Date(`${fixture.date}T12:00:00`).toLocaleDateString("es-ES", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })
+        : "Fecha por confirmar";
 
     return (
       <Dialog open={!!fixture} onOpenChange={onClose}>
         <DialogContent className="max-w-md border-border/70 bg-background/95 backdrop-blur-xl">
           <DialogHeader>
             <DialogTitle className="text-lg font-black">Partido pendiente</DialogTitle>
-            <DialogDescription>{roundLabel} · {legLabel}</DialogDescription>
+            <DialogDescription>
+              {roundLabel} · {legLabel}
+            </DialogDescription>
           </DialogHeader>
           <div className="rounded-xl border border-border/70 bg-card/60 p-4">
             <div className="flex items-center justify-between gap-3">
@@ -107,13 +129,17 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                 <TeamLogo teamName={home.name} leagueName={getLeagueName(home.league)} size={48} />
                 <span className="text-sm font-bold">{home.name}</span>
               </div>
-              <span className="shrink-0 text-xs font-black uppercase tracking-widest text-muted-foreground">vs</span>
+              <span className="shrink-0 text-xs font-black uppercase tracking-widest text-muted-foreground">
+                vs
+              </span>
               <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
                 <TeamLogo teamName={away.name} leagueName={getLeagueName(away.league)} size={48} />
                 <span className="text-sm font-bold">{away.name}</span>
               </div>
             </div>
-            <p className="mt-4 border-t border-border/60 pt-3 text-center text-xs text-muted-foreground">{formattedDate}</p>
+            <p className="mt-4 border-t border-border/60 pt-3 text-center text-xs text-muted-foreground">
+              {formattedDate}
+            </p>
           </div>
         </DialogContent>
       </Dialog>
@@ -121,7 +147,11 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   }
 
   const matchColors = resolveMatchTeamColors(home, away);
-  const result = fixture.result;
+  // Fondo compacto (fase I-A): el acta se regenera desde lo guardado
+  // (nombres/XI por ID, ratings estimados marcados como tales).
+  const result: NonNullable<typeof fixture.result> = isBackgroundCompactResult(fixture.result)
+    ? expandCompactResultForActa(fixture, (id) => store.getSimPlayer(id))
+    : fixture.result;
 
   // Older career saves may not contain aggregate stats. Keep the fallback
   // stable (never random on render) and visibly mark those figures as an
@@ -132,13 +162,25 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
     statsHash ^= stableSeed.charCodeAt(index);
     statsHash = Math.imul(statsHash, 16777619);
   }
-  const stableValue = (offset: number, span: number) => ((statsHash >>> (offset % 24)) + offset * 31) % span;
+  const stableValue = (offset: number, span: number) =>
+    ((statsHash >>> (offset % 24)) + offset * 31) % span;
   const homeXg = Number(result.xgHome) || Number(result.homeGoals) * 0.72;
   const awayXg = Number(result.xgAway) || Number(result.awayGoals) * 0.72;
   const xgTotal = Math.max(0.1, homeXg + awayXg);
-  const homePossession = Math.max(30, Math.min(70, Math.round(50 + ((homeXg - awayXg) / xgTotal) * 12)));
-  const fallbackHomeGoals = (result.events || []).filter((event) => event.team === "home" && ["goal", "penalty_goal", "free_kick_goal", "own_goal"].includes(event.type)).length;
-  const fallbackAwayGoals = (result.events || []).filter((event) => event.team === "away" && ["goal", "penalty_goal", "free_kick_goal", "own_goal"].includes(event.type)).length;
+  const homePossession = Math.max(
+    30,
+    Math.min(70, Math.round(50 + ((homeXg - awayXg) / xgTotal) * 12)),
+  );
+  const fallbackHomeGoals = (result.events || []).filter(
+    (event) =>
+      event.team === "home" &&
+      ["goal", "penalty_goal", "free_kick_goal", "own_goal"].includes(event.type),
+  ).length;
+  const fallbackAwayGoals = (result.events || []).filter(
+    (event) =>
+      event.team === "away" &&
+      ["goal", "penalty_goal", "free_kick_goal", "own_goal"].includes(event.type),
+  ).length;
   const savedStatsFallback = {
     home: {
       possession: homePossession,
@@ -148,7 +190,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
       fouls: 7 + stableValue(13, 11),
       offsides: stableValue(17, 5),
       passAccuracy: 76 + stableValue(19, 15),
-      saves: (result.highlights || []).filter((event: any) => event.type === "save" && event.team === "home").length,
+      saves: (result.highlights || []).filter(
+        (event: any) => event.type === "save" && event.team === "home",
+      ).length,
       xg: homeXg,
     },
     away: {
@@ -159,7 +203,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
       fouls: 7 + stableValue(21, 11),
       offsides: stableValue(23, 5),
       passAccuracy: 76 + stableValue(25, 15),
-      saves: (result.highlights || []).filter((event: any) => event.type === "save" && event.team === "away").length,
+      saves: (result.highlights || []).filter(
+        (event: any) => event.type === "save" && event.team === "away",
+      ).length,
       xg: awayXg,
     },
   };
@@ -230,9 +276,7 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
 
     const squad = store.getSimSquad(teamId);
     const resolve = (id: string) =>
-      starters.find((p) => p.id === id) ||
-      squad.find((p) => p.id === id) ||
-      store.getSimPlayer(id);
+      starters.find((p) => p.id === id) || squad.find((p) => p.id === id) || store.getSimPlayer(id);
 
     for (const sub of teamSubs) {
       const outId = sub.playerOutId;
@@ -306,7 +350,7 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
 
   // Fall back to the best-rated player among the (possibly generated) ratings
   // if the stored result doesn't carry an explicit MVP.
-  const displayMvp =
+  const displayMvp: any =
     result.mvp ??
     [...finalHomeRatings, ...finalAwayRatings].sort((a, b) => b.rating - a.rating)[0] ??
     null;
@@ -319,7 +363,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
       if (fromStore) return fromStore;
       const fromLineups = [...homePlayers, ...awayPlayers].find((p) => p.id === playerId);
       if (fromLineups) return fromLineups;
-      const fromRatings = [...finalHomeRatings, ...finalAwayRatings].find((r) => r.playerId === playerId);
+      const fromRatings = [...finalHomeRatings, ...finalAwayRatings].find(
+        (r) => r.playerId === playerId,
+      );
       if (fromRatings) return store.getSimPlayer(fromRatings.playerId);
     }
     if (playerName) {
@@ -328,7 +374,15 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
     return undefined;
   };
 
-  const PlayerChronicleFace = ({ playerId, playerName, size = 30 }: { playerId?: string; playerName?: string; size?: number }) => {
+  const PlayerChronicleFace = ({
+    playerId,
+    playerName,
+    size = 30,
+  }: {
+    playerId?: string;
+    playerName?: string;
+    size?: number;
+  }) => {
     const player = resolveChroniclePlayer(playerId, playerName);
     const name = player?.name || playerName || "Jugador";
     return (
@@ -347,8 +401,7 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   // result.homeGoals/awayGoals son SOLO los 90 minutos. Los goles de la
   // prórroga viven en result.extraTime, y la tanda en result.penalties.
   const extraTime = (result as any).extraTime as
-    | { homeGoals: number; awayGoals: number; events?: any[]; highlights?: any[] }
-    | undefined;
+    { homeGoals: number; awayGoals: number; events?: any[]; highlights?: any[] } | undefined;
   const penalties = (result as any).penalties as
     | {
         homeGoals: number;
@@ -387,20 +440,23 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   const extraTimeHighlights: any[] = (extraTime?.highlights || []) as any[];
   const mergedHighlights: any[] = [
     ...baseHighlights.map((highlight) =>
-      extraTimeHighlights.some((extraHighlight) =>
-        extraHighlight.minute === highlight.minute &&
-        extraHighlight.team === highlight.team &&
-        extraHighlight.type === highlight.type,
+      extraTimeHighlights.some(
+        (extraHighlight) =>
+          extraHighlight.minute === highlight.minute &&
+          extraHighlight.team === highlight.team &&
+          extraHighlight.type === highlight.type,
       )
         ? markExtraTimeEvent(highlight)
         : highlight,
     ),
-    ...((extraTime?.highlights || []) as any[]).filter(
-      (h) =>
-        !baseHighlights.some(
-          (b) => b.minute === h.minute && b.team === h.team && b.type === h.type,
-        ),
-    ).map((highlight) => markExtraTimeEvent(highlight)),
+    ...((extraTime?.highlights || []) as any[])
+      .filter(
+        (h) =>
+          !baseHighlights.some(
+            (b) => b.minute === h.minute && b.team === h.team && b.type === h.type,
+          ),
+      )
+      .map((highlight) => markExtraTimeEvent(highlight)),
   ];
   const extraTimeSubstitutions: any[] = (result.extraTime?.substitutions || []) as any[];
   const isSameSubstitution = (a: any, b: any) =>
@@ -410,25 +466,33 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
     (a.playerOutId ?? a.outId) === (b.playerOutId ?? b.outId);
   const matchSubstitutions = [
     ...(result.substitutions || []).map((substitution: any) =>
-      extraTimeSubstitutions.some((extraSubstitution) => isSameSubstitution(substitution, extraSubstitution))
+      extraTimeSubstitutions.some((extraSubstitution) =>
+        isSameSubstitution(substitution, extraSubstitution),
+      )
         ? markExtraTimeEvent(substitution)
         : substitution,
     ),
     ...extraTimeSubstitutions
-      .filter((sub: any) => !(result.substitutions || []).some((base: any) => isSameSubstitution(base, sub)))
+      .filter(
+        (sub: any) =>
+          !(result.substitutions || []).some((base: any) => isSameSubstitution(base, sub)),
+      )
       .map((substitution) => markExtraTimeEvent(substitution)),
-  ].filter(Boolean).filter((sub: any, index: number, all: any[]) =>
-    all.findIndex((candidate: any) =>
-      isSameSubstitution(candidate, sub),
-    ) === index,
-  );
+  ]
+    .filter(Boolean)
+    .filter(
+      (sub: any, index: number, all: any[]) =>
+        all.findIndex((candidate: any) => isSameSubstitution(candidate, sub)) === index,
+    );
 
   // The Moments tab is built from the persisted match report. Keep the five
   // lists local to this fixture and sort each from the first to the last minute.
   const byMinuteAscending = (a: any, b: any) =>
     getMatchMinuteSortValue(a.minute, a) - getMatchMinuteSortValue(b.minute, b);
   const goalMoments = mergedEvents
-    .filter((event: any) => ["goal", "penalty_goal", "free_kick_goal", "own_goal"].includes(event.type))
+    .filter((event: any) =>
+      ["goal", "penalty_goal", "free_kick_goal", "own_goal"].includes(event.type),
+    )
     .slice()
     .sort(byMinuteAscending);
   const woodworkMoments = mergedHighlights
@@ -438,45 +502,57 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   const extraTimeCards: any[] = ((extraTime as any)?.cards || []) as any[];
   const mergedCards = [
     ...(result.cards || []).map((card: any) =>
-      extraTimeCards.some((extraCard) =>
-        getMatchMinuteSortValue(extraCard.minute, extraCard) === getMatchMinuteSortValue(card.minute, card) &&
-        extraCard.team === card.team &&
-        extraCard.playerId === card.playerId &&
-        extraCard.cardType === card.cardType,
+      extraTimeCards.some(
+        (extraCard) =>
+          getMatchMinuteSortValue(extraCard.minute, extraCard) ===
+            getMatchMinuteSortValue(card.minute, card) &&
+          extraCard.team === card.team &&
+          extraCard.playerId === card.playerId &&
+          extraCard.cardType === card.cardType,
       )
         ? markExtraTimeEvent(card)
         : card,
     ),
     ...extraTimeCards
-      .filter((card: any) => !(result.cards || []).some((base: any) =>
-        getMatchMinuteSortValue(base.minute, base) === getMatchMinuteSortValue(card.minute, card) &&
-        base.team === card.team &&
-        base.playerId === card.playerId &&
-        base.cardType === card.cardType,
-      ))
+      .filter(
+        (card: any) =>
+          !(result.cards || []).some(
+            (base: any) =>
+              getMatchMinuteSortValue(base.minute, base) ===
+                getMatchMinuteSortValue(card.minute, card) &&
+              base.team === card.team &&
+              base.playerId === card.playerId &&
+              base.cardType === card.cardType,
+          ),
+      )
       .map((card: any) => markExtraTimeEvent(card)),
   ];
-  const cardMoments = mergedCards
-    .slice()
-    .sort(byMinuteAscending);
+  const cardMoments = mergedCards.slice().sort(byMinuteAscending);
 
-  const rawKeyMoments: any[] = Array.isArray((result as any).keyMoments) ? (result as any).keyMoments : [];
+  const rawKeyMoments: any[] = Array.isArray((result as any).keyMoments)
+    ? (result as any).keyMoments
+    : [];
   const mergedKeyMoments = rawKeyMoments.map((moment: any) => {
     if (moment.matchPeriod || moment.phase || moment.isExtraTime) return moment;
     const minute = getMatchMinuteSortValue(moment.minute, moment);
     const momentTeam = moment.teamSide ?? moment.team;
-    const hasExtraTimeMatch = [...extraTimeEvents, ...extraTimeHighlights, ...extraTimeCards, ...extraTimeSubstitutions].some((candidate: any) => {
+    const hasExtraTimeMatch = [
+      ...extraTimeEvents,
+      ...extraTimeHighlights,
+      ...extraTimeCards,
+      ...extraTimeSubstitutions,
+    ].some((candidate: any) => {
       if (getMatchMinuteSortValue(candidate.minute, candidate) !== minute) return false;
       if (momentTeam && candidate.team && momentTeam !== candidate.team) return false;
-      const candidatePlayer = candidate.playerId ?? candidate.scorerId ?? candidate.playerInId ?? candidate.inId;
-      if (moment.playerId && candidatePlayer && String(moment.playerId) !== String(candidatePlayer)) return false;
+      const candidatePlayer =
+        candidate.playerId ?? candidate.scorerId ?? candidate.playerInId ?? candidate.inId;
+      if (moment.playerId && candidatePlayer && String(moment.playerId) !== String(candidatePlayer))
+        return false;
       return Boolean(moment.playerId && candidatePlayer) || Boolean(momentTeam && candidate.team);
     });
     return hasExtraTimeMatch ? markExtraTimeEvent(moment) : moment;
   });
-  const substitutionMoments = matchSubstitutions
-    .slice()
-    .sort(byMinuteAscending);
+  const substitutionMoments = matchSubstitutions.slice().sort(byMinuteAscending);
 
   // Prefer the structured injury records (they include diagnosis and recovery
   // time). Use highlight records only when the save has no matching injury, so
@@ -492,7 +568,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   );
   const injuryHighlights = mergedHighlights
     .filter((event: any) => ["injury", "injury_substitution"].includes(event.type))
-    .filter((event: any) => !storedInjuryKeys.has(`${event.team}:${event.playerId || event.playerName}`))
+    .filter(
+      (event: any) => !storedInjuryKeys.has(`${event.team}:${event.playerId || event.playerName}`),
+    )
     .map((event: any) => ({ ...event, type: "injury" }));
 
   const foulVerbs = ["derriba", "hace falta sobre", "agarra a", "pisa a", "comete mano ante"];
@@ -504,7 +582,10 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   };
   const penaltyIncidents = [
     ...mergedEvents
-      .filter((event: any) => event.type === "penalty_goal" && /^Penalti:/i.test(String(event.detail || "")))
+      .filter(
+        (event: any) =>
+          event.type === "penalty_goal" && /^Penalti:/i.test(String(event.detail || "")),
+      )
       .map((event: any) => ({
         ...event,
         team: event.team === "home" ? "away" : "home",
@@ -512,7 +593,10 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
         playerName: getPenaltyOffender(event.detail) || "Jugador rival",
       })),
     ...mergedHighlights
-      .filter((event: any) => event.type === "penalty_missed" && /^Penalti:/i.test(String(event.detail || "")))
+      .filter(
+        (event: any) =>
+          event.type === "penalty_missed" && /^Penalti:/i.test(String(event.detail || "")),
+      )
       .map((event: any) => ({
         ...event,
         team: event.team === "home" ? "away" : "home",
@@ -522,7 +606,10 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   ];
   const otherIncidentHighlights = mergedHighlights
     .filter((event: any) => ["var_disallowed", "penalty_awarded"].includes(event.type))
-    .map((event: any) => ({ ...event, type: event.type === "penalty_awarded" ? "penalty_conceded" : event.type }));
+    .map((event: any) => ({
+      ...event,
+      type: event.type === "penalty_awarded" ? "penalty_conceded" : event.type,
+    }));
   const incidentMoments = [
     ...storedInjuries,
     ...injuryHighlights,
@@ -533,9 +620,14 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   const matchCompetitionLabel = (() => {
     // Continentales no europeas: league lleva la competición real aunque
     // el motor de partido sea el de la Champions (competition "ucl").
-    if (fixture.league === "libertadores") return `Copa Libertadores · ${fixture.round || "Eliminatoria"}`;
-    if (fixture.league === "sudamericana") return `Copa Sudamericana · ${fixture.round || "Eliminatoria"}`;
-    if (fixture.league === "afc") return `AFC Champions League Elite · ${fixture.round || "Eliminatoria"}`;
+    if (fixture.league === "libertadores")
+      return `Copa Libertadores · ${fixture.round || "Eliminatoria"}`;
+    if (fixture.league === "sudamericana")
+      return `Copa Sudamericana · ${fixture.round || "Eliminatoria"}`;
+    if (fixture.league === "afc")
+      return `AFC Champions League Elite · ${fixture.round || "Eliminatoria"}`;
+    if ((fixture as any).faseLName)
+      return `${(fixture as any).faseLName} · ${fixture.round || "Eliminatoria"}`;
     // Playoffs de liga (MLS, Liguilla, ascenso...): su ronda real, nunca
     // «Champions» ni «Jornada N» aunque reutilicen motor/competition.
     if (fixture.leaguePlayoff) {
@@ -544,7 +636,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
     if (fixture.promotionPlayoff) {
       return `${fixture.promotionPlayoff.stage === "survival" ? "Playoff de permanencia" : "Playoff de ascenso"} · ${fixture.round || "Eliminatoria"}`;
     }
-    const competitionCode = String(fixture.europeanCompetition ?? fixture.competition ?? "").toLowerCase();
+    const competitionCode = String(
+      fixture.europeanCompetition ?? fixture.competition ?? "",
+    ).toLowerCase();
     if (competitionCode === "ucl") return `Champions League · ${fixture.round || "Fase de liga"}`;
     if (competitionCode === "uel") return `Europa League · ${fixture.round || "Competición"}`;
     if (competitionCode === "uecl") return `Conference League · ${fixture.round || "Competición"}`;
@@ -615,7 +709,10 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
         minute: s.minute,
         data: s,
       })),
-    ].sort((a, b) => getMatchMinuteSortValue(b.minute, b.data) - getMatchMinuteSortValue(a.minute, a.data));
+    ].sort(
+      (a, b) =>
+        getMatchMinuteSortValue(b.minute, b.data) - getMatchMinuteSortValue(a.minute, a.data),
+    );
 
     return items;
   })();
@@ -638,12 +735,18 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
     ? {
         ...displayMvp,
         playerName: displayMvp.playerName || summaryMvpPlayer?.name || "Jugador destacado",
-        team: displayMvp.team || (displayMvp.teamId === fixture.awayId || awayPlayers.some((player) => player.id === displayMvp.playerId) ? "away" : "home"),
+        team:
+          displayMvp.team ||
+          (displayMvp.teamId === fixture.awayId ||
+          awayPlayers.some((player) => player.id === displayMvp.playerId)
+            ? "away"
+            : "home"),
       }
     : null;
-  const summaryGoalEvents = mergedEvents.length > 0
-    ? mergedEvents
-    : finalChronicleEvents.filter((item) => item.kind === "goal").map((item) => item.data);
+  const summaryGoalEvents =
+    mergedEvents.length > 0
+      ? mergedEvents
+      : finalChronicleEvents.filter((item) => item.kind === "goal").map((item) => item.data);
   const modalChronicleItems = buildMatchChronicleItems({
     events: mergedEvents,
     cards: mergedCards,
@@ -654,9 +757,12 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
   const summaryTimelineEvents = modalChronicleItems.map(({ kind, minute, data }: any) => ({
     ...data,
     kind: kind === "sub" ? "substitution" : kind,
-    type: kind === "card"
-      ? (data.cardType === "red" || data.isSecondYellow ? "red_card" : "yellow_card")
-      : data.type || kind,
+    type:
+      kind === "card"
+        ? data.cardType === "red" || data.isSecondYellow
+          ? "red_card"
+          : "yellow_card"
+        : data.type || kind,
     minute,
     team: data.team ?? data.teamSide,
     playerName: data.scorerName || data.playerName,
@@ -765,14 +871,35 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
 
         <Tabs defaultValue="stats" className="w-full min-w-0">
           <TabsList className="grid h-10 w-full min-w-0 grid-cols-5 items-stretch gap-1 overflow-hidden p-1">
-            <TabsTrigger value="stats" className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs">
+            <TabsTrigger
+              value="stats"
+              className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs"
+            >
               <span className="sm:hidden">Estad.</span>
               <span className="hidden sm:inline">Estadísticas</span>
             </TabsTrigger>
-            <TabsTrigger value="summary" className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs">Resumen</TabsTrigger>
-            <TabsTrigger value="moments" className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs">Momentos</TabsTrigger>
-            <TabsTrigger value="chronicle" className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs">Crónica</TabsTrigger>
-            <TabsTrigger value="lineups" className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs">
+            <TabsTrigger
+              value="summary"
+              className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs"
+            >
+              Resumen
+            </TabsTrigger>
+            <TabsTrigger
+              value="moments"
+              className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs"
+            >
+              Momentos
+            </TabsTrigger>
+            <TabsTrigger
+              value="chronicle"
+              className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs"
+            >
+              Crónica
+            </TabsTrigger>
+            <TabsTrigger
+              value="lineups"
+              className="h-full min-h-8 w-full min-w-0 whitespace-nowrap px-0.5 py-1 text-[10px] leading-none sm:px-2 sm:text-xs"
+            >
               <span className="sm:hidden">Alineac.</span>
               <span className="hidden sm:inline">Alineaciones</span>
             </TabsTrigger>
@@ -794,9 +921,11 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
             {/* Detailed Stats */}
             {stats ? (
               <div className="space-y-4">
-                {!hasStoredStats && (
+                {(!hasStoredStats || (result as any).estimatedDetail) && (
                   <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-muted-foreground">
-                    Este partido pertenece a un guardado antiguo sin estadísticas completas. Se muestran estimaciones estables a partir del resultado y los datos conservados.
+                    {(result as any).estimatedDetail
+                      ? "Partido de fondo: se conservan marcador, goleadores, tarjetas, cambios y onces. Las estadísticas y notas de jugador son estimaciones estables a partir de esos datos."
+                      : "Este partido pertenece a un guardado antiguo sin estadísticas completas. Se muestran estimaciones estables a partir del resultado y los datos conservados."}
                   </p>
                 )}
                 {/* Possession */}
@@ -1187,7 +1316,8 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
               result={{
                 ...result,
                 mvp: summaryMvp,
-                momentumUserSide: result.momentumUserSide ?? (fixture.homeId === save?.myTeamId ? "home" : "away"),
+                momentumUserSide:
+                  result.momentumUserSide ?? (fixture.homeId === save?.myTeamId ? "home" : "away"),
               }}
               goalEvents={summaryGoalEvents}
               timelineEvents={summaryTimelineEvents}
@@ -1197,62 +1327,269 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
           <TabsContent value="moments" className="space-y-5">
             <div className="border-b border-border/60 pb-3">
               <h3 className="font-black">Momentos destacados</h3>
-              <p className="mt-1 text-xs text-muted-foreground">Cada apartado está ordenado cronológicamente, del primer al último minuto.</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Cada apartado está ordenado cronológicamente, del primer al último minuto.
+              </p>
             </div>
 
             <section className="space-y-2">
-              <h4 className="flex items-center gap-2 text-sm font-black"><span>⚽</span> Goles</h4>
-              {goalMoments.length ? goalMoments.map((event: any, index: number) => {
-                const scoringTeam = event.team === "home" ? home : away;
-                const kind = event.type === "own_goal" ? "Gol en propia puerta" : event.type === "penalty_goal" ? "Gol de penalti" : event.type === "free_kick_goal" ? "Gol de falta directa" : "Gol";
-                return <div key={`goal-moment-${index}`} className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2">
-                  <span className="w-10 shrink-0 text-sm font-black text-primary">{formatMatchMinuteWithMark(event.minute, event)}</span>
-                  <PlayerChronicleFace playerId={event.scorerId} playerName={event.scorerName} size={30} />
-                  <TeamLogo teamName={scoringTeam.name} leagueName={getLeagueName(scoringTeam.league)} size={22} />
-                  <div className="min-w-0 text-sm"><span className="font-bold">{event.scorerName || "Autor no registrado"}</span><span className="text-muted-foreground"> · {kind} · {scoringTeam.short}</span>{event.assistName && <div className="text-xs text-muted-foreground">Asistencia: {event.assistName}</div>}</div>
-                </div>;
-              }) : (displayHomeGoals + displayAwayGoals > 0
-                ? <p className="rounded-lg border border-border/50 px-3 py-2 text-xs text-muted-foreground">El marcador refleja {displayHomeGoals + displayAwayGoals} gol(es), pero este registro antiguo no conserva sus autores ni minutos.</p>
-                : <p className="text-xs text-muted-foreground">No hubo goles.</p>)}
+              <h4 className="flex items-center gap-2 text-sm font-black">
+                <span>⚽</span> Goles
+              </h4>
+              {goalMoments.length ? (
+                goalMoments.map((event: any, index: number) => {
+                  const scoringTeam = event.team === "home" ? home : away;
+                  const kind =
+                    event.type === "own_goal"
+                      ? "Gol en propia puerta"
+                      : event.type === "penalty_goal"
+                        ? "Gol de penalti"
+                        : event.type === "free_kick_goal"
+                          ? "Gol de falta directa"
+                          : "Gol";
+                  return (
+                    <div
+                      key={`goal-moment-${index}`}
+                      className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"
+                    >
+                      <span className="w-10 shrink-0 text-sm font-black text-primary">
+                        {formatMatchMinuteWithMark(event.minute, event)}
+                      </span>
+                      <PlayerChronicleFace
+                        playerId={event.scorerId}
+                        playerName={event.scorerName}
+                        size={30}
+                      />
+                      <TeamLogo
+                        teamName={scoringTeam.name}
+                        leagueName={getLeagueName(scoringTeam.league)}
+                        size={22}
+                      />
+                      <div className="min-w-0 text-sm">
+                        <span className="font-bold">
+                          {event.scorerName || "Autor no registrado"}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {kind} · {scoringTeam.short}
+                        </span>
+                        {event.assistName && (
+                          <div className="text-xs text-muted-foreground">
+                            Asistencia: {event.assistName}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              ) : displayHomeGoals + displayAwayGoals > 0 ? (
+                <p className="rounded-lg border border-border/50 px-3 py-2 text-xs text-muted-foreground">
+                  El marcador refleja {displayHomeGoals + displayAwayGoals} gol(es), pero este
+                  registro antiguo no conserva sus autores ni minutos.
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">No hubo goles.</p>
+              )}
             </section>
 
             <section className="space-y-2">
-              <h4 className="flex items-center gap-2 text-sm font-black"><span>🥅</span> Al palo</h4>
-              {woodworkMoments.length ? woodworkMoments.map((event: any, index: number) => {
-                const eventTeam = event.team === "home" ? home : away;
-                return <div key={`woodwork-${index}`} className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"><span className="w-10 shrink-0 text-sm font-black text-primary">{formatMatchMinuteWithMark(event.minute, event)}</span><PlayerChronicleFace playerId={event.playerId} playerName={event.playerName} size={28}/><TeamLogo teamName={eventTeam.name} leagueName={getLeagueName(eventTeam.league)} size={22}/><div className="min-w-0 text-sm"><span className="font-bold">{event.playerName || "Jugador"}</span><span className="text-muted-foreground"> · {event.detail || "Remate al palo"} ({eventTeam.short})</span></div></div>;
-              }) : <p className="text-xs text-muted-foreground">No se registraron remates al palo.</p>}
+              <h4 className="flex items-center gap-2 text-sm font-black">
+                <span>🥅</span> Al palo
+              </h4>
+              {woodworkMoments.length ? (
+                woodworkMoments.map((event: any, index: number) => {
+                  const eventTeam = event.team === "home" ? home : away;
+                  return (
+                    <div
+                      key={`woodwork-${index}`}
+                      className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"
+                    >
+                      <span className="w-10 shrink-0 text-sm font-black text-primary">
+                        {formatMatchMinuteWithMark(event.minute, event)}
+                      </span>
+                      <PlayerChronicleFace
+                        playerId={event.playerId}
+                        playerName={event.playerName}
+                        size={28}
+                      />
+                      <TeamLogo
+                        teamName={eventTeam.name}
+                        leagueName={getLeagueName(eventTeam.league)}
+                        size={22}
+                      />
+                      <div className="min-w-0 text-sm">
+                        <span className="font-bold">{event.playerName || "Jugador"}</span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {event.detail || "Remate al palo"} ({eventTeam.short})
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-xs text-muted-foreground">No se registraron remates al palo.</p>
+              )}
             </section>
 
             <section className="space-y-2">
-              <h4 className="flex items-center gap-2 text-sm font-black"><span>🟨</span> Tarjetas</h4>
-              {cardMoments.length ? cardMoments.map((card: any, index: number) => {
-                const cardTeam = card.team === "home" ? home : away;
-                const label = card.isSecondYellow ? "Segunda amarilla y expulsión" : card.cardType === "yellow" ? "Tarjeta amarilla" : "Tarjeta roja";
-                return <div key={`card-moment-${index}`} className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"><span className="w-10 shrink-0 text-sm font-black text-primary">{formatMatchMinuteWithMark(card.minute, card)}</span><span className={`h-4 w-3 shrink-0 rounded-sm ${card.cardType === "yellow" ? "bg-yellow-400" : "bg-red-500"}`}/><PlayerChronicleFace playerId={card.playerId} playerName={card.playerName} size={28}/><TeamLogo teamName={cardTeam.name} leagueName={getLeagueName(cardTeam.league)} size={22}/><div className="min-w-0 text-sm"><span className="font-bold">{card.playerName}</span><span className="text-muted-foreground"> · {label} ({cardTeam.short})</span>{card.reason && <div className="text-xs text-muted-foreground">{card.reason}</div>}</div></div>;
-              }) : <p className="text-xs text-muted-foreground">No se mostraron tarjetas.</p>}
+              <h4 className="flex items-center gap-2 text-sm font-black">
+                <span>🟨</span> Tarjetas
+              </h4>
+              {cardMoments.length ? (
+                cardMoments.map((card: any, index: number) => {
+                  const cardTeam = card.team === "home" ? home : away;
+                  const label = card.isSecondYellow
+                    ? "Segunda amarilla y expulsión"
+                    : card.cardType === "yellow"
+                      ? "Tarjeta amarilla"
+                      : "Tarjeta roja";
+                  return (
+                    <div
+                      key={`card-moment-${index}`}
+                      className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"
+                    >
+                      <span className="w-10 shrink-0 text-sm font-black text-primary">
+                        {formatMatchMinuteWithMark(card.minute, card)}
+                      </span>
+                      <span
+                        className={`h-4 w-3 shrink-0 rounded-sm ${card.cardType === "yellow" ? "bg-yellow-400" : "bg-red-500"}`}
+                      />
+                      <PlayerChronicleFace
+                        playerId={card.playerId}
+                        playerName={card.playerName}
+                        size={28}
+                      />
+                      <TeamLogo
+                        teamName={cardTeam.name}
+                        leagueName={getLeagueName(cardTeam.league)}
+                        size={22}
+                      />
+                      <div className="min-w-0 text-sm">
+                        <span className="font-bold">{card.playerName}</span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {label} ({cardTeam.short})
+                        </span>
+                        {card.reason && (
+                          <div className="text-xs text-muted-foreground">{card.reason}</div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-xs text-muted-foreground">No se mostraron tarjetas.</p>
+              )}
             </section>
 
             <section className="space-y-2">
-              <h4 className="flex items-center gap-2 text-sm font-black"><span>🔄</span> Sustituciones</h4>
-              {substitutionMoments.length ? substitutionMoments.map((sub: any, index: number) => {
-                const subTeam = sub.team === "home" ? home : away;
-                return <div key={`sub-moment-${index}`} className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"><span className="w-10 shrink-0 text-sm font-black text-primary">{formatMatchMinuteWithMark(sub.minute, sub)}</span><div className="flex shrink-0 -space-x-2"><PlayerChronicleFace playerId={sub.playerInId ?? sub.inId} playerName={sub.playerInName ?? sub.inName} size={28}/><PlayerChronicleFace playerId={sub.playerOutId ?? sub.outId} playerName={sub.playerOutName ?? sub.outName} size={26}/></div><TeamLogo teamName={subTeam.name} leagueName={getLeagueName(subTeam.league)} size={22}/><div className="min-w-0 text-sm"><span className="font-bold text-primary">{sub.playerInName ?? sub.inName ?? "Entra"}</span><span className="text-muted-foreground"> por </span><span className="font-semibold text-destructive">{sub.playerOutName ?? sub.outName ?? "Sale"}</span><span className="text-muted-foreground"> ({subTeam.short})</span></div></div>;
-              }) : <p className="text-xs text-muted-foreground">No se registraron sustituciones.</p>}
+              <h4 className="flex items-center gap-2 text-sm font-black">
+                <span>🔄</span> Sustituciones
+              </h4>
+              {substitutionMoments.length ? (
+                substitutionMoments.map((sub: any, index: number) => {
+                  const subTeam = sub.team === "home" ? home : away;
+                  return (
+                    <div
+                      key={`sub-moment-${index}`}
+                      className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"
+                    >
+                      <span className="w-10 shrink-0 text-sm font-black text-primary">
+                        {formatMatchMinuteWithMark(sub.minute, sub)}
+                      </span>
+                      <div className="flex shrink-0 -space-x-2">
+                        <PlayerChronicleFace
+                          playerId={sub.playerInId ?? sub.inId}
+                          playerName={sub.playerInName ?? sub.inName}
+                          size={28}
+                        />
+                        <PlayerChronicleFace
+                          playerId={sub.playerOutId ?? sub.outId}
+                          playerName={sub.playerOutName ?? sub.outName}
+                          size={26}
+                        />
+                      </div>
+                      <TeamLogo
+                        teamName={subTeam.name}
+                        leagueName={getLeagueName(subTeam.league)}
+                        size={22}
+                      />
+                      <div className="min-w-0 text-sm">
+                        <span className="font-bold text-primary">
+                          {sub.playerInName ?? sub.inName ?? "Entra"}
+                        </span>
+                        <span className="text-muted-foreground"> por </span>
+                        <span className="font-semibold text-destructive">
+                          {sub.playerOutName ?? sub.outName ?? "Sale"}
+                        </span>
+                        <span className="text-muted-foreground"> ({subTeam.short})</span>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-xs text-muted-foreground">No se registraron sustituciones.</p>
+              )}
             </section>
 
             <section className="space-y-2">
-              <h4 className="flex items-center gap-2 text-sm font-black"><span>🚑</span> Incidencias</h4>
-              {incidentMoments.length ? incidentMoments.map((event: any, index: number) => {
-                const eventTeam = event.team === "home" ? home : away;
-                const meta = KEEP[event.type] || { icon: "⚠️", label: "Incidencia" };
-                const label = event.type === "penalty_conceded" ? "Penalti cometido" : meta.label;
-                return <div key={`incident-${index}`} className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"><span className="w-10 shrink-0 text-sm font-black text-primary">{formatMatchMinuteWithMark(event.minute, event)}</span><span className="w-6 shrink-0 text-center">{meta.icon}</span>{event.playerId && <PlayerChronicleFace playerId={event.playerId} playerName={event.playerName} size={28}/>}<TeamLogo teamName={eventTeam.name} leagueName={getLeagueName(eventTeam.league)} size={22}/><div className="min-w-0 text-sm"><span className="font-bold">{event.playerName || label}</span><span className="text-muted-foreground"> · {event.detail || label} ({eventTeam.short})</span>{event.weeks && <div className="text-xs text-muted-foreground">Baja estimada: {event.weeks} semana(s)</div>}</div></div>;
-              }) : <p className="text-xs text-muted-foreground">No se registraron lesiones, penaltis cometidos ni otras incidencias.</p>}
+              <h4 className="flex items-center gap-2 text-sm font-black">
+                <span>🚑</span> Incidencias
+              </h4>
+              {incidentMoments.length ? (
+                incidentMoments.map((event: any, index: number) => {
+                  const eventTeam = event.team === "home" ? home : away;
+                  const meta = KEEP[event.type] || { icon: "⚠️", label: "Incidencia" };
+                  const label = event.type === "penalty_conceded" ? "Penalti cometido" : meta.label;
+                  return (
+                    <div
+                      key={`incident-${index}`}
+                      className="flex items-center gap-3 rounded-lg border border-border/50 px-3 py-2"
+                    >
+                      <span className="w-10 shrink-0 text-sm font-black text-primary">
+                        {formatMatchMinuteWithMark(event.minute, event)}
+                      </span>
+                      <span className="w-6 shrink-0 text-center">{meta.icon}</span>
+                      {event.playerId && (
+                        <PlayerChronicleFace
+                          playerId={event.playerId}
+                          playerName={event.playerName}
+                          size={28}
+                        />
+                      )}
+                      <TeamLogo
+                        teamName={eventTeam.name}
+                        leagueName={getLeagueName(eventTeam.league)}
+                        size={22}
+                      />
+                      <div className="min-w-0 text-sm">
+                        <span className="font-bold">{event.playerName || label}</span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {event.detail || label} ({eventTeam.short})
+                        </span>
+                        {event.weeks && (
+                          <div className="text-xs text-muted-foreground">
+                            Baja estimada: {event.weeks} semana(s)
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  No se registraron lesiones, penaltis cometidos ni otras incidencias.
+                </p>
+              )}
             </section>
           </TabsContent>
 
-          <TabsContent value="chronicle" className="mt-2 w-full min-w-0 max-w-full space-y-6 overflow-x-hidden">
+          <TabsContent
+            value="chronicle"
+            className="mt-2 w-full min-w-0 max-w-full space-y-6 overflow-x-hidden"
+          >
             {/* Match Info */}
             <div className="flex items-center justify-between text-sm text-muted-foreground border-b pb-4">
               <div>
@@ -1265,6 +1602,27 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
               </div>
             </div>
 
+            {/* Crónica de texto regenerada al abrir el acta (fase I-A): ya no
+                se guarda en el save; se reconstruye desde marcador, goleadores
+                y datos conservados, igual en detalle y en fondo. */}
+            {(() => {
+              const report = buildMatchPostReport(fixture, result, {
+                homeName: home.name,
+                awayName: away.name,
+                competitionName: matchCompetitionLabel,
+              });
+              return (
+                <div className="space-y-2 rounded-xl border border-border/60 bg-card/60 p-4">
+                  <h3 className="font-black">{report.headline}</h3>
+                  {report.paragraphs.map((paragraph, index) => (
+                    <p key={index} className="text-sm text-muted-foreground">
+                      {paragraph}
+                    </p>
+                  ))}
+                </div>
+              );
+            })()}
+
             {/* La misma crónica compartida con el partido en directo */}
             <div className="space-y-4">
               <h3 className="font-bold flex items-center gap-2">
@@ -1275,9 +1633,7 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                 home={home}
                 away={away}
                 events={mergedEvents}
-                cards={[
-                  ...mergedCards,
-                ]}
+                cards={[...mergedCards]}
                 highlights={mergedHighlights}
                 substitutions={matchSubstitutions}
                 moments={mergedKeyMoments}
@@ -1423,15 +1779,16 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                           .filter((rating) => homeStarterIds.has(rating.playerId))
                           .slice()
                           .sort((a, b) => b.rating - a.rating)
-                          .map((rating) => {
+                          .map((rating, ratingIndex) => {
                             const player = store.getSimPlayer(rating.playerId);
                             const isMvp = displayMvp?.playerId === rating.playerId;
                             const substitution = matchSubstitutions.find(
-                              (s: any) => s.team === "home" && (s.playerOutId ?? s.outId) === rating.playerId,
+                              (s: any) =>
+                                s.team === "home" && (s.playerOutId ?? s.outId) === rating.playerId,
                             );
                             return (
                               <div
-                                key={rating.playerId}
+                                key={`${rating.playerId}-${ratingIndex}`}
                                 className="text-sm flex items-center justify-between"
                               >
                                 <div className="flex items-center gap-2">
@@ -1446,7 +1803,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                                   </span>
                                   {substitution && (
                                     <span className="text-xs text-muted-foreground">
-                                      (salida {formatMatchMinuteWithMark(substitution.minute, substitution)})
+                                      (salida{" "}
+                                      {formatMatchMinuteWithMark(substitution.minute, substitution)}
+                                      )
                                     </span>
                                   )}
                                 </div>
@@ -1469,15 +1828,16 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                           .filter((rating) => homeSubstituteIds.has(rating.playerId))
                           .slice()
                           .sort((a, b) => b.rating - a.rating)
-                          .map((rating) => {
+                          .map((rating, ratingIndex) => {
                             const player = store.getSimPlayer(rating.playerId);
                             const isMvp = displayMvp?.playerId === rating.playerId;
                             const substitution = matchSubstitutions.find(
-                              (s: any) => s.team === "home" && (s.playerInId ?? s.inId) === rating.playerId,
+                              (s: any) =>
+                                s.team === "home" && (s.playerInId ?? s.inId) === rating.playerId,
                             );
                             return (
                               <div
-                                key={rating.playerId}
+                                key={`${rating.playerId}-${ratingIndex}`}
                                 className="text-sm flex items-center justify-between"
                               >
                                 <div className="flex items-center gap-2">
@@ -1492,7 +1852,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                                   </span>
                                   {substitution && (
                                     <span className="text-xs text-muted-foreground">
-                                      ({formatMatchMinuteWithMark(substitution.minute, substitution)})
+                                      (
+                                      {formatMatchMinuteWithMark(substitution.minute, substitution)}
+                                      )
                                     </span>
                                   )}
                                 </div>
@@ -1547,15 +1909,16 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                           .filter((rating) => awayStarterIds.has(rating.playerId))
                           .slice()
                           .sort((a, b) => b.rating - a.rating)
-                          .map((rating) => {
+                          .map((rating, ratingIndex) => {
                             const player = store.getSimPlayer(rating.playerId);
                             const isMvp = displayMvp?.playerId === rating.playerId;
                             const substitution = matchSubstitutions.find(
-                              (s: any) => s.team === "away" && (s.playerOutId ?? s.outId) === rating.playerId,
+                              (s: any) =>
+                                s.team === "away" && (s.playerOutId ?? s.outId) === rating.playerId,
                             );
                             return (
                               <div
-                                key={rating.playerId}
+                                key={`${rating.playerId}-${ratingIndex}`}
                                 className="text-sm flex items-center justify-between"
                               >
                                 <div className="flex items-center gap-2">
@@ -1570,7 +1933,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                                   </span>
                                   {substitution && (
                                     <span className="text-xs text-muted-foreground">
-                                      (salida {formatMatchMinuteWithMark(substitution.minute, substitution)})
+                                      (salida{" "}
+                                      {formatMatchMinuteWithMark(substitution.minute, substitution)}
+                                      )
                                     </span>
                                   )}
                                 </div>
@@ -1593,15 +1958,16 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                           .filter((rating) => awaySubstituteIds.has(rating.playerId))
                           .slice()
                           .sort((a, b) => b.rating - a.rating)
-                          .map((rating) => {
+                          .map((rating, ratingIndex) => {
                             const player = store.getSimPlayer(rating.playerId);
                             const isMvp = displayMvp?.playerId === rating.playerId;
                             const substitution = matchSubstitutions.find(
-                              (s: any) => s.team === "away" && (s.playerInId ?? s.inId) === rating.playerId,
+                              (s: any) =>
+                                s.team === "away" && (s.playerInId ?? s.inId) === rating.playerId,
                             );
                             return (
                               <div
-                                key={rating.playerId}
+                                key={`${rating.playerId}-${ratingIndex}`}
                                 className="text-sm flex items-center justify-between"
                               >
                                 <div className="flex items-center gap-2">
@@ -1616,7 +1982,9 @@ export function MatchStatsModal({ fixture, onClose }: MatchStatsModalProps) {
                                   </span>
                                   {substitution && (
                                     <span className="text-xs text-muted-foreground">
-                                      ({formatMatchMinuteWithMark(substitution.minute, substitution)})
+                                      (
+                                      {formatMatchMinuteWithMark(substitution.minute, substitution)}
+                                      )
                                     </span>
                                   )}
                                 </div>

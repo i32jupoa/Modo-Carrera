@@ -1,8 +1,24 @@
+# Dependencias y salida de build
 node_modules
 dist
 .output
 .vinxi
-pnpm-lock.yaml
+.tanstack
+.wrangler
+
+# Lockfiles (solo queda package-lock.json, ver docs/notas/README.md)
 package-lock.json
 bun.lock
-routeTree.gen.ts
+pnpm-lock.yaml
+
+# Generado por herramientas: no reformatear a mano
+src/routeTree.gen.ts
+src/data/generatedTeamCatalog.ts
+
+# Datos/catálogos JSON: se regeneran con scripts, no se formatean
+src/data/*.json
+src/assets/*.json
+public
+
+# Notas históricas movidas en fase M: se conservan tal cual
+docs/notas

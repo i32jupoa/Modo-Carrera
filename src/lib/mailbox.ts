@@ -2,7 +2,12 @@ import type { Player } from "@/data/players";
 import type { Fixture } from "@/lib/season";
 import type { SquadRole } from "@/lib/transfers/types";
 import { clampMorale, SATISFACTION_CONFIG } from "./satisfaction";
-import { classifyFreeformMessage, generateLocalPlayerReply, type FreeformMessageIntent, type PlayerChatSeasonContext } from "./playerChatLocal";
+import {
+  classifyFreeformMessage,
+  generateLocalPlayerReply,
+  type FreeformMessageIntent,
+  type PlayerChatSeasonContext,
+} from "./playerChatLocal";
 export { classifyFreeformMessage } from "./playerChatLocal";
 export type { FreeformMessageIntent } from "./playerChatLocal";
 
@@ -78,7 +83,19 @@ export type MailboxState = {
 export type MailboxContext = {
   teamId: string;
   players: readonly Player[];
-  stats: Record<string, { morale: number; squadRole?: SquadRole; satisfactionMissStreak?: number; satisfactionNotCalledStreak?: number; satisfactionBenchStreak?: number; injuredUntilDate?: string; injuryStartDate?: string; mailboxWantsOut?: boolean }>;
+  stats: Record<
+    string,
+    {
+      morale: number;
+      squadRole?: SquadRole;
+      satisfactionMissStreak?: number;
+      satisfactionNotCalledStreak?: number;
+      satisfactionBenchStreak?: number;
+      injuredUntilDate?: string;
+      injuryStartDate?: string;
+      mailboxWantsOut?: boolean;
+    }
+  >;
   fixtures: readonly Fixture[];
   matchDate: string;
   currentFixtureId: string;
@@ -88,14 +105,7 @@ export type MailboxContext = {
 };
 
 export type MailboxResponse =
-  | "promise"
-  | "encourage"
-  | "no"
-  | "discuss"
-  | "stay"
-  | "transfer"
-  | "recover"
-  | "praise";
+  "promise" | "encourage" | "no" | "discuss" | "stay" | "transfer" | "recover" | "praise";
 
 export type MailboxResponseOption = {
   id: MailboxResponse;
@@ -192,7 +202,13 @@ function compactConversations(conversations: MailboxConversation[]): MailboxConv
 }
 
 export function createEmptyMailbox(): MailboxState {
-  return { conversations: [], promises: [], sequence: 0, generatedDate: undefined, generatedCount: 0 };
+  return {
+    conversations: [],
+    promises: [],
+    sequence: 0,
+    generatedDate: undefined,
+    generatedCount: 0,
+  };
 }
 
 /** Abre un hilo aunque el jugador todavía no haya escrito al entrenador. */
@@ -229,11 +245,22 @@ export function sendFreeformMailboxMessage(
 } {
   const text = rawText.trim();
   const previousMessages = getConversation(state, player.id)?.messages ?? [];
-  const previousManagerText = [...previousMessages].reverse().find((message) => message.sender === "manager")?.text;
-  const previousPlayerText = [...previousMessages].reverse().find((message) => message.sender === "player")?.text;
+  const previousManagerText = [...previousMessages]
+    .reverse()
+    .find((message) => message.sender === "manager")?.text;
+  const previousPlayerText = [...previousMessages]
+    .reverse()
+    .find((message) => message.sender === "player")?.text;
   const intent = classifyFreeformMessage(text);
   if (!text || text.length > 500) {
-    return { state, managerMessage: null, playerMessage: null, moraleDelta: 0, intent, applied: false };
+    return {
+      state,
+      managerMessage: null,
+      playerMessage: null,
+      moraleDelta: 0,
+      intent,
+      applied: false,
+    };
   }
 
   let next = ensureMailboxConversation(state, player.id, date);
@@ -300,7 +327,14 @@ export function sendFreeformMailboxMessage(
   const conversation = getConversation(next, player.id);
   const managerMessage = conversation?.messages.at(-2) ?? null;
   const playerMessage = conversation?.messages.at(-1) ?? null;
-  return { state: next, managerMessage, playerMessage, moraleDelta, intent, applied: !!managerMessage && !!playerMessage };
+  return {
+    state: next,
+    managerMessage,
+    playerMessage,
+    moraleDelta,
+    intent,
+    applied: !!managerMessage && !!playerMessage,
+  };
 }
 
 function nextMessageId(state: MailboxState, prefix: string): [MailboxState, string] {
@@ -312,13 +346,26 @@ function getConversation(state: MailboxState, playerId: string): MailboxConversa
   return state.conversations.find((conversation) => conversation.playerId === playerId);
 }
 
-export function findNextUserFixture(fixtures: readonly Fixture[], teamId: string, afterDate: string): Fixture | undefined {
+export function findNextUserFixture(
+  fixtures: readonly Fixture[],
+  teamId: string,
+  afterDate: string,
+): Fixture | undefined {
   return [...fixtures]
-    .filter((fixture) => fixture.date && fixture.date > afterDate && (fixture.homeId === teamId || fixture.awayId === teamId))
+    .filter(
+      (fixture) =>
+        fixture.date &&
+        fixture.date > afterDate &&
+        (fixture.homeId === teamId || fixture.awayId === teamId),
+    )
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
 }
 
-export function opponentName(fixture: Fixture | undefined, playerTeamId: string, teamNames: ReadonlyMap<string, string>): string {
+export function opponentName(
+  fixture: Fixture | undefined,
+  playerTeamId: string,
+  teamNames: ReadonlyMap<string, string>,
+): string {
   if (!fixture) return "el próximo partido";
   const opponentId = fixture.homeId === playerTeamId ? fixture.awayId : fixture.homeId;
   return teamNames.get(opponentId) ?? "el próximo rival";
@@ -338,7 +385,9 @@ function addMessage(
         updatedAt: message.date,
         unreadCount: message.read ? existing.unreadCount : existing.unreadCount + 1,
         lastKind: message.kind,
-        messages: [...existing.messages, nextMessage].slice(-MAILBOX_CONFIG.maxMessagesPerConversation),
+        messages: [...existing.messages, nextMessage].slice(
+          -MAILBOX_CONFIG.maxMessagesPerConversation,
+        ),
       }
     : {
         playerId: player.id,
@@ -363,15 +412,23 @@ function daysBetween(later: string, earlier: string): number {
   return Math.max(0, (a - b) / 86400000);
 }
 
-function cooldownAllows(conversation: MailboxConversation | undefined, kind: MailboxMessageKind, date: string): boolean {
+function cooldownAllows(
+  conversation: MailboxConversation | undefined,
+  kind: MailboxMessageKind,
+  date: string,
+): boolean {
   if (!conversation) return true;
-  const playerLast = [...conversation.messages].reverse().find(
-    (message) => message.sender === "player" && message.requiresResponse !== false,
-  );
-  const sameKind = [...conversation.messages].reverse().find(
-    (message) => message.sender === "player" && message.requiresResponse !== false && message.kind === kind,
-  );
-  if (playerLast && daysBetween(date, playerLast.date) < MAILBOX_CONFIG.playerCooldownDays) return false;
+  const playerLast = [...conversation.messages]
+    .reverse()
+    .find((message) => message.sender === "player" && message.requiresResponse !== false);
+  const sameKind = [...conversation.messages]
+    .reverse()
+    .find(
+      (message) =>
+        message.sender === "player" && message.requiresResponse !== false && message.kind === kind,
+    );
+  if (playerLast && daysBetween(date, playerLast.date) < MAILBOX_CONFIG.playerCooldownDays)
+    return false;
   if (sameKind && daysBetween(date, sameKind.date) < MAILBOX_CONFIG.typeCooldownDays) return false;
   return true;
 }
@@ -393,18 +450,33 @@ function isUserMatchDay(fixtures: readonly Fixture[], teamId: string, date: stri
   );
 }
 
-function previousUserFixture(fixtures: readonly Fixture[], teamId: string, date: string): Fixture | undefined {
-  return userFixtures(fixtures, teamId).filter((fixture) => String(fixture.date) < date).at(-1);
+function previousUserFixture(
+  fixtures: readonly Fixture[],
+  teamId: string,
+  date: string,
+): Fixture | undefined {
+  return userFixtures(fixtures, teamId)
+    .filter((fixture) => String(fixture.date) < date)
+    .at(-1);
 }
 
-function nextUserFixtureOnOrAfter(fixtures: readonly Fixture[], teamId: string, date: string): Fixture | undefined {
+function nextUserFixtureOnOrAfter(
+  fixtures: readonly Fixture[],
+  teamId: string,
+  date: string,
+): Fixture | undefined {
   return userFixtures(fixtures, teamId).find((fixture) => String(fixture.date) >= date);
 }
 
 export function opportunityCountFromRoll(roll: number): 0 | 1 | 2 {
   const normalized = ((Math.floor(roll) % 100) + 100) % 100;
   if (normalized < MAILBOX_CONFIG.opportunityDistributionPercent.none) return 0;
-  if (normalized < MAILBOX_CONFIG.opportunityDistributionPercent.none + MAILBOX_CONFIG.opportunityDistributionPercent.one) return 1;
+  if (
+    normalized <
+    MAILBOX_CONFIG.opportunityDistributionPercent.none +
+      MAILBOX_CONFIG.opportunityDistributionPercent.one
+  )
+    return 1;
   return 2;
 }
 
@@ -430,7 +502,12 @@ function countOpportunityMessagesBetweenMatches(
   let count = 0;
   for (const conversation of state.conversations) {
     for (const message of conversation.messages) {
-      if (message.sender === "player" && message.kind === "opportunity" && message.date <= date && (!previousMatch?.date || message.date > previousMatch.date)) {
+      if (
+        message.sender === "player" &&
+        message.kind === "opportunity" &&
+        message.date <= date &&
+        (!previousMatch?.date || message.date > previousMatch.date)
+      ) {
         count += 1;
       }
     }
@@ -445,14 +522,13 @@ function countPlayerMessagesBetweenMatches(
   date: string,
 ): number {
   const matches = userFixtures(fixtures, teamId);
-  const previousMatch = matches
-    .filter((fixture) => String(fixture.date) < date)
-    .at(-1);
+  const previousMatch = matches.filter((fixture) => String(fixture.date) < date).at(-1);
   const windowStart = previousMatch?.date;
   let count = 0;
   for (const conversation of state.conversations) {
     for (const message of conversation.messages) {
-      if (message.sender !== "player" || message.requiresResponse === false || message.date > date) continue;
+      if (message.sender !== "player" || message.requiresResponse === false || message.date > date)
+        continue;
       if (!windowStart || message.date > windowStart) count += 1;
     }
   }
@@ -467,12 +543,14 @@ export function remainingMessagesBetweenMatches(
 ): number {
   return Math.max(
     0,
-    MAILBOX_CONFIG.maxMessagesBetweenMatches - countPlayerMessagesBetweenMatches(state, fixtures, teamId, date),
+    MAILBOX_CONFIG.maxMessagesBetweenMatches -
+      countPlayerMessagesBetweenMatches(state, fixtures, teamId, date),
   );
 }
 
 function remainingMessagesForDate(state: MailboxState, date: string): number {
-  const generatedToday = state.generatedDate === date ? Math.max(0, Number(state.generatedCount) || 0) : 0;
+  const generatedToday =
+    state.generatedDate === date ? Math.max(0, Number(state.generatedCount) || 0) : 0;
   return Math.max(0, MAILBOX_CONFIG.maxMessagesPerDay - generatedToday);
 }
 
@@ -497,7 +575,10 @@ function pickVariant(
   const variants = VARIANTS[kind];
   const startIndex = seededIndex(seed, variants.length);
   for (let offset = 0; offset < variants.length; offset += 1) {
-    const candidate = variants[(startIndex + offset) % variants.length].replaceAll("{opponent}", opponent);
+    const candidate = variants[(startIndex + offset) % variants.length].replaceAll(
+      "{opponent}",
+      opponent,
+    );
     if (!recentTexts.includes(candidate)) return candidate;
   }
   return variants[startIndex].replaceAll("{opponent}", opponent);
@@ -510,7 +591,8 @@ export function generateMailboxMessages(
 ): { state: MailboxState; messages: MailboxMessage[] } {
   let next = state ?? createEmptyMailbox();
   const generated: MailboxMessage[] = [];
-  if (isUserMatchDay(ctx.fixtures, ctx.teamId, ctx.matchDate)) return { state: next, messages: generated };
+  if (isUserMatchDay(ctx.fixtures, ctx.teamId, ctx.matchDate))
+    return { state: next, messages: generated };
 
   const remainingOrdinary = remainingMailboxCapacity(next, ctx.fixtures, ctx.teamId, ctx.matchDate);
   const nextFixture = findNextUserFixture(ctx.fixtures, ctx.teamId, ctx.matchDate);
@@ -535,17 +617,45 @@ export function generateMailboxMessages(
       if (!isSuspended && isInjured) {
         kind = conversation?.lastKind === "injury_update" ? null : "injury_update";
         priority = 90;
-      } else if (!isSuspended && !isInjured && (stats?.mailboxWantsOut || (stats?.morale ?? 70) < MAILBOX_CONFIG.sustainedLowMoraleThreshold)) {
+      } else if (
+        !isSuspended &&
+        !isInjured &&
+        (stats?.mailboxWantsOut ||
+          (stats?.morale ?? 70) < MAILBOX_CONFIG.sustainedLowMoraleThreshold)
+      ) {
         kind = "wants_out";
         priority = 100;
-      } else if (!isSuspended && !isInjured && (role === "star" || role === "starter") && (notCalledStreak >= MAILBOX_CONFIG.notCalledComplaintStreak || benchStreak >= MAILBOX_CONFIG.benchComplaintStreak || streak >= MAILBOX_CONFIG.complaintMissStreak)) {
+      } else if (
+        !isSuspended &&
+        !isInjured &&
+        (role === "star" || role === "starter") &&
+        (notCalledStreak >= MAILBOX_CONFIG.notCalledComplaintStreak ||
+          benchStreak >= MAILBOX_CONFIG.benchComplaintStreak ||
+          streak >= MAILBOX_CONFIG.complaintMissStreak)
+      ) {
         kind = "complaint";
         priority = 80 + Math.max(streak, notCalledStreak * 2, benchStreak * 2);
       }
       if (!kind || !cooldownAllows(conversation, kind, ctx.matchDate)) return null;
-      return { player, stats, kind, priority, sort: hashSeed(`${ctx.matchDate}:event:${player.id}:${kind}`) };
+      return {
+        player,
+        stats,
+        kind,
+        priority,
+        sort: hashSeed(`${ctx.matchDate}:event:${player.id}:${kind}`),
+      };
     })
-    .filter((candidate): candidate is { player: Player; stats: NonNullable<MailboxContext["stats"][string]>; kind: "complaint" | "wants_out" | "injury_update"; priority: number; sort: number } => !!candidate)
+    .filter(
+      (
+        candidate,
+      ): candidate is {
+        player: Player;
+        stats: NonNullable<MailboxContext["stats"][string]>;
+        kind: "complaint" | "wants_out" | "injury_update";
+        priority: number;
+        sort: number;
+      } => !!candidate,
+    )
     .sort((a, b) => b.priority - a.priority || a.sort - b.sort);
 
   // Primero damos hueco a un único mensaje contextual por día. Si existe una
@@ -579,7 +689,12 @@ export function generateMailboxMessages(
   // intervalo se decide una vez con 70/20/10 y después se van repartiendo en
   // los días disponibles. No se tira un dado distinto por jugador y por día.
   const targetOpportunities = opportunityTargetCount(ctx.fixtures, ctx.teamId, ctx.matchDate);
-  const alreadyGenerated = countOpportunityMessagesBetweenMatches(next, ctx.fixtures, ctx.teamId, ctx.matchDate);
+  const alreadyGenerated = countOpportunityMessagesBetweenMatches(
+    next,
+    ctx.fixtures,
+    ctx.teamId,
+    ctx.matchDate,
+  );
   let opportunityRemaining = Math.max(0, targetOpportunities - alreadyGenerated);
   const ordinaryCapacityAfterEvent = Math.max(
     0,
@@ -598,16 +713,29 @@ export function generateMailboxMessages(
       const role = stats?.squadRole;
       const isInjured = ctx.injuredPlayerIds?.has(player.id) ?? false;
       const isSuspended = ctx.suspendedPlayerIds?.has(player.id) ?? false;
-      if (isInjured || isSuspended || !["rotation", "prospect", "secondary"].includes(role ?? "")) return null;
+      if (isInjured || isSuspended || !["rotation", "prospect", "secondary"].includes(role ?? ""))
+        return null;
       if (!cooldownAllows(conversation, "opportunity", ctx.matchDate)) return null;
       return {
         player,
         stats,
-        priority: (role === "prospect" ? 30 : 20) + Math.max(0, 80 - (stats?.morale ?? 70)) + Number(stats?.satisfactionMissStreak ?? 0),
+        priority:
+          (role === "prospect" ? 30 : 20) +
+          Math.max(0, 80 - (stats?.morale ?? 70)) +
+          Number(stats?.satisfactionMissStreak ?? 0),
         sort: hashSeed(`${ctx.matchDate}:opportunity:${player.id}`),
       };
     })
-    .filter((candidate): candidate is { player: Player; stats: NonNullable<MailboxContext["stats"][string]>; priority: number; sort: number } => !!candidate)
+    .filter(
+      (
+        candidate,
+      ): candidate is {
+        player: Player;
+        stats: NonNullable<MailboxContext["stats"][string]>;
+        priority: number;
+        sort: number;
+      } => !!candidate,
+    )
     .sort((a, b) => b.priority - a.priority || a.sort - b.sort);
 
   for (const candidate of opportunityCandidates.slice(0, opportunityRemaining)) {
@@ -638,7 +766,6 @@ export function generateMailboxMessages(
   return { state: { ...next, promises: next.promises.slice(-40) }, messages: generated };
 }
 
-
 function promiseResolutionVariants(performance: "great" | "normal" | "poor"): readonly string[] {
   if (performance === "great") {
     return [
@@ -661,7 +788,11 @@ function promiseResolutionVariants(performance: "great" | "normal" | "poor"): re
   ];
 }
 
-function responseVariants(kind: MailboxMessageKind, response: MailboxResponse, opponent: string): readonly string[] {
+function responseVariants(
+  kind: MailboxMessageKind,
+  response: MailboxResponse,
+  opponent: string,
+): readonly string[] {
   const common: Record<MailboxResponse, readonly string[]> = {
     promise: [
       `Cuenta con minutos contra ${opponent}. Quiero que estés preparado.`,
@@ -704,14 +835,59 @@ function responseVariants(kind: MailboxMessageKind, response: MailboxResponse, o
       "Me alegra que estés cómodo. Quiero que sigas aportando como hasta ahora.",
     ],
   };
-  const targeted: Record<MailboxMessageKind, Partial<Record<MailboxResponse, readonly string[]>>> = {
-    opportunity: { encourage: ["Estás trabajando bien. Sigue así y tendrás tus oportunidades.", "Te tengo en cuenta. Quiero que aproveches cada entrenamiento."], no: ["Para este partido no te veo entrando, y prefiero decírtelo antes que prometerte algo que no puedo cumplir."] },
-    complaint: { encourage: ["Quiero verte competir por el puesto. Sigue apretando y tendrás opciones.", "No estás fuera de mis planes. Necesito que mantengas el nivel para volver a entrar."], no: ["Ahora mismo otros compañeros están por delante. Prefiero ser honesto contigo."], praise: ["Aprecio que me lo digas de frente. Voy a tener tu situación en cuenta."] },
-    wants_out: { stay: ["Quiero intentar cambiar tu situación antes de pensar en una salida.", "Prefiero que te quedes y veamos si podemos darte el papel que buscas."], transfer: ["No quiero retenerte contra tu voluntad. Vamos a hablar con el club y estudiar las opciones."] },
-    positive: { praise: ["Me alegra verte así. Mantén esa energía porque el equipo la necesita.", "Ese es el espíritu. Sigue ayudando al grupo y disfrutando."], encourage: ["Sigue en esa línea. Quiero mantener esa dinámica durante la temporada."] },
-    promise_success: { praise: ["Te lo ganaste en el campo. Sigue así y habrá más oportunidades."], encourage: ["Ahora que has aprovechado tu ocasión, sigue trabajando porque habrá más."] },
-    promise_failure: { discuss: ["Sé que habíamos hablado de ello y entiendo tu enfado. Hablemos y te explicaré qué pasó.", "Tienes razón en pedir una explicación. Quiero hablar contigo de lo ocurrido."], no: ["El partido cambió los planes y no puedo garantizarte minutos en cada jornada."] },
-    injury_update: { recover: ["Gracias por avisarme. Lo importante es que vuelvas bien, no rápido."], discuss: ["Hablamos cuando estés más cerca de volver y ajustamos tus objetivos."], encourage: ["Ánimo con la recuperación. El grupo te espera." ] },
+  const targeted: Record<
+    MailboxMessageKind,
+    Partial<Record<MailboxResponse, readonly string[]>>
+  > = {
+    opportunity: {
+      encourage: [
+        "Estás trabajando bien. Sigue así y tendrás tus oportunidades.",
+        "Te tengo en cuenta. Quiero que aproveches cada entrenamiento.",
+      ],
+      no: [
+        "Para este partido no te veo entrando, y prefiero decírtelo antes que prometerte algo que no puedo cumplir.",
+      ],
+    },
+    complaint: {
+      encourage: [
+        "Quiero verte competir por el puesto. Sigue apretando y tendrás opciones.",
+        "No estás fuera de mis planes. Necesito que mantengas el nivel para volver a entrar.",
+      ],
+      no: ["Ahora mismo otros compañeros están por delante. Prefiero ser honesto contigo."],
+      praise: ["Aprecio que me lo digas de frente. Voy a tener tu situación en cuenta."],
+    },
+    wants_out: {
+      stay: [
+        "Quiero intentar cambiar tu situación antes de pensar en una salida.",
+        "Prefiero que te quedes y veamos si podemos darte el papel que buscas.",
+      ],
+      transfer: [
+        "No quiero retenerte contra tu voluntad. Vamos a hablar con el club y estudiar las opciones.",
+      ],
+    },
+    positive: {
+      praise: [
+        "Me alegra verte así. Mantén esa energía porque el equipo la necesita.",
+        "Ese es el espíritu. Sigue ayudando al grupo y disfrutando.",
+      ],
+      encourage: ["Sigue en esa línea. Quiero mantener esa dinámica durante la temporada."],
+    },
+    promise_success: {
+      praise: ["Te lo ganaste en el campo. Sigue así y habrá más oportunidades."],
+      encourage: ["Ahora que has aprovechado tu ocasión, sigue trabajando porque habrá más."],
+    },
+    promise_failure: {
+      discuss: [
+        "Sé que habíamos hablado de ello y entiendo tu enfado. Hablemos y te explicaré qué pasó.",
+        "Tienes razón en pedir una explicación. Quiero hablar contigo de lo ocurrido.",
+      ],
+      no: ["El partido cambió los planes y no puedo garantizarte minutos en cada jornada."],
+    },
+    injury_update: {
+      recover: ["Gracias por avisarme. Lo importante es que vuelvas bien, no rápido."],
+      discuss: ["Hablamos cuando estés más cerca de volver y ajustamos tus objetivos."],
+      encourage: ["Ánimo con la recuperación. El grupo te espera."],
+    },
     custom: {},
   };
   return targeted[kind]?.[response] ?? common[response];
@@ -725,11 +901,17 @@ export function getMailboxResponseOptions(
   seed = "default",
 ): MailboxResponseOption[] {
   const opponent = nextFixture
-    ? teamNames.get(nextFixture.homeId === player.teamId ? nextFixture.awayId : nextFixture.homeId) ?? "el próximo rival"
+    ? (teamNames.get(
+        nextFixture.homeId === player.teamId ? nextFixture.awayId : nextFixture.homeId,
+      ) ?? "el próximo rival")
     : "el próximo partido";
   const baseByKind: Record<MailboxMessageKind, readonly MailboxResponse[]> = {
-    opportunity: nextFixture ? ["promise", "encourage", "no", "discuss"] : ["encourage", "no", "discuss"],
-    complaint: nextFixture ? ["encourage", "promise", "discuss", "no"] : ["encourage", "discuss", "no"],
+    opportunity: nextFixture
+      ? ["promise", "encourage", "no", "discuss"]
+      : ["encourage", "no", "discuss"],
+    complaint: nextFixture
+      ? ["encourage", "promise", "discuss", "no"]
+      : ["encourage", "discuss", "no"],
     wants_out: ["stay", "discuss", "transfer"],
     positive: ["praise", "encourage", "discuss"],
     promise_success: ["praise", "encourage", "discuss"],
@@ -765,11 +947,24 @@ export function answerMailboxMessage(
 } {
   const conversation = getConversation(state, player.id);
   const lastMessage = conversation?.messages.at(-1);
-  if (!conversation || !lastMessage || lastMessage.id !== message.id || message.sender !== "player") {
-    return { state, responseMessage: message, promiseCreated: null, moraleDelta: 0, applied: false };
+  if (
+    !conversation ||
+    !lastMessage ||
+    lastMessage.id !== message.id ||
+    message.sender !== "player"
+  ) {
+    return {
+      state,
+      responseMessage: message,
+      promiseCreated: null,
+      moraleDelta: 0,
+      applied: false,
+    };
   }
   const opponent = promisedFixture
-    ? teamNames.get(promisedFixture.homeId === player.teamId ? promisedFixture.awayId : promisedFixture.homeId) ?? "el próximo rival"
+    ? (teamNames.get(
+        promisedFixture.homeId === player.teamId ? promisedFixture.awayId : promisedFixture.homeId,
+      ) ?? "el próximo rival")
     : "el próximo partido";
   const labels = responseVariants(message.kind, response, opponent);
   const recentManagerTexts = (conversation.messages.slice(-8) ?? [])
@@ -786,17 +981,18 @@ export function answerMailboxMessage(
   }
   if (chosenText && labels.includes(chosenText)) text = chosenText;
   const moraleDelta = MAILBOX_RESPONSE_MORALE[response];
-  const promiseCreated: MailboxPromise | null = response === "promise" && promisedFixture
-    ? {
-        id: `promise-${state.sequence + 1}-${player.id}`,
-        playerId: player.id,
-        fixtureId: promisedFixture.id,
-        fixtureDate: promisedFixture.date ?? date,
-        promisedAt: date,
-        status: "pending",
-        resolutionPending: false,
-      }
-    : null;
+  const promiseCreated: MailboxPromise | null =
+    response === "promise" && promisedFixture
+      ? {
+          id: `promise-${state.sequence + 1}-${player.id}`,
+          playerId: player.id,
+          fixtureId: promisedFixture.id,
+          fixtureDate: promisedFixture.date ?? date,
+          promisedAt: date,
+          status: "pending",
+          resolutionPending: false,
+        }
+      : null;
   const withMessage = addMessage(state, player, {
     playerId: player.id,
     sender: "manager",
@@ -809,9 +1005,16 @@ export function answerMailboxMessage(
     state: {
       ...withMessage,
       promises: promiseCreated
-        ? [...withMessage.promises.filter((p) => p.playerId !== player.id || p.status !== "pending"), promiseCreated].slice(-40)
+        ? [
+            ...withMessage.promises.filter(
+              (p) => p.playerId !== player.id || p.status !== "pending",
+            ),
+            promiseCreated,
+          ].slice(-40)
         : withMessage.promises,
-      conversations: withMessage.conversations.map((entry) => entry.playerId === player.id ? { ...entry, unreadCount: 0 } : entry),
+      conversations: withMessage.conversations.map((entry) =>
+        entry.playerId === player.id ? { ...entry, unreadCount: 0 } : entry,
+      ),
     },
     responseMessage: getConversation(withMessage, player.id)!.messages.at(-1)!,
     promiseCreated,
@@ -823,21 +1026,40 @@ export function answerMailboxMessage(
 export function markMailboxConversationRead(state: MailboxState, playerId: string): MailboxState {
   return {
     ...state,
-    conversations: state.conversations.map((conversation) => conversation.playerId !== playerId ? conversation : {
-      ...conversation,
-      unreadCount: 0,
-      messages: conversation.messages.map((message) => ({ ...message, read: true })),
-    }),
+    conversations: state.conversations.map((conversation) =>
+      conversation.playerId !== playerId
+        ? conversation
+        : {
+            ...conversation,
+            unreadCount: 0,
+            messages: conversation.messages.map((message) => ({ ...message, read: true })),
+          },
+    ),
   };
 }
 
 export function resolveMailboxPromises(
   state: MailboxState,
   fixtureId: string,
-  participating: ReadonlyMap<string, { minutes: number; started: boolean; available: boolean; rating?: number; isMvp?: boolean; scored?: boolean }>,
+  participating: ReadonlyMap<
+    string,
+    {
+      minutes: number;
+      started: boolean;
+      available: boolean;
+      rating?: number;
+      isMvp?: boolean;
+      scored?: boolean;
+    }
+  >,
   players: readonly Player[],
   date: string,
-): { state: MailboxState; resolved: MailboxPromise[]; messages: MailboxMessage[]; moraleDeltas: Record<string, number> } {
+): {
+  state: MailboxState;
+  resolved: MailboxPromise[];
+  messages: MailboxMessage[];
+  moraleDeltas: Record<string, number>;
+} {
   let next = state;
   const resolved: MailboxPromise[] = [];
   const messages: MailboxMessage[] = [];
@@ -849,14 +1071,17 @@ export function resolveMailboxPromises(
     const data = participating.get(player.id);
     if (!data || !data.available) {
       const skipped = { ...promise, status: "skipped" as const, resolutionPending: false };
-      next = { ...next, promises: next.promises.map((item) => item.id === promise.id ? skipped : item) };
+      next = {
+        ...next,
+        promises: next.promises.map((item) => (item.id === promise.id ? skipped : item)),
+      };
       resolved.push(skipped);
       continue;
     }
     const fulfilled = data.started || data.minutes >= SATISFACTION_CONFIG.significantMinutes;
     const performance: "great" | "normal" | "poor" = !fulfilled
       ? "normal"
-      : Boolean(data.isMvp || data.scored || (typeof data.rating === "number" && data.rating >= 8))
+      : data.isMvp || data.scored || (typeof data.rating === "number" && data.rating >= 8)
         ? "great"
         : typeof data.rating === "number" && data.rating <= 5.5
           ? "poor"
@@ -875,7 +1100,10 @@ export function resolveMailboxPromises(
       resolutionPending: true,
       ...(fulfilled ? { resolutionPerformance: performance } : {}),
     };
-    next = { ...next, promises: next.promises.map((item) => item.id === promise.id ? updated : item) };
+    next = {
+      ...next,
+      promises: next.promises.map((item) => (item.id === promise.id ? updated : item)),
+    };
     resolved.push(updated);
     moraleDeltas[player.id] = delta;
   }
@@ -891,35 +1119,51 @@ export function releasePendingMailboxResolutions(
 ): { state: MailboxState; messages: MailboxMessage[] } {
   let next = state;
   const messages: MailboxMessage[] = [];
-  const pending = state.promises.filter((promise) => promise.resolutionPending && (promise.status === "fulfilled" || promise.status === "failed"));
+  const pending = state.promises.filter(
+    (promise) =>
+      promise.resolutionPending && (promise.status === "fulfilled" || promise.status === "failed"),
+  );
   // Una resolución de promesa es obligatoria: nunca se descarta por el cupo
   // probabilístico del buzón ni por haber alcanzado ya dos mensajes ordinarios.
   for (const promise of pending) {
     const player = players.find((candidate) => candidate.id === promise.playerId);
     if (!player) continue;
-    const kind: MailboxMessageKind = promise.status === "fulfilled" ? "promise_success" : "promise_failure";
+    const kind: MailboxMessageKind =
+      promise.status === "fulfilled" ? "promise_success" : "promise_failure";
     const conversation = getConversation(next, player.id);
     const recentTexts = (conversation?.messages.slice(-10) ?? [])
       .filter((message) => message.sender === "player")
       .map((message) => message.text);
-    const variants = kind === "promise_success"
-      ? promiseResolutionVariants(promise.resolutionPerformance ?? "normal")
-      : VARIANTS.promise_failure;
+    const variants =
+      kind === "promise_success"
+        ? promiseResolutionVariants(promise.resolutionPerformance ?? "normal")
+        : VARIANTS.promise_failure;
     const startIndex = seededIndex(`${date}:${promise.id}:${next.sequence}`, variants.length);
     let text = variants[startIndex];
     for (let offset = 0; offset < variants.length; offset += 1) {
       const candidate = variants[(startIndex + offset) % variants.length];
-      if (!recentTexts.includes(candidate)) { text = candidate; break; }
+      if (!recentTexts.includes(candidate)) {
+        text = candidate;
+        break;
+      }
     }
-    next = addMessage(next, player, { playerId: player.id, sender: "player", kind, text, date, read: false });
+    next = addMessage(next, player, {
+      playerId: player.id,
+      sender: "player",
+      kind,
+      text,
+      date,
+      read: false,
+    });
     next = markGenerated(next, date);
     next = {
       ...next,
-      promises: next.promises.map((item) => item.id === promise.id ? { ...item, resolutionPending: false } : item),
+      promises: next.promises.map((item) =>
+        item.id === promise.id ? { ...item, resolutionPending: false } : item,
+      ),
     };
     const message = getConversation(next, player.id)?.messages.at(-1);
     if (message) messages.push(message);
   }
   return { state: next, messages };
 }
-

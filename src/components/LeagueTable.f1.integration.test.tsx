@@ -36,7 +36,10 @@ function seededGoals(seed: string): number {
   return (hash >>> 0) % 4;
 }
 
-function simulateSeasonSchedule(leagueId: string): { fixtures: ScheduleFixture[]; teamIds: string[] } {
+function simulateSeasonSchedule(leagueId: string): {
+  fixtures: ScheduleFixture[];
+  teamIds: string[];
+} {
   const format = getSplitLeagueFormat(leagueId)!;
   let fixtures: PhaseFixtureLike[] = generateLeagueFixtures(leagueId as never, {
     seasonStartYear: 2026,

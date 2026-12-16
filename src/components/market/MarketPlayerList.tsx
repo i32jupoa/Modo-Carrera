@@ -35,7 +35,15 @@ function ClubCell({ row }: { row: MarketRow }) {
 }
 
 /** Estado del informe del ojeador para un jugador. */
-function ReportCell({ row, today, detailed }: { row: MarketRow; today: string; detailed?: boolean }) {
+function ReportCell({
+  row,
+  today,
+  detailed,
+}: {
+  row: MarketRow;
+  today: string;
+  detailed?: boolean;
+}) {
   const scout = row.scout;
   if (!scout) return <span className="mk-dash">—</span>;
   if (scout.status === "completed") {
@@ -60,7 +68,9 @@ function ReportCell({ row, today, detailed }: { row: MarketRow; today: string; d
       <span className="mk-progress__bar">
         <span style={{ width: `${Math.round(ratio * 100)}%` }} />
       </span>
-      <small>{daysLeft > 0 ? `Faltan ${daysLeft} ${daysLeft === 1 ? "día" : "días"}` : "Listo hoy"}</small>
+      <small>
+        {daysLeft > 0 ? `Faltan ${daysLeft} ${daysLeft === 1 ? "día" : "días"}` : "Listo hoy"}
+      </small>
     </span>
   );
 }
@@ -69,7 +79,12 @@ function ReportCell({ row, today, detailed }: { row: MarketRow; today: string; d
 function StatusCell({ row }: { row: MarketRow }) {
   const tags: Array<{ key: string; label: string; tone?: string; title: string }> = [];
   if (row.negotiating)
-    tags.push({ key: "neg", label: "Negociando", tone: "accent", title: "Ya tienes una negociación abierta por él" });
+    tags.push({
+      key: "neg",
+      label: "Negociando",
+      tone: "accent",
+      title: "Ya tienes una negociación abierta por él",
+    });
   if (row.blocked)
     tags.push({
       key: "blk",
@@ -78,7 +93,11 @@ function StatusCell({ row }: { row: MarketRow }) {
       title: "Rechazó tu operación: no puedes volver a ofertar en esta ventana",
     });
   if (row.moved)
-    tags.push({ key: "mov", label: "Ya cambió de club", title: "No puede volver a moverse hasta la próxima temporada" });
+    tags.push({
+      key: "mov",
+      label: "Ya cambió de club",
+      title: "No puede volver a moverse hasta la próxima temporada",
+    });
   if (!tags.length) return <span className="mk-dash">—</span>;
   return (
     <span className="inline-flex flex-wrap justify-center gap-1">
@@ -91,7 +110,13 @@ function StatusCell({ row }: { row: MarketRow }) {
   );
 }
 
-function Actions({ row, mode, onScout, onRemove, onNegotiate }: { row: MarketRow; mode: Mode } & Handlers) {
+function Actions({
+  row,
+  mode,
+  onScout,
+  onRemove,
+  onNegotiate,
+}: { row: MarketRow; mode: Mode } & Handlers) {
   const pending = row.scout?.status === "pending";
   const completed = row.scout?.status === "completed";
   const scoutDisabled = mode === "tracking" ? pending : row.scoutDisabled;
@@ -104,7 +129,13 @@ function Actions({ row, mode, onScout, onRemove, onNegotiate }: { row: MarketRow
         type="button"
         className="mk-btn"
         disabled={scoutDisabled}
-        title={mode === "tracking" ? (pending ? "El informe aún está en preparación" : "Abrir informe de ojeador") : row.scoutTitle}
+        title={
+          mode === "tracking"
+            ? pending
+              ? "El informe aún está en preparación"
+              : "Abrir informe de ojeador"
+            : row.scoutTitle
+        }
         onClick={() => onScout(row)}
       >
         <ScoutIcon aria-hidden="true" className={pending ? "animate-pulse" : undefined} />
@@ -126,7 +157,13 @@ function Actions({ row, mode, onScout, onRemove, onNegotiate }: { row: MarketRow
         className="mk-btn mk-btn--primary"
         disabled={row.negotiateDisabled}
         onClick={() => onNegotiate(row)}
-        title={row.blocked ? "Rechazó tu operación en esta ventana" : row.negotiating ? "Ya estás negociando por él" : undefined}
+        title={
+          row.blocked
+            ? "Rechazó tu operación en esta ventana"
+            : row.negotiating
+              ? "Ya estás negociando por él"
+              : undefined
+        }
       >
         {row.negotiating ? <Handshake aria-hidden="true" /> : <UserPlus aria-hidden="true" />}
         {negotiateLabel}
@@ -168,14 +205,21 @@ export function MarketPlayerTable({
             <tr key={row.id} data-line={row.line}>
               <td className="sq-table__player">
                 <span className="sq-table__name">
-                  <PlayerFace name={row.p.Name} image={row.p.card} role={roleFromPosition(row.p.Position)} size={32} />
+                  <PlayerFace
+                    name={row.p.Name}
+                    image={row.p.card}
+                    role={roleFromPosition(row.p.Position)}
+                    size={32}
+                  />
                   <span className="sq-pos" data-line={row.line}>
                     {primaryPos(row)}
                   </span>
                   <CountryFlag country={row.p.Nation} size="sm" />
                   <span className="mk-table__who">
                     <span className="truncate">{row.p.Name}</span>
-                    {row.positions.length > 1 && <small>También {formatShortPositions(row.positions.slice(1))}</small>}
+                    {row.positions.length > 1 && (
+                      <small>También {formatShortPositions(row.positions.slice(1))}</small>
+                    )}
                   </span>
                 </span>
               </td>
@@ -222,7 +266,12 @@ export function MarketPlayerCards({
       {rows.map((row) => (
         <article key={row.id} className="mk-pcard" data-line={row.line}>
           <div className="mk-pcard__top">
-            <PlayerFace name={row.p.Name} image={row.p.card} role={roleFromPosition(row.p.Position)} size={48} />
+            <PlayerFace
+              name={row.p.Name}
+              image={row.p.card}
+              role={roleFromPosition(row.p.Position)}
+              size={48}
+            />
             <div className="min-w-0">
               <p className="mk-pcard__name flex items-center gap-1.5">
                 <CountryFlag country={row.p.Nation} size="sm" />
@@ -233,10 +282,16 @@ export function MarketPlayerCards({
                   {primaryPos(row)}
                 </span>
                 <span>{row.p.Age} años</span>
-                {row.positions.length > 1 && <span>· {formatShortPositions(row.positions.slice(1))}</span>}
+                {row.positions.length > 1 && (
+                  <span>· {formatShortPositions(row.positions.slice(1))}</span>
+                )}
               </p>
               <p className="mk-pcard__club">
-                {row.isFree ? <span className="mk-free">LIBRE</span> : <PlayerClubCrest playerId={row.id} player={row.p} size={18} />}
+                {row.isFree ? (
+                  <span className="mk-free">LIBRE</span>
+                ) : (
+                  <PlayerClubCrest playerId={row.id} player={row.p} size={18} />
+                )}
                 <span>{row.isFree ? "Agente libre" : row.clubName}</span>
               </p>
             </div>

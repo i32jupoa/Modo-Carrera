@@ -1,7 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import { ArrowUpDown, MessageCircle, MessageSquarePlus, Search, SearchX, X } from "lucide-react";
 import type { Player } from "@/data/players";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
 import { MoodFace } from "@/components/MoodFace";
 import { faceUrl } from "@/lib/playerFaces";
@@ -168,7 +174,11 @@ export function ConversationList({
   return (
     <div className="ch-list">
       <div className="ch-list__tools">
-        <button type="button" className="ct-btn ct-btn--primary ch-new-chat" onClick={() => setNewChatOpen(true)}>
+        <button
+          type="button"
+          className="ct-btn ct-btn--primary ch-new-chat"
+          onClick={() => setNewChatOpen(true)}
+        >
           <MessageSquarePlus className="h-4 w-4" aria-hidden="true" /> Nueva conversación
         </button>
         <div className="sq-toolbar__row">
@@ -222,7 +232,9 @@ export function ConversationList({
         <DialogContent className="ch-new-dialog max-w-md">
           <DialogHeader>
             <DialogTitle>Nueva conversación</DialogTitle>
-            <DialogDescription>Elige a cualquier jugador de tu plantilla para abrir una conversación.</DialogDescription>
+            <DialogDescription>
+              Elige a cualquier jugador de tu plantilla para abrir una conversación.
+            </DialogDescription>
           </DialogHeader>
           <label className="sq-search ch-new-dialog__search">
             <Search aria-hidden="true" />
@@ -236,42 +248,46 @@ export function ConversationList({
             />
           </label>
           <div className="ch-new-dialog__players">
-            {selectableGroups.length ? selectableGroups.map((group) => (
-              <section key={group.key} aria-label={group.label}>
-                <h3 className="ch-section">{group.label}</h3>
-                {group.players.map((player) => {
-                  const primaryPosition = player.positions?.[0] ?? "";
-                  return (
-                    <button
-                      key={player.id}
-                      type="button"
-                      className="ch-new-player"
-                      onClick={() => {
-                        onOpen(player.id, true);
-                        setNewChatOpen(false);
-                        setNewChatQuery("");
-                      }}
-                    >
-                      <PlayerFace
-                        name={player.name}
-                        image={faceUrl(player.id, player.cardImage)}
-                        role={roleFromPosition(primaryPosition)}
-                        size={42}
-                        showRing={false}
-                      />
-                      <span className="min-w-0 flex flex-col gap-0.5">
-                        <span className="truncate">{player.name}</span>
-                        <span className="text-[0.7rem] font-medium text-muted-foreground">
-                          {primaryPosition ? posShort(primaryPosition) : "Sin posición"}
+            {selectableGroups.length ? (
+              selectableGroups.map((group) => (
+                <section key={group.key} aria-label={group.label}>
+                  <h3 className="ch-section">{group.label}</h3>
+                  {group.players.map((player) => {
+                    const primaryPosition = player.positions?.[0] ?? "";
+                    return (
+                      <button
+                        key={player.id}
+                        type="button"
+                        className="ch-new-player"
+                        onClick={() => {
+                          onOpen(player.id, true);
+                          setNewChatOpen(false);
+                          setNewChatQuery("");
+                        }}
+                      >
+                        <PlayerFace
+                          name={player.name}
+                          image={faceUrl(player.id, player.cardImage)}
+                          role={roleFromPosition(primaryPosition)}
+                          size={42}
+                          showRing={false}
+                        />
+                        <span className="min-w-0 flex flex-col gap-0.5">
+                          <span className="truncate">{player.name}</span>
+                          <span className="text-[0.7rem] font-medium text-muted-foreground">
+                            {primaryPosition ? posShort(primaryPosition) : "Sin posición"}
+                          </span>
                         </span>
-                      </span>
-                      <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  );
-                })}
-              </section>
-            )) : (
-              <p className="ch-new-dialog__empty">No hay jugadores que coincidan con la búsqueda.</p>
+                        <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </section>
+              ))
+            ) : (
+              <p className="ch-new-dialog__empty">
+                No hay jugadores que coincidan con la búsqueda.
+              </p>
             )}
           </div>
         </DialogContent>

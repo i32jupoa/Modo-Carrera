@@ -1,8 +1,14 @@
-import p0 from "./players.part0.json";
-import p1 from "./players.part1.json";
-import p2 from "./players.part2.json";
-import p3 from "./players.part3.json";
-import p4 from "./players.part4.json";
-import p5 from "./players.part5.json";
-const all = [...(p0 as any[]), ...(p1 as any[]), ...(p2 as any[]), ...(p3 as any[]), ...(p4 as any[]), ...(p5 as any[])];
-export default all;
+/**
+ * Detalle completo del catálogo de jugadores (fase I, parte B).
+ *
+ * Ya NO importa estáticamente los `players.part*.json`: el default es el
+ * array vivo de `catalog.ts`, vacío hasta que `loadCatalog()` trae los 6
+ * chunks bajo demanda (al entrar a jugar). Los importadores históricos
+ * siguen funcionando tras la carga; quien construya índices derivados debe
+ * registrarse con `onCatalogLoaded`. Para equipos/ligas/club base sin
+ * cargar el detalle, usar el índice ligero de `catalog.ts`.
+ */
+import { RAW_CATALOG } from "./catalog";
+
+export { loadCatalog, isCatalogLoaded, onCatalogLoaded } from "./catalog";
+export default RAW_CATALOG;

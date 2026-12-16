@@ -1,0 +1,27 @@
+# CI preparada (fase M, P1-10) — todavía NO activa.
+#
+# Hoy el proyecto se entrega por ZIP/Lovable y esta copia no es un repo git
+# ni tiene remoto, así que GitHub Actions no puede correr. Este workflow
+# queda listo: en cuanto el proyecto se suba a GitHub (o se conecte el
+# repo de Lovable), correrá el comando único `npm run verify`
+# (typecheck + suite test:* + vitest completo con workers acotados)
+# en cada push y pull request, sin tocar nada más.
+name: verify
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # .npmrc ya trae legacy-peer-deps=true (peer de react-simple-maps).
+      - run: npm ci
+      - run: npm run verify

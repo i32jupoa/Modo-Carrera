@@ -11,7 +11,7 @@ export const SQUAD_ROLE_LABELS: Record<SquadRole, string> = {
 
 export const SQUAD_ROLE_CONFIG = {
   starFraction: 0.08,
-  starterFraction: 0.40,
+  starterFraction: 0.4,
   rotationFraction: 0.24,
   maxStars: 3,
   minStars: 1,
@@ -83,7 +83,11 @@ function positionalPercentile(player: Player, squad: readonly Player[]): number 
   return sameGroup <= 1 ? 1 : 1 - (rank - 1) / (sameGroup - 1);
 }
 
-function score(player: Player, squad: readonly Player[], typicalXIIds: ReadonlySet<string>): number {
+function score(
+  player: Player,
+  squad: readonly Player[],
+  typicalXIIds: ReadonlySet<string>,
+): number {
   // La media sigue siendo importante, pero siempre se compara dentro de su
   // propia demarcación. Así un delantero bueno no ocupa automáticamente la
   // plaza de titular de un centrocampista simplemente por tener más OVR.
@@ -106,7 +110,9 @@ function normalizeStartingShape(
 
   const typicalCount = Object.values(byGroup).reduce((sum, count) => sum + count, 0);
   const usableLineup = typicalCount === 11;
-  const activeNonGoalkeeperGroups = (["DEF", "MID", "ATT"] as const).filter((group) => groups[group].length > 0);
+  const activeNonGoalkeeperGroups = (["DEF", "MID", "ATT"] as const).filter(
+    (group) => groups[group].length > 0,
+  );
 
   const shape: Record<PositionGroup, number> = usableLineup
     ? { ...byGroup }
@@ -122,14 +128,25 @@ function normalizeStartingShape(
     shape[group] = Math.max(0, Math.min(max, shape[group], groups[group].length));
     if (groups[group].length === 0) shape[group] = 0;
     if (usableLineup && byGroup[group] > 0) {
-      shape[group] = Math.max(STARTING_SHAPE_MIN[group], Math.min(max, byGroup[group], groups[group].length));
+      shape[group] = Math.max(
+        STARTING_SHAPE_MIN[group],
+        Math.min(max, byGroup[group], groups[group].length),
+      );
     }
   }
 
   let total = shape.GK + shape.DEF + shape.MID + shape.ATT;
   const targetTotal = usableLineup
     ? Math.min(11, squad.length)
-    : Math.min(13, Math.max(3, Math.round(squad.length * (SQUAD_ROLE_CONFIG.starFraction + SQUAD_ROLE_CONFIG.starterFraction))));
+    : Math.min(
+        13,
+        Math.max(
+          3,
+          Math.round(
+            squad.length * (SQUAD_ROLE_CONFIG.starFraction + SQUAD_ROLE_CONFIG.starterFraction),
+          ),
+        ),
+      );
 
   while (total > targetTotal) {
     const candidates = (Object.keys(shape) as PositionGroup[])
@@ -147,19 +164,24 @@ function normalizeStartingShape(
     const candidates = (Object.keys(shape) as PositionGroup[])
       .filter((group) => groups[group].length > shape[group])
       .sort((a, b) => {
-        const maxA = a === "GK" ? 1 : activeNonGoalkeeperGroups.length <= 1 ? 10 : STARTING_SHAPE_MAX[a];
-        const maxB = b === "GK" ? 1 : activeNonGoalkeeperGroups.length <= 1 ? 10 : STARTING_SHAPE_MAX[b];
+        const maxA =
+          a === "GK" ? 1 : activeNonGoalkeeperGroups.length <= 1 ? 10 : STARTING_SHAPE_MAX[a];
+        const maxB =
+          b === "GK" ? 1 : activeNonGoalkeeperGroups.length <= 1 ? 10 : STARTING_SHAPE_MAX[b];
         const roomA = Math.max(0, Math.min(maxA, groups[a].length) - shape[a]);
         const roomB = Math.max(0, Math.min(maxB, groups[b].length) - shape[b]);
         return roomB - roomA;
       });
     const group = candidates[0];
     if (!group) break;
-    const max = group === "GK" ? 1 : activeNonGoalkeeperGroups.length <= 1 ? 10 : STARTING_SHAPE_MAX[group];
+    const max =
+      group === "GK" ? 1 : activeNonGoalkeeperGroups.length <= 1 ? 10 : STARTING_SHAPE_MAX[group];
     if (shape[group] >= max) {
       // Todas las líneas activas ya están en su máximo táctico; no forzamos
       // un once imposible solo para llegar a 11.
-      const fallback = candidates.find((candidate) => shape[candidate] < Math.min(max, groups[candidate].length));
+      const fallback = candidates.find(
+        (candidate) => shape[candidate] < Math.min(max, groups[candidate].length),
+      );
       if (!fallback) break;
       shape[fallback] += 1;
     } else {
@@ -178,7 +200,10 @@ function rankedByGroup(
   const groups = positionGroups(squad);
   for (const group of Object.keys(groups) as PositionGroup[]) {
     groups[group].sort(
-      (a, b) => score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) || b.rating - a.rating || a.id.localeCompare(b.id),
+      (a, b) =>
+        score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) ||
+        b.rating - a.rating ||
+        a.id.localeCompare(b.id),
     );
   }
   return groups;
@@ -192,7 +217,8 @@ function starCountForSquad(squad: readonly Player[]): number {
 }
 
 function isYoungProspect(player: Player, squad: readonly Player[]): boolean {
-  const avgOvr = squad.reduce((sum, candidate) => sum + candidate.rating, 0) / Math.max(1, squad.length);
+  const avgOvr =
+    squad.reduce((sum, candidate) => sum + candidate.rating, 0) / Math.max(1, squad.length);
   const relativeOvr = player.rating - avgOvr;
   const potentialGap = player.potential - player.rating;
   return (
@@ -245,9 +271,7 @@ function assignSquadRolesInternal(
 
   const groups = rankedByGroup(squad, typicalXIIds);
   const validTypicalXI = squad.filter((player) => typicalXIIds.has(player.id));
-  let startingPlayers = validTypicalXI.length > 0
-    ? validTypicalXI
-    : [];
+  let startingPlayers = validTypicalXI.length > 0 ? validTypicalXI : [];
 
   // Para partidas antiguas o plantillas sin un once guardado, reconstruimos
   // un once equilibrado. En una partida normal se respeta exactamente el XI
@@ -270,7 +294,10 @@ function assignSquadRolesInternal(
     if (selected.size < targetStartingCount) {
       const remaining = squad
         .filter((player) => !selected.has(player.id))
-        .sort((a, b) => score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) || b.rating - a.rating);
+        .sort(
+          (a, b) =>
+            score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) || b.rating - a.rating,
+        );
       for (const player of remaining) {
         if (selected.size >= targetStartingCount) break;
         selected.add(player.id);
@@ -281,14 +308,16 @@ function assignSquadRolesInternal(
 
   // Las estrellas salen exclusivamente del once inicial. Los jugadores del
   // banquillo nunca pasan a estrella/titular por una subida de media.
-  const targetStars = Math.min(
-    starCountForSquad(squad),
-    Math.max(0, startingPlayers.length - 8),
-  );
+  const targetStars = Math.min(starCountForSquad(squad), Math.max(0, startingPlayers.length - 8));
   const existingStars = Object.values(roles).filter((role) => role === "star").length;
   const starCandidates = startingPlayers
     .filter((player) => !roles[player.id])
-    .sort((a, b) => score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) || b.rating - a.rating || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) ||
+        b.rating - a.rating ||
+        a.id.localeCompare(b.id),
+    );
 
   for (const player of starCandidates.slice(0, Math.max(0, targetStars - existingStars))) {
     roles[player.id] = "star";
@@ -337,8 +366,18 @@ function assignSquadRolesInternal(
     candidatesByRotationGroup.set(
       group,
       squad
-        .filter((player) => rotationGroupOf(player) === group && !roles[player.id] && !isYoungProspect(player, squad))
-        .sort((a, b) => score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) || b.rating - a.rating || a.id.localeCompare(b.id)),
+        .filter(
+          (player) =>
+            rotationGroupOf(player) === group &&
+            !roles[player.id] &&
+            !isYoungProspect(player, squad),
+        )
+        .sort(
+          (a, b) =>
+            score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) ||
+            b.rating - a.rating ||
+            a.id.localeCompare(b.id),
+        ),
     );
   }
 
@@ -375,7 +414,10 @@ function assignSquadRolesInternal(
   if (remainingRotation > 0) {
     const remaining = squad
       .filter((player) => !roles[player.id] && !isYoungProspect(player, squad))
-      .sort((a, b) => score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) || b.rating - a.rating);
+      .sort(
+        (a, b) =>
+          score(b, squad, typicalXIIds) - score(a, squad, typicalXIIds) || b.rating - a.rating,
+      );
     for (const player of remaining.slice(0, remainingRotation)) roles[player.id] = "rotation";
   }
 

@@ -14,16 +14,18 @@ export function syncCalledUpAcademyPlayer(
   const source = dynamicPlayer;
   const currentOvr = Number(dynamic?.currentOVR ?? source?.OVR ?? academyPlayer.ovr);
   const potential = Number(dynamic?.potentialOVR ?? source?.potential ?? academyPlayer.potential);
-  const attributes = dynamic?.attributes ?? (source
-    ? {
-        PAC: source.PAC,
-        SHO: source.SHO,
-        PAS: source.PAS,
-        DRI: source.DRI,
-        DEF: source.DEF,
-        PHY: source.PHY,
-      }
-    : academyPlayer.attributes);
+  const attributes =
+    dynamic?.attributes ??
+    (source
+      ? {
+          PAC: source.PAC,
+          SHO: source.SHO,
+          PAS: source.PAS,
+          DRI: source.DRI,
+          DEF: source.DEF,
+          PHY: source.PHY,
+        }
+      : academyPlayer.attributes);
 
   return {
     ...academyPlayer,

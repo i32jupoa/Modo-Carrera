@@ -9,10 +9,20 @@
 // cada imagen. Valor 0 = sin cara fiable (firma/autógrafo/placeholder):
 // se pintan iniciales antes que mostrar el cuerpo entero o una firma.
 import playersData from "@/data/playersData";
+import { onCatalogLoaded } from "@/data/catalog";
 import faceCrops from "@/data/faceCrops.json";
+import { isFaceUrlFailed } from "@/lib/photoCache";
 
 type FaceEntry = { name: string; photo?: string };
 let cache: Map<string, FaceEntry> | null = null;
+let nameCache: Map<string, FaceEntry> | null = null;
+
+// Fase I-B: si se pidió una cara antes de cargar el detalle, el mapa quedó
+// vacío; al llegar el catálogo se descarta para reconstruirlo con fotos.
+onCatalogLoaded(() => {
+  cache = null;
+  nameCache = null;
+});
 
 function getMap(): Map<string, FaceEntry> {
   if (cache) return cache;
@@ -58,12 +68,8 @@ function faceKey(src: string): string {
     h1 = Math.imul(h1 ^ ch, 2654435761);
     h2 = Math.imul(h2 ^ ch, 1597334677);
   }
-  h1 =
-    Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
-    Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 =
-    Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
-    Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return String(4294967296 * (2097151 & h2) + (h1 >>> 0));
 }
 
@@ -137,10 +143,16 @@ export function faceFrameStyle(src: string): {
 
 /** ¿Tiene el jugador foto real en la base de datos? */
 export function hasRealFace(id?: string | number, fallback?: string): boolean {
-  if (fallback && !fallback.startsWith("data:image/svg") && !isBlockedFace(fallback)) return true;
+  if (
+    fallback &&
+    !fallback.startsWith("data:image/svg") &&
+    !isBlockedFace(fallback) &&
+    !isFaceUrlFailed(fallback)
+  )
+    return true;
   if (id == null) return false;
   const photo = getMap().get(String(id))?.photo;
-  return Boolean(photo) && !isBlockedFace(photo);
+  return Boolean(photo) && !isBlockedFace(photo) && !isFaceUrlFailed(photo);
 }
 
 /**
@@ -148,12 +160,19 @@ export function hasRealFace(id?: string | number, fallback?: string): boolean {
  * verificada (la UI cae entonces en iniciales, nunca en un monigote).
  */
 export function faceUrl(id?: string | number, fallback?: string): string | undefined {
-  if (fallback && !fallback.startsWith("data:image/svg") && !isBlockedFace(fallback)) return fallback;
+  if (
+    fallback &&
+    !fallback.startsWith("data:image/svg") &&
+    !isBlockedFace(fallback) &&
+    !isFaceUrlFailed(fallback)
+  )
+    return fallback;
   const entry = id != null ? getMap().get(String(id)) : undefined;
-  return entry?.photo && !isBlockedFace(entry.photo) ? entry.photo : undefined;
+  return entry?.photo && !isBlockedFace(entry.photo) && !isFaceUrlFailed(entry.photo)
+    ? entry.photo
+    : undefined;
 }
 
-let nameCache: Map<string, FaceEntry> | null = null;
 /** Foto real por nombre exacto (para pantallas que solo pasan card/nombre). */
 export function realFaceByName(name: string): string | undefined {
   if (!nameCache) {
@@ -164,5 +183,6 @@ export function realFaceByName(name: string): string | undefined {
       }
     }
   }
-  return nameCache.get(name)?.photo;
+  const photo = nameCache.get(name)?.photo;
+  return photo && !isFaceUrlFailed(photo) ? photo : undefined;
 }

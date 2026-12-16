@@ -54,12 +54,7 @@ export type ShortTournamentDefinition = {
 
 export type ParallelTableKind = "promedios" | "cociente";
 
-export type ShortLeagueKind =
-  | "paraguay"
-  | "mexico"
-  | "argentina"
-  | "colombia"
-  | "uruguay";
+export type ShortLeagueKind = "paraguay" | "mexico" | "argentina" | "colombia" | "uruguay";
 
 export type ShortLeagueFormat = {
   kind: ShortLeagueKind;
@@ -88,8 +83,22 @@ const FORMATS: Record<string, ShortLeagueFormat> = {
     label: "Apertura + Clausura · 22 + 22 jornadas",
     teamCount: 12,
     tournaments: [
-      { id: "apertura", label: "Torneo Apertura", legs: 2, rounds: 22, startMatchday: 1, playoffRounds: 0 },
-      { id: "clausura", label: "Torneo Clausura", legs: 2, rounds: 22, startMatchday: 23, playoffRounds: 0 },
+      {
+        id: "apertura",
+        label: "Torneo Apertura",
+        legs: 2,
+        rounds: 22,
+        startMatchday: 1,
+        playoffRounds: 0,
+      },
+      {
+        id: "clausura",
+        label: "Torneo Clausura",
+        legs: 2,
+        rounds: 22,
+        startMatchday: 23,
+        playoffRounds: 0,
+      },
     ],
     totalRounds: 44,
     matchesPerTeamMin: 44,
@@ -103,8 +112,22 @@ const FORMATS: Record<string, ShortLeagueFormat> = {
     label: "Apertura + Clausura · 17 fechas + Liguilla",
     teamCount: 18,
     tournaments: [
-      { id: "apertura", label: "Torneo Apertura", legs: 1, rounds: 17, startMatchday: 1, playoffRounds: 6 },
-      { id: "clausura", label: "Torneo Clausura", legs: 1, rounds: 17, startMatchday: 24, playoffRounds: 6 },
+      {
+        id: "apertura",
+        label: "Torneo Apertura",
+        legs: 1,
+        rounds: 17,
+        startMatchday: 1,
+        playoffRounds: 6,
+      },
+      {
+        id: "clausura",
+        label: "Torneo Clausura",
+        legs: 1,
+        rounds: 17,
+        startMatchday: 24,
+        playoffRounds: 6,
+      },
     ],
     totalRounds: 46,
     matchesPerTeamMin: 34,
@@ -118,8 +141,22 @@ const FORMATS: Record<string, ShortLeagueFormat> = {
     label: "Apertura + Clausura · zonas 15 + playoffs · triple campeón",
     teamCount: 30,
     tournaments: [
-      { id: "apertura", label: "Torneo Apertura", legs: 1, rounds: 16, startMatchday: 1, playoffRounds: 4 },
-      { id: "clausura", label: "Torneo Clausura", legs: 1, rounds: 16, startMatchday: 21, playoffRounds: 4 },
+      {
+        id: "apertura",
+        label: "Torneo Apertura",
+        legs: 1,
+        rounds: 16,
+        startMatchday: 1,
+        playoffRounds: 4,
+      },
+      {
+        id: "clausura",
+        label: "Torneo Clausura",
+        legs: 1,
+        rounds: 16,
+        startMatchday: 21,
+        playoffRounds: 4,
+      },
     ],
     totalRounds: 40,
     matchesPerTeamMin: 32,
@@ -134,8 +171,22 @@ const FORMATS: Record<string, ShortLeagueFormat> = {
     label: "Apertura + Finalización · cuadrangulares y punto invisible",
     teamCount: 20,
     tournaments: [
-      { id: "apertura", label: "Torneo Apertura", legs: 1, rounds: 20, startMatchday: 1, playoffRounds: 8 },
-      { id: "clausura", label: "Torneo Finalización", legs: 1, rounds: 20, startMatchday: 29, playoffRounds: 8 },
+      {
+        id: "apertura",
+        label: "Torneo Apertura",
+        legs: 1,
+        rounds: 20,
+        startMatchday: 1,
+        playoffRounds: 8,
+      },
+      {
+        id: "clausura",
+        label: "Torneo Finalización",
+        legs: 1,
+        rounds: 20,
+        startMatchday: 29,
+        playoffRounds: 8,
+      },
     ],
     totalRounds: 56,
     matchesPerTeamMin: 40,
@@ -149,9 +200,30 @@ const FORMATS: Record<string, ShortLeagueFormat> = {
     label: "Apertura + Intermedio + Clausura · anual 37 y finales",
     teamCount: 16,
     tournaments: [
-      { id: "apertura", label: "Torneo Apertura", legs: 1, rounds: 15, startMatchday: 1, playoffRounds: 0 },
-      { id: "intermedio", label: "Torneo Intermedio", legs: 1, rounds: 7, startMatchday: 16, playoffRounds: 1 },
-      { id: "clausura", label: "Torneo Clausura", legs: 1, rounds: 15, startMatchday: 24, playoffRounds: 3 },
+      {
+        id: "apertura",
+        label: "Torneo Apertura",
+        legs: 1,
+        rounds: 15,
+        startMatchday: 1,
+        playoffRounds: 0,
+      },
+      {
+        id: "intermedio",
+        label: "Torneo Intermedio",
+        legs: 1,
+        rounds: 7,
+        startMatchday: 16,
+        playoffRounds: 1,
+      },
+      {
+        id: "clausura",
+        label: "Torneo Clausura",
+        legs: 1,
+        rounds: 15,
+        startMatchday: 24,
+        playoffRounds: 3,
+      },
     ],
     totalRounds: 43,
     matchesPerTeamMin: 37,
@@ -190,11 +262,9 @@ export function getPlannedLeagueTotalRounds(
 }
 
 /** ¿Este calendario ya nació con formato de torneos cortos? */
-export function hasShortTournamentFixtures(
-  fixtures: readonly PhaseFixtureLike[],
-): boolean {
-  return fixtures.some(
-    (fixture) => ["apertura", "clausura", "intermedio"].includes(fixture.phaseId ?? ""),
+export function hasShortTournamentFixtures(fixtures: readonly PhaseFixtureLike[]): boolean {
+  return fixtures.some((fixture) =>
+    ["apertura", "clausura", "intermedio"].includes(fixture.phaseId ?? ""),
   );
 }
 
@@ -237,17 +307,27 @@ function accumulateRows(
       home.played += 1;
       home.gf += homeGoals;
       home.ga += awayGoals;
-      if (homeGoals > awayGoals) { home.won += 1; home.points += 3; }
-      else if (homeGoals < awayGoals) home.lost += 1;
-      else { home.drawn += 1; home.points += 1; }
+      if (homeGoals > awayGoals) {
+        home.won += 1;
+        home.points += 3;
+      } else if (homeGoals < awayGoals) home.lost += 1;
+      else {
+        home.drawn += 1;
+        home.points += 1;
+      }
     }
     if (away) {
       away.played += 1;
       away.gf += awayGoals;
       away.ga += homeGoals;
-      if (awayGoals > homeGoals) { away.won += 1; away.points += 3; }
-      else if (awayGoals < homeGoals) away.lost += 1;
-      else { away.drawn += 1; away.points += 1; }
+      if (awayGoals > homeGoals) {
+        away.won += 1;
+        away.points += 3;
+      } else if (awayGoals < homeGoals) away.lost += 1;
+      else {
+        away.drawn += 1;
+        away.points += 1;
+      }
     }
   }
   for (const row of rows.values()) row.gd = row.gf - row.ga;
@@ -284,9 +364,7 @@ export function computeTournamentStandings(
   teamIds: readonly string[],
   tournamentId: ShortTournamentId,
 ): PhaseStandingRow[] {
-  const tournamentFixtures = fixtures.filter(
-    (fixture) => fixture.phaseId === tournamentId,
-  );
+  const tournamentFixtures = fixtures.filter((fixture) => fixture.phaseId === tournamentId);
   return sortTable(
     format,
     accumulateRows(fixtures, teamIds, (fixture) => fixture.phaseId === tournamentId),
@@ -307,9 +385,7 @@ export function computeAccumulatedStandings(
   );
   const rows = sortTable(
     format,
-    accumulateRows(fixtures, teamIds, (fixture) =>
-      REGULAR_PHASE_IDS.has(fixture.phaseId ?? ""),
-    ),
+    accumulateRows(fixtures, teamIds, (fixture) => REGULAR_PHASE_IDS.has(fixture.phaseId ?? "")),
     regularFixtures,
   );
   if (format.kind === "uruguay") {
@@ -321,7 +397,9 @@ export function computeAccumulatedStandings(
       if (winnerIndex > 0) {
         const [winner] = rows.splice(winnerIndex, 1);
         rows.unshift(winner);
-        rows.forEach((row, index) => { row.position = index + 1; });
+        rows.forEach((row, index) => {
+          row.position = index + 1;
+        });
       }
     }
   }
@@ -334,7 +412,11 @@ export function computeReclassificationStandings(
   fixtures: readonly PhaseFixtureLike[],
   teamIds: readonly string[],
 ): PhaseStandingRow[] {
-  return sortTable(format, accumulateRows(fixtures, teamIds, () => true), fixtures);
+  return sortTable(
+    format,
+    accumulateRows(fixtures, teamIds, () => true),
+    fixtures,
+  );
 }
 
 /** Filas de la temporada en curso que alimentan promedios/cociente (solo regular). */
@@ -381,9 +463,7 @@ function isTournamentRegularComplete(
 }
 
 /** Ganador de una eliminatoria de Liguilla ya jugada (o null si falta). */
-export function resolveShortTieWinner(
-  tieFixtures: readonly PhaseFixtureLike[],
-): string | null {
+export function resolveShortTieWinner(tieFixtures: readonly PhaseFixtureLike[]): string | null {
   if (tieFixtures.length === 0 || tieFixtures.some((fixture) => !fixture.result)) {
     return null;
   }
@@ -422,7 +502,6 @@ export function resolveShortTieWinner(
   for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   return hash % 2 === 0 ? firstId : secondId;
 }
-
 
 // ===========================================================================
 // F4: clásicos pareados, zonas argentinas y cuadrangulares colombianos
@@ -478,27 +557,40 @@ export function assignArgentinaZones(teamIds: readonly string[]): {
   const assigned = new Set<string>();
   for (const [a, b] of ARGENTINA_CLASSIC_PAIRS) {
     if (present.has(a) && present.has(b)) {
-      zoneA.push(a); zoneB.push(b); pairs.push([a, b]);
-      assigned.add(a); assigned.add(b);
+      zoneA.push(a);
+      zoneB.push(b);
+      pairs.push([a, b]);
+      assigned.add(a);
+      assigned.add(b);
     }
   }
   const knownIds = new Set(ARGENTINA_CLASSIC_PAIRS.flat());
   const unknowns = teamIds.filter((id) => !knownIds.has(id));
   // Supervivientes sin pareja: el ascendido entra en la zona contraria.
   for (const [a, b] of ARGENTINA_CLASSIC_PAIRS) {
-    const survivor = present.has(a) && !assigned.has(a) ? a
-      : present.has(b) && !assigned.has(b) ? b : null;
+    const survivor =
+      present.has(a) && !assigned.has(a) ? a : present.has(b) && !assigned.has(b) ? b : null;
     if (!survivor) continue;
     const newcomer = unknowns.shift();
     if (!newcomer) break;
-    if (survivor === a) { zoneA.push(a); zoneB.push(newcomer); pairs.push([a, newcomer]); }
-    else { zoneB.push(b); zoneA.push(newcomer); pairs.push([newcomer, b]); }
-    assigned.add(survivor); assigned.add(newcomer);
+    if (survivor === a) {
+      zoneA.push(a);
+      zoneB.push(newcomer);
+      pairs.push([a, newcomer]);
+    } else {
+      zoneB.push(b);
+      zoneA.push(newcomer);
+      pairs.push([newcomer, b]);
+    }
+    assigned.add(survivor);
+    assigned.add(newcomer);
   }
   while (unknowns.length >= 2) {
     const a = unknowns.shift()!;
     const b = unknowns.shift()!;
-    zoneA.push(a); zoneB.push(b); pairs.push([a, b]);
+    zoneA.push(a);
+    zoneB.push(b);
+    pairs.push([a, b]);
   }
   if (unknowns.length === 1) {
     (zoneA.length <= zoneB.length ? zoneA : zoneB).push(unknowns[0]);
@@ -513,19 +605,22 @@ export function assignColombiaPairs(teamIds: readonly string[]): [string, string
   const assigned = new Set<string>();
   for (const [a, b] of COLOMBIA_CLASSIC_PAIRS) {
     if (present.has(a) && present.has(b)) {
-      pairs.push([a, b]); assigned.add(a); assigned.add(b);
+      pairs.push([a, b]);
+      assigned.add(a);
+      assigned.add(b);
     }
   }
   const knownIds = new Set(COLOMBIA_CLASSIC_PAIRS.flat());
   const unknowns = teamIds.filter((id) => !knownIds.has(id));
   for (const [a, b] of COLOMBIA_CLASSIC_PAIRS) {
-    const survivor = present.has(a) && !assigned.has(a) ? a
-      : present.has(b) && !assigned.has(b) ? b : null;
+    const survivor =
+      present.has(a) && !assigned.has(a) ? a : present.has(b) && !assigned.has(b) ? b : null;
     if (!survivor) continue;
     const newcomer = unknowns.shift();
     if (!newcomer) break;
     pairs.push([survivor, newcomer]);
-    assigned.add(survivor); assigned.add(newcomer);
+    assigned.add(survivor);
+    assigned.add(newcomer);
   }
   while (unknowns.length >= 2) {
     pairs.push([unknowns.shift()!, unknowns.shift()!]);
@@ -583,9 +678,7 @@ export function computeCuadrangularStandings(
     (f) => f.phaseId === `${tournamentId}-cuadrangular` && f.groupId === `cuadrangular-${group}`,
   );
   const teamIds = [...new Set(groupFixtures.flatMap((f) => [f.homeId, f.awayId]))];
-  const headId = groupFixtures[0]?.leaguePlayoff?.tournamentId
-    ? undefined
-    : undefined;
+  const headId = groupFixtures[0]?.leaguePlayoff?.tournamentId ? undefined : undefined;
   void headId;
   // El cabeza es el de menor semilla regular registrada en los fixtures.
   const seeds = new Map<string, number>();
@@ -607,7 +700,9 @@ export function computeCuadrangularStandings(
     if (y.teamId === head) return 1;
     return y.gd - x.gd || y.gf - x.gf || x.teamId.localeCompare(y.teamId);
   });
-  rows.forEach((row, index) => { row.position = index + 1; });
+  rows.forEach((row, index) => {
+    row.position = index + 1;
+  });
   void format;
   return rows;
 }
@@ -730,14 +825,9 @@ export type ShortTournamentChampion = {
   complete: boolean;
 };
 
-function finalWinner(
-  fixtures: readonly PhaseFixtureLike[],
-  phaseId: string,
-): string | null {
+function finalWinner(fixtures: readonly PhaseFixtureLike[], phaseId: string): string | null {
   return resolveShortTieWinner(
-    fixtures.filter(
-      (f) => f.phaseId === phaseId && f.leaguePlayoff?.stage === "final",
-    ),
+    fixtures.filter((f) => f.phaseId === phaseId && f.leaguePlayoff?.stage === "final"),
   );
 }
 
@@ -769,15 +859,15 @@ function uruguayAperturaTable(
   teamIds: readonly string[],
 ): PhaseStandingRow[] {
   const table = computeTournamentStandings(format, fixtures, teamIds, "apertura");
-  const winner = resolveShortTieWinner(
-    fixtures.filter((f) => f.phaseId === "apertura-definition"),
-  );
+  const winner = resolveShortTieWinner(fixtures.filter((f) => f.phaseId === "apertura-definition"));
   if (winner) {
     const index = table.findIndex((row) => row.teamId === winner);
     if (index > 0) {
       const [row] = table.splice(index, 1);
       table.unshift(row);
-      table.forEach((r, i) => { r.position = i + 1; });
+      table.forEach((r, i) => {
+        r.position = i + 1;
+      });
     }
   }
   return table;
@@ -787,9 +877,7 @@ function uruguayAperturaTable(
  * Ganador de la final uruguaya a doble partido: primero puntos, después
  * diferencia de gol global y por último penaltis.
  */
-export function resolveUruguayFinalWinner(
-  tieFixtures: readonly PhaseFixtureLike[],
-): string | null {
+export function resolveUruguayFinalWinner(tieFixtures: readonly PhaseFixtureLike[]): string | null {
   if (tieFixtures.length < 2 || tieFixtures.some((f) => !f.result)) return null;
   const points = new Map<string, number>();
   const goals = new Map<string, number>();
@@ -800,7 +888,8 @@ export function resolveUruguayFinalWinner(
     goals.set(fixture.homeId, (goals.get(fixture.homeId) ?? 0) + homeGoals);
     goals.set(fixture.awayId, (goals.get(fixture.awayId) ?? 0) + awayGoals);
     if (homeGoals > awayGoals) points.set(fixture.homeId, (points.get(fixture.homeId) ?? 0) + 3);
-    else if (awayGoals > homeGoals) points.set(fixture.awayId, (points.get(fixture.awayId) ?? 0) + 3);
+    else if (awayGoals > homeGoals)
+      points.set(fixture.awayId, (points.get(fixture.awayId) ?? 0) + 3);
     else {
       points.set(fixture.homeId, (points.get(fixture.homeId) ?? 0) + 1);
       points.set(fixture.awayId, (points.get(fixture.awayId) ?? 0) + 1);
@@ -837,16 +926,16 @@ export function uruguayChampionAndRunnerUp(
   const annual = computeAccumulatedStandings(format, fixtures, teamIds);
   const annualLeader = annual[0]?.teamId ?? null;
   const annualTied = annual.filter((row) => row.points === annual[0]?.points);
-  if (annualTied.length >= 2 && !fixtures.some((f) => f.phaseId === "anual-definition" && f.result)) {
+  if (
+    annualTied.length >= 2 &&
+    !fixtures.some((f) => f.phaseId === "anual-definition" && f.result)
+  ) {
     return { championId: null, runnerUpId: null, complete: false };
   }
   const runnerUpFromAnnual = (championId: string) =>
     annual.find((row) => row.teamId !== championId)?.teamId ?? null;
   // Caso automático: mismo campeón de Apertura, Clausura y Anual.
-  if (
-    apertura.championId === clausura.championId &&
-    apertura.championId === annualLeader
-  ) {
+  if (apertura.championId === clausura.championId && apertura.championId === annualLeader) {
     return {
       championId: apertura.championId,
       runnerUpId: runnerUpFromAnnual(apertura.championId),
@@ -856,18 +945,16 @@ export function uruguayChampionAndRunnerUp(
   const finalFixtures = fixtures.filter((f) => f.phaseId === "uruguayo-final");
   const finalWinnerId = resolveUruguayFinalWinner(finalFixtures);
   if (finalWinnerId) {
-    const runnerUpId = finalFixtures
-      .flatMap((f) => [f.homeId, f.awayId])
-      .find((id) => id !== finalWinnerId) ?? null;
+    const runnerUpId =
+      finalFixtures.flatMap((f) => [f.homeId, f.awayId]).find((id) => id !== finalWinnerId) ?? null;
     return { championId: finalWinnerId, runnerUpId, complete: true };
   }
   // Si el líder anual gana la semifinal, ya es campeón (ventaja deportiva).
   const semifinal = fixtures.filter((f) => f.phaseId === "uruguayo-semifinal");
   const semifinalWinner = resolveShortTieWinner(semifinal);
   if (semifinalWinner && semifinalWinner === annualLeader) {
-    const runnerUpId = semifinal
-      .flatMap((f) => [f.homeId, f.awayId])
-      .find((id) => id !== semifinalWinner) ?? null;
+    const runnerUpId =
+      semifinal.flatMap((f) => [f.homeId, f.awayId]).find((id) => id !== semifinalWinner) ?? null;
     return { championId: semifinalWinner, runnerUpId, complete: true };
   }
   return { championId: null, runnerUpId: null, complete: false };
@@ -896,7 +983,7 @@ export function getShortTournamentChampions(
     champions.push({
       tournamentId: "anual",
       label: "Tabla Anual",
-      championId: annualComplete ? annual[0]?.teamId ?? null : null,
+      championId: annualComplete ? (annual[0]?.teamId ?? null) : null,
       complete: annualComplete,
     });
     return champions;
@@ -949,7 +1036,7 @@ export function getShortTournamentChampions(
     return {
       tournamentId: definition.id,
       label: definition.label,
-      championId: complete ? table[0]?.teamId ?? null : null,
+      championId: complete ? (table[0]?.teamId ?? null) : null,
       complete,
     };
   });
@@ -1081,7 +1168,9 @@ function roundRobinRounds(teamIds: readonly string[]): [string, string][][] {
     pairs.map((pair) => {
       const home = homeOf.get(cursor) ?? pair.a;
       cursor += 1;
-      return home === pair.a ? [pair.a, pair.b] as [string, string] : [pair.b, pair.a] as [string, string];
+      return home === pair.a
+        ? ([pair.a, pair.b] as [string, string])
+        : ([pair.b, pair.a] as [string, string]);
     }),
   );
 }
@@ -1110,8 +1199,9 @@ function argentinaAperturaFixtures(
       const seen = new Set<number>();
       for (let i = 0; i < 15; i += 1) {
         if (i === r || seen.has(i)) continue;
-        const j = ((2 * r - i) % 15 + 15) % 15;
-        seen.add(i); seen.add(j);
+        const j = (((2 * r - i) % 15) + 15) % 15;
+        seen.add(i);
+        seen.add(j);
         edges.push({ a: zone[i], b: zone[j], matchday, groupId, groupLabel });
       }
     }
@@ -1165,10 +1255,13 @@ function colombiaAperturaFixtures(
     const homeId = homeOf.get(index) ?? edge.a;
     const awayId = homeId === edge.a ? edge.b : edge.a;
     return makeFixture(
-      format, edge.matchday, homeId, awayId, "apertura", "Torneo Apertura",
-      edge.clasico
-        ? { groupId: "clasicos", groupLabel: "Fecha de clásicos" }
-        : {},
+      format,
+      edge.matchday,
+      homeId,
+      awayId,
+      "apertura",
+      "Torneo Apertura",
+      edge.clasico ? { groupId: "clasicos", groupLabel: "Fecha de clásicos" } : {},
     );
   });
 }
@@ -1221,21 +1314,29 @@ function liguillaTieFixtures(
   const tieId = `${definition.id}-liguilla-${stage}-${tieIndex}`;
   const tiebreak = stage === "final" ? "penalties" : "advantage";
   const make = (leg: 1 | 2, home: SeededTeam, away: SeededTeam): GeneratedPhaseFixture =>
-    makeFixture(format, firstMatchday + leg - 1, home.teamId, away.teamId, `${definition.id}-liguilla`, label, {
-      countsForStandings: false,
-      groupId: tieId,
-      groupLabel: label,
-      leaguePlayoff: {
-        kind: "liguilla",
-        stage,
-        tieId,
-        leg,
-        homeSeed: home.seed,
-        awaySeed: away.seed,
-        tiebreak,
-        tournamentId: definition.id,
+    makeFixture(
+      format,
+      firstMatchday + leg - 1,
+      home.teamId,
+      away.teamId,
+      `${definition.id}-liguilla`,
+      label,
+      {
+        countsForStandings: false,
+        groupId: tieId,
+        groupLabel: label,
+        leaguePlayoff: {
+          kind: "liguilla",
+          stage,
+          tieId,
+          leg,
+          homeSeed: home.seed,
+          awaySeed: away.seed,
+          tiebreak,
+          tournamentId: definition.id,
+        },
       },
-    });
+    );
   // Ida en casa del peor clasificado, vuelta en casa del mejor.
   return [make(1, worse, better), make(2, better, worse)];
 }
@@ -1247,8 +1348,7 @@ function liguillaStageFixtures(
 ): PhaseFixtureLike[] {
   return fixtures.filter(
     (fixture) =>
-      fixture.phaseId === `${tournamentId}-liguilla` &&
-      fixture.leaguePlayoff?.stage === stage,
+      fixture.phaseId === `${tournamentId}-liguilla` && fixture.leaguePlayoff?.stage === stage,
   );
 }
 
@@ -1292,9 +1392,7 @@ function phaseStageFixtures(
   phaseId: string,
   stage: PlayoffStage,
 ): PhaseFixtureLike[] {
-  return fixtures.filter(
-    (f) => f.phaseId === phaseId && f.leaguePlayoff?.stage === stage,
-  );
+  return fixtures.filter((f) => f.phaseId === phaseId && f.leaguePlayoff?.stage === stage);
 }
 
 /** Ganadores de una ronda en orden de llave (cuadro fijo, sin resiembra). */
@@ -1408,22 +1506,31 @@ function argentinaNextFixtures(
       });
       const pointsOf = (row: PhaseStandingRow) => row.points * 100 + row.gd;
       const pairings: [PhaseStandingRow, PhaseStandingRow][] = [
-        [zoneA[0], zoneB[7]], [zoneB[1], zoneA[6]],
-        [zoneA[2], zoneB[5]], [zoneB[3], zoneA[4]],
-        [zoneB[0], zoneA[7]], [zoneA[1], zoneB[6]],
-        [zoneB[2], zoneA[5]], [zoneA[3], zoneB[4]],
+        [zoneA[0], zoneB[7]],
+        [zoneB[1], zoneA[6]],
+        [zoneA[2], zoneB[5]],
+        [zoneB[3], zoneA[4]],
+        [zoneB[0], zoneA[7]],
+        [zoneA[1], zoneB[6]],
+        [zoneB[2], zoneA[5]],
+        [zoneA[3], zoneB[4]],
       ];
       return pairings.map(([x, y], index) => {
         const homeRow =
-          x.position < y.position ||
-          (x.position === y.position && pointsOf(x) >= pointsOf(y))
+          x.position < y.position || (x.position === y.position && pointsOf(x) >= pointsOf(y))
             ? x
             : y;
         const awayRow = homeRow === x ? y : x;
         return singleTieFixture(
-          format, base, phaseId,
+          format,
+          base,
+          phaseId,
           `Playoffs ${name} · ${STAGE_LABELS.round16}`,
-          "round16", index + 1, seed(homeRow), seed(awayRow), definition.id,
+          "round16",
+          index + 1,
+          seed(homeRow),
+          seed(awayRow),
+          definition.id,
         );
       });
     }
@@ -1447,8 +1554,15 @@ function argentinaNextFixtures(
         const away = home === x ? y : x;
         ties.push(
           singleTieFixture(
-            format, base + offset, phaseId, label, stage, i / 2 + 1,
-            home, away, definition.id,
+            format,
+            base + offset,
+            phaseId,
+            label,
+            stage,
+            i / 2 + 1,
+            home,
+            away,
+            definition.id,
           ),
         );
       }
@@ -1471,9 +1585,7 @@ function colombiaNextFixtures(
   for (const definition of format.tournaments) {
     if (!isTournamentRegularComplete(format, fixtures, definition.id)) continue;
     const name = definition.label.replace("Torneo ", "");
-    const cuadrangular = fixtures.filter(
-      (f) => f.phaseId === `${definition.id}-cuadrangular`,
-    );
+    const cuadrangular = fixtures.filter((f) => f.phaseId === `${definition.id}-cuadrangular`);
     if (cuadrangular.length === 0) {
       const table = computeTournamentStandings(format, fixtures, teamIds, definition.id);
       const top8 = table.slice(0, 8);
@@ -1494,8 +1606,10 @@ function colombiaNextFixtures(
               makeFixture(
                 format,
                 definition.startMatchday + definition.rounds + roundIndex,
-                homeId, awayId,
-                `${definition.id}-cuadrangular`, label,
+                homeId,
+                awayId,
+                `${definition.id}-cuadrangular`,
+                label,
                 {
                   countsForStandings: false,
                   groupId: `cuadrangular-${group}`,
@@ -1522,8 +1636,10 @@ function colombiaNextFixtures(
               makeFixture(
                 format,
                 definition.startMatchday + definition.rounds + 3 + roundIndex,
-                awayId, homeId,
-                `${definition.id}-cuadrangular`, label,
+                awayId,
+                homeId,
+                `${definition.id}-cuadrangular`,
+                label,
                 {
                   countsForStandings: false,
                   groupId: `cuadrangular-${group}`,
@@ -1563,7 +1679,11 @@ function colombiaNextFixtures(
         definition.startMatchday + definition.rounds + 6,
         `${definition.id}-final`,
         `Final ${name}`,
-        "final", 1, leg1Home, leg2Home, definition.id,
+        "final",
+        1,
+        leg1Home,
+        leg2Home,
+        definition.id,
       );
     }
   }
@@ -1586,7 +1706,12 @@ function uruguayNextFixtures(
     rows: PhaseStandingRow[],
   ): GeneratedPhaseFixture =>
     singleTieFixture(
-      format, nextMatchday(fixtures), phaseId, label, "final", 1,
+      format,
+      nextMatchday(fixtures),
+      phaseId,
+      label,
+      "final",
+      1,
       { teamId: rows[0].teamId, seed: 1 },
       { teamId: rows[1].teamId, seed: 2 },
       "apertura",
@@ -1594,9 +1719,7 @@ function uruguayNextFixtures(
 
   if (!isTournamentRegularComplete(format, fixtures, "apertura")) return [];
   const aperturaTable = uruguayAperturaTable(format, fixtures, teamIds);
-  const aperturaTied = aperturaTable.filter(
-    (row) => row.points === aperturaTable[0]?.points,
-  );
+  const aperturaTied = aperturaTable.filter((row) => row.points === aperturaTable[0]?.points);
   if (aperturaTied.length >= 2) {
     const definition = fixtures.filter((f) => f.phaseId === "apertura-definition");
     if (definition.length === 0) {
@@ -1609,15 +1732,21 @@ function uruguayNextFixtures(
     const groupA = aperturaTable.filter((_, i) => i % 2 === 0).map((r) => r.teamId);
     const groupB = aperturaTable.filter((_, i) => i % 2 === 1).map((r) => r.teamId);
     const start = nextMatchday(fixtures);
-    return ([
-      ["a", groupA],
-      ["b", groupB],
-    ] as const).flatMap(([group, ids]) =>
+    return (
+      [
+        ["a", groupA],
+        ["b", groupB],
+      ] as const
+    ).flatMap(([group, ids]) =>
       roundRobinRounds(ids).flatMap((pairs, roundIndex) =>
         pairs.map(([homeId, awayId]) =>
           makeFixture(
-            format, start + roundIndex, homeId, awayId,
-            "intermedio", "Torneo Intermedio",
+            format,
+            start + roundIndex,
+            homeId,
+            awayId,
+            "intermedio",
+            "Torneo Intermedio",
             {
               groupId: `intermedio-${group}`,
               groupLabel: `Intermedio Grupo ${group.toUpperCase()}`,
@@ -1635,8 +1764,12 @@ function uruguayNextFixtures(
     if (!winnerA || !winnerB) return [];
     return [
       singleTieFixture(
-        format, nextMatchday(fixtures), "intermedio-final",
-        "Final Intermedio (cancha neutral)", "final", 1,
+        format,
+        nextMatchday(fixtures),
+        "intermedio-final",
+        "Final Intermedio (cancha neutral)",
+        "final",
+        1,
         { teamId: winnerA.teamId, seed: 1 },
         { teamId: winnerB.teamId, seed: 2 },
         "intermedio",
@@ -1650,9 +1783,7 @@ function uruguayNextFixtures(
   }
   if (!isTournamentRegularComplete(format, fixtures, "clausura")) return [];
   const clausuraTable = computeTournamentStandings(format, fixtures, teamIds, "clausura");
-  const clausuraTied = clausuraTable.filter(
-    (row) => row.points === clausuraTable[0]?.points,
-  );
+  const clausuraTied = clausuraTable.filter((row) => row.points === clausuraTable[0]?.points);
   if (clausuraTied.length >= 2) {
     const definition = fixtures.filter((f) => f.phaseId === "clausura-definition");
     if (definition.length === 0) {
@@ -1669,8 +1800,18 @@ function uruguayNextFixtures(
     }
     if (!resolveShortTieWinner(definition)) return [];
   }
-  const aperturaChampion = uruguayTournamentChampion(format, fixtures, teamIds, "apertura").championId;
-  const clausuraChampion = uruguayTournamentChampion(format, fixtures, teamIds, "clausura").championId;
+  const aperturaChampion = uruguayTournamentChampion(
+    format,
+    fixtures,
+    teamIds,
+    "apertura",
+  ).championId;
+  const clausuraChampion = uruguayTournamentChampion(
+    format,
+    fixtures,
+    teamIds,
+    "clausura",
+  ).championId;
   const annualLeader = computeAccumulatedStandings(format, fixtures, teamIds)[0]?.teamId;
   if (!aperturaChampion || !clausuraChampion || !annualLeader) return [];
   if (aperturaChampion === clausuraChampion && aperturaChampion === annualLeader) {
@@ -1680,8 +1821,12 @@ function uruguayNextFixtures(
   if (finalFixtures.length > 0) return [];
   const makeFinal = (challengerId: string) =>
     twoLegTieFixtures(
-      format, nextMatchday(fixtures), "uruguayo-final",
-      "Final Campeonato Uruguayo", "final", 1,
+      format,
+      nextMatchday(fixtures),
+      "uruguayo-final",
+      "Final Campeonato Uruguayo",
+      "final",
+      1,
       { teamId: challengerId, seed: 2 },
       { teamId: annualLeader, seed: 1 },
       "clausura",
@@ -1693,8 +1838,12 @@ function uruguayNextFixtures(
   if (semifinal.length === 0) {
     return [
       singleTieFixture(
-        format, nextMatchday(fixtures), "uruguayo-semifinal",
-        "Semifinal Campeonato Uruguayo", "semifinal", 1,
+        format,
+        nextMatchday(fixtures),
+        "uruguayo-semifinal",
+        "Semifinal Campeonato Uruguayo",
+        "semifinal",
+        1,
         { teamId: aperturaChampion, seed: 1 },
         { teamId: clausuraChampion, seed: 2 },
         "clausura",
@@ -1772,11 +1921,7 @@ export function getNextShortPhaseFixtures(
   if (!hasClausura) {
     const aperturaDone =
       apertura.playoffRounds > 0
-        ? Boolean(
-            resolveShortTieWinner(
-              liguillaStageFixtures(fixtures, "apertura", "final"),
-            ),
-          )
+        ? Boolean(resolveShortTieWinner(liguillaStageFixtures(fixtures, "apertura", "final")))
         : isTournamentRegularComplete(format, fixtures, "apertura");
     if (aperturaDone) return clausuraFixtures(format, fixtures);
   }
@@ -1793,9 +1938,7 @@ export function isShortSeasonComplete(
   if (fixtures.some((fixture) => !fixture.result)) return false;
   return (
     getNextShortPhaseFixtures(format, fixtures, teamIds).length === 0 &&
-    getShortTournamentChampions(format, fixtures, teamIds).every(
-      (champion) => champion.complete,
-    )
+    getShortTournamentChampions(format, fixtures, teamIds).every((champion) => champion.complete)
   );
 }
 
@@ -1822,10 +1965,7 @@ export function seededPointsPerGame(rating: number): number {
   return Math.min(2.05, Math.max(0.55, 0.35 + (rating - 55) * 0.05));
 }
 
-function seededEntries(
-  format: ShortLeagueFormat,
-  rating: number,
-): ParallelHistoryEntry[] {
+function seededEntries(format: ShortLeagueFormat, rating: number): ParallelHistoryEntry[] {
   // Se siembra la ventana menos la temporada/torneo en curso, para que el
   // primer descenso/multas ya tengan sentido (decisión aprobada: sembrar
   // por fuerza). Paraguay: 2 temporadas de 44; México: 5 torneos de 17.
@@ -1855,9 +1995,7 @@ export function seedParallelHistory(
   const entriesByTeam: Record<string, ParallelHistoryEntry[]> = {
     ...(existing?.entriesByTeam ?? {}),
   };
-  const hasExistingHistory = Object.values(entriesByTeam).some(
-    (entries) => entries.length > 0,
-  );
+  const hasExistingHistory = Object.values(entriesByTeam).some((entries) => entries.length > 0);
   for (const team of teams) {
     if (!entriesByTeam[team.id]?.length) {
       // F4: un ascendido que aparece con historial ya existente parte de
@@ -1932,10 +2070,8 @@ export function computeParallelTable(
     const history = (state?.entriesByTeam[current.teamId] ?? []).slice(
       -(format.parallelTable.window - 1),
     );
-    const points =
-      history.reduce((sum, entry) => sum + entry.points, 0) + current.points;
-    const played =
-      history.reduce((sum, entry) => sum + entry.played, 0) + current.played;
+    const points = history.reduce((sum, entry) => sum + entry.points, 0) + current.points;
+    const played = history.reduce((sum, entry) => sum + entry.played, 0) + current.played;
     return {
       ...emptyRow(current.teamId),
       played,

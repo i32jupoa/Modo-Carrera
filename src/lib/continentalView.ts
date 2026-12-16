@@ -40,18 +40,27 @@ export const CONTINENTAL_FORMAT: Record<ContinentalKey, string> = {
 
 export function continentalPhaseLabel(phase: string | undefined): string {
   switch (phase) {
-    case "groups": return "Fase de grupos";
-    case "r16": return "Octavos de final";
-    case "qf": return "Cuartos de final";
-    case "sf": return "Semifinales";
-    case "final": return "Final";
-    case "done": return "Temporada finalizada";
-    default: return "Fase de grupos";
+    case "groups":
+      return "Fase de grupos";
+    case "r16":
+      return "Octavos de final";
+    case "qf":
+      return "Cuartos de final";
+    case "sf":
+      return "Semifinales";
+    case "final":
+      return "Final";
+    case "done":
+      return "Temporada finalizada";
+    default:
+      return "Fase de grupos";
   }
 }
 
 /** "Grupo A · J3" -> { group: "A", matchday: 3 }; null si no es de grupos. */
-export function parseGroupRound(round: string | undefined): { group: string; matchday: number } | null {
+export function parseGroupRound(
+  round: string | undefined,
+): { group: string; matchday: number } | null {
   const m = /^Grupo ([A-Z]) · J(\d+)$/.exec(round ?? "");
   if (!m) return null;
   return { group: m[1], matchday: Number(m[2]) };
@@ -177,8 +186,9 @@ export function knockoutTies(fixtures: Fixture[]): Record<KnockoutKey, KnockoutT
     const aggregateB = sorted.reduce((sum, f) => sum + goalsFor(f, teamB), 0);
     const complete = sorted.every((f) => f.result);
     const last = sorted[sorted.length - 1];
-    const penalties = (last.result as { penalties?: { homeGoals: number; awayGoals: number } } | undefined)
-      ?.penalties ?? null;
+    const penalties =
+      (last.result as { penalties?: { homeGoals: number; awayGoals: number } } | undefined)
+        ?.penalties ?? null;
     let winnerId: string | null = null;
     if (complete) {
       if (aggregateA !== aggregateB) {
@@ -188,8 +198,16 @@ export function knockoutTies(fixtures: Fixture[]): Record<KnockoutKey, KnockoutT
       }
     }
     out[roundKey].push({
-      id: tieId, roundKey, legs: sorted, teamA, teamB,
-      aggregateA, aggregateB, complete, winnerId, penalties,
+      id: tieId,
+      roundKey,
+      legs: sorted,
+      teamA,
+      teamB,
+      aggregateA,
+      aggregateB,
+      complete,
+      winnerId,
+      penalties,
     });
   }
   for (const key of Object.keys(out) as KnockoutKey[]) {
@@ -250,7 +268,10 @@ export function continentalScorers(fixtures: Fixture[], limit = 20): ScorerRow[]
   }
   return [...byPlayer.values()]
     .filter((r) => r.goals > 0 || r.assists > 0)
-    .sort((a, b) => b.goals - a.goals || b.assists - a.assists || a.playerName.localeCompare(b.playerName))
+    .sort(
+      (a, b) =>
+        b.goals - a.goals || b.assists - a.assists || a.playerName.localeCompare(b.playerName),
+    )
     .slice(0, limit);
 }
 
@@ -259,8 +280,13 @@ export function formatContinentalDate(iso: string | undefined): string {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "Fecha por confirmar";
   const date = new Date(`${iso.slice(0, 10)}T12:00:00`);
   return new Intl.DateTimeFormat("es-ES", {
-    weekday: "short", day: "numeric", month: "short", year: "numeric",
-  }).format(date).replace(/\./g, "");
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  })
+    .format(date)
+    .replace(/\./g, "");
 }
 
 /** Goleadores de un partido jugado, por equipo, para la tarjeta resumen. */

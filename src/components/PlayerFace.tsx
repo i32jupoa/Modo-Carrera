@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { faceFrameStyle, normalizeFaceUrl, realFaceByName } from "@/lib/playerFaces";
+import { ensurePhotoCacheRegistered, isFaceUrlFailed, markFaceUrlFailed } from "@/lib/photoCache";
 
 export type PosRole = "GK" | "DEF" | "MID" | "ATT";
 
@@ -7,8 +8,7 @@ export type PosRole = "GK" | "DEF" | "MID" | "ATT";
 export function roleFromPosition(pos: string): PosRole {
   const p = (pos || "").toUpperCase();
   if (["GK", "POR"].includes(p)) return "GK";
-  if (["CB", "RB", "LB", "RWB", "LWB", "DFC", "LD", "LI", "DEF"].includes(p))
-    return "DEF";
+  if (["CB", "RB", "LB", "RWB", "LWB", "DFC", "LD", "LI", "DEF"].includes(p)) return "DEF";
   if (["CDM", "CM", "CAM", "RM", "LM", "MCD", "MC", "MCO", "MD", "MI", "MID"].includes(p))
     return "MID";
   return "ATT";
@@ -79,11 +79,22 @@ export function PlayerFace({
   const frame = resolvedImage ? faceFrameStyle(resolvedImage) : null;
   const normalizedImage = resolvedImage ? normalizeFaceUrl(resolvedImage) : undefined;
   const [src, setSrc] = useState(normalizedImage);
+  // Fase I-C: caché de fotos remotas (service worker cache-first). Se
+  // registra una vez, al pintar la primera cara; el encuadre/recorte y el
+  // fallback a iniciales no cambian.
+  useEffect(() => {
+    ensurePhotoCacheRegistered();
+  }, []);
   useEffect(() => {
     setSrc(normalizedImage);
-    setFailed(false);
-  }, [normalizedImage]);
-  const showImage = !!resolvedImage && !failed && !frame?.blocked;
+    setFailed(isFaceUrlFailed(normalizedImage) || isFaceUrlFailed(resolvedImage));
+  }, [normalizedImage, resolvedImage]);
+  const showImage =
+    !!resolvedImage &&
+    !failed &&
+    !frame?.blocked &&
+    !isFaceUrlFailed(src) &&
+    !isFaceUrlFailed(resolvedImage);
 
   return (
     <span
@@ -99,12 +110,21 @@ export function PlayerFace({
           alt={name}
           loading="lazy"
           onError={() => {
-            // Si el thumb normalizado de Wikimedia fallara, reintenta la
-            // URL original (el recorte proporcional sigue valiendo).
-            if (src !== resolvedImage) setSrc(resolvedImage);
-            else setFailed(true);
+            // URL muerta (403 EA, etc.): se marca fallida para no volver
+            // a pedirla en cada remontaje y se pintan iniciales. Solo el
+            // thumb normalizado de Wikimedia reintenta la original, una
+            // vez; si también falla, queda marcada igual.
+            markFaceUrlFailed(src);
+            if (src !== resolvedImage && !isFaceUrlFailed(resolvedImage)) {
+              setSrc(resolvedImage);
+            } else {
+              markFaceUrlFailed(resolvedImage);
+              setFailed(true);
+            }
           }}
-          className={frame?.style.position === "absolute" ? "absolute" : "h-full w-full object-cover"}
+          className={
+            frame?.style.position === "absolute" ? "absolute" : "h-full w-full object-cover"
+          }
           style={frame?.style}
         />
       ) : (

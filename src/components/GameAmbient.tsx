@@ -14,7 +14,9 @@ import {
 const ACTIVE_MATCH_AMBIENT_STORAGE_KEY = "fcsim:active-match-ambient:v1";
 
 function isAmbientKey(value: unknown): value is AmbientKey {
-  return typeof value === "string" && Object.prototype.hasOwnProperty.call(COMPETITION_AMBIENT, value);
+  return (
+    typeof value === "string" && Object.prototype.hasOwnProperty.call(COMPETITION_AMBIENT, value)
+  );
 }
 
 function readActiveMatchAmbient(): AmbientKey | null {
@@ -54,7 +56,10 @@ function findFixtureById(save: any, fixtureId: string | undefined): any | null {
 }
 
 function ambientForMatchState(save: any, state: any, leagueKey: AmbientKey): AmbientKey | null {
-  const fixture = findFixtureById(save, typeof state?.fixtureId === "string" ? state.fixtureId : undefined);
+  const fixture = findFixtureById(
+    save,
+    typeof state?.fixtureId === "string" ? state.fixtureId : undefined,
+  );
   if (fixture) {
     const key = resolveCompetitionKey(fixture);
     // The route state distinguishes tournament matches whose fixture records
@@ -62,7 +67,11 @@ function ambientForMatchState(save: any, state: any, leagueKey: AmbientKey): Amb
     if (key === "league" && state?.matchType === "UCL") {
       if (fixture.europeanCompetition === "uel") return "uel";
       if (fixture.europeanCompetition === "uecl") return "uecl";
-      return state?.europeanCompetition === "uel" ? "uel" : state?.europeanCompetition === "uecl" ? "uecl" : "ucl";
+      return state?.europeanCompetition === "uel"
+        ? "uel"
+        : state?.europeanCompetition === "uecl"
+          ? "uecl"
+          : "ucl";
     }
     if (key === "league" && state?.matchType === "CUP") return "cup";
     return key === "league" ? leagueKey : key;

@@ -15,12 +15,18 @@ export const ACADEMY_LIMITS = {
   minOvr: 38,
   maxOvr: 62,
   minPotential: 55,
-  maxPotential: 88,
+  // Fase H (relevo generacional): el techo de potencial de cantera era 88,
+  // así que el mundo nunca generaba un nuevo 89+ y la élite ≥85 caía a 46
+  // en t15. 91 permite una rareza generacional sin reabrir la inflación
+  // (la cola sigue siendo ~1,5-2% del intake).
+  maxPotential: 91,
   rareHighPotentialCutoff: 82,
   // Fase B (P1-6): base de la cola élite; antes 0,13 (+0,14 por calidad)
   // generaba ~550 potenciales >=82/año en el mundo. Ahora la probabilidad
   // total es ~0,5-6% según calidad de cantera/liga e instalaciones.
-  highPotentialChance: 0.006,
+  // Fase H la sube ligeramente (0,006→0,009): con 63 potenciales ≥82/año
+  // y la llegada real a ≥85, el relevo no cubría las retiradas de élite.
+  highPotentialChance: 0.0075,
   foreignNationChance: 0.2,
   baseContractYears: 2,
   promotionContractMinYears: 2,
@@ -28,8 +34,12 @@ export const ACADEMY_LIMITS = {
   promotionWageBudgetShare: 0.018,
   notificationPotentialThreshold: 78,
   promotionOvrGapToSquad: 10,
-  facilityUpgradeCosts: [0, 2_000_000, 5_000_000, 10_000_000, 18_000_000, 30_000_000] as readonly number[],
-  youthCoachUpgradeCosts: [0, 1_000_000, 2_500_000, 5_000_000, 9_000_000, 15_000_000] as readonly number[],
+  facilityUpgradeCosts: [
+    0, 2_000_000, 5_000_000, 10_000_000, 18_000_000, 30_000_000,
+  ] as readonly number[],
+  youthCoachUpgradeCosts: [
+    0, 1_000_000, 2_500_000, 5_000_000, 9_000_000, 15_000_000,
+  ] as readonly number[],
   mentorBonus: 1.14,
   retrainingProgressPenalty: 0.72,
   retrainingCost: 25000,
@@ -121,16 +131,16 @@ export const ACADEMY_SIMULATION = {
 
 export const ACADEMY_PROGRESSION = {
   monthlyMinDelta: -0.08,
-  monthlyMaxDelta: 0.68,
+  monthlyMaxDelta: 0.72,
   noMinutesBaseline: 0.07,
   performanceWeight: 0.13,
-  minutesWeight: 0.46,
+  minutesWeight: 0.5,
   expectedMonthlyMinutes: 270,
   ageWeight: 0.22,
-  potentialGapWeight: 0.34,
+  potentialGapWeight: 0.4,
   ratingTarget: 7.05,
   poorRatingThreshold: 6.25,
-  highPotentialBonus: 0.12,
+  highPotentialBonus: 0.18,
   varianceMin: 0.82,
   varianceMax: 1.18,
   negativePerformanceFactor: 0.7,
@@ -174,9 +184,4 @@ export const ACADEMY_TRAITS = [
   "temperamental",
 ] as const;
 
-export const ACADEMY_GROWTH_PROFILES = [
-  "normal",
-  "early",
-  "late",
-  "stagnant",
-] as const;
+export const ACADEMY_GROWTH_PROFILES = ["normal", "early", "late", "stagnant"] as const;

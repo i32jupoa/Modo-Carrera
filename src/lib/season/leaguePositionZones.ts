@@ -1,8 +1,4 @@
-import {
-  getPrimaryLeagueForCountry,
-  getTeamLeagueId,
-  LEAGUES,
-} from "@/data/teams";
+import { getPrimaryLeagueForCountry, getTeamLeagueId, LEAGUES } from "@/data/teams";
 import type { SaveGame } from "@/lib/store";
 import { selectEuropeanParticipants } from "./europeanQualification";
 import {
@@ -33,11 +29,7 @@ import {
   uruguayContinentalMeritOrder,
 } from "@/lib/leagueFormats/shortTournaments";
 import { teamById } from "@/data/teams";
-import {
-  computeMlsStandings,
-  getMlsFormat,
-  hasMlsFixtures,
-} from "@/lib/leagueFormats/mlsFormat";
+import { computeMlsStandings, getMlsFormat, hasMlsFixtures } from "@/lib/leagueFormats/mlsFormat";
 
 export type LeagueZoneKind =
   | "champions"
@@ -60,13 +52,16 @@ export type LeagueZoneKind =
   | "liguilla"
   | "european-playoff";
 
-export const LEAGUE_ZONE_PRESENTATION: Record<LeagueZoneKind, {
-  label: string;
-  shortLabel: string;
-  borderClass: string;
-  badgeClass: string;
-  dotClass: string;
-}> = {
+export const LEAGUE_ZONE_PRESENTATION: Record<
+  LeagueZoneKind,
+  {
+    label: string;
+    shortLabel: string;
+    borderClass: string;
+    badgeClass: string;
+    dotClass: string;
+  }
+> = {
   champions: {
     label: "Champions League",
     shortLabel: "UCL",
@@ -264,7 +259,9 @@ export function getLeaguePositionZones(
         champions.find((c) => c.tournamentId === id)?.championId ?? null;
       const cupChampionId = save.cupChampion?.[leagueId as never] ?? null;
       const accumulatedIds = computeAccumulatedStandings(
-        shortFormat, leagueFixtures, rankedIds,
+        shortFormat,
+        leagueFixtures,
+        rankedIds,
       ).map((row) => row.teamId);
       meritOrder =
         shortFormat.kind === "argentina"
@@ -280,7 +277,9 @@ export function getLeaguePositionZones(
                 clausuraChampionId: championOf("clausura"),
                 cupChampionId,
                 reclassificationTeamIds: computeReclassificationStandings(
-                  shortFormat, leagueFixtures, rankedIds,
+                  shortFormat,
+                  leagueFixtures,
+                  rankedIds,
                 ).map((row) => row.teamId),
               })
             : shortFormat.kind === "uruguay"
@@ -327,32 +326,38 @@ export function getLeaguePositionZones(
       // Colorear rangos de puestos, no los clubes que casualmente aparecen en
       // las listas europeas actuales. El número de plazas por competición se
       // calcula para esta liga y luego se aplica a las posiciones de la tabla.
-      const participantsForLeague = (ids: readonly string[]) => ids.filter((teamId) => {
-        const override = save.teamLeagueOverrides?.[teamId];
-        if (override) return override === leagueId;
-        // Los participantes de primera división se identifican por su liga
-        // base; los cambios de categoría se resuelven mediante overrides.
-        return getTeamLeagueId(teamId, save) === leagueId;
-      }).length;
+      const participantsForLeague = (ids: readonly string[]) =>
+        ids.filter((teamId) => {
+          const override = save.teamLeagueOverrides?.[teamId];
+          if (override) return override === leagueId;
+          // Los participantes de primera división se identifican por su liga
+          // base; los cambios de categoría se resuelven mediante overrides.
+          return getTeamLeagueId(teamId, save) === leagueId;
+        }).length;
       // Plazas por tipo de entrada (directa/clasificatorio) según la lista
       // de acceso; si no hay entrants (snapshot antiguo), contar listas.
       const entrantCount = (competition: string, entry: string) =>
-        (european.entrants ?? []).filter((e) =>
-          e.competition === competition && e.entry === entry
-          && getTeamLeagueId(e.teamId, save) === leagueId).length;
+        (european.entrants ?? []).filter(
+          (e) =>
+            e.competition === competition &&
+            e.entry === entry &&
+            getTeamLeagueId(e.teamId, save) === leagueId,
+        ).length;
       const hasEntrants = (european.entrants ?? []).length > 0;
-      const counts: Array<[LeagueZoneKind, number]> = hasEntrants ? [
-        ["champions", entrantCount("ucl", "direct")],
-        ["champions-qualifier", entrantCount("ucl", "qualifying")],
-        ["europa", entrantCount("uel", "direct")],
-        ["europa-qualifier", entrantCount("uel", "qualifying")],
-        ["conference", entrantCount("uecl", "direct")],
-        ["conference-qualifier", entrantCount("uecl", "qualifying")],
-      ] : [
-        ["champions", participantsForLeague(european.ucl)],
-        ["europa", participantsForLeague(european.uel)],
-        ["conference", participantsForLeague(european.uecl)],
-      ];
+      const counts: Array<[LeagueZoneKind, number]> = hasEntrants
+        ? [
+            ["champions", entrantCount("ucl", "direct")],
+            ["champions-qualifier", entrantCount("ucl", "qualifying")],
+            ["europa", entrantCount("uel", "direct")],
+            ["europa-qualifier", entrantCount("uel", "qualifying")],
+            ["conference", entrantCount("uecl", "direct")],
+            ["conference-qualifier", entrantCount("uecl", "qualifying")],
+          ]
+        : [
+            ["champions", participantsForLeague(european.ucl)],
+            ["europa", participantsForLeague(european.uel)],
+            ["conference", participantsForLeague(european.uecl)],
+          ];
       let position = 0;
       const totalEuropeanSlots = counts.reduce((sum, [, count]) => sum + count, 0);
       const splitFormat = getSplitLeagueFormat(leagueId);
@@ -370,7 +375,9 @@ export function getLeaguePositionZones(
         for (let i = 0; i < Math.min(count, rankedIds.length - position); i += 1) {
           const isLastEuropeanSlot = position === totalEuropeanSlots - 1;
           const teamId =
-            isLastEuropeanSlot && playoffWinner && !rankedIds.slice(0, position).includes(playoffWinner)
+            isLastEuropeanSlot &&
+            playoffWinner &&
+            !rankedIds.slice(0, position).includes(playoffWinner)
               ? playoffWinner
               : rankedIds[position];
           addZone(zones, teamId, kind);
@@ -387,7 +394,8 @@ export function getLeaguePositionZones(
   if (splitFormat) {
     standings.forEach((row, index) => {
       const position = row.position ?? index + 1;
-      if (splitFormat.relegationPositions.includes(position)) addZone(zones, row.teamId, "relegation");
+      if (splitFormat.relegationPositions.includes(position))
+        addZone(zones, row.teamId, "relegation");
       if (splitFormat.relegationPlayoffPositions.includes(position)) {
         addZone(zones, row.teamId, "relegation-playoff");
       }
@@ -413,10 +421,22 @@ export function getLeaguePositionZones(
     if (winnerId && rankedIds.includes(winnerId)) {
       addZone(zones, winnerId, "promotion-playoff-winner");
     }
+    // Ganador del playoff de permanencia: si es el club de la división
+    // inferior (está en esta tabla), asciende y se marca como tal.
+    for (const tie of boundary.survivalTies ?? []) {
+      const survivalWinnerId = tieWinners[`${boundary.id}:survival:${tie.upperPosition}`];
+      if (survivalWinnerId && rankedIds.includes(survivalWinnerId)) {
+        addZone(zones, survivalWinnerId, "promotion-playoff-winner");
+      }
+    }
   }
   for (const boundary of boundariesForUpperLeague(leagueId)) {
     // Paraguay F3: la zona de descenso es la de promedios, no la acumulativa.
-    if (!["paraguayprimera-pool", "lpf-pool", "ligabetplay-pool", "uruguayprimera-pool"].includes(boundary.id)) {
+    if (
+      !["paraguayprimera-pool", "lpf-pool", "ligabetplay-pool", "uruguayprimera-pool"].includes(
+        boundary.id,
+      )
+    ) {
       for (let index = 0; index < boundary.directDown; index += 1) {
         const teamId = rankedIds[rankedIds.length - 1 - index];
         if (teamId) addZone(zones, teamId, "relegation");
@@ -426,7 +446,10 @@ export function getLeaguePositionZones(
       const teamId = rankedIds[tie.upperPosition - 1];
       if (teamId) addZone(zones, teamId, "relegation-playoff");
     }
-    if (boundary.internalRelegationPlayoff && !boundary.internalRelegationPlayoff.onlyIfLevelOnPoints) {
+    if (
+      boundary.internalRelegationPlayoff &&
+      !boundary.internalRelegationPlayoff.onlyIfLevelOnPoints
+    ) {
       for (const position of boundary.internalRelegationPlayoff.positions) {
         const teamId = rankedIds[position - 1];
         if (teamId) addZone(zones, teamId, "relegation-playoff");
@@ -511,7 +534,10 @@ export function getLeaguePositionZones(
   }
   if (leagueId === "eredivisie" && rankedIds.length >= 8) {
     const cupChampion = save.cupChampion?.eredivisie ?? null;
-    const candidates = rankedIds.slice(4).filter((teamId) => teamId !== cupChampion).slice(0, 4);
+    const candidates = rankedIds
+      .slice(4)
+      .filter((teamId) => teamId !== cupChampion)
+      .slice(0, 4);
     for (const teamId of candidates) addZone(zones, teamId, "european-playoff");
   }
 

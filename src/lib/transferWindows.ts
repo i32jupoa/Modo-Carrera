@@ -102,7 +102,6 @@ export function windowForDate(date: string): TransferWindowId {
   return "closed";
 }
 
-
 export function activeTransferWindowLabel(d: Date): string | null {
   if (isSummerTransferWindow(d)) return TRANSFER_WINDOWS.summer.label;
   if (isWinterTransferWindow(d)) return TRANSFER_WINDOWS.winter.label;

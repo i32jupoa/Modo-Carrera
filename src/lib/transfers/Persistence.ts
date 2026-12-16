@@ -211,7 +211,9 @@ export async function migrateAllMarketDataFromLocalStorage(): Promise<void> {
     // definitiva. Mantenerlo permitiría que una implementación antigua o una
     // migración parcial lo reinyectase en una partida distinta.
     await idbRemoveItem(LEGACY_GLOBAL_STORAGE_KEY);
-    const oldArchiveKeys = await idbListKeys(`${LEGACY_GLOBAL_STORAGE_KEY}${MARKET_ARCHIVE_MARKER}`);
+    const oldArchiveKeys = await idbListKeys(
+      `${LEGACY_GLOBAL_STORAGE_KEY}${MARKET_ARCHIVE_MARKER}`,
+    );
     for (const key of oldArchiveKeys) await idbRemoveItem(key);
     try {
       window.localStorage.removeItem(LEGACY_GLOBAL_STORAGE_KEY);

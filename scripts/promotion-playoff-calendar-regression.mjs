@@ -8,7 +8,14 @@ const calendar = getDomesticPlayoffCalendar(seasonStartYear);
 const fixture = (country, stage, leg, id, date, result) => ({
   id,
   competition: "cup",
-  league: country === "España" ? "laliga2" : country === "Inglaterra" ? "championship" : country === "Francia" ? "ligue2" : "bundesliga2",
+  league:
+    country === "España"
+      ? "laliga2"
+      : country === "Inglaterra"
+        ? "championship"
+        : country === "Francia"
+          ? "ligue2"
+          : "bundesliga2",
   matchday: 1,
   date,
   homeId: `${id}-home`,
@@ -58,7 +65,11 @@ const input = {
 };
 
 const migrated = ensurePromotionPlayoffFixtures(input);
-const byId = new Map(Object.values(migrated.cupFixtures).flat().map((item) => [item.id, item]));
+const byId = new Map(
+  Object.values(migrated.cupFixtures)
+    .flat()
+    .map((item) => [item.id, item]),
+);
 for (const [id, expected] of [
   ["es-sf-1", calendar.semifinalLeg1],
   ["es-sf-2", calendar.semifinalLeg2],
@@ -74,8 +85,16 @@ for (const [id, expected] of [
 ]) {
   assert.equal(byId.get(id)?.date, expected, `${id} debe migrar a la ventana propia de su país`);
 }
-assert.equal(byId.get("played-historical")?.date, "2027-05-15", "los partidos ya disputados conservan su fecha histórica");
-assert.equal(byId.get("played-historical")?.result.homeGoals, 2, "los resultados disputados se conservan");
+assert.equal(
+  byId.get("played-historical")?.date,
+  "2027-05-15",
+  "los partidos ya disputados conservan su fecha histórica",
+);
+assert.equal(
+  byId.get("played-historical")?.result.homeGoals,
+  2,
+  "los resultados disputados se conservan",
+);
 
 // Exercise the real generator as well: regular seasons finish, semi-finals are
 // created before the UCL final, and their winners unlock finals after it.
@@ -83,34 +102,111 @@ const leagues = ["laliga2", "championship", "ligue1", "ligue2", "bundesliga", "b
 const generatedSave = {
   season: "2026/27",
   myTeamId: "test-user-team",
-  fixtures: Object.fromEntries(leagues.map((league) => [league, [{
-    id: `${league}-last`, competition: "league", league, matchday: 1,
-    homeId: "test-home", awayId: "test-away", result: { homeGoals: 1, awayGoals: 0 },
-  }]])),
-  standings: Object.fromEntries(leagues.map((league) => [league, teamsByLeague(league).slice(0, 6).map((team, index) => ({
-    teamId: team.id, played: 1, won: 1, drawn: 0, lost: 0,
-    gf: 6 - index, ga: 0, gd: 6 - index, points: 18 - index * 3,
-  }))])),
+  fixtures: Object.fromEntries(
+    leagues.map((league) => [
+      league,
+      [
+        {
+          id: `${league}-last`,
+          competition: "league",
+          league,
+          matchday: 1,
+          homeId: "test-home",
+          awayId: "test-away",
+          result: { homeGoals: 1, awayGoals: 0 },
+        },
+      ],
+    ]),
+  ),
+  standings: Object.fromEntries(
+    leagues.map((league) => [
+      league,
+      teamsByLeague(league)
+        .slice(0, 6)
+        .map((team, index) => ({
+          teamId: team.id,
+          played: 1,
+          won: 1,
+          drawn: 0,
+          lost: 0,
+          gf: 6 - index,
+          ga: 0,
+          gd: 6 - index,
+          points: 18 - index * 3,
+        })),
+    ]),
+  ),
   cupFixtures: {},
 };
 const generatedSemifinals = ensurePromotionPlayoffFixtures(generatedSave);
-const generatedSpainSemis = generatedSemifinals.cupFixtures.laliga2.filter((item) => item.promotionPlayoff?.country === "España");
-const generatedEnglandSemis = generatedSemifinals.cupFixtures.championship.filter((item) => item.promotionPlayoff?.country === "Inglaterra");
+const generatedSpainSemis = generatedSemifinals.cupFixtures.laliga2.filter(
+  (item) => item.promotionPlayoff?.country === "España",
+);
+const generatedEnglandSemis = generatedSemifinals.cupFixtures.championship.filter(
+  (item) => item.promotionPlayoff?.country === "Inglaterra",
+);
 assert.equal(generatedSpainSemis.length, 4);
-assert.ok(generatedSpainSemis.every((item) => item.date === (item.promotionPlayoff.leg === 1 ? calendar.semifinalLeg1 : calendar.semifinalLeg2)));
+assert.ok(
+  generatedSpainSemis.every(
+    (item) =>
+      item.date ===
+      (item.promotionPlayoff.leg === 1 ? calendar.semifinalLeg1 : calendar.semifinalLeg2),
+  ),
+);
 assert.equal(generatedEnglandSemis.length, 4);
-assert.ok(generatedEnglandSemis.every((item) => item.date === (item.promotionPlayoff.leg === 1 ? calendar.semifinalLeg1 : calendar.semifinalLeg2)));
+assert.ok(
+  generatedEnglandSemis.every(
+    (item) =>
+      item.date ===
+      (item.promotionPlayoff.leg === 1 ? calendar.semifinalLeg1 : calendar.semifinalLeg2),
+  ),
+);
 const semisWithResults = {
   ...generatedSemifinals,
-  cupFixtures: Object.fromEntries(Object.entries(generatedSemifinals.cupFixtures).map(([league, fixtures]) => [league,
-    fixtures.map((item) => item.promotionPlayoff?.stage === "semifinal"
-      ? { ...item, result: { homeGoals: item.promotionPlayoff.leg === 1 ? 0 : 2, awayGoals: item.promotionPlayoff.leg === 1 ? 1 : 0 } }
-      : item),
-  ])),
+  cupFixtures: Object.fromEntries(
+    Object.entries(generatedSemifinals.cupFixtures).map(([league, fixtures]) => [
+      league,
+      fixtures.map((item) =>
+        item.promotionPlayoff?.stage === "semifinal"
+          ? {
+              ...item,
+              result: {
+                homeGoals: item.promotionPlayoff.leg === 1 ? 0 : 2,
+                awayGoals: item.promotionPlayoff.leg === 1 ? 1 : 0,
+              },
+            }
+          : item,
+      ),
+    ]),
+  ),
 };
 const generatedFinals = ensurePromotionPlayoffFixtures(semisWithResults);
-assert.equal(generatedFinals.cupFixtures.laliga2.find((item) => item.promotionPlayoff?.country === "España" && item.promotionPlayoff.stage === "final" && item.promotionPlayoff.leg === 1)?.date, calendar.finalLeg1);
-assert.equal(generatedFinals.cupFixtures.laliga2.find((item) => item.promotionPlayoff?.country === "España" && item.promotionPlayoff.stage === "final" && item.promotionPlayoff.leg === 2)?.date, calendar.finalLeg2);
-assert.equal(generatedFinals.cupFixtures.championship.find((item) => item.promotionPlayoff?.country === "Inglaterra" && item.promotionPlayoff.stage === "final")?.date, calendar.singleLegFinal);
+assert.equal(
+  generatedFinals.cupFixtures.laliga2.find(
+    (item) =>
+      item.promotionPlayoff?.country === "España" &&
+      item.promotionPlayoff.stage === "final" &&
+      item.promotionPlayoff.leg === 1,
+  )?.date,
+  calendar.finalLeg1,
+);
+assert.equal(
+  generatedFinals.cupFixtures.laliga2.find(
+    (item) =>
+      item.promotionPlayoff?.country === "España" &&
+      item.promotionPlayoff.stage === "final" &&
+      item.promotionPlayoff.leg === 2,
+  )?.date,
+  calendar.finalLeg2,
+);
+assert.equal(
+  generatedFinals.cupFixtures.championship.find(
+    (item) =>
+      item.promotionPlayoff?.country === "Inglaterra" && item.promotionPlayoff.stage === "final",
+  )?.date,
+  calendar.singleLegFinal,
+);
 
-console.log("OK: generación y migración de playoffs; finales de España/Inglaterra una semana después de Champions; resultados históricos preservados");
+console.log(
+  "OK: generación y migración de playoffs; finales de España/Inglaterra una semana después de Champions; resultados históricos preservados",
+);

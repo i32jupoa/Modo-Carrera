@@ -17,12 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  usePlayersStore,
-  FcPlayer,
-  fcPlayerById,
-  mapEaPosition,
-} from "@/store/playersStore";
+import { usePlayersStore, FcPlayer, fcPlayerById, mapEaPosition } from "@/store/playersStore";
 import {
   getPlayerAnnualWage,
   getPlayer,
@@ -80,7 +75,11 @@ import { getClubScout, scoutNameForEntry } from "@/lib/transfers";
 import { FREE_AGENT_IMPORTANT_OVR } from "@/lib/transfers/constants";
 import { userWageBudgetBounds } from "@/lib/transfers/SalaryBudget";
 import { resolveCurrentPlayerClub } from "@/lib/playerClub";
-import { daysIntoTransferWindow, transferWindowLengthDays, windowForDate } from "@/lib/transferWindows";
+import {
+  daysIntoTransferWindow,
+  transferWindowLengthDays,
+  windowForDate,
+} from "@/lib/transferWindows";
 import type { ScoutingEntry, ScoutingReport, TransferRecord, UserDeal } from "@/lib/transfers";
 import {
   AlertDialog,
@@ -160,7 +159,12 @@ const PRESETS: Array<{
     key: "free",
     label: "Agentes libres",
     isActive: (f) => f.clubStatus === "free",
-    apply: (f, active) => ({ ...f, clubStatus: active ? "all" : "free", league: "all", team: "all" }),
+    apply: (f, active) => ({
+      ...f,
+      clubStatus: active ? "all" : "free",
+      league: "all",
+      team: "all",
+    }),
   },
   {
     key: "u21",
@@ -200,9 +204,7 @@ function readMarketBadgeSeen(section: MarketBadgeSection): Set<string> {
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
     return new Set(
-      Array.isArray(parsed)
-        ? parsed.filter((id): id is string => typeof id === "string")
-        : [],
+      Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [],
     );
   } catch {
     return new Set();
@@ -293,7 +295,8 @@ function applyFilters(
     if (filters.clubStatus === "free" && !currentClub.isFreeAgent) return false;
 
     if (filters.league !== "all") {
-      const currentLeagueId = currentClub.team?.league ??
+      const currentLeagueId =
+        currentClub.team?.league ??
         (currentClub.leagueName ? leagueIdFromName(currentClub.leagueName) : "");
       if (currentLeagueId !== filters.league) return false;
     }
@@ -318,7 +321,9 @@ export const Route = createFileRoute("/transfers")({
   // `q` NO lleva `?`: la implementación de abajo siempre devuelve string
   // (con "" de fallback), nunca undefined. `player` y `tab` sí son opcionales:
   // hay enlaces que navegan aquí pasando sólo `q`.
-  validateSearch: (search: Record<string, unknown>): { q: string; player?: string; tab?: MarketTab } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { q: string; player?: string; tab?: MarketTab } => ({
     q: typeof search.q === "string" ? search.q : "",
     player: typeof search.player === "string" ? search.player : "",
     tab: isMarketTab(search.tab) ? search.tab : undefined,
@@ -327,7 +332,11 @@ export const Route = createFileRoute("/transfers")({
 });
 
 function isLoanOffer(deal: UserDeal): boolean {
-  return deal.offer.type === "loan" || deal.offer.type === "loan-option" || deal.offer.type === "loan-obligation";
+  return (
+    deal.offer.type === "loan" ||
+    deal.offer.type === "loan-option" ||
+    deal.offer.type === "loan-obligation"
+  );
 }
 
 function groupIncomingOffersByPlayer(deals: UserDeal[]): Array<[string, UserDeal[]]> {
@@ -356,17 +365,21 @@ function TransfersPage() {
   const transferBudget = Math.max(0, totalEconomicBudget - wageBudget);
   const wageRoom = Math.max(0, wageBudget - wageBill);
   const wageBudgetRange = userWageBudgetBounds(totalEconomicBudget, wageBill, wageBudget);
-  const rawPlayers = useMemo(() => usePlayersStore.getState().getRawPlayers?.() || [], [playerStats, currentDate]);
+  const rawPlayers = useMemo(
+    () => usePlayersStore.getState().getRawPlayers?.() || [],
+    [playerStats, currentDate],
+  );
   const setMyTeam = usePlayersStore((s) => s.setMyTeam);
   const rosterIds = usePlayersStore((s) => s.rosterIds);
   const { isMarketOpen, windowLabel } = useTransferMarket();
   const market = useUserMarket(ready);
 
   const pinnedIncomingDeals = useMemo(
-    () => market.incoming
-      .filter((deal) => deal.pinnedAt !== undefined)
-      .slice()
-      .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0) || a.id.localeCompare(b.id)),
+    () =>
+      market.incoming
+        .filter((deal) => deal.pinnedAt !== undefined)
+        .slice()
+        .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0) || a.id.localeCompare(b.id)),
     [market.incoming],
   );
   const unpinnedIncomingDeals = useMemo(
@@ -389,7 +402,11 @@ function TransfersPage() {
   const [tab, setTab] = useState<MarketTab>(urlTab ?? "market");
   // En pantallas estrechas la vista por defecto es Tarjetas; si ya elegiste una, se respeta.
   const [view, setView] = useState<ListView>(() =>
-    readPref("market.view", ["table", "cards"] as const, typeof window !== "undefined" && window.innerWidth < 640 ? "cards" : "table"),
+    readPref(
+      "market.view",
+      ["table", "cards"] as const,
+      typeof window !== "undefined" && window.innerWidth < 640 ? "cards" : "table",
+    ),
   );
   const markSectionRead = useNotificationsStore((s) => s.markSectionRead);
 
@@ -430,13 +447,15 @@ function TransfersPage() {
   const [detailsRecord, setDetailsRecord] = useState<TransferRecord | null>(null);
   const [detailsDirection, setDetailsDirection] = useState<"in" | "out">("in");
   const selectedMarketPlayer = target ? getPlayer(String(target.ID)) : null;
-  const selectedClauseEligibility = selectedMarketPlayer && myTeamId
-    ? releaseClauseCanBePaid(String(target?.ID), myTeamId, market.currentDate)
-    : null;
+  const selectedClauseEligibility =
+    selectedMarketPlayer && myTeamId
+      ? releaseClauseCanBePaid(String(target?.ID), myTeamId, market.currentDate)
+      : null;
 
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [historyWindowFilter, setHistoryWindowFilter] = useState<HistoryWindowFilter>("all");
-  const [historyOperationFilter, setHistoryOperationFilter] = useState<HistoryOperationFilter>("all");
+  const [historyOperationFilter, setHistoryOperationFilter] =
+    useState<HistoryOperationFilter>("all");
 
   useEffect(() => {
     setFilters((prev) => ({ ...prev, team: "all" }));
@@ -451,7 +470,7 @@ function TransfersPage() {
   useEffect(() => {
     const s = loadSave();
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     setSave(s);
@@ -461,7 +480,9 @@ function TransfersPage() {
   const squadMates = useMemo<SquadMate[]>(
     () =>
       (rosterIds as string[]).flatMap((id) => {
-        const p = (rawPlayers as FcPlayer[]).find((candidate) => String(candidate.ID) === String(id));
+        const p = (rawPlayers as FcPlayer[]).find(
+          (candidate) => String(candidate.ID) === String(id),
+        );
         if (!p) return [];
         return [
           {
@@ -511,13 +532,20 @@ function TransfersPage() {
     const counts: Record<Position, number> = { GK: 0, DEF: 0, MID: 0, FWD: 0 };
     if (!ready) return counts;
     // Recuento con el resto de filtros aplicados, para que los botones de línea informen.
-    const base = applyFilters(rawPlayers, { ...filters, line: "all" }, inRoster, search.trim().toLowerCase());
+    const base = applyFilters(
+      rawPlayers,
+      { ...filters, line: "all" },
+      inRoster,
+      search.trim().toLowerCase(),
+    );
     for (const p of base) counts[mapEaPosition(p.Position)]++;
     return counts;
   }, [ready, filters, inRoster, search, rawPlayers]);
 
   const scoutedPlayers = useMemo(() => {
-    const playersById = new Map((rawPlayers as FcPlayer[]).map((player) => [String(player.ID), player]));
+    const playersById = new Map(
+      (rawPlayers as FcPlayer[]).map((player) => [String(player.ID), player]),
+    );
     return market.scouting
       .map((entry) => ({ entry, player: playersById.get(entry.playerId) }))
       .filter((item): item is { entry: ScoutingEntry; player: FcPlayer } => Boolean(item.player));
@@ -570,12 +598,34 @@ function TransfersPage() {
   const searchRows = useMemo(
     () => players.map(buildRow),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [players, negotiatingIds, scoutingMap, hiredScout, market.activeScouts, market.maxActiveScouts, market.ready, market.currentDate, isMarketOpen, myTeamId],
+    [
+      players,
+      negotiatingIds,
+      scoutingMap,
+      hiredScout,
+      market.activeScouts,
+      market.maxActiveScouts,
+      market.ready,
+      market.currentDate,
+      isMarketOpen,
+      myTeamId,
+    ],
   );
   const trackingRows = useMemo(
     () => scoutedPlayers.map(({ player }) => buildRow(player)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scoutedPlayers, negotiatingIds, scoutingMap, hiredScout, market.activeScouts, market.maxActiveScouts, market.ready, market.currentDate, isMarketOpen, myTeamId],
+    [
+      scoutedPlayers,
+      negotiatingIds,
+      scoutingMap,
+      hiredScout,
+      market.activeScouts,
+      market.maxActiveScouts,
+      market.ready,
+      market.currentDate,
+      isMarketOpen,
+      myTeamId,
+    ],
   );
 
   const activeFiltersCount = useMemo(() => {
@@ -592,27 +642,31 @@ function TransfersPage() {
   const leagueOptions = useMemo(() => getLeaguesFromTeams(), []);
   const teamOptions = useMemo(() => getTeamsForLeague(filters.league), [filters.league]);
 
-  const historyMatches = useMemo(() => (record: TransferRecord) => {
-    if (historyWindowFilter !== "all" && windowForDate(record.date) !== historyWindowFilter) return false;
-    if (historyOperationFilter === "permanent" && !["permanent"].includes(record.type)) return false;
-    if (historyOperationFilter === "loan" && !record.type.startsWith("loan")) return false;
-    if (historyOperationFilter === "free" && record.type !== "free") return false;
-    return true;
-  }, [historyWindowFilter, historyOperationFilter]);
+  const historyMatches = useMemo(
+    () => (record: TransferRecord) => {
+      if (historyWindowFilter !== "all" && windowForDate(record.date) !== historyWindowFilter)
+        return false;
+      if (historyOperationFilter === "permanent" && !["permanent"].includes(record.type))
+        return false;
+      if (historyOperationFilter === "loan" && !record.type.startsWith("loan")) return false;
+      if (historyOperationFilter === "free" && record.type !== "free") return false;
+      return true;
+    },
+    [historyWindowFilter, historyOperationFilter],
+  );
   const userEntries = useMemo(
     () =>
       market.history.filter(
         (record) =>
-          record.toClubId === myTeamId &&
-          record.fromClubId !== myTeamId &&
-          historyMatches(record),
+          record.toClubId === myTeamId && record.fromClubId !== myTeamId && historyMatches(record),
       ),
     [market.history, myTeamId, historyMatches],
   );
   const userExits = useMemo(
     () =>
       market.history.filter(
-        (record) => record.fromClubId === myTeamId && record.toClubId !== myTeamId && historyMatches(record),
+        (record) =>
+          record.fromClubId === myTeamId && record.toClubId !== myTeamId && historyMatches(record),
       ),
     [market.history, myTeamId, historyMatches],
   );
@@ -621,11 +675,19 @@ function TransfersPage() {
     [market.history, historyMatches],
   );
   const filteredMarketRumors = useMemo(
-    () => market.rumors.filter((rumor) => historyWindowFilter === "all" || windowForDate(rumor.date) === historyWindowFilter),
+    () =>
+      market.rumors.filter(
+        (rumor) =>
+          historyWindowFilter === "all" || windowForDate(rumor.date) === historyWindowFilter,
+      ),
     [market.rumors, historyWindowFilter],
   );
   const filteredWindowRumors = useMemo(
-    () => market.windowRumors.filter((rumor) => historyWindowFilter === "all" || windowForDate(rumor.date) === historyWindowFilter),
+    () =>
+      market.windowRumors.filter(
+        (rumor) =>
+          historyWindowFilter === "all" || windowForDate(rumor.date) === historyWindowFilter,
+      ),
     [market.windowRumors, historyWindowFilter],
   );
   const ledger = useMemo(() => {
@@ -671,7 +733,9 @@ function TransfersPage() {
     }
     if (entry?.status === "pending") return;
     if (!hiredScout) {
-      toast.error("Tu club no dispone de ningún ojeador.", { description: "Contrata un ojeador en Mi equipo → Ojeador." });
+      toast.error("Tu club no dispone de ningún ojeador.", {
+        description: "Contrata un ojeador en Mi equipo → Ojeador.",
+      });
       return;
     }
     if (market.activeScouts >= market.maxActiveScouts) {
@@ -699,17 +763,28 @@ function TransfersPage() {
   useEffect(() => {
     if (tab !== "scouted" && tab !== "deals" && tab !== "offers") return;
     writeMarketBadgeSeen(tab, marketBadgeIds[tab]);
-  }, [tab, marketBadgeIds.scouted.join("|"), marketBadgeIds.deals.join("|"), marketBadgeIds.offers.join("|")]);
+  }, [
+    tab,
+    marketBadgeIds.scouted.join("|"),
+    marketBadgeIds.deals.join("|"),
+    marketBadgeIds.offers.join("|"),
+  ]);
 
   // Contadores de las pestañas: dorado si hay novedades que piden respuesta,
   // gris con el total en el resto de casos.
   const tabBadges: Partial<Record<MarketTab, TabBadge>> = {};
   for (const section of ["scouted", "deals", "offers"] as const) {
     const unseen = tab !== section ? unseenMarketBadgeCount(section, marketBadgeIds[section]) : 0;
-    const total = section === "scouted" ? scoutedPlayers.length : section === "deals" ? openDeals.length : openOffers.length;
-    tabBadges[section] = unseen > 0
-      ? { count: unseen, tone: section === "scouted" ? undefined : "action" }
-      : { count: total };
+    const total =
+      section === "scouted"
+        ? scoutedPlayers.length
+        : section === "deals"
+          ? openDeals.length
+          : openOffers.length;
+    tabBadges[section] =
+      unseen > 0
+        ? { count: unseen, tone: section === "scouted" ? undefined : "action" }
+        : { count: total };
   }
 
   if (!save) return null;
@@ -727,24 +802,53 @@ function TransfersPage() {
   const windowLength = transferWindowLengthDays(market.currentDate);
   const daysLeft = windowLength > 0 && windowDay > 0 ? Math.max(0, windowLength - windowDay) : null;
 
-  const positionsSummary = filters.positions.length === 1
-    ? POS_SHORT[filters.positions[0]]
-    : `${filters.positions.length} posiciones`;
+  const positionsSummary =
+    filters.positions.length === 1
+      ? POS_SHORT[filters.positions[0]]
+      : `${filters.positions.length} posiciones`;
   const rangeLabel = (min: NumericFilterValue, max: NumericFilterValue, unit: string) =>
-    min !== "" && max !== "" ? `${unit} ${min}–${max}` : min !== "" ? `${unit} ≥ ${min}` : `${unit} ≤ ${max}`;
+    min !== "" && max !== ""
+      ? `${unit} ${min}–${max}`
+      : min !== ""
+        ? `${unit} ≥ ${min}`
+        : `${unit} ≤ ${max}`;
   const filterChips: Array<{ key: string; label: string; clear: () => void }> = [];
   if (filters.positions.length > 0)
-    filterChips.push({ key: "pos", label: positionsSummary, clear: () => setFilters((f) => ({ ...f, positions: [] })) });
+    filterChips.push({
+      key: "pos",
+      label: positionsSummary,
+      clear: () => setFilters((f) => ({ ...f, positions: [] })),
+    });
   if (filters.clubStatus === "free")
-    filterChips.push({ key: "free", label: "Agentes libres", clear: () => setFilters((f) => ({ ...f, clubStatus: "all" })) });
+    filterChips.push({
+      key: "free",
+      label: "Agentes libres",
+      clear: () => setFilters((f) => ({ ...f, clubStatus: "all" })),
+    });
   if (filters.league !== "all")
-    filterChips.push({ key: "league", label: LEAGUES[filters.league]?.name ?? String(filters.league), clear: () => setFilters((f) => ({ ...f, league: "all" })) });
+    filterChips.push({
+      key: "league",
+      label: LEAGUES[filters.league]?.name ?? String(filters.league),
+      clear: () => setFilters((f) => ({ ...f, league: "all" })),
+    });
   if (filters.team !== "all")
-    filterChips.push({ key: "team", label: filters.team, clear: () => setFilters((f) => ({ ...f, team: "all" })) });
+    filterChips.push({
+      key: "team",
+      label: filters.team,
+      clear: () => setFilters((f) => ({ ...f, team: "all" })),
+    });
   if (filters.ageMin !== "" || filters.ageMax !== "")
-    filterChips.push({ key: "age", label: rangeLabel(filters.ageMin, filters.ageMax, "Edad"), clear: () => setFilters((f) => ({ ...f, ageMin: "", ageMax: "" })) });
+    filterChips.push({
+      key: "age",
+      label: rangeLabel(filters.ageMin, filters.ageMax, "Edad"),
+      clear: () => setFilters((f) => ({ ...f, ageMin: "", ageMax: "" })),
+    });
   if (filters.ratingMin !== "" || filters.ratingMax !== "")
-    filterChips.push({ key: "ovr", label: rangeLabel(filters.ratingMin, filters.ratingMax, "Media"), clear: () => setFilters((f) => ({ ...f, ratingMin: "", ratingMax: "" })) });
+    filterChips.push({
+      key: "ovr",
+      label: rangeLabel(filters.ratingMin, filters.ratingMax, "Media"),
+      clear: () => setFilters((f) => ({ ...f, ratingMin: "", ratingMax: "" })),
+    });
 
   const listHandlers = {
     onScout: (row: MarketRow) => startOrOpenScouting(row.p),
@@ -766,11 +870,21 @@ function TransfersPage() {
 
   const viewToggle = (
     <div className="sq-seg" role="group" aria-label="Vista">
-      <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")} title="Tabla">
+      <button
+        type="button"
+        aria-pressed={view === "table"}
+        onClick={() => setView("table")}
+        title="Tabla"
+      >
         <Rows3 aria-hidden="true" />
         <span>Tabla</span>
       </button>
-      <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")} title="Tarjetas">
+      <button
+        type="button"
+        aria-pressed={view === "cards"}
+        onClick={() => setView("cards")}
+        title="Tarjetas"
+      >
         <LayoutGrid aria-hidden="true" />
         <span>Tarjetas</span>
       </button>
@@ -875,7 +989,11 @@ function TransfersPage() {
                     aria-label="Buscar jugador por nombre"
                   />
                   {search && (
-                    <button type="button" onClick={() => setSearch("")} aria-label="Borrar búsqueda">
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      aria-label="Borrar búsqueda"
+                    >
                       <X />
                     </button>
                   )}
@@ -889,7 +1007,11 @@ function TransfersPage() {
                 >
                   <SlidersHorizontal aria-hidden="true" />
                   Filtros
-                  {activeFiltersCount > 0 && <span className="mk-count" data-tone="action">{activeFiltersCount}</span>}
+                  {activeFiltersCount > 0 && (
+                    <span className="mk-count" data-tone="action">
+                      {activeFiltersCount}
+                    </span>
+                  )}
                 </button>
                 <label className="sq-sort">
                   <ArrowDownUp aria-hidden="true" />
@@ -957,7 +1079,11 @@ function TransfersPage() {
                     {filterChips.map((chip) => (
                       <span key={chip.key} className="sq-chip">
                         {chip.label}
-                        <button type="button" onClick={chip.clear} aria-label={`Quitar filtro ${chip.label}`}>
+                        <button
+                          type="button"
+                          onClick={chip.clear}
+                          aria-label={`Quitar filtro ${chip.label}`}
+                        >
                           <X />
                         </button>
                       </span>
@@ -1068,7 +1194,10 @@ function TransfersPage() {
                               <span>{opt.label}</span>
                             ) : (
                               <div className="flex items-center gap-2">
-                                <LeagueLogo league={LEAGUES[opt.value as LeagueId]?.name || ""} size="sm" />
+                                <LeagueLogo
+                                  league={LEAGUES[opt.value as LeagueId]?.name || ""}
+                                  size="sm"
+                                />
                                 <span>{LEAGUES[opt.value as LeagueId]?.name || opt.label}</span>
                               </div>
                             )}
@@ -1115,15 +1244,18 @@ function TransfersPage() {
             {!isMarketOpen && (
               <p className="mk-note">
                 <span className="mk-note__label">Mercado cerrado</span>
-                <span>Puedes seguir buscando y pidiendo informes, pero no podrás negociar hasta que se abra la próxima ventana.</span>
+                <span>
+                  Puedes seguir buscando y pidiendo informes, pero no podrás negociar hasta que se
+                  abra la próxima ventana.
+                </span>
               </p>
             )}
             {market.ready && !hiredScout && (
               <p className="mk-note" data-tone="action">
                 <span className="mk-note__label">Sin ojeador</span>
                 <span>
-                  Sin informe no verás el valor, el salario ni el precio que piden. Puedes contratar uno en{" "}
-                  <b>Mi equipo · Ojeador</b>.
+                  Sin informe no verás el valor, el salario ni el precio que piden. Puedes contratar
+                  uno en <b>Mi equipo · Ojeador</b>.
                 </span>
               </p>
             )}
@@ -1131,7 +1263,8 @@ function TransfersPage() {
               <p className="mk-note">
                 <span className="mk-note__label">Ojeador ocupado</span>
                 <span>
-                  {market.activeScouts} de {market.maxActiveScouts} informes en curso. Podrás pedir otro cuando termine alguno.
+                  {market.activeScouts} de {market.maxActiveScouts} informes en curso. Podrás pedir
+                  otro cuando termine alguno.
                 </span>
               </p>
             )}
@@ -1147,9 +1280,19 @@ function TransfersPage() {
                 </div>
               </div>
             ) : view === "table" ? (
-              <MarketPlayerTable rows={searchRows} mode="search" today={market.currentDate} {...listHandlers} />
+              <MarketPlayerTable
+                rows={searchRows}
+                mode="search"
+                today={market.currentDate}
+                {...listHandlers}
+              />
             ) : (
-              <MarketPlayerCards rows={searchRows} mode="search" today={market.currentDate} {...listHandlers} />
+              <MarketPlayerCards
+                rows={searchRows}
+                mode="search"
+                today={market.currentDate}
+                {...listHandlers}
+              />
             )}
           </section>
         )}
@@ -1181,17 +1324,33 @@ function TransfersPage() {
                 </span>
                 <div className="flex-1">
                   <p className="ct-empty__title">Todavía no sigues a ningún jugador</p>
-                  <p className="ct-empty__text">Pide un informe desde Buscar jugadores y aparecerá aquí.</p>
+                  <p className="ct-empty__text">
+                    Pide un informe desde Buscar jugadores y aparecerá aquí.
+                  </p>
                 </div>
-                <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => selectTab("market")}>
+                <button
+                  type="button"
+                  className="ct-btn ct-btn--ghost ct-btn--sm"
+                  onClick={() => selectTab("market")}
+                >
                   <Search className="h-3.5 w-3.5" aria-hidden="true" />
                   Buscar jugadores
                 </button>
               </div>
             ) : view === "table" ? (
-              <MarketPlayerTable rows={trackingRows} mode="tracking" today={market.currentDate} {...listHandlers} />
+              <MarketPlayerTable
+                rows={trackingRows}
+                mode="tracking"
+                today={market.currentDate}
+                {...listHandlers}
+              />
             ) : (
-              <MarketPlayerCards rows={trackingRows} mode="tracking" today={market.currentDate} {...listHandlers} />
+              <MarketPlayerCards
+                rows={trackingRows}
+                mode="tracking"
+                today={market.currentDate}
+                {...listHandlers}
+              />
             )}
           </section>
         )}
@@ -1225,7 +1384,11 @@ function TransfersPage() {
                   <p className="ct-empty__title">No tienes negociaciones abiertas</p>
                   <p className="ct-empty__text">Busca un jugador y envía una oferta a su club.</p>
                 </div>
-                <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => selectTab("market")}>
+                <button
+                  type="button"
+                  className="ct-btn ct-btn--ghost ct-btn--sm"
+                  onClick={() => selectTab("market")}
+                >
                   <Search className="h-3.5 w-3.5" aria-hidden="true" />
                   Buscar jugadores
                 </button>
@@ -1254,7 +1417,13 @@ function TransfersPage() {
                   <span className="mk-count">{pinnedIncomingDeals.length}</span>
                 </div>
                 {pinnedIncomingDeals.map((deal) => (
-                  <DealCard key={deal.id} deal={deal} pinned onTogglePin={market.setOfferPinned} {...dealHandlers} />
+                  <DealCard
+                    key={deal.id}
+                    deal={deal}
+                    pinned
+                    onTogglePin={market.setOfferPinned}
+                    {...dealHandlers}
+                  />
                 ))}
               </section>
             )}
@@ -1270,7 +1439,9 @@ function TransfersPage() {
                     <p>Agrupadas por jugador para comparar a los clubes interesados.</p>
                   </div>
                 </div>
-                <span className="mk-count">{market.incoming.filter((deal) => !isLoanOffer(deal)).length}</span>
+                <span className="mk-count">
+                  {market.incoming.filter((deal) => !isLoanOffer(deal)).length}
+                </span>
               </div>
               {incomingTransferGroups.length === 0 ? (
                 <div className="ct-card ct-card__body ct-empty">
@@ -1279,11 +1450,15 @@ function TransfersPage() {
                   </span>
                   <div>
                     <p className="ct-empty__title">Ninguna oferta de traspaso</p>
-                    <p className="ct-empty__text">Pon jugadores en venta desde Plantilla para recibir ofertas antes.</p>
+                    <p className="ct-empty__text">
+                      Pon jugadores en venta desde Plantilla para recibir ofertas antes.
+                    </p>
                   </div>
                 </div>
               ) : (
-                incomingTransferGroups.map(([playerId, deals]) => renderOfferGroup(playerId, deals, "transfer"))
+                incomingTransferGroups.map(([playerId, deals]) =>
+                  renderOfferGroup(playerId, deals, "transfer"),
+                )
               )}
             </section>
 
@@ -1298,7 +1473,9 @@ function TransfersPage() {
                     <p>Separadas de los traspasos y agrupadas por jugador.</p>
                   </div>
                 </div>
-                <span className="mk-count">{market.incoming.filter((deal) => isLoanOffer(deal)).length}</span>
+                <span className="mk-count">
+                  {market.incoming.filter((deal) => isLoanOffer(deal)).length}
+                </span>
               </div>
               {incomingLoanGroups.length === 0 ? (
                 <div className="ct-card ct-card__body ct-empty">
@@ -1307,11 +1484,15 @@ function TransfersPage() {
                   </span>
                   <div>
                     <p className="ct-empty__title">Ninguna oferta de cesión</p>
-                    <p className="ct-empty__text">Los clubes interesados en una cesión aparecerán aquí.</p>
+                    <p className="ct-empty__text">
+                      Los clubes interesados en una cesión aparecerán aquí.
+                    </p>
                   </div>
                 </div>
               ) : (
-                incomingLoanGroups.map(([playerId, deals]) => renderOfferGroup(playerId, deals, "loan"))
+                incomingLoanGroups.map(([playerId, deals]) =>
+                  renderOfferGroup(playerId, deals, "loan"),
+                )
               )}
             </section>
           </div>
@@ -1329,7 +1510,12 @@ function TransfersPage() {
                     ["winter", "Invierno"],
                   ] as const
                 ).map(([value, label]) => (
-                  <button key={value} type="button" aria-pressed={historyWindowFilter === value} onClick={() => setHistoryWindowFilter(value)}>
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={historyWindowFilter === value}
+                    onClick={() => setHistoryWindowFilter(value)}
+                  >
                     {label}
                   </button>
                 ))}
@@ -1343,7 +1529,12 @@ function TransfersPage() {
                     ["free", "Libres"],
                   ] as const
                 ).map(([value, label]) => (
-                  <button key={value} type="button" aria-pressed={historyOperationFilter === value} onClick={() => setHistoryOperationFilter(value)}>
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={historyOperationFilter === value}
+                    onClick={() => setHistoryOperationFilter(value)}
+                  >
                     {label}
                   </button>
                 ))}
@@ -1416,13 +1607,20 @@ function TransfersPage() {
         )}
       </div>
 
-      <AlertDialog open={!!removeScoutingId} onOpenChange={(open) => !open && setRemoveScoutingId(null)}>
+      <AlertDialog
+        open={!!removeScoutingId}
+        onOpenChange={(open) => !open && setRemoveScoutingId(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>¿Quitar del seguimiento?</AlertDialogTitle>
             <AlertDialogDescription>
               {(() => {
-                const player = removeScoutingId ? (rawPlayers as FcPlayer[]).find((candidate) => String(candidate.ID) === removeScoutingId) : null;
+                const player = removeScoutingId
+                  ? (rawPlayers as FcPlayer[]).find(
+                      (candidate) => String(candidate.ID) === removeScoutingId,
+                    )
+                  : null;
                 return player
                   ? `${player.Name} saldrá de tu lista de seguimiento y se descartará su informe.`
                   : "Este jugador saldrá de tu lista de seguimiento y se descartará su informe.";
@@ -1449,7 +1647,10 @@ function TransfersPage() {
           entry={scoutingMap.get(String(scoutingDetailsPlayer.ID))!}
           report={scoutingDetailsReport}
           squad={squadMates}
-          scoutName={scoutNameForEntry(scoutingMap.get(String(scoutingDetailsPlayer.ID))!, market.currentDate)}
+          scoutName={scoutNameForEntry(
+            scoutingMap.get(String(scoutingDetailsPlayer.ID))!,
+            market.currentDate,
+          )}
           onClose={() => {
             setScoutingDetailsPlayer(null);
             setScoutingDetailsReport(null);
@@ -1478,21 +1679,36 @@ function TransfersPage() {
           ovr={target.OVR}
           age={target.Age}
           clubName={target ? resolveCurrentPlayerClub(String(target.ID), target).teamName : ""}
-          isFreeAgent={target ? resolveCurrentPlayerClub(String(target.ID), target).isFreeAgent : false}
-          importantFreeAgent={target ? resolveCurrentPlayerClub(String(target.ID), target).isFreeAgent && target.OVR >= FREE_AGENT_IMPORTANT_OVR : false}
+          isFreeAgent={
+            target ? resolveCurrentPlayerClub(String(target.ID), target).isFreeAgent : false
+          }
+          importantFreeAgent={
+            target
+              ? resolveCurrentPlayerClub(String(target.ID), target).isFreeAgent &&
+                target.OVR >= FREE_AGENT_IMPORTANT_OVR
+              : false
+          }
           report={report}
-          scoutingEntry={target ? scoutingMap.get(String(target.ID)) ?? null : null}
+          scoutingEntry={target ? (scoutingMap.get(String(target.ID)) ?? null) : null}
           budget={budget}
           wageBudget={wageBudget}
           wageBill={wageBill}
           currentWage={target ? getPlayerAnnualWage(String(target.ID)) : 0}
           transferLocked={target ? isPlayerSettled(String(target.ID)) : false}
-          movementBlocked={target ? !canPlayerMoveAgain(String(target.ID), market.currentDate) : false}
+          movementBlocked={
+            target ? !canPlayerMoveAgain(String(target.ID), market.currentDate) : false
+          }
           currentDate={market.currentDate}
           releaseClause={isMarketOpen ? (selectedMarketPlayer?.contract.releaseClause ?? 0) : 0}
-          releaseClauseDisabledReason={selectedMarketPlayer?.contract.releaseClause
-            ? (!isMarketOpen ? "La ventana de mercado está cerrada." : selectedClauseEligibility?.success ? null : selectedClauseEligibility?.reason ?? "No se puede pagar esta cláusula.")
-            : null}
+          releaseClauseDisabledReason={
+            selectedMarketPlayer?.contract.releaseClause
+              ? !isMarketOpen
+                ? "La ventana de mercado está cerrada."
+                : selectedClauseEligibility?.success
+                  ? null
+                  : (selectedClauseEligibility?.reason ?? "No se puede pagar esta cláusula.")
+              : null
+          }
           onStartReleaseClauseNegotiation={() => {
             if (market.startReleaseClauseNegotiation(String(target.ID))) {
               setTarget(null);
@@ -1546,14 +1762,23 @@ function LedgerSection({
             {icon}
           </span>
           <div>
-            <p className="ct-empty__title">{direction === "in" ? "Todavía no hay entradas" : "Todavía no hay salidas"}</p>
-            <p className="ct-empty__text">Las operaciones cerradas aparecerán aquí automáticamente.</p>
+            <p className="ct-empty__title">
+              {direction === "in" ? "Todavía no hay entradas" : "Todavía no hay salidas"}
+            </p>
+            <p className="ct-empty__text">
+              Las operaciones cerradas aparecerán aquí automáticamente.
+            </p>
           </div>
         </div>
       ) : (
         <div className="mk-ledger">
           {records.map((record) => (
-            <TransferHistoryCard key={record.id} record={record} direction={direction} onDetails={onDetails} />
+            <TransferHistoryCard
+              key={record.id}
+              record={record}
+              direction={direction}
+              onDetails={onDetails}
+            />
           ))}
         </div>
       )}
@@ -1619,11 +1844,12 @@ function MultiPositionField({
     );
   };
 
-  const summary = positions.length === 0
-    ? "Todas"
-    : positions.length <= 3
-      ? positions.map((p) => POS_SHORT[p]).join(", ")
-      : `${positions.length} posiciones`;
+  const summary =
+    positions.length === 0
+      ? "Todas"
+      : positions.length <= 3
+        ? positions.map((p) => POS_SHORT[p]).join(", ")
+        : `${positions.length} posiciones`;
 
   return (
     <div className="mk-field">
@@ -1652,7 +1878,12 @@ function MultiPositionField({
               Todas las posiciones
             </button>
 
-            <div className="mk-pos-picker__grid" role="listbox" aria-label="Posiciones específicas" aria-multiselectable="true">
+            <div
+              className="mk-pos-picker__grid"
+              role="listbox"
+              aria-label="Posiciones específicas"
+              aria-multiselectable="true"
+            >
               {POSITION_OPTIONS.map((position) => (
                 <button
                   key={position}
@@ -1667,7 +1898,11 @@ function MultiPositionField({
             </div>
 
             <div className="mk-pos-picker__foot">
-              <span>{positions.length > 0 ? `${positions.length} seleccionadas` : "Ninguna seleccionada"}</span>
+              <span>
+                {positions.length > 0
+                  ? `${positions.length} seleccionadas`
+                  : "Ninguna seleccionada"}
+              </span>
               <button type="button" onClick={() => onOpenChange(false)}>
                 Hecho
               </button>

@@ -1,4 +1,11 @@
-import { idbGetItem, idbGetItems, idbListKeys, idbRemoveItem, idbRemoveItems, idbSetItems } from "@/lib/transfers/marketIdb";
+import {
+  idbGetItem,
+  idbGetItems,
+  idbListKeys,
+  idbRemoveItem,
+  idbRemoveItems,
+  idbSetItems,
+} from "@/lib/transfers/marketIdb";
 import type { ClubAcademyState } from "./academyTypes";
 
 /** Persistencia separada para las academias de la IA; nunca comparte el save del usuario. */
@@ -27,7 +34,8 @@ function parseClub(value: string | null): ClubAcademyState | null {
   if (!value) return null;
   try {
     const parsed = JSON.parse(value) as ClubAcademyState;
-    if (!parsed || typeof parsed !== "object" || !parsed.teamId || !Array.isArray(parsed.players)) return null;
+    if (!parsed || typeof parsed !== "object" || !parsed.teamId || !Array.isArray(parsed.players))
+      return null;
     return parsed;
   } catch {
     return null;
@@ -36,7 +44,10 @@ function parseClub(value: string | null): ClubAcademyState | null {
 
 /** Carga todos los estados con un solo listado y una sola transacción de lectura. */
 /** Carga una sola cantera IA para pantallas de consulta, sin hidratar todo el mundo. */
-export async function loadAcademyAiClub(saveId: string, teamId: string): Promise<ClubAcademyState | null> {
+export async function loadAcademyAiClub(
+  saveId: string,
+  teamId: string,
+): Promise<ClubAcademyState | null> {
   if (!saveId || !teamId) return null;
   const direct = parseClub(await idbGetItem(clubKey(saveId, teamId)));
   if (direct?.teamId === teamId) return direct;
@@ -74,7 +85,10 @@ export async function loadAcademyAiSave(saveId: string): Promise<AcademyAiSaveDa
   if (legacyRaw) {
     try {
       const legacy = JSON.parse(legacyRaw) as Partial<AcademyAiSaveData>;
-      const clubs = legacy.clubs && typeof legacy.clubs === "object" ? legacy.clubs as Record<string, ClubAcademyState> : {};
+      const clubs =
+        legacy.clubs && typeof legacy.clubs === "object"
+          ? (legacy.clubs as Record<string, ClubAcademyState>)
+          : {};
       if (Object.keys(clubs).length > 0) {
         await saveAcademyAiClubStates(saveId, clubs);
         await idbRemoveItem(legacyKey(saveId));
@@ -118,7 +132,10 @@ export async function saveAcademyAiClubStates(
 }
 
 /** Compatibilidad para callers que poseen una fotografía completa del save. */
-export async function saveAcademyAiSave(saveId: string, clubs: Record<string, ClubAcademyState>): Promise<boolean> {
+export async function saveAcademyAiSave(
+  saveId: string,
+  clubs: Record<string, ClubAcademyState>,
+): Promise<boolean> {
   return saveAcademyAiClubStates(saveId, clubs);
 }
 

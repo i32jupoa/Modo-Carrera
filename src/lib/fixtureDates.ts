@@ -4,7 +4,11 @@ import { getCupStructureForCountry } from "@/lib/cups";
 import type { Fixture } from "@/lib/season";
 import { LEAGUES } from "@/data/teams";
 import { addDaysToIso } from "@/lib/transferWindows";
-import { getSeasonCalendarAnchors, inferSeasonStartYearFromDate, INITIAL_SEASON_START_YEAR } from "@/lib/season/calendarFactory";
+import {
+  getSeasonCalendarAnchors,
+  inferSeasonStartYearFromDate,
+  INITIAL_SEASON_START_YEAR,
+} from "@/lib/season/calendarFactory";
 
 function validIso(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -28,12 +32,20 @@ export function getEuropeanFixtureDateIso(
   // saves may contain a legacy +/-1 day value from the shared UCL engine.
   const stored = validIso(fixture.date);
 
-  const comp = competitionHint ?? fixture.europeanCompetition ?? (fixture.competition === "ucl" ? "ucl" : undefined);
+  const comp =
+    competitionHint ??
+    fixture.europeanCompetition ??
+    (fixture.competition === "ucl" ? "ucl" : undefined);
   if (!comp) return stored;
 
-  const resolvedSeasonYear = seasonStartYear ?? (stored ? inferSeasonStartYearFromDate(stored) : INITIAL_SEASON_START_YEAR);
-  const start = comp === "ucl" ? uclStartForSeason(resolvedSeasonYear) : `${resolvedSeasonYear}-07-01`;
-  const calendar = comp === "ucl" ? uclCalendarForSeason(resolvedSeasonYear) : europeanCalendar(resolvedSeasonYear);
+  const resolvedSeasonYear =
+    seasonStartYear ?? (stored ? inferSeasonStartYearFromDate(stored) : INITIAL_SEASON_START_YEAR);
+  const start =
+    comp === "ucl" ? uclStartForSeason(resolvedSeasonYear) : `${resolvedSeasonYear}-07-01`;
+  const calendar =
+    comp === "ucl"
+      ? uclCalendarForSeason(resolvedSeasonYear)
+      : europeanCalendar(resolvedSeasonYear);
   const round = String(fixture.round ?? "");
   const jornada = round.match(/^Jornada\s+(\d+)$/i);
 
@@ -82,14 +94,20 @@ export function getEuropeanFixtureDateIso(
 }
 
 export function getCupFixtureDateIso(
-  fixture: Pick<Fixture, "date" | "matchday" | "round" | "league">,
+  fixture: Pick<Fixture, "date" | "matchday" | "round" | "league"> & {
+    result?: unknown;
+  },
   seasonStartYear?: number,
 ): string | null {
   const stored = validIso(fixture.date);
+  // Un partido ya jugado no se mueve aunque el calendario canónico de la
+  // copa cambie (p. ej. copa en miércoles desde la corrección 16-12).
+  if (fixture.result && stored) return stored;
 
   // Prefer canonical round dates for the fixture's own season. Older saved
   // fixtures keep 2026/27 semantics, while dated future fixtures infer year.
-  const resolvedSeasonYear = seasonStartYear ?? (stored ? inferSeasonStartYearFromDate(stored) : INITIAL_SEASON_START_YEAR);
+  const resolvedSeasonYear =
+    seasonStartYear ?? (stored ? inferSeasonStartYearFromDate(stored) : INITIAL_SEASON_START_YEAR);
   const cupStart = getSeasonCalendarAnchors(resolvedSeasonYear).nationalCupStart;
   if (fixture.round && fixture.league) {
     try {

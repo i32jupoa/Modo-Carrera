@@ -87,7 +87,7 @@ function FixturesPage() {
     const s = loadSave();
 
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
 
@@ -99,16 +99,23 @@ function FixturesPage() {
     setShowPlayoffs(false);
   }, [navigate, leagueParam]);
 
-
   if (!save) return null;
 
   const countryForLeague = leagueCountry(league);
   const leaguePlayoffFixtures = Object.values(save.cupFixtures ?? {})
     .filter((list): list is Fixture[] => Array.isArray(list))
     .flat()
-    .filter((fixture) => Boolean(fixture.promotionPlayoff) && fixture.promotionPlayoff?.country === countryForLeague);
+    .filter(
+      (fixture) =>
+        Boolean(fixture.promotionPlayoff) && fixture.promotionPlayoff?.country === countryForLeague,
+    );
   const fixtures = showPlayoffs
-    ? leaguePlayoffFixtures.slice().sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? "")) || a.id.localeCompare(b.id))
+    ? leaguePlayoffFixtures
+        .slice()
+        .sort(
+          (a, b) =>
+            String(a.date ?? "").localeCompare(String(b.date ?? "")) || a.id.localeCompare(b.id),
+        )
     : getMatchdayFixtures(save, league, viewMd);
 
   // Cuadro de playoffs (mismo que clasificación/Champions): eliminatorias
@@ -135,19 +142,20 @@ function FixturesPage() {
       );
   })();
   const formFixtures = [
-    ...Object.values(save.fixtures ?? {}).filter(Array.isArray).flat(),
-    ...Object.values(save.cupFixtures ?? {}).filter(Array.isArray).flat(),
+    ...Object.values(save.fixtures ?? {})
+      .filter(Array.isArray)
+      .flat(),
+    ...Object.values(save.cupFixtures ?? {})
+      .filter(Array.isArray)
+      .flat(),
   ] as Fixture[];
   // Eliminatoria del partido seleccionado (para global/serie en la previa).
   const selectedTie: PlayoffTieView | null = (() => {
     if (!selectedFixture) return null;
-    const tieId =
-      selectedFixture.leaguePlayoff?.tieId ?? selectedFixture.promotionPlayoff?.tieId;
+    const tieId = selectedFixture.leaguePlayoff?.tieId ?? selectedFixture.promotionPlayoff?.tieId;
     if (!tieId) return null;
     const tieFixtures = formFixtures
-      .filter(
-        (f) => f.leaguePlayoff?.tieId === tieId || f.promotionPlayoff?.tieId === tieId,
-      )
+      .filter((f) => f.leaguePlayoff?.tieId === tieId || f.promotionPlayoff?.tieId === tieId)
       .sort(
         (a, b) =>
           (a.leaguePlayoff?.leg ?? a.promotionPlayoff?.leg ?? 1) -
@@ -172,6 +180,7 @@ function FixturesPage() {
         <Link to="/season" className="text-sm text-muted-foreground hover:text-foreground">
           ← Temporada
         </Link>
+        <h1 className="text-2xl font-black tracking-tight">Jornadas</h1>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -189,7 +198,10 @@ function FixturesPage() {
             {ALL_LEAGUES.map((lg) => (
               <DropdownMenuItem
                 key={lg}
-                onClick={() => { setLeague(lg); setShowPlayoffs(false); }}
+                onClick={() => {
+                  setLeague(lg);
+                  setShowPlayoffs(false);
+                }}
                 className="flex items-center gap-2"
               >
                 <LeagueLogo
@@ -212,7 +224,9 @@ function FixturesPage() {
                 onClick={() => setViewMd((m) => Math.max(1, m - 1))}
                 disabled={viewMd <= 1}
                 className="px-3 py-1.5 rounded bg-card border border-border text-sm disabled:opacity-30"
-              >←</button>
+              >
+                ←
+              </button>
               <h2 className="text-xl md:text-2xl font-bold">
                 Jornada {viewMd}{" "}
                 <span className="text-muted-foreground text-base font-normal">/ {totalMd}</span>
@@ -221,7 +235,9 @@ function FixturesPage() {
                 onClick={() => setViewMd((m) => Math.min(totalMd, m + 1))}
                 disabled={viewMd >= totalMd}
                 className="px-3 py-1.5 rounded bg-card border border-border text-sm disabled:opacity-30"
-              >→</button>
+              >
+                →
+              </button>
             </>
           ) : (
             <h2 className="text-xl md:text-2xl font-bold">Playoffs de ascenso y permanencia</h2>
@@ -239,7 +255,9 @@ function FixturesPage() {
 
       {showPlayoffs ? (
         fixtures.length === 0 ? (
-          <div className="panel px-5 py-10 text-center text-sm text-muted-foreground">Todavía no se han generado partidos de playoff para esta liga.</div>
+          <div className="panel px-5 py-10 text-center text-sm text-muted-foreground">
+            Todavía no se han generado partidos de playoff para esta liga.
+          </div>
         ) : (
           <LeaguePlayoffBracket
             ties={playoffTies}
@@ -248,80 +266,98 @@ function FixturesPage() {
           />
         )
       ) : (
-      <div className="panel divide-y divide-border/40">
-        {[...fixtures].sort((a, b) => {
-          const aMine = a.homeId === save.myTeamId || a.awayId === save.myTeamId;
-          const bMine = b.homeId === save.myTeamId || b.awayId === save.myTeamId;
-          return aMine === bMine ? 0 : aMine ? -1 : 1;
-        }).map((f) => {
-          const home = teamById(f.homeId);
+        <div className="panel divide-y divide-border/40">
+          {[...fixtures]
+            .sort((a, b) => {
+              const aMine = a.homeId === save.myTeamId || a.awayId === save.myTeamId;
+              const bMine = b.homeId === save.myTeamId || b.awayId === save.myTeamId;
+              return aMine === bMine ? 0 : aMine ? -1 : 1;
+            })
+            .map((f) => {
+              const home = teamById(f.homeId);
 
-          const away = teamById(f.awayId);
+              const away = teamById(f.awayId);
 
-          const isMine = f.homeId === save.myTeamId || f.awayId === save.myTeamId;
+              const isMine = f.homeId === save.myTeamId || f.awayId === save.myTeamId;
 
-          const isFocus =
-            !!focusTeam && (f.homeId === focusTeam || f.awayId === focusTeam) && !isMine;
+              const isFocus =
+                !!focusTeam && (f.homeId === focusTeam || f.awayId === focusTeam) && !isMine;
 
-          const isHome = f.homeId === save.myTeamId;
+              const isHome = f.homeId === save.myTeamId;
 
-          return (
-            <div
-              key={f.id}
-              className={`grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-3 cursor-pointer hover:bg-accent/20 transition ${isMine ? "bg-primary/10 border-l-4 border-primary ring-1 ring-inset ring-primary/20" : isFocus ? "bg-accent/10 ring-1 ring-inset ring-accent/40" : ""}`}
-              onClick={() => setSelectedFixture(f)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  setSelectedFixture(f);
-                }
-              }}
-              aria-label={`${home.name} contra ${away.name}${f.result ? ". Ver detalle" : ". Ver previa"}`}
-            >
-              <div className="flex items-center gap-3 justify-end min-w-0">
-                <span
-                  className={`font-semibold truncate ${isMine && f.homeId === save.myTeamId ? "text-primary" : ""}`}
+              return (
+                <div
+                  key={f.id}
+                  className={`grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-3 cursor-pointer hover:bg-accent/20 transition ${isMine ? "bg-primary/10 border-l-4 border-primary ring-1 ring-inset ring-primary/20" : isFocus ? "bg-accent/10 ring-1 ring-inset ring-accent/40" : ""}`}
+                  onClick={() => setSelectedFixture(f)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSelectedFixture(f);
+                    }
+                  }}
+                  aria-label={`${home.name} contra ${away.name}${f.result ? ". Ver detalle" : ". Ver previa"}`}
                 >
-                  {home.name}
-                </span>
+                  <div className="flex items-center gap-3 justify-end min-w-0">
+                    <span
+                      className={`font-semibold truncate ${isMine && f.homeId === save.myTeamId ? "text-primary" : ""}`}
+                    >
+                      {home.name}
+                    </span>
 
-                <TeamLogo teamName={home.name} leagueName={getLeagueName(home.league)} size={30} />
-              </div>
+                    <TeamLogo
+                      teamName={home.name}
+                      leagueName={getLeagueName(home.league)}
+                      size={30}
+                    />
+                  </div>
 
-              <div className="flex min-w-[70px] flex-col items-center text-center">
-                {isMine && <span className="mb-1 rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-primary">Tu partido</span>}
-                {f.promotionPlayoff && (
-                  <span className="mb-1 max-w-[220px] text-[10px] leading-tight text-muted-foreground">{f.round} · {f.date}</span>
-                )}
-                {!f.promotionPlayoff && f.phaseId && f.phaseId !== "regular" && (
-                  <span className="mb-1 max-w-[220px] text-[10px] leading-tight text-muted-foreground">{f.phaseLabel}</span>
-                )}
-                <div className="scoreline text-lg font-bold">
-                {f.competition === "cup" ? (
-                  formatCupResult(f.result)
-                ) : f.result ? (
-                  `${f.result.homeGoals} - ${f.result.awayGoals}`
-                ) : (
-                  <span className="text-muted-foreground text-sm font-normal">vs</span>
-                )}
+                  <div className="flex min-w-[70px] flex-col items-center text-center">
+                    {isMine && (
+                      <span className="mb-1 rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-primary">
+                        Tu partido
+                      </span>
+                    )}
+                    {f.promotionPlayoff && (
+                      <span className="mb-1 max-w-[220px] text-[10px] leading-tight text-muted-foreground">
+                        {f.round} · {f.date}
+                      </span>
+                    )}
+                    {!f.promotionPlayoff && f.phaseId && f.phaseId !== "regular" && (
+                      <span className="mb-1 max-w-[220px] text-[10px] leading-tight text-muted-foreground">
+                        {f.phaseLabel}
+                      </span>
+                    )}
+                    <div className="scoreline text-lg font-bold">
+                      {f.competition === "cup" ? (
+                        formatCupResult(f.result)
+                      ) : f.result ? (
+                        `${f.result.homeGoals} - ${f.result.awayGoals}`
+                      ) : (
+                        <span className="text-muted-foreground text-sm font-normal">vs</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 min-w-0">
+                    <TeamLogo
+                      teamName={away.name}
+                      leagueName={getLeagueName(away.league)}
+                      size={30}
+                    />
+
+                    <span
+                      className={`font-semibold truncate ${isMine && f.awayId === save.myTeamId ? "text-primary" : ""}`}
+                    >
+                      {away.name}
+                    </span>
+                  </div>
                 </div>
-              </div>
-
-              <div className="flex items-center gap-3 min-w-0">
-                <TeamLogo teamName={away.name} leagueName={getLeagueName(away.league)} size={30} />
-
-                <span
-                  className={`font-semibold truncate ${isMine && f.awayId === save.myTeamId ? "text-primary" : ""}`}
-                >
-                  {away.name}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              );
+            })}
+        </div>
       )}
 
       {selectedFixture?.result ? (

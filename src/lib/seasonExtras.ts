@@ -25,21 +25,66 @@ function pick<T>(rng: () => number, arr: readonly T[]): T {
 
 // ---------- Referee ----------
 const SPANISH_REFEREES = [
-  "Mateu Lahoz", "De Burgos Bengoetxea", "Munuera Montero", "Hernández Hernández",
-  "Gil Manzano", "Cuadra Fernández", "Sánchez Martínez", "Soto Grado",
-  "Pizarro Gómez", "González Fuertes", "Martínez Munuera", "Figueroa Vázquez",
+  "Mateu Lahoz",
+  "De Burgos Bengoetxea",
+  "Munuera Montero",
+  "Hernández Hernández",
+  "Gil Manzano",
+  "Cuadra Fernández",
+  "Sánchez Martínez",
+  "Soto Grado",
+  "Pizarro Gómez",
+  "González Fuertes",
+  "Martínez Munuera",
+  "Figueroa Vázquez",
 ];
-const ENGLISH_REFEREES = ["Michael Oliver", "Anthony Taylor", "Stuart Attwell", "Peter Bankes", "Craig Pawson", "Simon Hooper"];
-const ITALIAN_REFEREES = ["Daniele Orsato", "Maurizio Mariani", "Marco Guida", "Davide Massa", "Simone Sozza"];
-const GERMAN_REFEREES = ["Felix Brych", "Daniel Siebert", "Felix Zwayer", "Sascha Stegemann", "Harm Osmers"];
-const FRENCH_REFEREES = ["Clément Turpin", "François Letexier", "Benoît Bastien", "Jérôme Brisard", "Willy Delajod"];
+const ENGLISH_REFEREES = [
+  "Michael Oliver",
+  "Anthony Taylor",
+  "Stuart Attwell",
+  "Peter Bankes",
+  "Craig Pawson",
+  "Simon Hooper",
+];
+const ITALIAN_REFEREES = [
+  "Daniele Orsato",
+  "Maurizio Mariani",
+  "Marco Guida",
+  "Davide Massa",
+  "Simone Sozza",
+];
+const GERMAN_REFEREES = [
+  "Felix Brych",
+  "Daniel Siebert",
+  "Felix Zwayer",
+  "Sascha Stegemann",
+  "Harm Osmers",
+];
+const FRENCH_REFEREES = [
+  "Clément Turpin",
+  "François Letexier",
+  "Benoît Bastien",
+  "Jérôme Brisard",
+  "Willy Delajod",
+];
 const INTERNATIONAL_REFEREES = [
-  "Daniele Orsato", "Felix Brych", "Anthony Taylor", "Clément Turpin", "Slavko Vinčić",
-  "István Kovács", "Szymon Marciniak", "Michael Oliver", "Danny Makkelie", "François Letexier",
+  "Daniele Orsato",
+  "Felix Brych",
+  "Anthony Taylor",
+  "Clément Turpin",
+  "Slavko Vinčić",
+  "István Kovács",
+  "Szymon Marciniak",
+  "Michael Oliver",
+  "Danny Makkelie",
+  "François Letexier",
 ];
 
 /** Árbitro estable por partido y pool correcto según el tipo de competición. */
-export function refereeFor(fixtureId: string, fixture?: { league?: string; competition?: string; europeanCompetition?: string }) {
+export function refereeFor(
+  fixtureId: string,
+  fixture?: { league?: string; competition?: string; europeanCompetition?: string },
+) {
   const rng = mulberry(hashStr("ref:" + fixtureId));
   const european = !!fixture?.europeanCompetition || fixture?.competition === "ucl";
   const league = String(fixture?.league ?? "").toLowerCase();
@@ -271,9 +316,7 @@ export type ScheduleThemeFixture = {
   europeanCompetition?: "uel" | "uecl";
 };
 
-export function themeForScheduleFixture(
-  f: ScheduleThemeFixture | null | undefined,
-): CentralTheme {
+export function themeForScheduleFixture(f: ScheduleThemeFixture | null | undefined): CentralTheme {
   if (!f) return THEMES.default;
   if (f.europeanCompetition === "uel") return THEMES.uel;
   if (f.europeanCompetition === "uecl") return THEMES.uecl;
@@ -283,5 +326,12 @@ export function themeForScheduleFixture(
 }
 
 export function themeForFixture(f: Fixture | null | undefined): CentralTheme {
-  return themeForScheduleFixture(f ? { competition: f.competition === "league" ? "Liga" : f.competition, europeanCompetition: f.europeanCompetition === "ucl" ? undefined : f.europeanCompetition } : null);
+  return themeForScheduleFixture(
+    f
+      ? {
+          competition: f.competition === "league" ? "Liga" : f.competition,
+          europeanCompetition: f.europeanCompetition === "ucl" ? undefined : f.europeanCompetition,
+        }
+      : null,
+  );
 }

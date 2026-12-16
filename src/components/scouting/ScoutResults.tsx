@@ -253,7 +253,9 @@ export function ScoutResults({
 }) {
   const [sort, setSort] = useState<SortKey>("ovr");
   const [page, setPage] = useState(1);
-  const [view, setView] = useState<ViewMode>(() => readPref("scouting.resultsView", VIEWS, "table"));
+  const [view, setView] = useState<ViewMode>(() =>
+    readPref("scouting.resultsView", VIEWS, "table"),
+  );
   useEffect(() => writePref("scouting.resultsView", view), [view]);
   useEffect(() => setPage(1), [search?.id, sort]);
 

@@ -25,6 +25,7 @@ import { resolveCurrentPlayerClub } from "@/lib/playerClub";
 import { CountryFlag } from "@/components/CountryFlag";
 import { LeagueLogo } from "@/components/LeagueLogo";
 import { loadTactics } from "@/lib/teamTactics";
+import { resultRatings } from "@/lib/saveSlim";
 import {
   estimateTactics,
   estimatedEleven,
@@ -43,9 +44,22 @@ import { getAllPlayedFixtures } from "@/lib/teamForm";
 import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
 import { useAcademyStore } from "@/lib/academy/academyStore";
 import { loadAcademyAiClub } from "@/lib/academy/academyAiPersistence";
-import { getAcademyStateForInspection, hydrateAcademyAiCache } from "@/lib/academy/academyPromotionEngine";
+import {
+  getAcademyStateForInspection,
+  hydrateAcademyAiCache,
+} from "@/lib/academy/academyPromotionEngine";
 import type { ClubAcademyState, AcademyStatus } from "@/lib/academy/academyTypes";
-import { Search, X, Trophy, CalendarDays, ArrowUp, ArrowDown, Minus, GraduationCap, Sparkles } from "lucide-react";
+import {
+  Search,
+  X,
+  Trophy,
+  CalendarDays,
+  ArrowUp,
+  ArrowDown,
+  Minus,
+  GraduationCap,
+  Sparkles,
+} from "lucide-react";
 
 // Helper to get league name from league ID
 function getLeagueName(leagueId: string): string {
@@ -86,11 +100,16 @@ type AcademyStatusFilter = "all" | "academy" | "called-up" | "loaned" | "listed"
 
 function academyStatusLabel(status: AcademyStatus): string {
   switch (status) {
-    case "called-up": return "Convocado";
-    case "loaned": return "Cedible / cedido";
-    case "listed": return "En venta";
-    case "academy": return "En cantera";
-    default: return status;
+    case "called-up":
+      return "Convocado";
+    case "loaned":
+      return "Cedible / cedido";
+    case "listed":
+      return "En venta";
+    case "academy":
+      return "En cantera";
+    default:
+      return status;
   }
 }
 
@@ -125,9 +144,11 @@ function ClubAcademyPanel({
     const filtered = players.filter((player) => {
       if (statusFilter !== "all" && player.status !== statusFilter) return false;
       if (!normalizedQuery) return true;
-      return norm(player.name).includes(normalizedQuery)
-        || player.positions.some((position) => norm(position).includes(normalizedQuery))
-        || norm(player.nation).includes(normalizedQuery);
+      return (
+        norm(player.name).includes(normalizedQuery) ||
+        player.positions.some((position) => norm(position).includes(normalizedQuery)) ||
+        norm(player.nation).includes(normalizedQuery)
+      );
     });
     return sortByPositionGroupAndOvr(
       filtered,
@@ -136,40 +157,92 @@ function ClubAcademyPanel({
     );
   }, [club, query, statusFilter]);
 
-  const promisingCount = (club?.players ?? []).filter((player) =>
-    ["academy", "called-up", "loaned", "listed"].includes(player.status)
-      && player.potentialEstimate.max >= 75
-      && player.age <= 21,
+  const promisingCount = (club?.players ?? []).filter(
+    (player) =>
+      ["academy", "called-up", "loaned", "listed"].includes(player.status) &&
+      player.potentialEstimate.max >= 75 &&
+      player.age <= 21,
   ).length;
   const averageOvr = activePlayers.length
-    ? Math.round(activePlayers.reduce((sum, player) => sum + Number(player.internalOvr ?? player.ovr), 0) / activePlayers.length)
+    ? Math.round(
+        activePlayers.reduce((sum, player) => sum + Number(player.internalOvr ?? player.ovr), 0) /
+          activePlayers.length,
+      )
     : 0;
 
   if (loading) {
-    return <div className="rounded-2xl border border-border/50 bg-secondary/10 p-8 text-center text-sm text-muted-foreground">Cargando los datos de la cantera de {teamName}…</div>;
+    return (
+      <div className="rounded-2xl border border-border/50 bg-secondary/10 p-8 text-center text-sm text-muted-foreground">
+        Cargando los datos de la cantera de {teamName}…
+      </div>
+    );
   }
   if (!club) {
-    return <div role={error ? "alert" : undefined} className={`rounded-2xl border p-8 text-center text-sm ${error ? "border-destructive/30 bg-destructive/5 text-destructive" : "border-border/50 bg-secondary/10 text-muted-foreground"}`}>{error ?? `No se ha podido cargar la cantera de ${teamName}. Vuelve a seleccionar el club para reintentar.`}</div>;
+    return (
+      <div
+        role={error ? "alert" : undefined}
+        className={`rounded-2xl border p-8 text-center text-sm ${error ? "border-destructive/30 bg-destructive/5 text-destructive" : "border-border/50 bg-secondary/10 text-muted-foreground"}`}
+      >
+        {error ??
+          `No se ha podido cargar la cantera de ${teamName}. Vuelve a seleccionar el club para reintentar.`}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-border/50 bg-secondary/10 p-3"><div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">Instalaciones</div><div className="mt-1 text-lg font-black">{club.facilityLevel}/5</div></div>
-        <div className="rounded-xl border border-border/50 bg-secondary/10 p-3"><div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">Canteranos activos</div><div className="mt-1 text-lg font-black">{activePlayers.length}</div></div>
-        <div className="rounded-xl border border-border/50 bg-secondary/10 p-3"><div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">Media de cantera</div><div className="mt-1 text-lg font-black">{activePlayers.length ? averageOvr : "—"}</div></div>
-        <div className="rounded-xl border border-border/50 bg-secondary/10 p-3"><div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">Promesas (POT ≥ 75)</div><div className="mt-1 text-lg font-black text-primary">{promisingCount}</div></div>
+        <div className="rounded-xl border border-border/50 bg-secondary/10 p-3">
+          <div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">
+            Instalaciones
+          </div>
+          <div className="mt-1 text-lg font-black">{club.facilityLevel}/5</div>
+        </div>
+        <div className="rounded-xl border border-border/50 bg-secondary/10 p-3">
+          <div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">
+            Canteranos activos
+          </div>
+          <div className="mt-1 text-lg font-black">{activePlayers.length}</div>
+        </div>
+        <div className="rounded-xl border border-border/50 bg-secondary/10 p-3">
+          <div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">
+            Media de cantera
+          </div>
+          <div className="mt-1 text-lg font-black">{activePlayers.length ? averageOvr : "—"}</div>
+        </div>
+        <div className="rounded-xl border border-border/50 bg-secondary/10 p-3">
+          <div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">
+            Promesas (POT ≥ 75)
+          </div>
+          <div className="mt-1 text-lg font-black text-primary">{promisingCount}</div>
+        </div>
       </div>
 
       <div className="rounded-xl border border-border/40 bg-card/40 p-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 font-black"><GraduationCap className="h-4 w-4 text-primary" />Cantera de {teamName}</div>
-            <div className="mt-1 text-[0.68rem] text-muted-foreground">Plantilla juvenil completa, ordenada por líneas. Las estadísticas son independientes del primer equipo.</div>
+            <div className="flex items-center gap-2 font-black">
+              <GraduationCap className="h-4 w-4 text-primary" />
+              Cantera de {teamName}
+            </div>
+            <div className="mt-1 text-[0.68rem] text-muted-foreground">
+              Plantilla juvenil completa, ordenada por líneas. Las estadísticas son independientes
+              del primer equipo.
+            </div>
           </div>
-          {isUserTeam
-            ? <button type="button" onClick={onOpenAcademy} className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-black text-primary">Gestionar mi cantera</button>
-            : <span className="rounded-lg border border-border/50 bg-secondary/20 px-3 py-1.5 text-[0.68rem] text-muted-foreground">Consulta · solo lectura</span>}
+          {isUserTeam ? (
+            <button
+              type="button"
+              onClick={onOpenAcademy}
+              className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-black text-primary"
+            >
+              Gestionar mi cantera
+            </button>
+          ) : (
+            <span className="rounded-lg border border-border/50 bg-secondary/20 px-3 py-1.5 text-[0.68rem] text-muted-foreground">
+              Consulta · solo lectura
+            </span>
+          )}
         </div>
 
         <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_190px]">
@@ -203,7 +276,15 @@ function ClubAcademyPanel({
           <table className="w-full min-w-[760px] text-left text-xs">
             <thead className="bg-secondary/30 text-[0.62rem] uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="px-3 py-2.5">Jugador</th><th className="px-3 py-2.5">Estado</th><th className="px-3 py-2.5 text-right">OVR</th><th className="px-3 py-2.5 text-right">POT.</th><th className="px-3 py-2.5 text-right">PJ</th><th className="px-3 py-2.5 text-right">MIN</th><th className="px-3 py-2.5 text-right">G</th><th className="px-3 py-2.5 text-right">A</th><th className="px-3 py-2.5 text-right">Nota</th>
+                <th className="px-3 py-2.5">Jugador</th>
+                <th className="px-3 py-2.5">Estado</th>
+                <th className="px-3 py-2.5 text-right">OVR</th>
+                <th className="px-3 py-2.5 text-right">POT.</th>
+                <th className="px-3 py-2.5 text-right">PJ</th>
+                <th className="px-3 py-2.5 text-right">MIN</th>
+                <th className="px-3 py-2.5 text-right">G</th>
+                <th className="px-3 py-2.5 text-right">A</th>
+                <th className="px-3 py-2.5 text-right">Nota</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
@@ -226,26 +307,51 @@ function ClubAcademyPanel({
                         <span className="truncate">{player.name}</span>
                         <CountryFlag country={player.nation} size="xs" />
                       </div>
-                      <div className="mt-0.5 text-[0.65rem] text-muted-foreground">{player.positions.join(" / ")} · {player.age} años · {player.nation}</div>
+                      <div className="mt-0.5 text-[0.65rem] text-muted-foreground">
+                        {player.positions.join(" / ")} · {player.age} años · {player.nation}
+                      </div>
                     </td>
-                    <td className="px-3 py-2.5"><span className={`rounded-md px-2 py-1 text-[0.62rem] font-semibold ${player.status === "called-up" ? "bg-primary/10 text-primary" : "bg-secondary/50 text-muted-foreground"}`}>{academyStatusLabel(player.status)}</span></td>
-                    <td className="px-3 py-2.5 text-right font-black scoreline">{Math.round(Number(player.internalOvr ?? player.ovr))}</td>
-                    <td className="px-3 py-2.5 text-right font-semibold text-primary">{player.potentialEstimate.min}–{player.potentialEstimate.max}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{stats?.appearances ?? 0}</td>
+                    <td className="px-3 py-2.5">
+                      <span
+                        className={`rounded-md px-2 py-1 text-[0.62rem] font-semibold ${player.status === "called-up" ? "bg-primary/10 text-primary" : "bg-secondary/50 text-muted-foreground"}`}
+                      >
+                        {academyStatusLabel(player.status)}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-black scoreline">
+                      {Math.round(Number(player.internalOvr ?? player.ovr))}
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-semibold text-primary">
+                      {player.potentialEstimate.min}–{player.potentialEstimate.max}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {stats?.appearances ?? 0}
+                    </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{stats?.minutes ?? 0}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{stats?.goals ?? 0}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{stats?.assists ?? 0}</td>
-                    <td className="px-3 py-2.5 text-right font-semibold">{stats?.ratingCount ? stats.averageRating.toFixed(2) : "—"}</td>
+                    <td className="px-3 py-2.5 text-right font-semibold">
+                      {stats?.ratingCount ? stats.averageRating.toFixed(2) : "—"}
+                    </td>
                   </tr>
                 );
               })}
               {activePlayers.length === 0 && (
-                <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">{query || statusFilter !== "all" ? "No hay canteranos que coincidan con el filtro." : "Este club aún no tiene canteranos registrados."}</td></tr>
+                <tr>
+                  <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
+                    {query || statusFilter !== "all"
+                      ? "No hay canteranos que coincidan con el filtro."
+                      : "Este club aún no tiene canteranos registrados."}
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-[0.65rem] text-muted-foreground">Los datos de otros clubes son de consulta: no puedes gestionar sus convocatorias, contratos o promociones desde tu carrera.</p>
+        <p className="mt-3 text-[0.65rem] text-muted-foreground">
+          Los datos de otros clubes son de consulta: no puedes gestionar sus convocatorias,
+          contratos o promociones desde tu carrera.
+        </p>
       </div>
     </div>
   );
@@ -278,10 +384,14 @@ function TeamsPage() {
       if (seasonStart && fixture.date && /^\d{4}-\d{2}-\d{2}/.test(fixture.date)) {
         const year = Number(fixture.date.slice(0, 4));
         const month = Number(fixture.date.slice(5, 7));
-        const inSeason = (year === seasonStart && month >= 7) || (year === seasonStart + 1 && month <= 6);
+        const inSeason =
+          (year === seasonStart && month >= 7) || (year === seasonStart + 1 && month <= 6);
         if (!inSeason) continue;
       }
-      for (const rating of fixture.result.ratings ?? []) {
+      // Fondo compacto (fase I-A): ratings estimados desde lo guardado.
+      for (const rating of resultRatings(fixture.result, (id) =>
+        usePlayersStore.getState().getSimPlayer(id),
+      )) {
         const id = String(rating.playerId ?? "");
         const minutes = Number(rating.minutes ?? 0);
         const value = Number(rating.rating);
@@ -294,7 +404,9 @@ function TeamsPage() {
     }
     return new Map([...totals.entries()].map(([id, value]) => [id, value.total / value.count]));
   }, [save]);
-  const academyClub = useAcademyStore((state) => selectedTeam ? state.clubs[selectedTeam.id] : undefined);
+  const academyClub = useAcademyStore((state) =>
+    selectedTeam ? state.clubs[selectedTeam.id] : undefined,
+  );
   const ensureAcademyClub = useAcademyStore((state) => state.ensureClub);
   const teamsSectionRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -302,13 +414,12 @@ function TeamsPage() {
   useEffect(() => {
     const s = loadSave();
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     setSave(s);
     setSelectedLeague(s.myLeague);
   }, [navigate]);
-
 
   // Scroll a la sección de equipos solo cuando el usuario cambia de liga,
   // nunca en el primer render (antes la página saltaba sola al entrar).
@@ -346,7 +457,10 @@ function TeamsPage() {
     try {
       return usePlayersStore.getState().getRawPlayers?.() ?? [];
     } catch (error) {
-      console.error("No se pudo preparar la búsqueda de jugadores; usando resultados vacíos.", error);
+      console.error(
+        "No se pudo preparar la búsqueda de jugadores; usando resultados vacíos.",
+        error,
+      );
       return [];
     }
   }, [playerStats, currentDate]);
@@ -385,7 +499,10 @@ function TeamsPage() {
     try {
       return (getFcSquadByTeamId(selectedTeam.id) ?? []) as FcPlayer[];
     } catch (error) {
-      console.error("No se pudo cargar la plantilla del equipo; usando una plantilla vacía.", error);
+      console.error(
+        "No se pudo cargar la plantilla del equipo; usando una plantilla vacía.",
+        error,
+      );
       return [];
     }
   }, [selectedTeam, clubOverrides, myTeamId, myRosterIds, currentDate, getFcSquadByTeamId]);
@@ -408,7 +525,9 @@ function TeamsPage() {
       void ensureAcademyClub(selectedTeam.id, save.season, date).catch((error) => {
         console.error("No se pudo cargar la cantera del equipo del usuario.", error);
       });
-      return () => { cancelled = true; };
+      return () => {
+        cancelled = true;
+      };
     }
 
     const saveId = getCurrentSaveId();
@@ -422,33 +541,52 @@ function TeamsPage() {
     setOtherClubAcademy(null);
     setOtherClubAcademyError(null);
     setOtherClubAcademyLoading(true);
-    void loadAcademyAiClub(saveId, selectedTeam.id).then((persistedClub) => {
-      if (cancelled || getCurrentSaveId() !== saveId) return;
-      if (persistedClub) {
-        // Hidrata exclusivamente el club seleccionado. No se cargan ni
-        // recorren cientos de academias al abrir Centro de Clubes.
-        hydrateAcademyAiCache(saveId, date, { [selectedTeam.id]: persistedClub }, save.myTeamId);
-      }
-      const academy = getAcademyStateForInspection(saveId, selectedTeam.id, date);
-      if (!academy) {
-        setOtherClubAcademyError("No se ha podido cargar la cantera de este club.");
-        return;
-      }
-      setOtherClubAcademy(academy);
-    }).catch((error) => {
-      console.error(`No se pudo cargar la cantera de ${selectedTeam.name}.`, error);
-      if (!cancelled) setOtherClubAcademyError("No se ha podido cargar esta cantera. Vuelve a seleccionar el club para reintentar.");
-    }).finally(() => {
-      if (!cancelled) setOtherClubAcademyLoading(false);
-    });
+    void loadAcademyAiClub(saveId, selectedTeam.id)
+      .then((persistedClub) => {
+        if (cancelled || getCurrentSaveId() !== saveId) return;
+        if (persistedClub) {
+          // Hidrata exclusivamente el club seleccionado. No se cargan ni
+          // recorren cientos de academias al abrir Centro de Clubes.
+          hydrateAcademyAiCache(saveId, date, { [selectedTeam.id]: persistedClub }, save.myTeamId);
+        }
+        const academy = getAcademyStateForInspection(saveId, selectedTeam.id, date);
+        if (!academy) {
+          setOtherClubAcademyError("No se ha podido cargar la cantera de este club.");
+          return;
+        }
+        setOtherClubAcademy(academy);
+      })
+      .catch((error) => {
+        console.error(`No se pudo cargar la cantera de ${selectedTeam.name}.`, error);
+        if (!cancelled)
+          setOtherClubAcademyError(
+            "No se ha podido cargar esta cantera. Vuelve a seleccionar el club para reintentar.",
+          );
+      })
+      .finally(() => {
+        if (!cancelled) setOtherClubAcademyLoading(false);
+      });
 
-    return () => { cancelled = true; };
-  }, [selectedTeam?.id, selectedTeam?.name, tab, save?.season, save?.myTeamId, currentDate, isUserTeam, ensureAcademyClub]);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    selectedTeam?.id,
+    selectedTeam?.name,
+    tab,
+    save?.season,
+    save?.myTeamId,
+    currentDate,
+    isUserTeam,
+    ensureAcademyClub,
+  ]);
 
   const selectedTeamPlayer = selectedPlayerId
     ? (teamSquad.find((p) => String(p.ID) === String(selectedPlayerId)) ?? null)
     : null;
-  const selectedTeamPlayerStats = selectedPlayerId ? playerStats[String(selectedPlayerId)] : undefined;
+  const selectedTeamPlayerStats = selectedPlayerId
+    ? playerStats[String(selectedPlayerId)]
+    : undefined;
 
   // Dibujo que mejor encaja con la plantilla, entre las formaciones típicas del estilo del equipo.
   const bestFormation = useMemo(() => {
@@ -521,7 +659,6 @@ function TeamsPage() {
   }
 
   if (!save) return null;
-
 
   return (
     <div className="p-4 md:p-6 max-w-5xl mx-auto">
@@ -913,12 +1050,13 @@ function TeamsPage() {
                       const goalContributions = stats.goals + stats.assists;
                       const dynamicStats = stats.dynamicStats;
                       const averageRating =
-                        seasonRatingByPlayer.get(String(p.ID))
-                          ?? ((dynamicStats?.seasonAppearances ?? 0) > 0
-                            ? (dynamicStats?.seasonAverageRating ?? null)
-                            : stats.formHistory?.length
-                              ? stats.formHistory.reduce((sum, value) => sum + value, 0) / stats.formHistory.length
-                              : null);
+                        seasonRatingByPlayer.get(String(p.ID)) ??
+                        ((dynamicStats?.seasonAppearances ?? 0) > 0
+                          ? (dynamicStats?.seasonAverageRating ?? null)
+                          : stats.formHistory?.length
+                            ? stats.formHistory.reduce((sum, value) => sum + value, 0) /
+                              stats.formHistory.length
+                            : null);
                       const mvpCount = dynamicStats?.seasonMVPs ?? stats.motm ?? 0;
                       const cleanSheets = dynamicStats?.seasonCleanSheets ?? stats.cleanSheets ?? 0;
 
@@ -967,7 +1105,9 @@ function TeamsPage() {
                             </span>
                           </td>
                           <td className="py-2 px-1 text-center text-muted-foreground">{p.Age}</td>
-                          <td className="py-2 px-1 text-center scoreline">{stats.appearances ?? 0}</td>
+                          <td className="py-2 px-1 text-center scoreline">
+                            {stats.appearances ?? 0}
+                          </td>
                           <td className="py-2 px-1 text-center font-semibold text-primary">
                             {stats.goals ?? 0}
                           </td>
@@ -978,18 +1118,36 @@ function TeamsPage() {
                           <td className="py-2 px-1 text-center text-yellow-500">
                             {stats.yellowCards ?? 0}
                           </td>
-                          <td className="py-2 px-1 text-center text-red-500">{stats.redCards ?? 0}</td>
+                          <td className="py-2 px-1 text-center text-red-500">
+                            {stats.redCards ?? 0}
+                          </td>
                           <td className="py-2 px-1 text-center scoreline font-semibold">
                             {averageRating == null ? "—" : averageRating.toFixed(2)}
                           </td>
-                          <td className="py-2 px-1 text-center scoreline font-semibold text-yellow-500">{mvpCount}</td>
-                          <td className="py-2 px-1 text-center scoreline font-semibold text-sky-400">{cleanSheets}</td>
+                          <td className="py-2 px-1 text-center scoreline font-semibold text-yellow-500">
+                            {mvpCount}
+                          </td>
+                          <td className="py-2 px-1 text-center scoreline font-semibold text-sky-400">
+                            {cleanSheets}
+                          </td>
                           <td className="py-2 px-1 text-center">
                             <span
-                              title={form === "up" ? "Buena forma" : form === "down" ? "Mala forma" : "Forma estable"}
+                              title={
+                                form === "up"
+                                  ? "Buena forma"
+                                  : form === "down"
+                                    ? "Mala forma"
+                                    : "Forma estable"
+                              }
                               className={`inline-flex items-center justify-center ${form === "up" ? "text-emerald-400" : form === "down" ? "text-destructive" : "text-muted-foreground"}`}
                             >
-                              {form === "up" ? <ArrowUp className="h-4 w-4" /> : form === "down" ? <ArrowDown className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
+                              {form === "up" ? (
+                                <ArrowUp className="h-4 w-4" />
+                              ) : form === "down" ? (
+                                <ArrowDown className="h-4 w-4" />
+                              ) : (
+                                <Minus className="h-4 w-4" />
+                              )}
                             </span>
                           </td>
                         </tr>

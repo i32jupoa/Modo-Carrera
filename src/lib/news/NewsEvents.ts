@@ -101,12 +101,15 @@ export interface NewsState {
   processedFactIds: string[];
   /** Última tabla de liga relevante para detectar cambios de posición/liderato. */
   scanSignature?: string;
-  standingsSnapshot: Record<string, Array<{
-    teamId: string;
-    position: number;
-    points: number;
-    gd: number;
-  }> >;
+  standingsSnapshot: Record<
+    string,
+    Array<{
+      teamId: string;
+      position: number;
+      points: number;
+      gd: number;
+    }>
+  >;
 }
 
 export const EMPTY_NEWS_STATE: NewsState = {
@@ -133,11 +136,16 @@ export function normalizeNewsState(raw: unknown): NewsState {
   const input = raw as Partial<NewsState>;
   const stories = Array.isArray(input.stories)
     ? input.stories
-        .filter((story): story is PersistedNewsStory => !!story?.event && typeof story.event.id === "string")
+        .filter(
+          (story): story is PersistedNewsStory =>
+            !!story?.event && typeof story.event.id === "string",
+        )
         .slice(0, MAX_NEWS_STORIES)
     : [];
   const processedFactIds = Array.isArray(input.processedFactIds)
-    ? input.processedFactIds.filter((id): id is string => typeof id === "string").slice(-MAX_PROCESSED_FACTS)
+    ? input.processedFactIds
+        .filter((id): id is string => typeof id === "string")
+        .slice(-MAX_PROCESSED_FACTS)
     : [];
   const standingsSnapshot =
     input.standingsSnapshot && typeof input.standingsSnapshot === "object"
@@ -152,10 +160,7 @@ export function normalizeNewsState(raw: unknown): NewsState {
   };
 }
 
-export function mergeNewsState(
-  state: NewsState,
-  incomingEvents: readonly NewsEvent[],
-): NewsState {
+export function mergeNewsState(state: NewsState, incomingEvents: readonly NewsEvent[]): NewsState {
   if (incomingEvents.length === 0) return state;
   const processed = new Set(state.processedFactIds);
   const existing = new Set(state.stories.map((story) => story.event.id));

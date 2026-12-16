@@ -1,11 +1,26 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, type ReactNode } from "react";
-import { Star, ShieldCheck, Activity, Goal, Sparkles, ArrowUp, ArrowDown, Minus } from "lucide-react";
+import {
+  Star,
+  ShieldCheck,
+  Activity,
+  Goal,
+  Sparkles,
+  ArrowUp,
+  ArrowDown,
+  Minus,
+} from "lucide-react";
 import { loadSave } from "@/lib/store";
 import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
 import { TeamLogo } from "@/components/TeamLogo";
 import { PlayerFace, ROLE_TEXT, roleFromPosition } from "@/components/PlayerFace";
-import { usePlayersStore, mapEaPosition, POS_LABEL_ES, type FcPlayer, type PlayerStats } from "@/store/playersStore";
+import {
+  usePlayersStore,
+  mapEaPosition,
+  POS_LABEL_ES,
+  type FcPlayer,
+  type PlayerStats,
+} from "@/store/playersStore";
 import type { Position } from "@/data/players";
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
 import { getPlayerForm } from "@/lib/playerForm";
@@ -133,7 +148,7 @@ function TeamStatsPage() {
   useEffect(() => {
     const save = loadSave();
     if (!save) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     if (!myTeamId) setMyTeam(save.myTeamId);
@@ -162,7 +177,8 @@ function TeamStatsPage() {
         acc.yellow += st.yellowCards ?? 0;
         acc.red += st.redCards ?? 0;
         acc.mvp += st.dynamicStats?.seasonMVPs ?? st.motm ?? 0;
-        if (st.dynamicStats?.seasonCleanSheets != null) acc.clean += st.dynamicStats.seasonCleanSheets;
+        if (st.dynamicStats?.seasonCleanSheets != null)
+          acc.clean += st.dynamicStats.seasonCleanSheets;
         else acc.clean += st.cleanSheets ?? 0;
         const rating = averageRating(st);
         if (rating != null && st.appearances > 0) {
@@ -171,7 +187,17 @@ function TeamStatsPage() {
         }
         return acc;
       },
-      { appearances: 0, goals: 0, assists: 0, yellow: 0, red: 0, mvp: 0, clean: 0, ratingWeighted: 0, ratingAppearances: 0 },
+      {
+        appearances: 0,
+        goals: 0,
+        assists: 0,
+        yellow: 0,
+        red: 0,
+        mvp: 0,
+        clean: 0,
+        ratingWeighted: 0,
+        ratingAppearances: 0,
+      },
     );
   }, [squad, stats]);
 
@@ -185,7 +211,8 @@ function TeamStatsPage() {
 
   const team = teamById(myTeamId);
   const teamAverage = squad.length ? squad.reduce((sum, p) => sum + p.OVR, 0) / squad.length : 0;
-  const averageMatchRating = totals.ratingAppearances > 0 ? totals.ratingWeighted / totals.ratingAppearances : null;
+  const averageMatchRating =
+    totals.ratingAppearances > 0 ? totals.ratingWeighted / totals.ratingAppearances : null;
 
   return (
     <div className="mx-auto max-w-7xl p-4 md:p-6">
@@ -195,18 +222,35 @@ function TeamStatsPage() {
             <TeamLogo teamName={team.name} leagueName={getLeagueName(team.league)} size={58} />
             <div>
               <h1 className="text-xl font-black sm:text-2xl">Estadísticas de equipo</h1>
-              <p className="text-xs text-muted-foreground">{team.name} · {getLeagueName(team.league)}</p>
+              <p className="text-xs text-muted-foreground">
+                {team.name} · {getLeagueName(team.league)}
+              </p>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
             <StatPill label="Jugadores" value={String(squad.length)} />
             <StatPill label="Media" value={String(Math.round(teamAverage))} />
             <StatPill label="PJ" value={String(teamRecord.played)} />
-            <StatPill label="V / E / D" value={`${teamRecord.won} / ${teamRecord.drawn} / ${teamRecord.lost}`} />
-            <StatPill label="Goles" value={String(totals.goals)} icon={<Goal className="h-3 w-3" />} />
-            <StatPill label="Asis" value={String(totals.assists)} icon={<Sparkles className="h-3 w-3" />} />
+            <StatPill
+              label="V / E / D"
+              value={`${teamRecord.won} / ${teamRecord.drawn} / ${teamRecord.lost}`}
+            />
+            <StatPill
+              label="Goles"
+              value={String(totals.goals)}
+              icon={<Goal className="h-3 w-3" />}
+            />
+            <StatPill
+              label="Asis"
+              value={String(totals.assists)}
+              icon={<Sparkles className="h-3 w-3" />}
+            />
             <StatPill label="MVP" value={String(totals.mvp)} icon={<Star className="h-3 w-3" />} />
-            <StatPill label="P0" value={String(totals.clean)} icon={<ShieldCheck className="h-3 w-3" />} />
+            <StatPill
+              label="P0"
+              value={String(totals.clean)}
+              icon={<ShieldCheck className="h-3 w-3" />}
+            />
           </div>
         </div>
       </div>
@@ -216,9 +260,20 @@ function TeamStatsPage() {
           <StatPill label="G+A" value={String(totals.goals + totals.assists)} />
           <StatPill label="TA" value={String(totals.yellow)} />
           <StatPill label="TR" value={String(totals.red)} />
-          <StatPill label="Nota media" value={averageMatchRating == null ? "—" : averageMatchRating.toFixed(2)} />
-          <StatPill label="PJ valorados" value={String(totals.ratingAppearances)} icon={<Activity className="h-3 w-3" />} />
-          <StatPill label="P0" value={String(totals.clean)} icon={<ShieldCheck className="h-3 w-3" />} />
+          <StatPill
+            label="Nota media"
+            value={averageMatchRating == null ? "—" : averageMatchRating.toFixed(2)}
+          />
+          <StatPill
+            label="PJ valorados"
+            value={String(totals.ratingAppearances)}
+            icon={<Activity className="h-3 w-3" />}
+          />
+          <StatPill
+            label="P0"
+            value={String(totals.clean)}
+            icon={<ShieldCheck className="h-3 w-3" />}
+          />
         </div>
       </div>
 
@@ -228,11 +283,16 @@ function TeamStatsPage() {
           if (!players.length) return null;
           return (
             <section key={pos}>
-              <div className={`mb-3 flex items-center gap-3 rounded-xl border bg-gradient-to-r p-3 ${POSITION_ACCENT[pos]}`}>
+              <div
+                className={`mb-3 flex items-center gap-3 rounded-xl border bg-gradient-to-r p-3 ${POSITION_ACCENT[pos]}`}
+              >
                 <span className="scoreline text-2xl font-black">{POS_LABEL_ES[pos]}</span>
                 <div className="flex-1">
                   <p className="text-sm font-bold uppercase tracking-wider">{POSITION_FULL[pos]}</p>
-                  <p className="text-[0.65rem] uppercase tracking-wider opacity-70">{players.length} jugadores · Media {Math.round(players.reduce((sum, p) => sum + p.OVR, 0) / players.length)}</p>
+                  <p className="text-[0.65rem] uppercase tracking-wider opacity-70">
+                    {players.length} jugadores · Media{" "}
+                    {Math.round(players.reduce((sum, p) => sum + p.OVR, 0) / players.length)}
+                  </p>
                 </div>
               </div>
 
@@ -267,28 +327,63 @@ function TeamStatsPage() {
                         <tr key={p.ID} className="border-b border-border/30 hover:bg-secondary/20">
                           <td className="px-2 py-2">
                             <div className="flex items-center gap-2.5">
-                              <PlayerFace name={p.Name} image={p.card} role={roleFromPosition(p.Position)} size={34} />
-                              <span className={`w-9 shrink-0 text-[0.65rem] font-black uppercase ${ROLE_TEXT[roleFromPosition(p.Position)]}`}>{formatPositionLabel(p.Position)}</span>
+                              <PlayerFace
+                                name={p.Name}
+                                image={p.card}
+                                role={roleFromPosition(p.Position)}
+                                size={34}
+                              />
+                              <span
+                                className={`w-9 shrink-0 text-[0.65rem] font-black uppercase ${ROLE_TEXT[roleFromPosition(p.Position)]}`}
+                              >
+                                {formatPositionLabel(p.Position)}
+                              </span>
                               <span className="truncate font-medium">{p.Name}</span>
                             </div>
                           </td>
-                          <td className="px-2 py-2 text-center"><span className="scoreline font-black">{p.OVR}</span></td>
+                          <td className="px-2 py-2 text-center">
+                            <span className="scoreline font-black">{p.OVR}</span>
+                          </td>
                           <td className="px-2 py-2 text-center text-muted-foreground">{p.Age}</td>
                           <td className="px-2 py-2 text-center scoreline">{st.appearances}</td>
-                          <td className="px-2 py-2 text-center font-semibold text-primary">{st.goals}</td>
-                          <td className="px-2 py-2 text-center font-semibold text-accent">{st.assists}</td>
+                          <td className="px-2 py-2 text-center font-semibold text-primary">
+                            {st.goals}
+                          </td>
+                          <td className="px-2 py-2 text-center font-semibold text-accent">
+                            {st.assists}
+                          </td>
                           <td className="px-2 py-2 text-center font-bold">{contrib}</td>
-                          <td className="px-2 py-2 text-center text-yellow-500">{st.yellowCards}</td>
+                          <td className="px-2 py-2 text-center text-yellow-500">
+                            {st.yellowCards}
+                          </td>
                           <td className="px-2 py-2 text-center text-red-500">{st.redCards}</td>
-                          <td className="px-2 py-2 text-center scoreline font-semibold">{avg == null ? "—" : avg.toFixed(2)}</td>
-                          <td className="px-2 py-2 text-center scoreline font-semibold text-yellow-500">{mvp}</td>
-                          <td className="px-2 py-2 text-center scoreline font-semibold text-sky-400">{clean}</td>
+                          <td className="px-2 py-2 text-center scoreline font-semibold">
+                            {avg == null ? "—" : avg.toFixed(2)}
+                          </td>
+                          <td className="px-2 py-2 text-center scoreline font-semibold text-yellow-500">
+                            {mvp}
+                          </td>
+                          <td className="px-2 py-2 text-center scoreline font-semibold text-sky-400">
+                            {clean}
+                          </td>
                           <td className="px-2 py-2 text-center">
                             <span
-                              title={form === "up" ? "Buena forma" : form === "down" ? "Mala forma" : "Forma estable"}
+                              title={
+                                form === "up"
+                                  ? "Buena forma"
+                                  : form === "down"
+                                    ? "Mala forma"
+                                    : "Forma estable"
+                              }
                               className={`inline-flex items-center justify-center ${form === "up" ? "text-emerald-400" : form === "down" ? "text-destructive" : "text-muted-foreground"}`}
                             >
-                              {form === "up" ? <ArrowUp className="h-4 w-4" /> : form === "down" ? <ArrowDown className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
+                              {form === "up" ? (
+                                <ArrowUp className="h-4 w-4" />
+                              ) : form === "down" ? (
+                                <ArrowDown className="h-4 w-4" />
+                              ) : (
+                                <Minus className="h-4 w-4" />
+                              )}
                             </span>
                           </td>
                         </tr>
@@ -303,7 +398,9 @@ function TeamStatsPage() {
       </div>
 
       <p className="mt-4 text-[0.65rem] text-muted-foreground">
-        Ordenado por posición · la <strong>Nota media</strong> solo contabiliza partidos que el jugador ha disputado y tienen valoración registrada. P0 = porterías a cero; MVP = mejor jugador del partido; Forma: últimos 5 partidos; ↑ ≥ 7, → 6–6,99, ↓ &lt; 6.
+        Ordenado por posición · la <strong>Nota media</strong> solo contabiliza partidos que el
+        jugador ha disputado y tienen valoración registrada. P0 = porterías a cero; MVP = mejor
+        jugador del partido; Forma: últimos 5 partidos; ↑ ≥ 7, → 6–6,99, ↓ &lt; 6.
       </p>
     </div>
   );

@@ -15,6 +15,8 @@ export interface RenewalProbabilityInput {
   isYoungProspect: boolean;
   isUseful: boolean;
   isDecliningVeteran: boolean;
+  /** Años de contrato restantes (fase H: revisión anticipada a 2 años). */
+  yearsLeft?: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -31,16 +33,12 @@ export function getContractRenewalPhase(date: string): ContractRenewalPhase | nu
 }
 
 /** Clave estable por temporada y fase, no por día de simulación. */
-export function getContractRenewalPhaseKey(
-  date: string,
-  phase: ContractRenewalPhase,
-): string {
+export function getContractRenewalPhaseKey(date: string, phase: ContractRenewalPhase): string {
   const year = Number(date.slice(0, 4));
   const month = Number(date.slice(5, 7));
   const seasonStartYear = month >= 7 ? year : year - 1;
   return `${seasonStartYear}:${phase}`;
 }
-
 
 export interface RenewalWageRoomInput {
   /** Margen salarial ordinario (tope salarial menos masa ya comprometida). */
@@ -67,8 +65,8 @@ export function renewalWageRoom(input: RenewalWageRoomInput): number {
   const ordinaryRoom = Math.max(0, Number(input.wageRoom) || 0);
   const transferRoom = Math.max(0, Number(input.transferRoom) || 0);
   const currentWage = Math.max(0, Number(input.currentWage) || 0);
-  const transferShare = input.corePlayer ? 0.10 : 0.045;
-  const raiseShare = input.corePlayer ? 0.50 : 0.28;
+  const transferShare = input.corePlayer ? 0.1 : 0.045;
+  const raiseShare = input.corePlayer ? 0.5 : 0.28;
   const retentionReserve = Math.min(transferRoom * transferShare, currentWage * raiseShare);
   return Math.round(Math.max(ordinaryRoom, retentionReserve));
 }
@@ -84,15 +82,25 @@ export function clubRenewalProbability(input: RenewalProbabilityInput): number {
   // La retención de jugadores importantes debe ser la norma. La primera fase
   // intenta anticiparse a las salidas y la fase final insiste si el jugador
   // sigue siendo útil. Los motivos deportivos/económicos se deciden aparte.
-  const base = input.phase === "winter" ? 0.56 : 0.82;
+  const base = input.phase === "winter" ? 0.62 : 0.88;
   const ambition = clamp(Number.isFinite(input.ambition) ? input.ambition : 0.5, 0, 1);
-  const probability =
+  let probability =
     base +
     ambition * 0.08 +
     (input.isKeyPlayer ? 0.08 : 0) +
     (input.isYoungProspect ? 0.07 : 0) +
     (input.isUseful ? 0.04 : 0) -
     (input.isDecliningVeteran ? 0.28 : 0);
+
+  // Fase H: con 2 años restantes solo se anticipa la renovación de quien
+  // el club quiere retener de verdad (clave, promesa o útil), y con menos
+  // urgencia que en el último año. Esperar siempre al último año hacía
+  // que cohortes enteras de contratos iniciales expiraran a la vez
+  // (temporadas 4-6) y el mercado se llenara de agentes libres.
+  if ((input.yearsLeft ?? 1) >= 2) {
+    if (!input.isKeyPlayer && !input.isYoungProspect && !input.isUseful) return 0;
+    probability *= input.isKeyPlayer ? 0.55 : 0.5;
+  }
 
   return clamp(probability, 0.05, 0.97);
 }

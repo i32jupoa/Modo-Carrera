@@ -7,7 +7,6 @@
 
 import type { PositionGroup } from "./types";
 
-
 // ============================================================================
 // PRESUPUESTO SALARIAL DEL CLUB DEL USUARIO
 // ============================================================================
@@ -22,7 +21,7 @@ import type { PositionGroup } from "./types";
 export const USER_WAGE_BUDGET_RULES = {
   /** Cuota heredada que los llamadores antiguos pasan como "por defecto":
    * al recibirla, SalaryBudget asigna la reserva sobre la masa real. */
-  defaultShare: 0.20,
+  defaultShare: 0.2,
   /** Por encima de este porcentaje se interpreta como la antigua bolsa de fichajes invertida. */
   legacyTransferAllocationThreshold: 0.55,
   /** Colchón de la reserva sobre la masa según tamaño de masa salarial. */
@@ -527,7 +526,7 @@ export const SELL_ON_RULES = {
   /** Porcentaje prudente para ofertas IA normales. */
   normalPercent: 0.05,
   /** Porcentaje habitual máximo para una estrella. */
-  starPercent: 0.10,
+  starPercent: 0.1,
 } as const;
 
 // ============================================================================
@@ -537,10 +536,78 @@ export const SELL_ON_RULES = {
 export const WAGE_RULES = {
   /** Salario anual como fracción del valor de mercado. */
   valueToWage: 0.13,
-  /** Salario mínimo anual. */
-  minimumWage: 60_000,
-  /** Subida mínima que pide un jugador al fichar. */
-  moveRaise: 1.15,
+  /** Salario mínimo anual (fase K: 60.000 era el suelo exacto del 52 % del
+   *  mundo; con el suelo por OVR el mínimo solo ata a los niveles más bajos). */
+  minimumWage: 40_000,
+  /**
+   * Fase K (P1-7): suelo salarial por OVR (interpolado en SalaryEngine).
+   * Antes el suelo era 60.000 € para todo OVR <72 y 500.000 € para OVR >=80:
+   * el 52 % del mundo cobraba exactamente el suelo y una estrella veterana
+   * con valor bajo por edad (Messi 1,41 M€, Cristiano 0,66 M€) salía casi
+   * gratis de ficha. El suelo por nivel hace que la ficha siga al jugador,
+   * no solo a su valor de reventa.
+   */
+  ovrWageFloor: [
+    [50, 30_000],
+    [60, 45_000],
+    [65, 70_000],
+    [70, 120_000],
+    [72, 180_000],
+    [75, 300_000],
+    [78, 500_000],
+    [80, 800_000],
+    [82, 1_200_000],
+    [84, 1_800_000],
+    [85, 2_500_000],
+    [86, 3_500_000],
+    [87, 4_500_000],
+    [88, 6_000_000],
+    [89, 8_000_000],
+    [90, 11_000_000],
+    [91, 14_000_000],
+  ] as readonly (readonly [number, number])[],
+  /**
+   * Fase K: factor salarial por liga (la ficha no depende solo del valor:
+   * Arabia/MLS/Turquía pagan por encima de su valor de mercado; las ligas
+   * nuevas reescaladas, algo por debajo). Ligas no listadas: 1.
+   */
+  leagueWageFactor: {
+    roshnsaudileague: 2.2,
+    mls: 1.35,
+    trendyolsperlig: 1.25,
+    premier: 1.15,
+    laliga: 1.1,
+    seriea: 1.05,
+    bundesliga: 1.05,
+    ligue1: 1.05,
+    brasileirao: 0.85,
+    ligabbvamx: 0.9,
+    j1league: 0.8,
+    kleague1: 0.8,
+    ligabetplay: 0.75,
+    ligaproecuador: 0.75,
+    uruguayprimera: 0.75,
+    chileprimera: 0.75,
+    paraguayprimera: 0.7,
+    hellasliga: 0.9,
+    ceskaliga: 0.8,
+    ukrayinaliha: 0.8,
+    ligahrvatska: 0.75,
+    ligacyprus: 0.8,
+    magyarliga: 0.75,
+    sseairtricitypd: 0.6,
+    isl: 0.6,
+    aleague: 0.7,
+    csl: 0.9,
+  } as Record<string, number>,
+  /**
+   * Subida mínima que pide un jugador al fichar. Fase H: 1,15 + codicia
+   * convertía cada traspaso/renovación en un trinquete salarial (+20-50%
+   * por movimiento) que inflaba las masas hasta agotar el margen de todo
+   * el mundo en 4-5 temporadas. 1,07 mantiene la prima por cambiar de
+   * club sin componer inflación.
+   */
+  moveRaise: 1.07,
   /** Porcentaje máximo del tope salarial que puede ocupar un solo jugador. */
   maxShareSingle: 0.18,
   /** Tope salarial como múltiplo del presupuesto inicial de fichajes. */
@@ -552,7 +619,7 @@ export const WAGE_RULES = {
    * clubes IA no tenía tope (MAX_SAFE_INTEGER).
    */
   saudiReserveFactor: 1.35,
-  saudiMaxShareSingle: 0.30,
+  saudiMaxShareSingle: 0.3,
 } as const;
 
 export const BUDGET_RULES = {
@@ -567,6 +634,14 @@ export const BUDGET_RULES = {
    * presupuesto inicial.
    */
   windowRefill: 0.02,
+  /**
+   * Fase H (suelo de actividad): fracción del presupuesto de referencia
+   * por debajo de la cual ningún club IA abre una ventana de fichajes.
+   * Es un adelanto de ingresos de la temporada, no dinero nuevo por
+   * encima del techo: solo levanta a quien quedó descapitalizado.
+   */
+  summerActivityFloorShare: 0.5,
+  winterActivityFloorShare: 0.3,
   /** Presupuesto mínimo garantizado por club. */
   floor: 500_000,
   /**
@@ -643,12 +718,26 @@ export const CONTRACT_RULES = {
   releaseClauseFactorTopLeague: 2.7,
   releaseClauseFactorNewLeague: 3.1,
   releaseClauseFactorOtherLeague: 2.9,
-  /** Prima de fichaje como fracción del salario anual. */
-  signingBonusShare: 0.25,
+  /**
+   * Fase K (P1-7): techo absoluto de cláusula = techo global de valor
+   * (220 M€, GLOBAL_MAX_VALUE_M). Antes 46 cláusulas lo superaban y la de
+   * Haaland llegaba a 575,5 M€: decorativa e incoherente con el discurso
+   * del juego de que nada supera los 220 M€.
+   */
+  releaseClauseCap: 220_000_000,
+  /**
+   * Fase K: probabilidad base de arrancar la partida en el último año de
+   * contrato (antes 0,12 en PlayerIndex: 3.863 jugadores, 15,5 %, a 1 año).
+   */
+  initialExpiringChance: 0.07,
+  /** Prima de fichaje como fracción del salario anual (fase H: 0,25
+   * drenaba la caja de los clubes modestos en cada ciclo de renovaciones). */
+  signingBonusShare: 0.12,
   /** Edad máxima para renovar salvo excepción (leyenda del club). */
   maxRenewalAge: 34,
-  /** Subida salarial típica en una renovación. */
-  renewalRaise: 1.2,
+  /** Subida salarial típica en una renovación (fase H: 1,2 componía un
+   * +20-38% por renovación y hacía inviable retener a la rotación). */
+  renewalRaise: 1.03,
   /** Meses antes del fin de contrato en los que se puede negociar libre. */
   preContractMonth: 0,
 } as const;
@@ -658,16 +747,17 @@ export const CONTRACT_RULES = {
 // ============================================================================
 
 export const LOAN_RULES = {
-  /** Edad máxima del cedido IA en verano. */
-  maxAge: 21,
+  /** Edad máxima del cedido IA en verano (fase H: 21 dejaba fuera a la
+   * cohorte que más necesita minutos, los de 22 recién promocionados). */
+  maxAge: 23,
   /** OVR máximo para una cesión automática de IA. */
   maxOvr: 78,
   /** Diferencia mínima con el once que justifica una cesión. */
-  ratingGap: 4,
+  ratingGap: 3,
   /** Cuota de minutos máxima para considerar que necesita salir a buscar minutos. */
   maxMinutesShare: 0.42,
   /** Brecha mínima de potencial para proteger al jugador de una cesión absurda. */
-  minPotentialGap: 3,
+  minPotentialGap: 2,
   /** Reparto salarial por defecto que asume el club receptor. */
   defaultWageShare: 0.6,
   /** Coste de la opción de compra como múltiplo del valor. */
@@ -762,7 +852,7 @@ export const WINTER_MARKET = {
   /** Probabilidad adicional para un club ambicioso tras la primera semana. */
   interestingSigningChance: 0.035,
   /** Ratio máximo de gasto para una compra normal en enero. */
-  normalSpendRatio: 0.30,
+  normalSpendRatio: 0.3,
   /** Ratio máximo de gasto para una reposición reactiva. */
   reactiveSpendRatio: 0.55,
   /** Precio absoluto máximo de una compra normal de invierno. */
@@ -797,7 +887,6 @@ export const MARKET_STORAGE_KEY_PREFIX = "fcsim:market:v1";
  */
 export const MARKET_STATE_VERSION = 3;
 
-
 /** Ajustes del sistema de cláusulas de rescisión. */
 export const RELEASE_CLAUSE_RULES = {
   /**
@@ -812,7 +901,13 @@ export const RELEASE_CLAUSE_RULES = {
   /** Los clubes pueden interesarse también por jugadores satisfechos, sobre todo si la cláusula es una ganga. */
   happyPlayerProbabilityFloor: 0.012,
   /** Probabilidad mínima por intento antes de aplicar el descuento específico de promesas. */
-  happyPlayerMinimumAttemptChance: { star: 0.02, starter: 0.03, rotation: 0.04, secondary: 0.045, prospect: 0.015 },
+  happyPlayerMinimumAttemptChance: {
+    star: 0.02,
+    starter: 0.03,
+    rotation: 0.04,
+    secondary: 0.045,
+    prospect: 0.015,
+  },
   /** Las cláusulas IA-IA empiezan el segundo día; las rondas contra el usuario tienen su propio calendario aleatorio. */
   minimumWindowDay: 2,
   /** En invierno la actividad de cláusulas es mucho menos frecuente. */
@@ -859,16 +954,16 @@ export const RELEASE_CLAUSE_RULES = {
    * Las oportunidades prueban varios compradores y jugadores para que el
    * riesgo no desaparezca por reducir demasiado el volumen del muestreo.
    */
-  userIncomingQuietWindowChance: { summer: 0.10, winter: 0.18 },
+  userIncomingQuietWindowChance: { summer: 0.1, winter: 0.18 },
   userIncomingQuietWindowMultiplier: 0.55,
-  userIncomingDailyOpportunityChance: { summer: 0.40, winter: 0.28 },
+  userIncomingDailyOpportunityChance: { summer: 0.4, winter: 0.28 },
   userIncomingStartDay: { summer: 1, winter: 1 },
   userIncomingBuyerAttemptsPerOpportunity: { summer: 8, winter: 5 },
   userIncomingPlayerAttemptsPerBuyer: { summer: 4, winter: 3 },
   /** Resistencia contractual adicional de jugadores felices y leales. */
-  contentmentAcceptancePremium: 0.50,
+  contentmentAcceptancePremium: 0.5,
   loyaltyAcceptancePremium: 0.45,
-  loyaltyPenalty: 0.30,
+  loyaltyPenalty: 0.3,
   /** Máximos específicos de salidas del club del usuario: 2 en verano y 1 en invierno. */
   maxUserIncomingByWindow: { summer: 2, winter: 1 },
   /**
@@ -892,10 +987,25 @@ export const RELEASE_CLAUSE_RULES = {
 
 /** Ligas nuevas de las fases 1-5: su talento salía por cláusula de calderilla. */
 const NEW_LEAGUE_IDS = new Set([
-  "brasileirao", "ligabbvamx", "hellasliga", "ceskaliga", "ukrayinaliha",
-  "ligahrvatska", "ligacyprus", "magyarliga", "sseairtricitypd",
-  "ligabetplay", "chileprimera", "ligaproecuador", "uruguayprimera",
-  "paraguayprimera", "j1league", "kleague1", "csl", "aleague", "isl",
+  "brasileirao",
+  "ligabbvamx",
+  "hellasliga",
+  "ceskaliga",
+  "ukrayinaliha",
+  "ligahrvatska",
+  "ligacyprus",
+  "magyarliga",
+  "sseairtricitypd",
+  "ligabetplay",
+  "chileprimera",
+  "ligaproecuador",
+  "uruguayprimera",
+  "paraguayprimera",
+  "j1league",
+  "kleague1",
+  "csl",
+  "aleague",
+  "isl",
 ]);
 
 /**
@@ -917,11 +1027,18 @@ export function releaseClauseFor(value: number, ovr: number, leagueId: string): 
           ? CONTRACT_RULES.releaseClauseFactorNewLeague
           : CONTRACT_RULES.releaseClauseFactorOtherLeague;
   const floor =
-    ovr >= 85 ? 30_000_000
-    : ovr >= 82 ? 20_000_000
-    : ovr >= 79 ? 12_000_000
-    : ovr >= 76 ? 7_000_000
-    : ovr >= 73 ? 3_500_000
-    : 0;
-  return Math.round(Math.max(Math.max(0, value) * factor, floor));
+    ovr >= 85
+      ? 30_000_000
+      : ovr >= 82
+        ? 20_000_000
+        : ovr >= 79
+          ? 12_000_000
+          : ovr >= 76
+            ? 7_000_000
+            : ovr >= 73
+              ? 3_500_000
+              : 0;
+  return Math.round(
+    Math.min(CONTRACT_RULES.releaseClauseCap, Math.max(Math.max(0, value) * factor, floor)),
+  );
 }

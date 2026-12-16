@@ -114,33 +114,42 @@ function rowsForAssociation(
     (club) => club.associationId === association.id && club.leagueId === association.topLeagueId,
   );
   const validIds = new Set(leagueClubs.map((club) => club.id));
-  const rows = (input.standings?.[association.topLeagueId] ?? []).filter((row) => validIds.has(row.teamId));
+  const rows = (input.standings?.[association.topLeagueId] ?? []).filter((row) =>
+    validIds.has(row.teamId),
+  );
   const rowRank = new Map(rows.map((row, index) => [row.teamId, { row, index }] as const));
-  return leagueClubs.slice().sort((a, b) => {
-    const ar = rowRank.get(a.id);
-    const br = rowRank.get(b.id);
-    if (ar && br) {
-      if (ar.row.position != null && br.row.position != null && ar.row.position !== br.row.position) {
-        return ar.row.position - br.row.position;
+  return leagueClubs
+    .slice()
+    .sort((a, b) => {
+      const ar = rowRank.get(a.id);
+      const br = rowRank.get(b.id);
+      if (ar && br) {
+        if (
+          ar.row.position != null &&
+          br.row.position != null &&
+          ar.row.position !== br.row.position
+        ) {
+          return ar.row.position - br.row.position;
+        }
+        const ap = Number(ar.row.points ?? 0);
+        const bp = Number(br.row.points ?? 0);
+        if (ap !== bp) return bp - ap;
+        const agd = Number(ar.row.gd ?? 0);
+        const bgd = Number(br.row.gd ?? 0);
+        if (agd !== bgd) return bgd - agd;
+        const agf = Number(ar.row.gf ?? 0);
+        const bgf = Number(br.row.gf ?? 0);
+        if (agf !== bgf) return bgf - agf;
+        const aw = Number(ar.row.won ?? 0);
+        const bw = Number(br.row.won ?? 0);
+        if (aw !== bw) return bw - aw;
+        return ar.index - br.index;
       }
-      const ap = Number(ar.row.points ?? 0);
-      const bp = Number(br.row.points ?? 0);
-      if (ap !== bp) return bp - ap;
-      const agd = Number(ar.row.gd ?? 0);
-      const bgd = Number(br.row.gd ?? 0);
-      if (agd !== bgd) return bgd - agd;
-      const agf = Number(ar.row.gf ?? 0);
-      const bgf = Number(br.row.gf ?? 0);
-      if (agf !== bgf) return bgf - agf;
-      const aw = Number(ar.row.won ?? 0);
-      const bw = Number(br.row.won ?? 0);
-      if (aw !== bw) return bw - aw;
-      return ar.index - br.index;
-    }
-    if (ar) return -1;
-    if (br) return 1;
-    return clubStrength(b) - clubStrength(a) || a.id.localeCompare(b.id);
-  }).filter((club) => clubsById.has(club.id));
+      if (ar) return -1;
+      if (br) return 1;
+      return clubStrength(b) - clubStrength(a) || a.id.localeCompare(b.id);
+    })
+    .filter((club) => clubsById.has(club.id));
 }
 
 function baselineAssociationScore(
@@ -148,7 +157,9 @@ function baselineAssociationScore(
   input: EuropeanQualificationInput,
 ): number {
   const clubs = input.clubs
-    .filter((club) => club.associationId === association.id && club.leagueId === association.topLeagueId)
+    .filter(
+      (club) => club.associationId === association.id && club.leagueId === association.topLeagueId,
+    )
     .slice()
     .sort((a, b) => clubStrength(b) - clubStrength(a))
     .slice(0, 5);
@@ -176,7 +187,8 @@ export function rankEuropeanAssociations(input: EuropeanQualificationInput): {
     let totalWeight = 0;
     history.forEach((season, index) => {
       const weight = index + 1;
-      weightedPoints += Math.max(0, Number(season.pointsByAssociation[association.id] ?? 0)) * weight;
+      weightedPoints +=
+        Math.max(0, Number(season.pointsByAssociation[association.id] ?? 0)) * weight;
       totalWeight += weight;
     });
     scores[association.id] = totalWeight > 0 ? weightedPoints / totalWeight : 0;
@@ -203,11 +215,15 @@ export function calculateEuropeanAssociationCoefficient(
   for (const competition of ["ucl", "uel", "uecl"] as const) {
     const participatingIds = unique([
       ...(input.participants?.[competition] ?? []),
-      ...((input.results?.[competition] ?? []).flatMap((fixture) => [fixture.homeId, fixture.awayId])),
+      ...(input.results?.[competition] ?? []).flatMap((fixture) => [
+        fixture.homeId,
+        fixture.awayId,
+      ]),
     ]);
     for (const teamId of participatingIds) {
       const associationId = clubById.get(teamId)?.associationId;
-      if (associationId && clubIdsByAssociation[associationId]) clubIdsByAssociation[associationId].add(teamId);
+      if (associationId && clubIdsByAssociation[associationId])
+        clubIdsByAssociation[associationId].add(teamId);
     }
 
     for (const fixture of input.results?.[competition] ?? []) {
@@ -217,20 +233,26 @@ export function calculateEuropeanAssociationCoefficient(
       const homeAssociation = clubById.get(fixture.homeId)?.associationId;
       const awayAssociation = clubById.get(fixture.awayId)?.associationId;
       if (fixture.homeGoals > fixture.awayGoals) {
-        if (homeAssociation && pointsByAssociation[homeAssociation] !== undefined) pointsByAssociation[homeAssociation] += 2;
+        if (homeAssociation && pointsByAssociation[homeAssociation] !== undefined)
+          pointsByAssociation[homeAssociation] += 2;
       } else if (fixture.homeGoals < fixture.awayGoals) {
-        if (awayAssociation && pointsByAssociation[awayAssociation] !== undefined) pointsByAssociation[awayAssociation] += 2;
+        if (awayAssociation && pointsByAssociation[awayAssociation] !== undefined)
+          pointsByAssociation[awayAssociation] += 2;
       } else {
-        if (homeAssociation && pointsByAssociation[homeAssociation] !== undefined) pointsByAssociation[homeAssociation] += 1;
-        if (awayAssociation && pointsByAssociation[awayAssociation] !== undefined) pointsByAssociation[awayAssociation] += 1;
+        if (homeAssociation && pointsByAssociation[homeAssociation] !== undefined)
+          pointsByAssociation[homeAssociation] += 1;
+        if (awayAssociation && pointsByAssociation[awayAssociation] !== undefined)
+          pointsByAssociation[awayAssociation] += 1;
       }
     }
   }
 
   for (const association of input.associations) {
     const count = clubIdsByAssociation[association.id]?.size ?? 0;
-    pointsByAssociation[association.id] = count > 0 ? pointsByAssociation[association.id] / count : 0;
-    pointsByAssociation[association.id] = Math.round(pointsByAssociation[association.id] * 1000) / 1000;
+    pointsByAssociation[association.id] =
+      count > 0 ? pointsByAssociation[association.id] / count : 0;
+    pointsByAssociation[association.id] =
+      Math.round(pointsByAssociation[association.id] * 1000) / 1000;
   }
 
   return { seasonStartYear: input.seasonStartYear, pointsByAssociation, completedMatches };
@@ -257,7 +279,10 @@ function interleavedCandidates(
   candidatesByAssociation: ReadonlyMap<string, readonly EuropeanClub[]>,
 ): string[] {
   const output: string[] = [];
-  const maximumDepth = Math.max(0, ...[...candidatesByAssociation.values()].map((clubs) => clubs.length));
+  const maximumDepth = Math.max(
+    0,
+    ...[...candidatesByAssociation.values()].map((clubs) => clubs.length),
+  );
   for (let depth = 0; depth < maximumDepth; depth += 1) {
     for (const associationId of ranking) {
       const club = candidatesByAssociation.get(associationId)?.[depth];
@@ -277,23 +302,40 @@ function interleavedCandidates(
  * como en la vida real; solo los perdedores del playoff UECL quedan fuera.
  */
 export const EUROPEAN_ACCESS_LIST: Array<[number, number, number, number, number, number]> = [
-  [5, 0, 1, 0, 1, 0], [5, 0, 1, 0, 1, 0], // 1-2 (incl. plaza EPS: 5º a UCL)
-  [4, 0, 2, 0, 1, 0], [4, 0, 2, 0, 1, 0], // 3-4
+  [5, 0, 1, 0, 1, 0],
+  [5, 0, 1, 0, 1, 0], // 1-2 (incl. plaza EPS: 5º a UCL)
+  [4, 0, 2, 0, 1, 0],
+  [4, 0, 2, 0, 1, 0], // 3-4
   [3, 1, 1, 1, 1, 0], // 5
   [2, 1, 1, 1, 1, 0], // 6
-  [2, 0, 1, 1, 0, 1], [2, 0, 1, 1, 0, 1], // 7-8
-  [1, 1, 1, 1, 0, 1], [1, 1, 1, 1, 0, 1], // 9-10
-  [0, 1, 1, 1, 1, 2], [0, 1, 1, 1, 1, 2], [0, 1, 1, 1, 1, 2], // 11-13: campeón a clasificatorio UCL
-  [0, 1, 1, 1, 1, 1], [0, 1, 1, 1, 1, 1], // 14-15
-  [0, 1, 0, 1, 0, 2], [0, 1, 0, 1, 0, 2], [0, 1, 0, 1, 0, 2], [0, 1, 0, 1, 0, 2], // 16-19
-  [0, 0, 0, 2, 0, 1], [0, 0, 0, 2, 0, 1], [0, 0, 0, 2, 0, 1], [0, 0, 0, 2, 0, 1], // 20-23
+  [2, 0, 1, 1, 0, 1],
+  [2, 0, 1, 1, 0, 1], // 7-8
+  [1, 1, 1, 1, 0, 1],
+  [1, 1, 1, 1, 0, 1], // 9-10
+  [0, 1, 1, 1, 1, 2],
+  [0, 1, 1, 1, 1, 2],
+  [0, 1, 1, 1, 1, 2], // 11-13: campeón a clasificatorio UCL
+  [0, 1, 1, 1, 1, 1],
+  [0, 1, 1, 1, 1, 1], // 14-15
+  [0, 1, 0, 1, 0, 2],
+  [0, 1, 0, 1, 0, 2],
+  [0, 1, 0, 1, 0, 2],
+  [0, 1, 0, 1, 0, 2], // 16-19
+  [0, 0, 0, 2, 0, 1],
+  [0, 0, 0, 2, 0, 1],
+  [0, 0, 0, 2, 0, 1],
+  [0, 0, 0, 2, 0, 1], // 20-23
   [0, 1, 0, 1, 1, 0], // 24
 ];
 
 function seededUnit(seed: string): number {
   let h = 2166136261 >>> 0;
-  for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
-  h = Math.imul(h ^ (h >>> 15), 2246822507); h ^= h >>> 13;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  h ^= h >>> 13;
   return ((h >>> 0) % 100000) / 100000;
 }
 
@@ -304,8 +346,9 @@ function simulateQualifyingTies(
   seasonStartYear: number,
   loserDestination: "uel" | "uecl" | "out",
 ): { winners: string[]; losers: string[]; ties: EuropeanQualifyingTie[] } {
-  const seeded = [...pool].sort((a, b) =>
-    clubStrength(clubsById.get(b)) - clubStrength(clubsById.get(a)) || a.localeCompare(b));
+  const seeded = [...pool].sort(
+    (a, b) => clubStrength(clubsById.get(b)) - clubStrength(clubsById.get(a)) || a.localeCompare(b),
+  );
   const ties: EuropeanQualifyingTie[] = [];
   const winners: string[] = [];
   const losers: string[] = [];
@@ -317,7 +360,7 @@ function simulateQualifyingTies(
     if (roll < p0) return 0;
     if (roll < p0 * (1 + xg)) return 1;
     if (roll < p0 * (1 + xg + (xg * xg) / 2)) return 2;
-    if (roll < p0 * (1 + xg + (xg * xg) / 2 + (xg ** 3) / 6)) return 3;
+    if (roll < p0 * (1 + xg + (xg * xg) / 2 + xg ** 3 / 6)) return 3;
     return 4;
   };
   for (let i = 0; i < Math.floor(seeded.length / 2); i++) {
@@ -339,14 +382,21 @@ function simulateQualifyingTies(
     if (aggHome !== aggAway) winnerId = aggHome > aggAway ? homeId : awayId;
     else {
       // Penaltis deterministas, ligero favoritismo al cabeza de serie.
-      winnerId = seededUnit(`${seasonStartYear}-${competition}-q${i}-pens`) < 0.55 ? homeId : awayId;
+      winnerId =
+        seededUnit(`${seasonStartYear}-${competition}-q${i}-pens`) < 0.55 ? homeId : awayId;
     }
     const loserId = winnerId === homeId ? awayId : homeId;
     winners.push(winnerId);
     losers.push(loserId);
     ties.push({
-      competition, round: "Playoff clasificatorio", homeId, awayId, leg1, leg2,
-      winnerId, loserDestination,
+      competition,
+      round: "Playoff clasificatorio",
+      homeId,
+      awayId,
+      leg1,
+      leg2,
+      winnerId,
+      loserDestination,
     });
   }
   if (seeded.length % 2 === 1) {
@@ -357,7 +407,9 @@ function simulateQualifyingTies(
   return { winners, losers, ties };
 }
 
-export function calculateEuropeanQualification(input: EuropeanQualificationInput): EuropeanQualification {
+export function calculateEuropeanQualification(
+  input: EuropeanQualificationInput,
+): EuropeanQualification {
   const clubsById = new Map(input.clubs.map((club) => [club.id, club] as const));
   const { ranking, scores } = rankEuropeanAssociations(input);
   const candidatesByAssociation = new Map<string, EuropeanClub[]>();
@@ -367,14 +419,15 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
 
   const entrants: EuropeanEntrant[] = [];
   const used = new Set<string>();
-  const slotOrder: Array<{ competition: "ucl" | "uel" | "uecl"; entry: "direct" | "qualifying" }> = [
-    { competition: "ucl", entry: "direct" },
-    { competition: "ucl", entry: "qualifying" },
-    { competition: "uel", entry: "direct" },
-    { competition: "uel", entry: "qualifying" },
-    { competition: "uecl", entry: "direct" },
-    { competition: "uecl", entry: "qualifying" },
-  ];
+  const slotOrder: Array<{ competition: "ucl" | "uel" | "uecl"; entry: "direct" | "qualifying" }> =
+    [
+      { competition: "ucl", entry: "direct" },
+      { competition: "ucl", entry: "qualifying" },
+      { competition: "uel", entry: "direct" },
+      { competition: "uel", entry: "qualifying" },
+      { competition: "uecl", entry: "direct" },
+      { competition: "uecl", entry: "qualifying" },
+    ];
 
   ranking.forEach((associationId, index) => {
     const access = EUROPEAN_ACCESS_LIST[Math.min(index, EUROPEAN_ACCESS_LIST.length - 1)];
@@ -386,11 +439,16 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
         const club = merit[cursor];
         if (!club) break;
         cursor += 1;
-        if (used.has(club.id)) { i -= 1; continue; }
+        if (used.has(club.id)) {
+          i -= 1;
+          continue;
+        }
         used.add(club.id);
         associationEntrants.push({
-          teamId: club.id, associationId,
-          competition: slot.competition, entry: slot.entry,
+          teamId: club.id,
+          associationId,
+          competition: slot.competition,
+          entry: slot.entry,
           meritPosition: cursor,
         });
       }
@@ -401,8 +459,9 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
     if (cupWinner && clubsById.has(cupWinner)) {
       const existing = associationEntrants.find((e) => e.teamId === cupWinner);
       if (!existing || (existing.competition !== "ucl" && existing.competition !== "uel")) {
-        const uelSlot = associationEntrants.find((e) => e.competition === "uel" && e.entry === "direct")
-          ?? associationEntrants.find((e) => e.competition === "uel");
+        const uelSlot =
+          associationEntrants.find((e) => e.competition === "uel" && e.entry === "direct") ??
+          associationEntrants.find((e) => e.competition === "uel");
         if (uelSlot) {
           const displaced = uelSlot.teamId;
           uelSlot.teamId = cupWinner;
@@ -437,11 +496,13 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
   const promoteChampion = (teamId: string | null | undefined, competition: "ucl" | "uel") => {
     if (!teamId || !clubsById.has(teamId)) return;
     const existing = entrants.find((e) => e.teamId === teamId);
-    if (existing && (existing.competition === competition && existing.entry === "direct")) return;
+    if (existing && existing.competition === competition && existing.entry === "direct") return;
     if (existing && competition === "uel" && existing.competition === "ucl") return;
     const directSlots = entrants
       .filter((e) => e.competition === competition && e.entry === "direct" && e.teamId !== teamId)
-      .sort((a, b) => clubStrength(clubsById.get(a.teamId)) - clubStrength(clubsById.get(b.teamId)));
+      .sort(
+        (a, b) => clubStrength(clubsById.get(a.teamId)) - clubStrength(clubsById.get(b.teamId)),
+      );
     const target = directSlots[0];
     if (!target) return;
     const displaced = target.teamId;
@@ -455,7 +516,9 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
       // competición inferior ocupando el hueco equivalente si existe).
       const qualifyingSlots = entrants
         .filter((e) => e.competition === competition && e.entry === "qualifying")
-        .sort((a, b) => clubStrength(clubsById.get(a.teamId)) - clubStrength(clubsById.get(b.teamId)));
+        .sort(
+          (a, b) => clubStrength(clubsById.get(a.teamId)) - clubStrength(clubsById.get(b.teamId)),
+        );
       const qTarget = qualifyingSlots[0];
       if (qTarget) {
         const dropped = qTarget.teamId;
@@ -463,7 +526,9 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
         const lower: "uel" | "uecl" = competition === "ucl" ? "uel" : "uecl";
         const lowerSlots = entrants
           .filter((e) => e.competition === lower && e.entry === "qualifying")
-          .sort((a, b) => clubStrength(clubsById.get(a.teamId)) - clubStrength(clubsById.get(b.teamId)));
+          .sort(
+            (a, b) => clubStrength(clubsById.get(a.teamId)) - clubStrength(clubsById.get(b.teamId)),
+          );
         if (lowerSlots[0]) {
           used.delete(lowerSlots[0].teamId);
           lowerSlots[0].teamId = dropped;
@@ -481,19 +546,48 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
     entrants.filter((e) => e.competition === competition && e.entry === entry).map((e) => e.teamId);
 
   const qualifying: EuropeanQualifyingTie[] = [];
-  const uclQualifying = simulateQualifyingTies("ucl", pool("ucl", "qualifying"), clubsById, input.seasonStartYear, "uel");
+  const uclQualifying = simulateQualifyingTies(
+    "ucl",
+    pool("ucl", "qualifying"),
+    clubsById,
+    input.seasonStartYear,
+    "uel",
+  );
   qualifying.push(...uclQualifying.ties);
-  const uelQualifying = simulateQualifyingTies("uel", pool("uel", "qualifying"), clubsById, input.seasonStartYear, "uecl");
+  const uelQualifying = simulateQualifyingTies(
+    "uel",
+    pool("uel", "qualifying"),
+    clubsById,
+    input.seasonStartYear,
+    "uecl",
+  );
   qualifying.push(...uelQualifying.ties);
-  const ueclQualifying = simulateQualifyingTies("uecl", pool("uecl", "qualifying"), clubsById, input.seasonStartYear, "out");
+  const ueclQualifying = simulateQualifyingTies(
+    "uecl",
+    pool("uecl", "qualifying"),
+    clubsById,
+    input.seasonStartYear,
+    "out",
+  );
   qualifying.push(...ueclQualifying.ties);
 
-  const byStrength = (ids: string[]) => unique(ids)
-    .sort((a, b) => clubStrength(clubsById.get(b)) - clubStrength(clubsById.get(a)) || a.localeCompare(b));
+  const byStrength = (ids: string[]) =>
+    unique(ids).sort(
+      (a, b) =>
+        clubStrength(clubsById.get(b)) - clubStrength(clubsById.get(a)) || a.localeCompare(b),
+    );
 
   const ucl = byStrength([...pool("ucl", "direct"), ...uclQualifying.winners]);
-  const uel = byStrength([...pool("uel", "direct"), ...uclQualifying.losers, ...uelQualifying.winners]);
-  const uecl = byStrength([...pool("uecl", "direct"), ...uelQualifying.losers, ...ueclQualifying.winners]);
+  const uel = byStrength([
+    ...pool("uel", "direct"),
+    ...uclQualifying.losers,
+    ...uelQualifying.winners,
+  ]);
+  const uecl = byStrength([
+    ...pool("uecl", "direct"),
+    ...uelQualifying.losers,
+    ...ueclQualifying.winners,
+  ]);
 
   // Degradar con relleno en vez de abortar el cierre de temporada: si faltan
   // asociaciones (p. ej. una liga no disponible) o sobran plazas, cada
@@ -501,8 +595,12 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
   // mérito (orden de asociación, luego posición en su liga) aún sin plaza.
   const lists = { ucl, uel, uecl };
   const selected = new Set([...ucl, ...uel, ...uecl]);
-  const meritQueue: Array<{ club: EuropeanClub; associationId: string; meritPosition: number }> = [];
-  const maxDepth = Math.max(0, ...ranking.map((id) => candidatesByAssociation.get(id)?.length ?? 0));
+  const meritQueue: Array<{ club: EuropeanClub; associationId: string; meritPosition: number }> =
+    [];
+  const maxDepth = Math.max(
+    0,
+    ...ranking.map((id) => candidatesByAssociation.get(id)?.length ?? 0),
+  );
   for (let depth = 0; depth < maxDepth; depth += 1) {
     for (const associationId of ranking) {
       const club = candidatesByAssociation.get(associationId)?.[depth];
@@ -528,17 +626,23 @@ export function calculateEuropeanQualification(input: EuropeanQualificationInput
       });
     }
     if (list.length !== 36 || new Set(list).size !== 36) {
-      throw new Error(`La clasificación europea (${competition}) debe producir 36 clubes distintos; obtenidos ${list.length}.`);
+      throw new Error(
+        `La clasificación europea (${competition}) debe producir 36 clubes distintos; obtenidos ${list.length}.`,
+      );
     }
   }
   const allSelected = [...ucl, ...uel, ...uecl];
   if (new Set(allSelected).size !== 108) {
-    throw new Error("La clasificación europea debe producir 108 plazas distintas sin solapamientos.");
+    throw new Error(
+      "La clasificación europea debe producir 108 plazas distintas sin solapamientos.",
+    );
   }
 
   return {
     seasonStartYear: input.seasonStartYear,
-    ucl, uel, uecl,
+    ucl,
+    uel,
+    uecl,
     associationRanking: ranking,
     associationScores: scores,
     entrants,

@@ -40,7 +40,28 @@ function unit(seedText: string): number {
 export function retirementProbability(candidate: RetirementCandidate): number {
   if (candidate.alreadyRetired || !Number.isFinite(candidate.age) || candidate.age < 34) return 0;
   const age = Math.max(0, candidate.age - (candidate.isGoalkeeper ? 2 : 0));
-  let probability = age < 34 ? 0 : age === 34 ? 0.025 : age === 35 ? 0.065 : age === 36 ? 0.13 : age === 37 ? 0.25 : age === 38 ? 0.40 : age === 39 ? 0.58 : age === 40 ? 0.74 : age === 41 ? 0.88 : age === 42 ? 0.96 : 1;
+  let probability =
+    age < 34
+      ? 0
+      : age === 34
+        ? 0.025
+        : age === 35
+          ? 0.065
+          : age === 36
+            ? 0.13
+            : age === 37
+              ? 0.25
+              : age === 38
+                ? 0.4
+                : age === 39
+                  ? 0.58
+                  : age === 40
+                    ? 0.74
+                    : age === 41
+                      ? 0.88
+                      : age === 42
+                        ? 0.96
+                        : 1;
 
   // Legends are protected through their late thirties, but not indefinitely.
   if ((candidate.isLegend || candidate.ovr >= 90) && age <= 39) probability *= 0.42;
@@ -48,9 +69,10 @@ export function retirementProbability(candidate: RetirementCandidate): number {
 
   if (candidate.ovr < 62) probability += 0.12;
   else if (candidate.ovr < 68) probability += 0.06;
-  if (candidate.contractYearsLeft !== undefined && candidate.contractYearsLeft <= 1) probability += 0.08;
+  if (candidate.contractYearsLeft !== undefined && candidate.contractYearsLeft <= 1)
+    probability += 0.08;
   if (!candidate.clubId) probability += 0.08;
-  if ((candidate.injuryDaysRemaining ?? 0) >= 90) probability += 0.10;
+  if ((candidate.injuryDaysRemaining ?? 0) >= 90) probability += 0.1;
   return Math.max(0, Math.min(1, probability));
 }
 
@@ -73,7 +95,12 @@ export function selectSeasonRetirements(
       lastClubId: candidate.clubId,
       season: options.season,
       retiredAt: options.retiredAt,
-      reason: (candidate.injuryDaysRemaining ?? 0) >= 90 ? "age-and-injury" : !candidate.clubId ? "free-agent" : "age",
+      reason:
+        (candidate.injuryDaysRemaining ?? 0) >= 90
+          ? "age-and-injury"
+          : !candidate.clubId
+            ? "free-agent"
+            : "age",
     });
   }
   return result.sort((a, b) => a.playerId.localeCompare(b.playerId));

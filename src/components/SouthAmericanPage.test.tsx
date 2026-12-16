@@ -24,6 +24,7 @@ import { SouthAmericanPage, type ContinentalKey } from "@/components/SouthAmeric
 import { clearSave, loadSave, newSave, saveSave, type SaveGame } from "@/lib/store";
 import { southAmericanLeagueName } from "@/lib/southAmerica";
 import { getAllTeams } from "@/data/teams";
+import { usePlayersStore } from "@/store/playersStore";
 
 const CASES: Array<{
   comp: ContinentalKey;
@@ -32,9 +33,27 @@ const CASES: Array<{
   groupFixtures: number;
   groups: number;
 }> = [
-  { comp: "libertadores", title: "Copa Libertadores", participants: 32, groupFixtures: 96, groups: 8 },
-  { comp: "sudamericana", title: "Copa Sudamericana", participants: 32, groupFixtures: 96, groups: 8 },
-  { comp: "afc", title: "AFC Champions League Elite", participants: 24, groupFixtures: 72, groups: 6 },
+  {
+    comp: "libertadores",
+    title: "Copa Libertadores",
+    participants: 32,
+    groupFixtures: 96,
+    groups: 8,
+  },
+  {
+    comp: "sudamericana",
+    title: "Copa Sudamericana",
+    participants: 32,
+    groupFixtures: 96,
+    groups: 8,
+  },
+  {
+    comp: "afc",
+    title: "AFC Champions League Elite",
+    participants: 24,
+    groupFixtures: 72,
+    groups: 6,
+  },
 ];
 
 const FIXTURES_KEY = {
@@ -67,7 +86,21 @@ function headingTexts(el: HTMLElement, tag: string): string[] {
   return [...el.querySelectorAll(tag)].map((h) => h.textContent?.trim() ?? "");
 }
 
+function expectPreDrawPage(comp: ContinentalKey, title: string) {
+  // Antes del sorteo de grupos: clasificados/bombos y fecha, sin grupos.
+  usePlayersStore.setState({ currentDate: "2026-07-01" });
+  const el = renderPage(comp);
+  expect(headingTexts(el, "h1")).toContain(title);
+  expect(el.textContent).toContain("Clasificados");
+  expect(el.textContent).toContain("Bombo 1");
+  expect(el.textContent).toContain("Sorteo el");
+  expect(headingTexts(el, "h2")).not.toContain("Grupo A");
+  expect(el.querySelectorAll("[data-predraw-team]").length).toBeGreaterThan(0);
+}
+
 function expectCompetitionPage(comp: ContinentalKey, title: string, groups: number) {
+  // Tras el sorteo de grupos (automático sin el usuario o ceremonia hecha).
+  usePlayersStore.setState({ currentDate: "2026-09-10" });
   const el = renderPage(comp);
   expect(headingTexts(el, "h1")).toContain(title);
   // Pestaña Grupos por defecto: tabla de cada grupo (con sus partidos
@@ -84,7 +117,8 @@ function expectCompetitionPage(comp: ContinentalKey, title: string, groups: numb
 }
 
 function clickButton(el: HTMLElement, predicate: (b: HTMLButtonElement) => boolean) {
-  const button = [...el.querySelectorAll("button")].find(predicate) as HTMLButtonElement | undefined;
+  const button = [...el.querySelectorAll("button")].find(predicate) as
+    HTMLButtonElement | undefined;
   if (!button) throw new Error("Botón no encontrado en la pantalla continental");
   act(() => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -92,7 +126,10 @@ function clickButton(el: HTMLElement, predicate: (b: HTMLButtonElement) => boole
 }
 
 describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    usePlayersStore.setState({ currentDate: "2026-07-01" });
+  });
 
   it("southAmericanLeagueName resuelve sin recursión", () => {
     expect(southAmericanLeagueName("libertadores")).toBe("Copa Libertadores");
@@ -112,15 +149,19 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
     let save: SaveGame;
 
     beforeAll(() => {
-      const realMadrid = getAllTeams({ teamLeagueOverrides: {} }).find((t) => t.name === "Real Madrid");
+      const realMadrid = getAllTeams({ teamLeagueOverrides: {} }).find(
+        (t) => t.name === "Real Madrid",
+      );
       if (!realMadrid) throw new Error("Real Madrid no está en el catálogo");
       save = newSave(realMadrid.id);
       saveSave(save);
     }, 120000);
 
     it.each(CASES)(
-      "partida nueva: $comp renderiza grupos y partidos",
+      "partida nueva: $comp enseña clasificados antes del sorteo y grupos después",
       ({ comp, title, participants, groupFixtures, groups }) => {
+        expectPreDrawPage(comp, title);
+        cleanup();
         expectCompetitionPage(comp, title, groups);
         const loaded = loadSave();
         expect(loaded?.myTeamId).toBe(save.myTeamId);
@@ -135,11 +176,20 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
       // clasificación previa. La pantalla debe inicializarlas, no romperse.
       const legacy = loadSave() as unknown as Record<string, unknown>;
       for (const key of [
-        "libertadores", "sudamericana", "afc",
-        "libertadoresFixtures", "sudamericanaFixtures", "afcFixtures",
-        "libertadoresChampion", "sudamericanaChampion", "afcChampion",
-        "libertadoresPrizesAwarded", "sudamericanaPrizesAwarded", "afcPrizesAwarded",
-        "southAmericanQualification", "afcQualification",
+        "libertadores",
+        "sudamericana",
+        "afc",
+        "libertadoresFixtures",
+        "sudamericanaFixtures",
+        "afcFixtures",
+        "libertadoresChampion",
+        "sudamericanaChampion",
+        "afcChampion",
+        "libertadoresPrizesAwarded",
+        "sudamericanaPrizesAwarded",
+        "afcPrizesAwarded",
+        "southAmericanQualification",
+        "afcQualification",
       ]) {
         delete legacy[key];
       }
@@ -147,6 +197,8 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
       expect(loadSave()?.libertadores ?? null).toBeNull();
 
       for (const { comp, title, participants, groupFixtures, groups } of CASES) {
+        expectPreDrawPage(comp, title);
+        cleanup();
         expectCompetitionPage(comp, title, groups);
         const loaded = loadSave();
         expect(loaded?.[comp]?.participants).toHaveLength(participants);
@@ -157,7 +209,8 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
       expect(loadSave()?.sudamericana?.participants).toHaveLength(32);
     }, 120000);
 
-    it("pestañas: partidos por jornada, cuadro provisional y goleadores", () => {
+    it("pestañas: partidos por jornada, cuadro sin cruces hasta el sorteo de octavos y goleadores", () => {
+      usePlayersStore.setState({ currentDate: "2026-09-10" });
       const el = renderPage("libertadores");
       clickButton(el, (b) => b.textContent?.trim() === "Partidos");
       // Selector de jornadas + tarjetas de la jornada por defecto.
@@ -168,7 +221,11 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
       expect(cards.length).toBeGreaterThan(0);
 
       clickButton(el, (b) => b.textContent?.trim() === "Eliminatorias");
-      expect(el.textContent).toContain("Cruces provisionales");
+      // Anti-spoiler: huecos por posición, sin nombres ni cruces provisionales
+      // hasta el sorteo de octavos.
+      expect(el.textContent).toContain("Los cruces de octavos se conocerán en su sorteo");
+      expect(el.textContent).toContain("1º Grupo A");
+      expect(el.textContent).not.toContain("Cruces provisionales");
       expect(headingTexts(el, "h3")).toContain("Octavos de final");
       expect(headingTexts(el, "h3")).toContain("Final");
 
@@ -177,6 +234,7 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
     }, 120000);
 
     it("pulsar un partido por jugar abre la previa con clasificación y forma", () => {
+      usePlayersStore.setState({ currentDate: "2026-09-10" });
       const el = renderPage("sudamericana");
       clickButton(el, (b) => b.textContent?.trim() === "Partidos");
       clickButton(el, (b) => (b.getAttribute("aria-label") ?? "").includes("Ver previa"));
@@ -194,16 +252,28 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
       fixture.result = {
         homeGoals: 1,
         awayGoals: 0,
-        events: [{
-          minute: 23, type: "goal", team: "home",
-          scorerId: "test-scorer", scorerName: "Goleador Prueba",
-          assistId: "test-assist", assistName: "Asistente Prueba",
-        }],
-        cards: [], injuries: [], highlights: [], ratings: [], mvp: null,
-        xgHome: 1.4, xgAway: 0.6,
+        events: [
+          {
+            minute: 23,
+            type: "goal",
+            team: "home",
+            scorerId: "test-scorer",
+            scorerName: "Goleador Prueba",
+            assistId: "test-assist",
+            assistName: "Asistente Prueba",
+          },
+        ],
+        cards: [],
+        injuries: [],
+        highlights: [],
+        ratings: [],
+        mvp: null,
+        xgHome: 1.4,
+        xgAway: 0.6,
       };
       saveSave(current as unknown as SaveGame);
 
+      usePlayersStore.setState({ currentDate: "2026-09-10" });
       const el = renderPage("libertadores");
       clickButton(el, (b) => b.textContent?.trim() === "Partidos");
       clickButton(el, (b) => (b.getAttribute("aria-label") ?? "").includes("Ver detalle"));

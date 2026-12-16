@@ -101,10 +101,7 @@ type EngineStats = {
   assistPct: number;
 };
 
-function runEngine(
-  fn: typeof simulateMatchFast,
-  matches: number,
-): EngineStats {
+function runEngine(fn: typeof simulateMatchFast, matches: number): EngineStats {
   Math.random = seededRandom(20261215);
   // Cuatro emparejamientos con brechas distintas, rotando localía.
   const pairings = [

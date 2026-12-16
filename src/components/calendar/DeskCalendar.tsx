@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, CalendarCheck, Shuffle, Star } from "lucide-react";
-import { CompetitionLogo } from "@/components/CompetitionLogo";
 
 /**
  * Calendario de sobremesa.
@@ -16,8 +15,29 @@ import { CompetitionLogo } from "@/components/CompetitionLogo";
  * directamente, sin re-renderizar React en cada fotograma.
  */
 
-export type CompKey = "league" | "cup" | "playoff" | "ucl" | "uel" | "uecl" | "libertadores" | "sudamericana" | "afc";
-export type DrawCompKey = "cup" | "ucl" | "uel" | "uecl";
+export type CompKey =
+  | "league"
+  | "cup"
+  | "playoff"
+  | "ucl"
+  | "uel"
+  | "uecl"
+  | "libertadores"
+  | "sudamericana"
+  | "afc"
+  | "supercup"
+  | "concacaf"
+  | "intercontinental";
+export type DrawCompKey =
+  | "cup"
+  | "ucl"
+  | "uel"
+  | "uecl"
+  | "libertadores"
+  | "sudamericana"
+  | "afc"
+  | "concacaf"
+  | "supercup";
 
 export interface DayMatch {
   id: string;
@@ -36,6 +56,10 @@ export interface DayMatch {
 export interface DayDraw {
   comp: DrawCompKey;
   label: string;
+  /** Clave estable para abrir el resultado/ceremonia desde el calendario. */
+  id?: string;
+  /** true si ya se hizo solo porque el club del usuario no participaba. */
+  auto?: boolean;
 }
 
 export interface DayInfo {
@@ -59,13 +83,33 @@ export const COMP_LABEL: Record<CompKey, string> = {
   libertadores: "Copa Libertadores",
   sudamericana: "Copa Sudamericana",
   afc: "AFC Champions League Elite",
+  supercup: "Supercopa",
+  concacaf: "Concacaf Champions Cup",
+  intercontinental: "Intercontinental",
 };
 
 const DRAW_LABEL: Record<DrawCompKey, string> = {
-  cup: "Sorteo de copa",
-  ucl: "Sorteo Champions",
-  uel: "Sorteo Europa League",
-  uecl: "Sorteo Conference",
+  cup: "Copa",
+  ucl: "Champions",
+  uel: "Europa L.",
+  uecl: "Conference",
+  libertadores: "Libertadores",
+  sudamericana: "Sudamericana",
+  afc: "AFC",
+  concacaf: "Concacaf",
+  supercup: "Supercopa saudí",
+};
+
+const COMP_SHORT_LABEL: Partial<Record<CompKey, string>> = {
+  ucl: "Champions",
+  uel: "Europa L.",
+  uecl: "Conference",
+  libertadores: "Libertadores",
+  sudamericana: "Sudamericana",
+  afc: "AFC Champions",
+  supercup: "Supercopa",
+  concacaf: "Concacaf",
+  intercontinental: "Intercontinental",
 };
 
 const MONTHS = [
@@ -127,6 +171,7 @@ interface PageContentProps {
   clubCrest?: ReactNode;
   clubName?: string;
   seasonLabel?: string;
+  legendCompetitions?: CompKey[];
 }
 
 function DayCell({
@@ -254,32 +299,21 @@ function DayCell({
   );
 }
 
-export function DeskCalendarLegend() {
+export function DeskCalendarLegend({
+  competitions = ["league", "cup"],
+}: {
+  competitions?: CompKey[];
+}) {
+  const uniqueCompetitions = [...new Set(competitions)];
   return (
     <div className="dc-legend" aria-label="Leyenda del calendario">
       <div className="dc-legend__group">
         <p className="dc-legend__title">Partidos</p>
         <ul>
-          {(["league", "cup", "ucl", "uel", "uecl", "libertadores", "sudamericana", "afc"] as CompKey[]).map((comp) => (
-            <li key={comp}>
-              {comp === "league" ? (
-                <span className="dc-legend__chip" data-comp={comp} />
-              ) : (
-                <CompetitionLogo competition={comp} className="h-5 w-5" />
-              )}
-              {comp === "ucl"
-                ? "Champions"
-                : comp === "uel"
-                  ? "Europa L."
-                  : comp === "uecl"
-                    ? "Conference"
-                    : comp === "libertadores"
-                      ? "Libertadores"
-                      : comp === "sudamericana"
-                        ? "Sudamericana"
-                        : comp === "afc"
-                          ? "AFC Champions"
-                        : COMP_LABEL[comp]}
+          {uniqueCompetitions.map((comp) => (
+            <li key={comp} data-legend-comp={comp}>
+              <span className="dc-legend__chip" data-comp={comp} aria-hidden="true" />
+              {COMP_SHORT_LABEL[comp] ?? COMP_LABEL[comp]}
             </li>
           ))}
         </ul>
@@ -288,15 +322,28 @@ export function DeskCalendarLegend() {
       <div className="dc-legend__group">
         <p className="dc-legend__title">Sorteos</p>
         <ul>
-          {(["cup", "ucl", "uel", "uecl"] as DrawCompKey[]).map((comp) => (
-            <li key={comp}>
-              <span className="dc-stamp" data-comp={comp}>
+          {(
+            [
+              "cup",
+              "ucl",
+              "uel",
+              "uecl",
+              "libertadores",
+              "sudamericana",
+              "afc",
+              "concacaf",
+              "supercup",
+            ] as DrawCompKey[]
+          ).map((comp) => (
+            <li key={comp} data-legend-draw={comp}>
+              <span className="dc-stamp" data-comp={comp} aria-hidden="true">
                 <Shuffle aria-hidden="true" />
               </span>
-              {comp === "cup" ? "Copa" : comp === "ucl" ? "UCL" : comp === "uel" ? "UEL" : "UECL"}
+              {DRAW_LABEL[comp]}
             </li>
           ))}
         </ul>
+        <p className="dc-legend__hint">El acceso queda aunque tu club no participe</p>
       </div>
       <div className="dc-legend__group">
         <p className="dc-legend__title">Temporada</p>
@@ -337,6 +384,7 @@ function PageContent({
   clubCrest,
   clubName,
   seasonLabel,
+  legendCompetitions,
 }: PageContentProps) {
   const days = monthGrid(year, month);
   return (
@@ -389,9 +437,9 @@ function PageContent({
       </div>
 
       <footer className="dc-page__foot">
-        <DeskCalendarLegend />
+        <DeskCalendarLegend competitions={legendCompetitions} />
         <p className="dc-page__imprint">
-          Dynasty Manager <span>·</span> Agenda del entrenador
+          Modo Carrera <span>·</span> Agenda del entrenador
         </p>
       </footer>
     </div>
@@ -493,7 +541,7 @@ function PageTurn({
 
     const back = el("dc-back");
     back.innerHTML =
-      '<div class="dc-back__brand">Dynasty Manager</div><div class="dc-back__lines"></div><div class="dc-back__foot">Notas del cuerpo técnico</div>';
+      '<div class="dc-back__brand">Modo Carrera</div><div class="dc-back__lines"></div><div class="dc-back__foot">Notas del cuerpo técnico</div>';
 
     // Pesos de curvatura: el borde inferior se curva más que la zona de la espiral.
     const raw = Array.from({ length: STRIPS }, (_, i) =>
@@ -631,6 +679,7 @@ export interface DeskCalendarProps {
   clubCrest?: ReactNode;
   clubName?: string;
   seasonLabel?: string;
+  legendCompetitions?: CompKey[];
 }
 
 export function DeskCalendar({
@@ -647,6 +696,7 @@ export function DeskCalendar({
   clubCrest,
   clubName,
   seasonLabel,
+  legendCompetitions,
 }: DeskCalendarProps) {
   const [shown, setShown] = useState({ year, month });
   const [flip, setFlip] = useState<FlipState | null>(null);
@@ -716,9 +766,19 @@ export function DeskCalendar({
         clubCrest={clubCrest}
         clubName={clubName}
         seasonLabel={seasonLabel}
+        legendCompetitions={legendCompetitions}
       />
     ),
-    [getDay, selectedIso, onSelect, renderCrest, clubCrest, clubName, seasonLabel],
+    [
+      getDay,
+      selectedIso,
+      onSelect,
+      renderCrest,
+      clubCrest,
+      clubName,
+      seasonLabel,
+      legendCompetitions,
+    ],
   );
 
   const shownLabel = `${MONTHS[shown.month]} ${shown.year}`;
@@ -793,7 +853,7 @@ export function DeskCalendar({
             <span>Anterior</span>
           </button>
           <div className="dc-base__plate">
-            <span className="dc-base__brand">Dynasty Manager</span>
+            <span className="dc-base__brand">Modo Carrera</span>
             <span className="dc-base__month">{shownLabel}</span>
           </div>
           <div className="dc-base__right">
@@ -828,12 +888,14 @@ export function DayDetailCard({
   info,
   renderCrest,
   teamName,
+  onOpenDraw,
   children,
 }: {
   date: Date;
   info: DayInfo;
   renderCrest: (teamId: string, size: number) => ReactNode;
   teamName: (teamId: string) => string;
+  onOpenDraw?: (draw: DayDraw) => void;
   children?: ReactNode;
 }) {
   const title = date.toLocaleDateString("es-ES", {
@@ -896,11 +958,23 @@ export function DayDetailCard({
       {(info.draws.length > 0 || info.market || info.specials.length > 0) && (
         <ul className="dc-detail__tags">
           {info.draws.map((d, i) => (
-            <li key={`${d.comp}-${i}`}>
+            <li key={`${d.comp}-${d.id ?? i}`} data-comp={d.comp}>
               <span className="dc-stamp" data-comp={d.comp}>
                 <Shuffle aria-hidden="true" />
               </span>
-              {d.label || DRAW_LABEL[d.comp]}
+              <span>
+                {d.label || DRAW_LABEL[d.comp]}
+                {d.auto ? " · automático" : ""}
+              </span>
+              {onOpenDraw && d.id && (
+                <button
+                  type="button"
+                  className="dc-detail__draw-open"
+                  onClick={() => onOpenDraw(d)}
+                >
+                  Ver sorteo
+                </button>
+              )}
             </li>
           ))}
           {info.market && (

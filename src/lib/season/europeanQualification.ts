@@ -7,7 +7,10 @@ import {
 } from "@/data/teams";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { getSeasonArchive } from "./seasonHistory";
-import { EUROPEAN_INITIAL_2026, EUROPEAN_ASSOCIATION_RANKING_2026 } from "@/data/europeanInitial2026";
+import {
+  EUROPEAN_INITIAL_2026,
+  EUROPEAN_ASSOCIATION_RANKING_2026,
+} from "@/data/europeanInitial2026";
 import {
   appendEuropeanCoefficientSeason,
   calculateEuropeanAssociationCoefficient,
@@ -45,6 +48,8 @@ export type EuropeanQualificationSave = {
   ueclFixtures?: readonly any[];
   associationCoefficientHistory?: EuropeanCoefficientSeason[];
   europeanQualification?: EuropeanQualificationSnapshot;
+  /** Fase L: fixtures de rondas clasificatorias europeas (puntúan para el coeficiente). */
+  faseL?: { fixtures?: readonly any[] } | null;
 };
 
 export type EuropeanQualificationSnapshot = EuropeanQualification & {
@@ -54,7 +59,9 @@ export type EuropeanQualificationSnapshot = EuropeanQualification & {
 
 const initialQualificationCache = new Map<string, EuropeanQualificationSnapshot>();
 
-function cloneQualificationSnapshot(value: EuropeanQualificationSnapshot): EuropeanQualificationSnapshot {
+function cloneQualificationSnapshot(
+  value: EuropeanQualificationSnapshot,
+): EuropeanQualificationSnapshot {
   return {
     ...value,
     ucl: [...value.ucl],
@@ -98,19 +105,18 @@ const ASSOCIATION_DEFINITIONS: Array<{ id: string; country: string; topLeagueId:
 ];
 
 function availableAssociations(): EuropeanAssociation[] {
-  return ASSOCIATION_DEFINITIONS
-    .filter((definition) => {
-      const league = LEAGUES[definition.topLeagueId];
-      return Boolean(league && league.country === definition.country);
-    })
-    .map(({ id, country, topLeagueId }) => ({ id, name: country, topLeagueId }));
+  return ASSOCIATION_DEFINITIONS.filter((definition) => {
+    const league = LEAGUES[definition.topLeagueId];
+    return Boolean(league && league.country === definition.country);
+  }).map(({ id, country, topLeagueId }) => ({ id, name: country, topLeagueId }));
 }
 
 function toFixtureResults(fixtures: readonly any[] | undefined): EuropeanFixtureResult[] {
   if (!Array.isArray(fixtures)) return [];
   return fixtures.flatMap((fixture) => {
     const result = fixture?.result;
-    if (!result || typeof fixture.homeId !== "string" || typeof fixture.awayId !== "string") return [];
+    if (!result || typeof fixture.homeId !== "string" || typeof fixture.awayId !== "string")
+      return [];
     const homeGoals = Number(result.homeGoals);
     const awayGoals = Number(result.awayGoals);
     if (!Number.isFinite(homeGoals) || !Number.isFinite(awayGoals)) return [];
@@ -122,7 +128,9 @@ function buildQualificationInput(save: EuropeanQualificationSave = {}): European
   const teamLeagueOverrides = save.teamLeagueOverrides ?? {};
   const context = { teamLeagueOverrides };
   const associations = availableAssociations();
-  const countryToAssociation = new Map(associations.map((association) => [association.name, association.id] as const));
+  const countryToAssociation = new Map(
+    associations.map((association) => [association.name, association.id] as const),
+  );
   const clubs: EuropeanClub[] = getAllTeams(context).map((team) => {
     const leagueId = getTeamLeagueId(team.id, context) ?? team.league;
     const country = LEAGUES[String(leagueId)]?.country;
@@ -130,7 +138,7 @@ function buildQualificationInput(save: EuropeanQualificationSave = {}): European
       id: team.id,
       name: team.name,
       leagueId: String(leagueId),
-      associationId: country ? countryToAssociation.get(country) ?? null : null,
+      associationId: country ? (countryToAssociation.get(country) ?? null) : null,
       strength: Number(team.att || 0) + Number(team.mid || 0) + Number(team.def || 0),
     };
   });
@@ -138,11 +146,15 @@ function buildQualificationInput(save: EuropeanQualificationSave = {}): European
   const clubIds = new Set(clubs.map((club) => club.id));
   const cupWinnersByAssociation: Record<string, string | null> = {};
   for (const association of associations) {
-    const primaryLeague = String(getPrimaryLeagueForCountry(association.name) ?? association.topLeagueId);
+    const primaryLeague = String(
+      getPrimaryLeagueForCountry(association.name) ?? association.topLeagueId,
+    );
     const countryLeagueIds = Object.entries(LEAGUES)
       .filter(([, league]) => league.country === association.name)
       .map(([leagueId]) => leagueId);
-    const candidateKeys = [...new Set([association.topLeagueId, primaryLeague, ...countryLeagueIds])];
+    const candidateKeys = [
+      ...new Set([association.topLeagueId, primaryLeague, ...countryLeagueIds]),
+    ];
     let winner: string | null = null;
 
     // La clave canónica debe ser la copa de la asociación, no necesariamente
@@ -159,20 +171,25 @@ function buildQualificationInput(save: EuropeanQualificationSave = {}): European
     // Migración/respaldo para guardados sin cupChampion: inferirlo solo desde
     // una final jugada, con resultado definitivo o tanda de penaltis.
     if (!winner) {
-      const finals = candidateKeys.flatMap((key) => (save.cupFixtures?.[key] ?? []).map((fixture) => ({ key, fixture })))
-        .filter(({ fixture }) => /final/i.test(String(fixture?.round ?? fixture?.stage ?? fixture?.name ?? ""))
-          && fixture?.result
-          && typeof fixture.homeId === "string"
-          && typeof fixture.awayId === "string"
-          && clubIds.has(fixture.homeId)
-          && clubIds.has(fixture.awayId))
+      const finals = candidateKeys
+        .flatMap((key) => (save.cupFixtures?.[key] ?? []).map((fixture) => ({ key, fixture })))
+        .filter(
+          ({ fixture }) =>
+            /final/i.test(String(fixture?.round ?? fixture?.stage ?? fixture?.name ?? "")) &&
+            fixture?.result &&
+            typeof fixture.homeId === "string" &&
+            typeof fixture.awayId === "string" &&
+            clubIds.has(fixture.homeId) &&
+            clubIds.has(fixture.awayId),
+        )
         .sort((a, b) => String(b.fixture.date ?? "").localeCompare(String(a.fixture.date ?? "")));
       for (const { fixture } of finals) {
         const result = fixture.result;
         const homeGoals = Number(result.homeGoals);
         const awayGoals = Number(result.awayGoals);
         if (!Number.isFinite(homeGoals) || !Number.isFinite(awayGoals)) continue;
-        let winnerId: string | null = homeGoals > awayGoals ? fixture.homeId : awayGoals > homeGoals ? fixture.awayId : null;
+        let winnerId: string | null =
+          homeGoals > awayGoals ? fixture.homeId : awayGoals > homeGoals ? fixture.awayId : null;
         if (!winnerId && result.extraTime) {
           const homeExtra = Number(result.extraTime.homeGoals);
           const awayExtra = Number(result.extraTime.awayGoals);
@@ -201,7 +218,11 @@ function buildQualificationInput(save: EuropeanQualificationSave = {}): European
     const format = getSplitLeagueFormat(association.topLeagueId);
     const fixtures = save.fixtures?.[association.topLeagueId] ?? [];
     if (!format?.europeanPlayoff || fixtures.length === 0) continue;
-    const teamIds = [...new Set(fixtures.flatMap((fixture: any) => [fixture.homeId, fixture.awayId]).filter(Boolean))];
+    const teamIds = [
+      ...new Set(
+        fixtures.flatMap((fixture: any) => [fixture.homeId, fixture.awayId]).filter(Boolean),
+      ),
+    ];
     europeanPlayoffWinnersByAssociation[association.id] = getEuropeanPlayoffWinner(
       format,
       fixtures,
@@ -230,9 +251,33 @@ function buildQualificationInput(save: EuropeanQualificationSave = {}): European
     },
     coefficientHistory: save.associationCoefficientHistory ?? [],
     results: {
-      ucl: toFixtureResults(save.uclFixtures),
-      uel: toFixtureResults(save.uelFixtures),
-      uecl: toFixtureResults(save.ueclFixtures),
+      ucl: [
+        ...toFixtureResults(save.uclFixtures),
+        ...toFixtureResults(
+          (save.faseL?.fixtures ?? []).filter(
+            (fixture: any) =>
+              fixture?.faseLKind === "qualifying" && fixture?.europeanCompetition === "ucl",
+          ),
+        ),
+      ],
+      uel: [
+        ...toFixtureResults(save.uelFixtures),
+        ...toFixtureResults(
+          (save.faseL?.fixtures ?? []).filter(
+            (fixture: any) =>
+              fixture?.faseLKind === "qualifying" && fixture?.europeanCompetition === "uel",
+          ),
+        ),
+      ],
+      uecl: [
+        ...toFixtureResults(save.ueclFixtures),
+        ...toFixtureResults(
+          (save.faseL?.fixtures ?? []).filter(
+            (fixture: any) =>
+              fixture?.faseLKind === "qualifying" && fixture?.europeanCompetition === "uecl",
+          ),
+        ),
+      ],
     },
     participants: {
       ucl: save.ucl?.participants ?? [],
@@ -250,7 +295,10 @@ export function getInitialEuropeanQualification(
   seasonStartYear = 2026,
   teamLeagueOverrides: Record<string, string> = {},
 ): EuropeanQualificationSnapshot {
-  const overrideKey = Object.keys(teamLeagueOverrides).sort().map((key) => `${key}:${teamLeagueOverrides[key]}`).join("|");
+  const overrideKey = Object.keys(teamLeagueOverrides)
+    .sort()
+    .map((key) => `${key}:${teamLeagueOverrides[key]}`)
+    .join("|");
   const cacheKey = `${seasonStartYear}|${overrideKey}`;
   const cached = initialQualificationCache.get(cacheKey);
   if (cached) return cloneQualificationSnapshot(cached);
@@ -265,14 +313,21 @@ export function getInitialEuropeanQualification(
   // jugable existen como invitados europeos con plantilla.
   let qualification: EuropeanQualification;
   if (seasonStartYear === 2026) {
-    const byName = new Map(getAllTeams({ teamLeagueOverrides }).map((t) => [t.name, t.id] as const));
-    const resolve = (names: string[]) => names.map((name) => {
-      const id = byName.get(name);
-      if (!id) throw new Error(`Participante europeo real 2026/27 no encontrado en el catálogo: ${name}`);
-      return id;
-    });
+    const byName = new Map(
+      getAllTeams({ teamLeagueOverrides }).map((t) => [t.name, t.id] as const),
+    );
+    const resolve = (names: string[]) =>
+      names.map((name) => {
+        const id = byName.get(name);
+        if (!id)
+          throw new Error(
+            `Participante europeo real 2026/27 no encontrado en el catálogo: ${name}`,
+          );
+        return id;
+      });
     const ranking = EUROPEAN_ASSOCIATION_RANKING_2026.filter((id) =>
-      availableAssociations().some((a) => a.id === id));
+      availableAssociations().some((a) => a.id === id),
+    );
     qualification = {
       seasonStartYear,
       ucl: resolve(EUROPEAN_INITIAL_2026.ucl),
@@ -295,7 +350,12 @@ export function getInitialEuropeanParticipants(competition: EuropeanCompetitionK
 }
 
 function isValidParticipantList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length === 36 && value.every((id) => typeof id === "string") && new Set(value).size === 36;
+  return (
+    Array.isArray(value) &&
+    value.length === 36 &&
+    value.every((id) => typeof id === "string") &&
+    new Set(value).size === 36
+  );
 }
 
 function repairStoredCupPriority(
@@ -322,8 +382,12 @@ function repairStoredCupPriority(
     }
   }
   for (const cup of previousArchive?.domesticCupDetails ?? []) {
-    if (majorLeagueIds.has(cup.leagueId) && typeof cup.championId === "string" && cup.championId
-      && !archivedCupWinnerByLeague.has(cup.leagueId)) {
+    if (
+      majorLeagueIds.has(cup.leagueId) &&
+      typeof cup.championId === "string" &&
+      cup.championId &&
+      !archivedCupWinnerByLeague.has(cup.leagueId)
+    ) {
       archivedCupWinnerByLeague.set(cup.leagueId, cup.championId);
     }
   }
@@ -364,7 +428,12 @@ function repairStoredCupPriority(
       displaced = uel.pop();
     }
     if (!uel.includes(winner)) uel.push(winner);
-    if (displaced && !ucl.includes(displaced) && !uel.includes(displaced) && !uecl.includes(displaced)) {
+    if (
+      displaced &&
+      !ucl.includes(displaced) &&
+      !uel.includes(displaced) &&
+      !uecl.includes(displaced)
+    ) {
       // If the winner was coming from Conference, the removal above opened a
       // Conference slot. Otherwise cascade the displaced Europa team down and
       // free the lowest Conference place to keep exactly 36 teams per league.
@@ -403,8 +472,13 @@ export function getEuropeanParticipantsForSave(
 ): string[] {
   const seasonStartYear = getSeasonStartYear(save.season);
   const stored = save.europeanQualification;
-  if (stored && stored.seasonStartYear === seasonStartYear
-      && isValidParticipantList(stored.ucl) && isValidParticipantList(stored.uel) && isValidParticipantList(stored.uecl)) {
+  if (
+    stored &&
+    stored.seasonStartYear === seasonStartYear &&
+    isValidParticipantList(stored.ucl) &&
+    isValidParticipantList(stored.uel) &&
+    isValidParticipantList(stored.uecl)
+  ) {
     return [...repairStoredCupPriority(save, stored)[competition]];
   }
   if (seasonStartYear === 2026) return getInitialEuropeanParticipants(competition);
@@ -417,7 +491,9 @@ export function getEuropeanParticipantsForSave(
  * una sola vez el coeficiente de esa temporada y deja guardadas las plazas de
  * la siguiente. Es puro: no persiste ni modifica el save original.
  */
-export function prepareEuropeanQualificationForNextSeason<T extends EuropeanQualificationSave>(save: T): T {
+export function prepareEuropeanQualificationForNextSeason<T extends EuropeanQualificationSave>(
+  save: T,
+): T {
   const input = buildQualificationInput(save);
   const seasonStartYear = input.seasonStartYear;
   let history = (save.associationCoefficientHistory ?? []).map((item) => ({

@@ -23,28 +23,26 @@ import { Toaster } from "@/components/ui/sonner";
 import { TransferCeremonyHost } from "@/components/market/TransferCeremony";
 import { useEffect, useState } from "react";
 import { cleanupOrphanedStorage } from "@/lib/safeStorage";
-import {
-  cleanupOrphanedSaveSlots,
-  flushSaveStorage,
-  initSaveStorage,
-} from "@/lib/saveStorage";
+import { cleanupOrphanedSaveSlots, initSaveStorage } from "@/lib/saveStorage";
 import { migrateAllMarketDataFromLocalStorage } from "@/lib/transfers/Persistence";
+import { NoSaveState } from "@/components/NoSaveState";
+import { loadSave } from "@/lib/store";
 
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">Página no encontrada</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist or has been moved.
+          La página que buscas no existe o se ha movido. Vuelve a la Central y sigue tu carrera.
         </p>
         <div className="mt-6">
           <Link
             to="/"
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Go home
+            Volver al inicio
           </Link>
         </div>
       </div>
@@ -52,7 +50,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   console.error("[RouteError]", {
     name: (error as any)?.name,
     message: (error as any)?.message,
@@ -66,10 +64,11 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
+          Esta página no ha cargado
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+          Algo ha fallado por nuestra parte. Prueba a reintentarlo o vuelve al inicio; tu partida
+          guardada no se toca.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
@@ -79,13 +78,13 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
             }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Try again
+            Reintentar
           </button>
           <a
             href="/"
             className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
           >
-            Go home
+            Volver al inicio
           </a>
         </div>
       </div>
@@ -98,17 +97,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "FC SIM — Simulador de fútbol realista" },
+      { title: "Modo Carrera — Simulador de fútbol" },
       {
         name: "description",
         content:
-          "Simula temporadas completas en las 5 grandes ligas europeas con ratings reales de equipos y plantillas.",
+          "Dirige tu club en 47 ligas de todo el mundo: plantilla, mercado, copas continentales y temporadas completas con ratings reales.",
       },
-      { name: "author", content: "FC SIM" },
-      { property: "og:title", content: "FC SIM — Simulador de fútbol" },
+      { name: "author", content: "Modo Carrera" },
+      { property: "og:title", content: "Modo Carrera — Simulador de fútbol" },
       {
         property: "og:description",
-        content: "Elige tu equipo, vive cada partido y conquista la liga.",
+        content:
+          "Elige tu equipo entre 47 ligas, vive cada partido y conquista tu liga y tu continente.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -136,7 +136,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="es">
       <head>
         <HeadContent />
       </head>
@@ -188,17 +188,18 @@ function AppShell() {
     });
   }, []);
 
-  // Al cerrar o esconder la pestaña, asegura que la última jornada jugada
-  // acabe de escribirse en disco.
+  // Al cerrar o esconder la pestaña, flush completo del guardado: la
+  // última acción puede estar aún diferida por timer/idle y no solo en la
+  // cola de IndexedDB (fase H/J).
   useEffect(() => {
-    const flush = () => {
-      void flushSaveStorage();
-    };
-    window.addEventListener("pagehide", flush);
-    document.addEventListener("visibilitychange", flush);
+    let uninstall: (() => void) | undefined;
+    let cancelled = false;
+    void import("@/lib/store").then(({ installSaveFlushOnHide }) => {
+      if (!cancelled) uninstall = installSaveFlushOnHide();
+    });
     return () => {
-      window.removeEventListener("pagehide", flush);
-      document.removeEventListener("visibilitychange", flush);
+      cancelled = true;
+      uninstall?.();
     };
   }, []);
 
@@ -216,21 +217,39 @@ function AppShell() {
     void migrateAllMarketDataFromLocalStorage();
   }, []);
 
+  // Estado sin partida consistente en todas las rutas. La comprobación va
+  // en efecto (tras montar) para no romper la hidratación: hasta entonces
+  // cada ruta pinta su estado de carga breve, y al montar se sustituye por
+  // NoSaveState si no hay carrera activa. Solo Inicio queda fuera.
+  const [noSave, setNoSave] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.remove("text-size-large");
+    setNoSave(!loadSave() && currentPath !== "/");
+  }, [currentPath]);
+
   return (
     <SidebarProvider>
+      <a href="#contenido-principal" className="skip-link">
+        Saltar al contenido principal
+      </a>
       <GameAmbient />
-      <div className={`game-shell min-h-screen flex w-full ${immersiveMatch ? "match-immersive" : ""}`}>
+      <div
+        className={`game-shell min-h-screen flex w-full ${immersiveMatch ? "match-immersive" : ""}`}
+      >
         {!immersiveMatch && <MarketNotifier />}
         {/* Presentación de fichajes y despedida de jugadores vendidos */}
         {!immersiveMatch && <TransferCeremonyHost />}
         {!immersiveMatch && !isHomePage && <AppSidebar />}
         <div className="flex-1 flex flex-col min-w-0">
-          {!immersiveMatch && !isHomePage && <header className="h-12 flex items-center gap-3 game-topbar sticky top-0 z-40 px-3">
-            <SidebarTrigger />
-            <GameDayBar />
-          </header>}
-          <main className="flex-1 min-w-0">
-            <Outlet />
+          {!immersiveMatch && !isHomePage && (
+            <header className="h-12 flex items-center gap-3 game-topbar sticky top-0 z-40 px-3">
+              <SidebarTrigger />
+              <GameDayBar />
+            </header>
+          )}
+          <main id="contenido-principal" tabIndex={-1} className="flex-1 min-w-0 outline-none">
+            {noSave ? <NoSaveState /> : <Outlet />}
           </main>
         </div>
       </div>

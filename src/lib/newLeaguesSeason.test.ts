@@ -4,6 +4,7 @@ import { newSave, simulateSouthAmericanThroughDate, simulateAfcThroughDate } fro
 import { usePlayersStore, selectTopScorers } from "@/store/playersStore";
 import { getInitialEuropeanQualification } from "@/lib/season/europeanQualification";
 import { EUROPEAN_INITIAL_2026 } from "@/data/europeanInitial2026";
+import { getShortLeagueFormat } from "@/lib/leagueFormats/shortTournaments";
 
 const teams = getAllTeams({ teamLeagueOverrides: {} });
 const byName = (name: string) => {
@@ -20,7 +21,12 @@ describe("ligas nuevas en partida nueva", () => {
       const save = newSave(team.id);
       const leagueFixtures = save.fixtures?.[team.league] ?? [];
       const mine = leagueFixtures.filter((f) => f.homeId === team.id || f.awayId === team.id);
-      const expected = (teamsByLeague(team.league, { teamLeagueOverrides: {} }).length - 1) * 2;
+      const teamCount = teamsByLeague(team.league, { teamLeagueOverrides: {} }).length;
+      // F3: en torneos cortos (Liga MX) la partida nace solo con el Apertura
+      // (una vuelta); el Clausura se genera al terminar la Liguilla.
+      const expected = getShortLeagueFormat(team.league, teamCount)
+        ? teamCount - 1
+        : (teamCount - 1) * 2;
       expect(mine.length).toBe(expected);
       expect(save.standings?.[team.league]?.length).toBeGreaterThanOrEqual(10);
       expect(Object.keys(save.cupFixtures ?? {}).length).toBeGreaterThanOrEqual(40);
@@ -59,7 +65,10 @@ describe("ligas nuevas en partida nueva", () => {
     expect(top.length).toBeGreaterThan(0);
     expect((top[0] as any).goals).toBeGreaterThan(0);
     const stats = usePlayersStore.getState().stats;
-    const totalLibGoals = Object.values(stats).reduce((sum: number, st: any) => sum + (st.libertadoresGoals ?? 0), 0);
+    const totalLibGoals = Object.values(stats).reduce(
+      (sum: number, st: any) => sum + (st.libertadoresGoals ?? 0),
+      0,
+    );
     expect(totalLibGoals).toBeGreaterThan(200);
   }, 120000);
 

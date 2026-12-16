@@ -86,7 +86,7 @@ function SquadPage() {
   useEffect(() => {
     const save = loadSave();
     if (!save) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     if (!myTeamId) {

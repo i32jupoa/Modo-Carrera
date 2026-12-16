@@ -48,7 +48,11 @@ function dateRange(from: string, to: string): string[] {
 
 const clubName = (id: string | null) => {
   if (!id) return "Libre";
-  try { return teamById(id).name; } catch { return id; }
+  try {
+    return teamById(id).name;
+  } catch {
+    return id;
+  }
 };
 
 describe.skipIf(!RUN)("simulación larga de mercado (estrellas y rumores)", () => {
@@ -62,9 +66,13 @@ describe.skipIf(!RUN)("simulación larga de mercado (estrellas y rumores)", () =
       setUserClubBridge({
         clubId: "rma",
         getBudget: () => userBudget,
-        setBudget: (v) => { userBudget = v; },
+        setBudget: (v) => {
+          userBudget = v;
+        },
         getWageBudget: () => userWageBudget,
-        setWageBudget: (v) => { userWageBudget = v; },
+        setWageBudget: (v) => {
+          userWageBudget = v;
+        },
       });
       const index = getMarketIndex();
       const initialStars = new Map<string, { name: string; ovr: number; clubId: string | null }>();
@@ -97,11 +105,12 @@ describe.skipIf(!RUN)("simulación larga de mercado (estrellas y rumores)", () =
         }
         const summerTransfers: TransferRecord[] = [];
         const summerRumors: Array<{
-          kind: string; clubId: string; playerId: string | null; date: string;
+          kind: string;
+          clubId: string;
+          playerId: string | null;
+          date: string;
         }> = [];
-        const ovrAtSummerStart = new Map(
-          [...index.byId.values()].map((p) => [p.id, p.ovr]),
-        );
+        const ovrAtSummerStart = new Map([...index.byId.values()].map((p) => [p.id, p.ovr]));
         for (const date of dateRange(`${year}-07-01`, `${year}-09-01`)) {
           const r = simulateDay(date);
           summerTransfers.push(...r.transfers);
@@ -122,7 +131,7 @@ describe.skipIf(!RUN)("simulación larga de mercado (estrellas y rumores)", () =
             (t) => t.playerId === plan.playerId && t.fromClubId === plan.sellerClubId,
           ),
         }));
-        let winterTransfers: TransferRecord[] = [];
+        const winterTransfers: TransferRecord[] = [];
         if (WITH_WINTER) {
           for (const date of dateRange(`${year + 1}-01-01`, `${year + 1}-01-31`)) {
             winterTransfers.push(...simulateDay(date).transfers);
@@ -134,8 +143,11 @@ describe.skipIf(!RUN)("simulación larga de mercado (estrellas y rumores)", () =
 
         const all = [...summerTransfers, ...winterTransfers];
         for (const t of all) {
-          if (initialStars.has(t.playerId) && !t.type.startsWith("loan") &&
-              t.toClubId !== initialStars.get(t.playerId)!.clubId) {
+          if (
+            initialStars.has(t.playerId) &&
+            !t.type.startsWith("loan") &&
+            t.toClubId !== initialStars.get(t.playerId)!.clubId
+          ) {
             movedEver.add(t.playerId);
             if (t.isReleaseClause) movedByClause.add(t.playerId);
           }
@@ -151,17 +163,31 @@ describe.skipIf(!RUN)("simulación larga de mercado (estrellas y rumores)", () =
             ? ovrOf(t) >= 80
             : t.fee >= 15 * M || ovrOf(t) >= 80 || (!!t.isReleaseClause && t.fee >= 10 * M),
         );
-        const covered = relevant.filter((t) =>
-          summerRumors.some((r) => officialKinds.has(r.kind) && r.playerId === t.playerId && r.clubId === t.toClubId) &&
-          summerRumors.some((r) =>
-            (r.kind === "interest" || r.kind === "bid-war") &&
-            r.playerId === t.playerId && r.clubId === t.toClubId && r.date <= t.date),
+        const covered = relevant.filter(
+          (t) =>
+            summerRumors.some(
+              (r) =>
+                officialKinds.has(r.kind) && r.playerId === t.playerId && r.clubId === t.toClubId,
+            ) &&
+            summerRumors.some(
+              (r) =>
+                (r.kind === "interest" || r.kind === "bid-war") &&
+                r.playerId === t.playerId &&
+                r.clubId === t.toClubId &&
+                r.date <= t.date,
+            ),
         );
-        const barcaRelevant = relevant.filter((t) => t.fromClubId === "bar" || t.toClubId === "bar");
+        const barcaRelevant = relevant.filter(
+          (t) => t.fromClubId === "bar" || t.toClubId === "bar",
+        );
         const fmt = (t: TransferRecord) => ({
-          player: t.playerName, ovr: ovrOf(t),
-          from: clubName(t.fromClubId), to: clubName(t.toClubId),
-          feeM: +(t.fee / M).toFixed(1), date: t.date, clause: !!t.isReleaseClause,
+          player: t.playerName,
+          ovr: ovrOf(t),
+          from: clubName(t.fromClubId),
+          to: clubName(t.toClubId),
+          feeM: +(t.fee / M).toFixed(1),
+          date: t.date,
+          clause: !!t.isReleaseClause,
         });
         const season = {
           season: `${year}/${String(year + 1).slice(2)}`,
@@ -190,20 +216,30 @@ describe.skipIf(!RUN)("simulación larga de mercado (estrellas y rumores)", () =
             .filter((t) => !covered.includes(t))
             .slice(0, 5)
             .map(fmt),
-          top5: [...perm].sort((a, b) => b.fee - a.fee).slice(0, 5).map(fmt),
+          top5: [...perm]
+            .sort((a, b) => b.fee - a.fee)
+            .slice(0, 5)
+            .map(fmt),
         };
         seasons.push(season);
         console.log(
           `${season.season}: perm=${season.permanent} max=${season.maxFeeM} >50=${season.over50} ` +
-          `spend=${season.totalSpendM}M stars85=${season.stars85Moved} star86=${season.star86Moved} ` +
-          `star88=${season.star88Moved} starClause=${season.starClauseDeals} clauses=${season.clauseDeals} ` +
-          `rumors=${season.rumors} relevant=${season.relevantCovered}/${season.relevantOps} ` +
-          `barca=${season.barcaRelevantCovered}/${season.barcaRelevant} ` +
-          `initialStarsMoved=${movedEver.size}/${initialStars.size} (${((Date.now() - t0) / 1000).toFixed(0)}s)`,
+            `spend=${season.totalSpendM}M stars85=${season.stars85Moved} star86=${season.star86Moved} ` +
+            `star88=${season.star88Moved} starClause=${season.starClauseDeals} clauses=${season.clauseDeals} ` +
+            `rumors=${season.rumors} relevant=${season.relevantCovered}/${season.relevantOps} ` +
+            `barca=${season.barcaRelevantCovered}/${season.barcaRelevant} ` +
+            `initialStarsMoved=${movedEver.size}/${initialStars.size} (${((Date.now() - t0) / 1000).toFixed(0)}s)`,
         );
         if (star86.length) {
-          console.log("  bombazos86+:", star86.map((t) =>
-            `${t.playerName}(${ovrOf(t)}) ${clubName(t.fromClubId)}->${clubName(t.toClubId)} ${(t.fee / M).toFixed(1)}M${t.isReleaseClause ? " CLAUSULA" : ""}`).join(" | "));
+          console.log(
+            "  bombazos86+:",
+            star86
+              .map(
+                (t) =>
+                  `${t.playerName}(${ovrOf(t)}) ${clubName(t.fromClubId)}->${clubName(t.toClubId)} ${(t.fee / M).toFixed(1)}M${t.isReleaseClause ? " CLAUSULA" : ""}`,
+              )
+              .join(" | "),
+          );
         }
 
         // Envejecimiento aproximado para la siguiente temporada.
@@ -241,24 +277,35 @@ describe.skipIf(!RUN)("simulación larga de mercado (estrellas y rumores)", () =
           .filter(([id]) => !movedEver.has(id))
           .slice(0, 15)
           .map(([, v]) => `${v.name} (${v.ovr})`),
-        avgStar86PerSummer: +(seasons.reduce((s2, r) => s2 + (r.star86Moved as number), 0) / SEASONS).toFixed(2),
+        avgStar86PerSummer: +(
+          seasons.reduce((s2, r) => s2 + (r.star86Moved as number), 0) / SEASONS
+        ).toFixed(2),
         star86Distribution: Object.fromEntries(
           [0, 1, 2, 3].map((n) => [
             n,
             seasons.filter((r) => Math.min(3, r.star86Moved as number) === n).length,
           ]),
         ),
-        avgStarClausePerSummer: +(seasons.reduce((s2, r) => s2 + (r.starClauseDeals as number), 0) / SEASONS).toFixed(2),
-        avgMaxFeeM: +(seasons.reduce((s2, r) => s2 + (r.maxFeeM as number), 0) / SEASONS).toFixed(1),
+        avgStarClausePerSummer: +(
+          seasons.reduce((s2, r) => s2 + (r.starClauseDeals as number), 0) / SEASONS
+        ).toFixed(2),
+        avgMaxFeeM: +(seasons.reduce((s2, r) => s2 + (r.maxFeeM as number), 0) / SEASONS).toFixed(
+          1,
+        ),
         avgOver50: +(seasons.reduce((s2, r) => s2 + (r.over50 as number), 0) / SEASONS).toFixed(1),
-        avgSpendM: +(seasons.reduce((s2, r) => s2 + (r.totalSpendM as number), 0) / SEASONS).toFixed(0),
+        avgSpendM: +(
+          seasons.reduce((s2, r) => s2 + (r.totalSpendM as number), 0) / SEASONS
+        ).toFixed(0),
         avgRumors: +(seasons.reduce((s2, r) => s2 + (r.rumors as number), 0) / SEASONS).toFixed(0),
         relevantCoverage: seasons.map((r) => `${r.relevantCovered}/${r.relevantOps}`),
         barcaCoverage: seasons.map((r) => `${r.barcaRelevantCovered}/${r.barcaRelevant}`),
       };
       console.log("\nRESUMEN LARGO", JSON.stringify(summary, null, 2));
       if (process.env.MARKET_LONG_OUT) {
-        fs.writeFileSync(process.env.MARKET_LONG_OUT, JSON.stringify({ summary, seasons }, null, 2));
+        fs.writeFileSync(
+          process.env.MARKET_LONG_OUT,
+          JSON.stringify({ summary, seasons }, null, 2),
+        );
       }
       expect(seasons.length).toBe(SEASONS);
     },

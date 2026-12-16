@@ -58,15 +58,10 @@ function addDays(date: string, days: number): string {
 }
 
 /** Oportunidades de bombazo de una ventana según su personalidad sembrada. */
-export function starSurpriseOpportunities(
-  windowKey: string,
-  window: MarketWindow,
-): number {
+export function starSurpriseOpportunities(windowKey: string, window: MarketWindow): number {
   if (window === "closed") return 0;
   const distribution =
-    window === "winter"
-      ? STAR_SURPRISE.winterOpportunities
-      : STAR_SURPRISE.summerOpportunities;
+    window === "winter" ? STAR_SURPRISE.winterOpportunities : STAR_SURPRISE.summerOpportunities;
   const roll = seededUnit(windowKey, "star-surprise-count");
   let cumulative = 0;
   for (let count = 0; count < distribution.length; count += 1) {
@@ -89,14 +84,14 @@ export function starRestlessness(player: MarketPlayer, date: string): number {
   const expectedOvr = 72 + seller.reputation * 18;
   const overqualified = clamp((player.ovr - expectedOvr) / 10, 0, 1);
   const contractPressure =
-    player.contract.yearsLeft <= 1 ? 0.3
-    : player.contract.yearsLeft === 2 ? 0.18
-    : player.contract.yearsLeft >= 4 ? -0.08
-    : 0;
-  const ageFactor =
-    player.age >= 24 && player.age <= 29 ? 0.05
-    : player.age >= 31 ? -0.05
-    : 0;
+    player.contract.yearsLeft <= 1
+      ? 0.3
+      : player.contract.yearsLeft === 2
+        ? 0.18
+        : player.contract.yearsLeft >= 4
+          ? -0.08
+          : 0;
+  const ageFactor = player.age >= 24 && player.age <= 29 ? 0.05 : player.age >= 31 ? -0.05 : 0;
   return clamp(
     desire * 0.45 +
       player.personality.ambition * 0.18 -
@@ -312,7 +307,11 @@ export function executeStarSurprise(
   const options = buyerOptionsFor(player, date, windowKey, new Set());
   // El comprador de la saga va primero si sigue pudiendo pagar.
   options.sort((a, b) =>
-    a.buyerClubId === plan.buyerClubId ? -1 : b.buyerClubId === plan.buyerClubId ? 1 : b.score - a.score,
+    a.buyerClubId === plan.buyerClubId
+      ? -1
+      : b.buyerClubId === plan.buyerClubId
+        ? 1
+        : b.score - a.score,
   );
 
   for (const option of options.slice(0, 4)) {

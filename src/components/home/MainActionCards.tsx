@@ -27,7 +27,10 @@ export default function MainActionCards({
           <span className="hero-action-title">Nueva carrera</span>
           <span className="hero-action-description">Elige tu club y toma el mando</span>
         </span>
-        <ArrowRight className="hero-action-arrow h-5 w-5 shrink-0 transition-transform duration-200 group-hover:translate-x-1" aria-hidden />
+        <ArrowRight
+          className="hero-action-arrow h-5 w-5 shrink-0 transition-transform duration-200 group-hover:translate-x-1"
+          aria-hidden
+        />
       </button>
 
       <button
@@ -48,7 +51,10 @@ export default function MainActionCards({
               : `${savedGamesCount} carrera${savedGamesCount === 1 ? "" : "s"} guardada${savedGamesCount === 1 ? "" : "s"}`}
           </span>
         </span>
-        <ArrowRight className="hero-action-arrow h-5 w-5 shrink-0 transition-transform duration-200 group-hover:translate-x-1" aria-hidden />
+        <ArrowRight
+          className="hero-action-arrow h-5 w-5 shrink-0 transition-transform duration-200 group-hover:translate-x-1"
+          aria-hidden
+        />
       </button>
     </div>
   );

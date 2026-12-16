@@ -1,4 +1,9 @@
 // @ts-nocheck
+// Fase M: se midió sin nocheck = 56 errores de tipos en el directo
+// (any/posiblemente-undefined/forma de Fixture-Player). Se conservó el
+// nocheck por seguridad, pero se arreglaron los 2 bugs runtime que tapaba:
+// fx fuera de ámbito en el catch de reanudación y aggregateTied sin
+// declarar al acabar la prórroga. Retirarlo exige tipar el estado live.
 import { createFileRoute, useNavigate, useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
@@ -27,11 +32,15 @@ import {
   simulateUserPhaseUCLDay,
   processUCLKnockoutProgress,
   commitLiveFixtureResult,
+  simulateSouthAmericanThroughDate,
+  simulateAfcThroughDate,
+  simulateFaseLThroughDate,
 } from "@/lib/store";
+import { isContinentalOrFaseLFixture, liveStatsCompetition } from "@/lib/faseL";
 import { uclDayOffset, isUCLLeaguePhaseFixture } from "@/data/ucl";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { applyResult, Fixture } from "@/lib/season";
-import { FORMATION_COORDINATES, type FormationName } from "@/lib/formations";
+import type { FormationName } from "@/lib/formations";
 import { teamById, LEAGUES, getPrimaryLeagueForCountry, type LeagueId } from "@/data/teams";
 import { TeamBadge } from "@/components/TeamBadge";
 import { TeamLogo } from "@/components/TeamLogo";
@@ -97,7 +106,15 @@ import {
   segmentBase,
   segmentItem,
 } from "@/components/match/matchUi";
-import { Pause, Play, FastForward, ClipboardList, Trophy, ChevronUp, ChevronDown } from "lucide-react";
+import {
+  Pause,
+  Play,
+  FastForward,
+  ClipboardList,
+  Trophy,
+  ChevronUp,
+  ChevronDown,
+} from "lucide-react";
 import { isPlayerInjuredAtDate, usePlayersStore, withPlayerStatsBatch } from "@/store/playersStore";
 import { addDaysToIso } from "@/lib/transferWindows";
 import { getPlayerShootingStats } from "@/data/players";
@@ -132,209 +149,38 @@ import {
   type CoachDecision,
 } from "@/lib/liveMatchEngine";
 
-// Helper to get league name from league ID
-function getLeagueName(leagueId: string): string {
-  return LEAGUES[leagueId as LeagueId]?.name || leagueId;
-}
-
-function getLineupPlayerIds(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((player: any) => String(typeof player === "string" ? player : player?.id ?? ""))
-    .filter((id: string) => id.length > 0);
-}
-
-const DEFAULT_FORMATION: FormationName = "Táctica 4-4-2";
-type AddedTimePeriod = "firstHalf" | "secondHalf" | "extraFirstHalf" | "extraSecondHalf";
-type StoppageTimes = { firstHalf: number; secondHalf: number; extraFirstHalf: number; extraSecondHalf: number };
-
-function normalizeFormation(value: unknown): FormationName {
-  return typeof value === "string" && Object.prototype.hasOwnProperty.call(FORMATION_COORDINATES, value)
-    ? (value as FormationName)
-    : DEFAULT_FORMATION;
-}
-
-function normalizeStoppageTimes(result: any): StoppageTimes {
-  const existing = result?.stoppageTime;
-  const valid = (value: any, fallback: number) => Number.isFinite(Number(value)) && Number(value) >= 1 && Number(value) <= 10
-    ? Math.round(Number(value))
-    : fallback;
-  if (existing && typeof existing === "object") {
-    return {
-      firstHalf: valid(existing.firstHalf, 2),
-      secondHalf: valid(existing.secondHalf, 4),
-      extraFirstHalf: valid(existing.extraFirstHalf, 1),
-      extraSecondHalf: valid(existing.extraSecondHalf, 2),
-    };
-  }
-  const events = Array.isArray(result?.events) ? result.events : [];
-  const cards = Array.isArray(result?.cards) ? result.cards : [];
-  const injuries = Array.isArray(result?.injuries) ? result.injuries : [];
-  const subs = Array.isArray(result?.substitutions) ? result.substitutions : [];
-  const highlights = Array.isArray(result?.highlights) ? result.highlights : [];
-  const etEvents = Array.isArray(result?.extraTime?.events) ? result.extraTime.events : [];
-  const etSubs = Array.isArray(result?.extraTime?.substitutions) ? result.extraTime.substitutions : [];
-  const countBetween = (items: any[], start: number, end: number) => items.filter((x) => Number(x?.minute ?? -1) > start && Number(x?.minute ?? -1) <= end).length;
-  const estimate = (start: number, end: number, extra = false) => {
-    const periodEvents = countBetween(extra ? etEvents : events, start, end);
-    const periodCards = extra ? 0 : countBetween(cards, start, end);
-    const periodInjuries = extra ? 0 : countBetween(injuries, start, end);
-    const periodSubs = countBetween(extra ? etSubs : subs, start, end);
-    const periodVar = extra ? 0 : highlights.filter((x) => Number(x?.minute ?? -1) > start && Number(x?.minute ?? -1) <= end && x?.type === "var_disallowed").length;
-    // Usually 2–4 minutes before incidents; additional delays can push it to 8–10.
-    const base = 2 + Math.floor(Math.random() * 3);
-    const incidentLoad = periodEvents * 0.25 + periodCards * 0.35 + periodInjuries * 1.15 + periodSubs * 0.4 + periodVar * 0.75;
-    return Math.max(1, Math.min(10, base + Math.floor(incidentLoad)));
-  };
-  return {
-    firstHalf: estimate(0, 45),
-    secondHalf: estimate(45, 90),
-    extraFirstHalf: estimate(90, 105, true),
-    extraSecondHalf: estimate(105, 120, true),
-  };
-}
-
-function promotionAggregateTiedAtScores(
-  save: SaveGame | null | undefined,
-  fixture: Fixture | null | undefined,
-  homeGoals: number,
-  awayGoals: number,
-): boolean {
-  const metadata = fixture?.promotionPlayoff;
-  if (!save || !fixture || !metadata || metadata.leg !== 2) return false;
-  let leg1: Fixture | undefined;
-  for (const list of Object.values(save.cupFixtures ?? {})) {
-    if (!Array.isArray(list)) continue;
-    leg1 = list.find((candidate) => candidate.promotionPlayoff?.tieId === metadata.tieId && candidate.promotionPlayoff.leg === 1);
-    if (leg1) break;
-  }
-  if (!leg1?.result) return false;
-  const totals = new Map<string, number>([[leg1.homeId, leg1.result.homeGoals], [leg1.awayId, leg1.result.awayGoals]]);
-  totals.set(fixture.homeId, (totals.get(fixture.homeId) ?? 0) + homeGoals);
-  totals.set(fixture.awayId, (totals.get(fixture.awayId) ?? 0) + awayGoals);
-  return (totals.get(fixture.homeId) ?? 0) === (totals.get(fixture.awayId) ?? 0);
-}
-
-/**
- * F2: ¿este partido decide la eliminatoria y sigue empatada? Vuelta con
- * global empatado o partido único empatado. La regla de desempate
- * (ventaja deportiva / penaltis directos) decide qué viene después.
- */
-function promotionTieLevelAtScores(
-  save: SaveGame | null | undefined,
-  fixture: Fixture | null | undefined,
-  homeGoals: number,
-  awayGoals: number,
-): boolean {
-  const metadata = fixture?.promotionPlayoff;
-  if (!save || !fixture || !metadata) return false;
-  if (metadata.leg === 2) {
-    return promotionAggregateTiedAtScores(save, fixture, homeGoals, awayGoals);
-  }
-  const hasSecondLeg = Object.values(save.cupFixtures ?? {})
-    .filter(Array.isArray)
-    .flat()
-    .some(
-      (candidate: Fixture) =>
-        candidate.promotionPlayoff?.tieId === metadata.tieId &&
-        candidate.promotionPlayoff?.leg === 2,
-    );
-  return !hasSecondLeg && homeGoals === awayGoals;
-}
+import {
+  getLeagueName,
+  getLineupPlayerIds,
+  DEFAULT_FORMATION,
+  normalizeFormation,
+  normalizeStoppageTimes,
+  promotionTieLevelAtScores,
+  getEuropeanFixtureList,
+  findFixtureInEuropeanCompetitions,
+  findFixtureInContinental,
+  isLiveKnockoutFixture,
+  europeanCompetitionOf,
+  isEuropeanFixture,
+  normalizeLiveArray,
+  mergeMatchSubstitutions,
+  normalizeLiveResult,
+  type AddedTimePeriod,
+  type StoppageTimes,
+  type Phase,
+} from "@/components/match/matchPageHelpers";
 
 export const Route = createFileRoute("/match")({ component: MatchPage });
-
-
-
-function getEuropeanFixtureList(save: any, competition?: string): any[] {
-  if (competition === "uel") return Array.isArray(save?.uelFixtures) ? save.uelFixtures : [];
-  if (competition === "uecl") return Array.isArray(save?.ueclFixtures) ? save.ueclFixtures : [];
-  return [];
-}
-
-function findFixtureInEuropeanCompetitions(save: any, fixtureId: string): any | null {
-  for (const [competition, list] of [["uel", save?.uelFixtures], ["uecl", save?.ueclFixtures]] as const) {
-    if (!Array.isArray(list)) continue;
-    const found = list.find((f: any) => f.id === fixtureId);
-    if (found) return { ...found, europeanCompetition: competition };
-  }
-  return null;
-}
-
-function europeanCompetitionOf(fixture: any): "uel" | "uecl" | undefined {
-  const value = fixture?.europeanCompetition;
-  return value === "uel" || value === "uecl" ? value : undefined;
-}
-
-function isEuropeanFixture(fixture: any): boolean {
-  return !!europeanCompetitionOf(fixture);
-}
-
-function normalizeLiveArray(value: any): any[] {
-  return Array.isArray(value) ? value.filter(Boolean) : [];
-}
-
-function mergeMatchSubstitutions(result: any): any[] {
-  const regular = normalizeLiveArray(result?.substitutions);
-  const extraTime = normalizeLiveArray(result?.extraTime?.substitutions);
-  const merged = [...regular, ...extraTime];
-  const seen = new Set<string>();
-  return merged
-    .filter((sub: any) => {
-      const key = [
-        Number(sub?.minute ?? 0),
-        sub?.team ?? "",
-        sub?.playerOutId ?? sub?.outId ?? "",
-        sub?.playerInId ?? sub?.inId ?? "",
-      ].join("|");
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort((a: any, b: any) => Number(a?.minute ?? 0) - Number(b?.minute ?? 0));
-}
-
-function normalizeLiveResult(rawResult: any): any {
-  const r = rawResult && typeof rawResult === "object" ? { ...rawResult } : {};
-  r.events = normalizeLiveArray(r.events);
-  r.cards = normalizeLiveArray(r.cards);
-  r.highlights = normalizeLiveArray(r.highlights);
-  r.substitutions = mergeMatchSubstitutions(r);
-  r.injuries = normalizeLiveArray(r.injuries);
-  r.homeGoals = Number.isFinite(Number(r.homeGoals)) ? Number(r.homeGoals) : 0;
-  r.awayGoals = Number.isFinite(Number(r.awayGoals)) ? Number(r.awayGoals) : 0;
-  if (r.extraTime && typeof r.extraTime === "object") {
-    r.extraTime = {
-      ...r.extraTime,
-      events: normalizeLiveArray(r.extraTime.events),
-      substitutions: normalizeLiveArray(r.extraTime.substitutions),
-      homeGoals: Number.isFinite(Number(r.extraTime.homeGoals)) ? Number(r.extraTime.homeGoals) : 0,
-      awayGoals: Number.isFinite(Number(r.extraTime.awayGoals)) ? Number(r.extraTime.awayGoals) : 0,
-    };
-  }
-  if (r.penalties && typeof r.penalties === "object") {
-    r.penalties = {
-      ...r.penalties,
-      shootout: normalizeLiveArray(r.penalties.shootout),
-      homeGoals: Number.isFinite(Number(r.penalties.homeGoals)) ? Number(r.penalties.homeGoals) : 0,
-      awayGoals: Number.isFinite(Number(r.penalties.awayGoals)) ? Number(r.penalties.awayGoals) : 0,
-    };
-  }
-  r.homeLineup = normalizeLiveArray(r.homeLineup);
-  r.awayLineup = normalizeLiveArray(r.awayLineup);
-  if (!Number.isFinite(Number(r.xgHome))) r.xgHome = r.homeGoals;
-  if (!Number.isFinite(Number(r.xgAway))) r.xgAway = r.awayGoals;
-  return r;
-}
-
-type Phase = "preview" | "playing" | "done" | "extra_time" | "penalty_order" | "penalties";
 
 function MatchPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [save, setSave] = useState<SaveGame | null>(null);
   const [phase, setPhase] = useState<Phase>("preview");
-  const [selectedMatchPlayer, setSelectedMatchPlayer] = useState<{ player: any; side: "home" | "away" } | null>(null);
+  const [selectedMatchPlayer, setSelectedMatchPlayer] = useState<{
+    player: any;
+    side: "home" | "away";
+  } | null>(null);
   const [minute, setMinute] = useState(0);
   const [homeScore, setHomeScore] = useState(0);
   const [awayScore, setAwayScore] = useState(0);
@@ -365,6 +211,7 @@ function MatchPage() {
   const [matchType, setMatchType] = useState<"LEAGUE" | "CUP" | "UCL">("LEAGUE");
   const currentMatchCompetition = () => {
     const fixture = fixtureRef.current;
+    if (fixture && isContinentalOrFaseLFixture(fixture)) return liveStatsCompetition(fixture);
     if (fixture?.europeanCompetition) return fixture.europeanCompetition;
     const fixtureCompetition = fixture?.competition;
     if (fixtureCompetition) return fixtureCompetition;
@@ -375,7 +222,12 @@ function MatchPage() {
   const [penaltyShootoutIndex, setPenaltyShootoutIndex] = useState(0);
   const [penaltyShootoutData, setPenaltyShootoutData] = useState<any[]>([]);
   const [penaltyOrderIds, setPenaltyOrderIds] = useState<string[]>([]);
-  const [pendingPenaltyShootout, setPendingPenaltyShootout] = useState<{ homeXI: any[]; awayXI: any[]; userIsHome: boolean; injuries: any[] } | null>(null);
+  const [pendingPenaltyShootout, setPendingPenaltyShootout] = useState<{
+    homeXI: any[];
+    awayXI: any[];
+    userIsHome: boolean;
+    injuries: any[];
+  } | null>(null);
   const [highlightFeed, setHighlightFeed] = useState<HighlightEvent[]>([]);
   const allHighlightsRef = useRef<HighlightEvent[]>([]);
   const [isPaused, setIsPaused] = useState(false);
@@ -418,7 +270,12 @@ function MatchPage() {
   } | null>(null);
   const clockRunIdRef = useRef(0);
   const [clockLabelOverride, setClockLabelOverride] = useState<string | null>(null);
-  const stoppageTimesRef = useRef<StoppageTimes>({ firstHalf: 1, secondHalf: 2, extraFirstHalf: 1, extraSecondHalf: 2 });
+  const stoppageTimesRef = useRef<StoppageTimes>({
+    firstHalf: 1,
+    secondHalf: 2,
+    extraFirstHalf: 1,
+    extraSecondHalf: 2,
+  });
   const stoppagePeriodRef = useRef<AddedTimePeriod | null>(null);
   const stoppageElapsedRef = useRef(0);
   const outcomeBiasRef = useRef(0);
@@ -450,8 +307,10 @@ function MatchPage() {
     | "coach"
     | "penalty"
   >(null);
-  const [speed, setSpeed] = useState(1);
-  const speedRef = useRef(1);
+  // Velocidad inicial fija 1x; el selector 1x/2x/4x solo acelera la
+  // reproducción del partido en curso, no es una dificultad.
+  const [speed, setSpeed] = useState<number>(1);
+  const speedRef = useRef(speed);
   const [subsUsed, setSubsUsed] = useState(0);
   const [windowsUsed, setWindowsUsed] = useState(0);
   const [subsMade, setSubsMade] = useState<any[]>([]);
@@ -469,7 +328,10 @@ function MatchPage() {
   const goneSlotIndexesRef = useRef<Record<string, number>>({});
   // Injuries with an available replacement must be resolved in the lineup editor.
   const pendingForcedInjurySlotsRef = useRef<Record<string, number>>({});
-  const lastDangerAttackerRef = useRef<Record<"home" | "away", string | null>>({ home: null, away: null });
+  const lastDangerAttackerRef = useRef<Record<"home" | "away", string | null>>({
+    home: null,
+    away: null,
+  });
   const [forcedOutId, setForcedOutId] = useState<string | null>(null);
   const handledInjuriesRef = useRef<string[]>([]);
   // Lesiones ocurridas en un minuto cuya jugada principal está en una escena
@@ -537,12 +399,15 @@ function MatchPage() {
     const s = loadSave();
     if (!s) return;
 
+    // Fase M: fx fuera del try; el catch de abajo lo usa y antes estaba
+    // fuera de ámbito (ReferenceError en el propio fallback).
+    let fx: any = null;
     try {
       // IMPORTANT: do not assume the live snapshot is perfectly shaped. Older
       // saves and the different match engines (league/cup/UCL/UEL/UECL) have
       // produced slightly different result payloads over time. A malformed
       // array/object here used to throw before the MatchPage could render again.
-      let fx: any = s.fixtures?.[s.myLeague]?.find((f: any) => f.id === st.fixtureId);
+      fx = s.fixtures?.[s.myLeague]?.find((f: any) => f.id === st.fixtureId);
       if (!fx) {
         for (const lg of Object.keys(s.cupFixtures || {})) {
           const list = (s.cupFixtures as any)?.[lg];
@@ -553,20 +418,31 @@ function MatchPage() {
       }
       if (!fx) fx = (s.uclFixtures || []).find((f: any) => f.id === st.fixtureId);
       if (!fx) fx = findFixtureInEuropeanCompetitions(s, st.fixtureId);
+      if (!fx) fx = findFixtureInContinental(s, st.fixtureId);
       if (!fx) return;
 
       const restoredResult = normalizeLiveResult(st.result ?? fx.result ?? {});
       restoredResult.stoppageTime = normalizeStoppageTimes(restoredResult);
       stoppageTimesRef.current = restoredResult.stoppageTime;
-      const storedStoppagePeriod = ["firstHalf", "secondHalf", "extraFirstHalf", "extraSecondHalf"].includes(String((st as any).stoppagePeriod))
+      const storedStoppagePeriod = [
+        "firstHalf",
+        "secondHalf",
+        "extraFirstHalf",
+        "extraSecondHalf",
+      ].includes(String((st as any).stoppagePeriod))
         ? (String((st as any).stoppagePeriod) as AddedTimePeriod)
         : null;
       stoppagePeriodRef.current = storedStoppagePeriod;
       stoppageElapsedRef.current = Math.max(0, Number((st as any).stoppageElapsed) || 0);
       if (storedStoppagePeriod) {
-        const baseMinute = storedStoppagePeriod === "firstHalf" ? 45
-          : storedStoppagePeriod === "secondHalf" ? 90
-          : storedStoppagePeriod === "extraFirstHalf" ? 105 : 120;
+        const baseMinute =
+          storedStoppagePeriod === "firstHalf"
+            ? 45
+            : storedStoppagePeriod === "secondHalf"
+              ? 90
+              : storedStoppagePeriod === "extraFirstHalf"
+                ? 105
+                : 120;
         const elapsed = stoppageElapsedRef.current;
         setClockLabelOverride(elapsed > 0 ? `${baseMinute}+${elapsed}'` : `${baseMinute}'`);
       } else {
@@ -590,15 +466,21 @@ function MatchPage() {
         .slice(0, 12);
       const finalBench = safeBench.length > 0 ? safeBench : savedBench;
       const safeSubs = normalizeLiveArray(st.subs);
-      const safeGone = normalizeLiveArray(st.gone).map((id: any) => String(id)).filter(Boolean);
-      const safeHandledInjuries = normalizeLiveArray(st.handledInjuries).map((id: any) => String(id)).filter(Boolean);
+      const safeGone = normalizeLiveArray(st.gone)
+        .map((id: any) => String(id))
+        .filter(Boolean);
+      const safeHandledInjuries = normalizeLiveArray(st.handledInjuries)
+        .map((id: any) => String(id))
+        .filter(Boolean);
       const safeFeed = normalizeLiveArray(st.feed);
       const safeCardFeed = normalizeLiveArray(st.cardFeed);
       const safeHighlightFeed = normalizeLiveArray(st.highlightFeed);
       const safePlayedEvents = normalizeLiveArray((st as any).playedEvents);
       const safePlayedCards = normalizeLiveArray((st as any).playedCards);
       const safePlayedHighlights = normalizeLiveArray((st as any).playedHighlights);
-      const safeOpponentXI = Array.isArray((st as any).opponentXI) ? (st as any).opponentXI.slice(0, 11) : [];
+      const safeOpponentXI = Array.isArray((st as any).opponentXI)
+        ? (st as any).opponentXI.slice(0, 11)
+        : [];
       const safeOpponentBench = normalizeLiveArray((st as any).opponentBench);
       const safeOpponentPlan = normalizeLiveArray((st as any).opponentPlan)
         .map((p: any) => ({
@@ -620,15 +502,30 @@ function MatchPage() {
       const savedTactics = normalizeTactics(loadTactics(s.myTeamId));
       const snapshotTactics = normalizeTactics(st.activeTactics ?? savedTactics);
       const tacticalFields = [
-        "system", "mentality", "gameStyle", "pressure", "defenseLine", "tempo",
-        "width", "attackingWidth", "passingStyle", "counterAttack", "timeWasting",
-        "marking", "aggressionLevel", "captainId", "penaltyTakerId", "freekickTakerId",
-        "cornerTakerId", "aiManaged",
+        "system",
+        "mentality",
+        "gameStyle",
+        "pressure",
+        "defenseLine",
+        "tempo",
+        "width",
+        "attackingWidth",
+        "passingStyle",
+        "counterAttack",
+        "timeWasting",
+        "marking",
+        "aggressionLevel",
+        "captainId",
+        "penaltyTakerId",
+        "freekickTakerId",
+        "cornerTakerId",
+        "aiManaged",
       ] as const;
-      const lineupEditorChangedTactic = resumeLive && (
-        tacticalFields.some((field) => snapshotTactics[field] !== savedTactics[field]) ||
-        snapshotTactics.secondaryInstructions.join("|") !== savedTactics.secondaryInstructions.join("|")
-      );
+      const lineupEditorChangedTactic =
+        resumeLive &&
+        (tacticalFields.some((field) => snapshotTactics[field] !== savedTactics[field]) ||
+          snapshotTactics.secondaryInstructions.join("|") !==
+            savedTactics.secondaryInstructions.join("|"));
       const restoredTactics = resolveMatchTactics(
         lineupEditorChangedTactic ? savedTactics : snapshotTactics,
         finalXI.map((id: string) => playerById(id)).filter(Boolean) as any[],
@@ -674,9 +571,7 @@ function MatchPage() {
           ? safeOpponentSubsDone
           : normalizeLiveArray(restoredResult.substitutions)
               .filter(
-                (sb: any) =>
-                  sb.team === resumeOpponentSideForSubs &&
-                  Number(sb.minute ?? 0) <= m,
+                (sb: any) => sb.team === resumeOpponentSideForSubs && Number(sb.minute ?? 0) <= m,
               )
               .map((sb: any) => ({
                 minute: Number(sb.minute) || 0,
@@ -689,10 +584,16 @@ function MatchPage() {
       oppSubsDoneRef.current = restoredOpponentSubsDone;
 
       setFeed(
-        allEventsRef.current.filter((e: any) => Number(e?.minute ?? 0) <= m).slice().reverse(),
+        allEventsRef.current
+          .filter((e: any) => Number(e?.minute ?? 0) <= m)
+          .slice()
+          .reverse(),
       );
       setCardFeed(
-        allCardsRef.current.filter((c: any) => Number(c?.minute ?? 0) <= m).slice().reverse(),
+        allCardsRef.current
+          .filter((c: any) => Number(c?.minute ?? 0) <= m)
+          .slice()
+          .reverse(),
       );
       setHighlightFeed(
         allHighlightsRef.current
@@ -714,8 +615,7 @@ function MatchPage() {
         .map((p: any) => (typeof p === "string" ? p : p?.id))
         .filter(Boolean)
         .slice(0, 11);
-      initialMyXIRef.current =
-        storedInitialXI.length > 0 ? storedInitialXI : finalXI.slice(0, 11);
+      initialMyXIRef.current = storedInitialXI.length > 0 ? storedInitialXI : finalXI.slice(0, 11);
       finalPerformanceRecordedRef.current = false;
       myXIRef.current = finalXI;
       setMyXI(finalXI);
@@ -723,8 +623,11 @@ function MatchPage() {
       setMyBench(finalBench);
       const resumedStamina = { ...safeStamina };
       if (lineupEditorChangedTactic) {
-        const changeCost = ["halftime", "et_halftime", "et_break"].includes(String(st.phase)) ? 1.7 : 2.6;
-        for (const id of finalXI) resumedStamina[id] = Math.max(0, (resumedStamina[id] ?? STAMINA_START) - changeCost);
+        const changeCost = ["halftime", "et_halftime", "et_break"].includes(String(st.phase))
+          ? 1.7
+          : 2.6;
+        for (const id of finalXI)
+          resumedStamina[id] = Math.max(0, (resumedStamina[id] ?? STAMINA_START) - changeCost);
         toast.info(`Ajuste táctico aplicado: -${changeCost.toFixed(1)} de energía al once.`);
       }
       staminaRef.current = resumedStamina;
@@ -733,15 +636,11 @@ function MatchPage() {
       const restoredMomentum = Number(st.momentum ?? 50);
       momentumRef.current = restoredMomentum;
       setMomentum(restoredMomentum);
-      const restoredMomentumHistory = Array.isArray(st.momentumHistory)
-        ? st.momentumHistory
-        : [];
+      const restoredMomentumHistory = Array.isArray(st.momentumHistory) ? st.momentumHistory : [];
       momentumHistoryRef.current = restoredMomentumHistory;
       const restoredEffects = {
         ...DEFAULT_MANAGER_EFFECTS,
-        ...(st.managerEffects && typeof st.managerEffects === "object"
-          ? st.managerEffects
-          : {}),
+        ...(st.managerEffects && typeof st.managerEffects === "object" ? st.managerEffects : {}),
       };
       managerEffectsRef.current = restoredEffects;
       setManagerEffects(restoredEffects);
@@ -786,8 +685,9 @@ function MatchPage() {
         playerOutId: sb?.outId ?? sb?.playerOutId,
       }));
       setSubFeed(
-        [...restoredMySubs, ...restoredOpponentSubs]
-          .sort((a: any, b: any) => Number(b.minute ?? 0) - Number(a.minute ?? 0)),
+        [...restoredMySubs, ...restoredOpponentSubs].sort(
+          (a: any, b: any) => Number(b.minute ?? 0) - Number(a.minute ?? 0),
+        ),
       );
 
       handledInjuriesRef.current = safeHandledInjuries;
@@ -795,7 +695,8 @@ function MatchPage() {
       // card, injury, VAR or other scene may pause the game immediately before
       // added time. Mark a half complete only after its boundary has passed or
       // the persisted phase explicitly says the match is at the break.
-      halftimeDoneRef.current = m > 45 || st.phase === "halftime" || st.phase === "et_halftime" || st.phase === "et_break";
+      halftimeDoneRef.current =
+        m > 45 || st.phase === "halftime" || st.phase === "et_halftime" || st.phase === "et_break";
       etHalftimeDoneRef.current = m > 105 || st.phase === "et_halftime" || st.phase === "et_break";
       isExtraTimeRef.current = !!st.isExtraTime;
       setMatchType(st.matchType === "CUP" ? "CUP" : st.matchType === "UCL" ? "UCL" : "LEAGUE");
@@ -807,12 +708,12 @@ function MatchPage() {
       // all competition types on the same path and avoids re-generating an
       // opponent after leaving the lineup editor.
       if (safeOpponentXI.length > 0) {
-        oppXIRef.current = safeOpponentXI.map((p: any) =>
-          typeof p === "string" ? playerById(p) : p,
-        ).filter(Boolean);
-        oppBenchRef.current = safeOpponentBench.map((p: any) =>
-          typeof p === "string" ? playerById(p) : p,
-        ).filter(Boolean);
+        oppXIRef.current = safeOpponentXI
+          .map((p: any) => (typeof p === "string" ? playerById(p) : p))
+          .filter(Boolean);
+        oppBenchRef.current = safeOpponentBench
+          .map((p: any) => (typeof p === "string" ? playerById(p) : p))
+          .filter(Boolean);
         oppPlanRef.current = safeOpponentPlan;
         oppCacheRef.current = {
           key: `${fx.id}:${fx.homeId === s.myTeamId ? fx.awayId : fx.homeId}`,
@@ -820,22 +721,25 @@ function MatchPage() {
         };
       }
 
-      const restoredPhase =
-        st.phase || (st.isExtraTime ? "et_playing" : "playing");
+      const restoredPhase = st.phase || (st.isExtraTime ? "et_playing" : "playing");
       const atBreak = ["halftime", "et_halftime", "et_break"].includes(restoredPhase);
       setPhase(st.isExtraTime ? "extra_time" : "playing");
       finishScheduledRef.current = false;
       halftimePendingAfterMomentRef.current = false;
       pendingSceneRef.current = (st.scene as any) || null;
 
-      if (st.scene?.moment) setLiveMoment(withCurrentMatchClockContext(st.scene.moment) as LiveMoment);
+      if (st.scene?.moment)
+        setLiveMoment(withCurrentMatchClockContext(st.scene.moment) as LiveMoment);
 
       if (atBreak) {
         setHalftimeOverlayDismissed(dismissHalftimeOverlayOnReturn);
         pausedRef.current = true;
         const restoredBreakReason =
-          restoredPhase === "et_halftime" ? "et_halftime" :
-          restoredPhase === "et_break" ? "et_break" : "halftime";
+          restoredPhase === "et_halftime"
+            ? "et_halftime"
+            : restoredPhase === "et_break"
+              ? "et_break"
+              : "halftime";
         pauseReasonRef.current = restoredBreakReason;
         setIsPaused(true);
         setPauseReason(restoredBreakReason);
@@ -896,8 +800,10 @@ function MatchPage() {
       setMyXI(fallbackXI);
       myBenchRef.current = fallbackBench;
       setMyBench(fallbackBench);
-      homeScoreRef.current = Number((st as any)?.homeScore) || Number(fallbackResult.homeGoals) || 0;
-      awayScoreRef.current = Number((st as any)?.awayScore) || Number(fallbackResult.awayGoals) || 0;
+      homeScoreRef.current =
+        Number((st as any)?.homeScore) || Number(fallbackResult.homeGoals) || 0;
+      awayScoreRef.current =
+        Number((st as any)?.awayScore) || Number(fallbackResult.awayGoals) || 0;
       setHomeScore(homeScoreRef.current);
       setAwayScore(awayScoreRef.current);
       const fallbackMinute = Math.max(0, Number((st as any)?.minute) || 0);
@@ -1033,7 +939,16 @@ function MatchPage() {
       let next: SaveGame;
 
       // STRICT BRANCHING by matchType - ensure correct simulation for each competition
-      if (matchType === "CUP") {
+      if (isContinentalOrFaseLFixture(fixture)) {
+        // Continental/fase L en vivo: el commit ya progresó la competición;
+        // aquí solo se cierra la fecha (resto de partidos y siguiente ronda).
+        const throughDate = fixture.date ?? usePlayersStore.getState().currentDate;
+        next = fixture.faseLCompetition
+          ? simulateFaseLThroughDate(latestSave, throughDate)
+          : String(fixture.league) === "afc"
+            ? simulateAfcThroughDate(latestSave, throughDate)
+            : simulateSouthAmericanThroughDate(latestSave, throughDate);
+      } else if (matchType === "CUP") {
         // IMPORTANT: when the user is playing a national cup match, only the
         // user's own country is resolved here. Foreign national cups follow
         // the exact same calendar days as they would when using "Avanzar día"
@@ -1078,14 +993,16 @@ function MatchPage() {
           Number(fixture.matchday),
           latestSave.myTeamId,
         );
-        next = processEuropeanKnockoutProgress(
-          next,
-          europeanCompetition,
-          Number(fixture.matchday),
-        );
+        next = processEuropeanKnockoutProgress(next, europeanCompetition, Number(fixture.matchday));
       } else if (matchType === "UCL") {
         next = simulateUserPhaseUCLDay(latestSave, fixture.matchday, latestSave.myTeamId);
-        next = processUCLKnockoutProgress(next, uclDayOffset(usePlayersStore.getState().currentDate, getSeasonStartYear(loadSave()?.season)));
+        next = processUCLKnockoutProgress(
+          next,
+          uclDayOffset(
+            usePlayersStore.getState().currentDate,
+            getSeasonStartYear(loadSave()?.season),
+          ),
+        );
       } else {
         // LEAGUE: Execute the league matchday simulation
         console.log("Post-match: Simulating LEAGUE matches");
@@ -1138,14 +1055,18 @@ function MatchPage() {
     // additional simulation allowance automatically.
     const userId = myTeamIdRef.current || save.myTeamId;
     const userIsHome = fixture.homeId === userId;
-    const homeXI = userIsHome ? (myXIRef.current.length ? myXIRef.current.map((id) => id ? playerById(id) : null).filter(Boolean) : getSimSquad(fixture.homeId)) : oppXIRef.current;
-    const awayXI = userIsHome ? oppXIRef.current : (myXIRef.current.length ? myXIRef.current.map((id) => playerById(id)).filter(Boolean) : getSimSquad(fixture.awayId));
-    const homeBench = userIsHome
-      ? []
-      : oppBenchRef.current;
-    const awayBench = userIsHome
-      ? oppBenchRef.current
-      : [];
+    const homeXI = userIsHome
+      ? myXIRef.current.length
+        ? myXIRef.current.map((id) => (id ? playerById(id) : null)).filter(Boolean)
+        : getSimSquad(fixture.homeId)
+      : oppXIRef.current;
+    const awayXI = userIsHome
+      ? oppXIRef.current
+      : myXIRef.current.length
+        ? myXIRef.current.map((id) => playerById(id)).filter(Boolean)
+        : getSimSquad(fixture.awayId);
+    const homeBench = userIsHome ? [] : oppBenchRef.current;
+    const awayBench = userIsHome ? oppBenchRef.current : [];
     const regularSubstitutions = [
       ...subsRef.current.map((s: any) => ({
         minute: Number(s.minute) || 0,
@@ -1164,9 +1085,8 @@ function MatchPage() {
         playerInName: s.inName ?? s.playerInName,
       })),
     ];
-    const regularCards = playedCardsRef.current.length > 0
-      ? playedCardsRef.current
-      : (fixture.result?.cards || []);
+    const regularCards =
+      playedCardsRef.current.length > 0 ? playedCardsRef.current : fixture.result?.cards || [];
 
     const etResult = simulateExtraTime(home, away, homeXI as any[], awayXI as any[], {
       homeBench,
@@ -1181,7 +1101,9 @@ function MatchPage() {
     extraTimeSubsRef.current = (etResult.substitutions || [])
       .filter((s: any) => s.team === cpuSide)
       .map((substitution: any) => markExtraTimeEvent(substitution));
-    extraTimeEventsRef.current = (etResult.events || []).map((event: any) => markExtraTimeEvent(event));
+    extraTimeEventsRef.current = (etResult.events || []).map((event: any) =>
+      markExtraTimeEvent(event),
+    );
 
     // Reset minute to 90 for extra time playback
     setMinute(90);
@@ -1248,9 +1170,16 @@ function MatchPage() {
 
       // Check for events at this minute
       const etBoundaryLabel = m === 105 ? "105+1'" : m === 120 ? "120+1'" : undefined;
-      const eventsAtMinute = extraTimeEventsRef.current.filter((e) => e.minute === m).map((event: any) => etBoundaryLabel ? { ...event, displayMinuteLabel: etBoundaryLabel } : event);
+      const eventsAtMinute = extraTimeEventsRef.current
+        .filter((e) => e.minute === m)
+        .map((event: any) =>
+          etBoundaryLabel ? { ...event, displayMinuteLabel: etBoundaryLabel } : event,
+        );
       if (eventsAtMinute.length > 0) {
-        setFeed((prev) => [...prev, ...eventsAtMinute.map((event: any) => markExtraTimeEvent(event))]);
+        setFeed((prev) => [
+          ...prev,
+          ...eventsAtMinute.map((event: any) => markExtraTimeEvent(event)),
+        ]);
 
         // Update scores using refs for immediate access
         eventsAtMinute.forEach((ev) => {
@@ -1308,10 +1237,18 @@ function MatchPage() {
     );
 
     // In a promotion/relegation playoff, extra time is adjudicated on the tie aggregate.
+    // Fase M: aggregateTied estaba sin declarar (ReferenceError al acabar la
+    // prórroga). Inicial = empate del partido; playoff/ida-vuelta recalculan.
+    let aggregateTied = totalHomeScore === totalAwayScore;
     const currentFixture = fixtureRef.current;
     const isLeg2 = currentFixture?.round?.endsWith("-Leg2");
     if (currentFixture?.promotionPlayoff) {
-      aggregateTied = promotionTieLevelAtScores(save, currentFixture, totalHomeScore, totalAwayScore);
+      aggregateTied = promotionTieLevelAtScores(
+        save,
+        currentFixture,
+        totalHomeScore,
+        totalAwayScore,
+      );
     } else if (isLeg2) {
       const aggregateFixtures = currentFixture?.europeanCompetition
         ? getEuropeanFixtureList(save, currentFixture.europeanCompetition)
@@ -1350,25 +1287,40 @@ function MatchPage() {
     const userId = myTeamIdRef.current || save.myTeamId;
     const userIsHome = fixture.homeId === userId;
     const homeXI = userIsHome
-      ? (myXIRef.current.length ? myXIRef.current.map((id) => playerById(id)).filter(Boolean) : getSimSquad(fixture.homeId))
+      ? myXIRef.current.length
+        ? myXIRef.current.map((id) => playerById(id)).filter(Boolean)
+        : getSimSquad(fixture.homeId)
       : oppXIRef.current.filter(Boolean);
     const awayXI = userIsHome
       ? oppXIRef.current.filter(Boolean)
-      : (myXIRef.current.length ? myXIRef.current.map((id) => id ? playerById(id) : null).filter(Boolean) : getSimSquad(fixture.awayId));
+      : myXIRef.current.length
+        ? myXIRef.current.map((id) => (id ? playerById(id) : null)).filter(Boolean)
+        : getSimSquad(fixture.awayId);
     const injuries = fixture.result?.injuries ?? [];
     homeXIRef.current = homeXI as any[];
     awayXIRef.current = awayXI as any[];
-    setPendingPenaltyShootout({ homeXI: homeXI as any[], awayXI: awayXI as any[], userIsHome, injuries });
+    setPendingPenaltyShootout({
+      homeXI: homeXI as any[],
+      awayXI: awayXI as any[],
+      userIsHome,
+      injuries,
+    });
 
     const userXI = (userIsHome ? homeXI : awayXI) as any[];
-    const injuredIds = new Set(injuries.filter((injury: any) => injury.team === (userIsHome ? "home" : "away")).map((injury: any) => injury.playerId));
+    const injuredIds = new Set(
+      injuries
+        .filter((injury: any) => injury.team === (userIsHome ? "home" : "away"))
+        .map((injury: any) => injury.playerId),
+    );
     const tactics = activeTacticsRef.current;
     const designatedId = tactics.penaltyTakerId;
     const available = userXI.filter((player) => player?.id && !injuredIds.has(player.id));
     const ordered = [...available].sort((a, b) => {
       if (a.id === designatedId) return -1;
       if (b.id === designatedId) return 1;
-      return Number(b.attributes?.SHO ?? b.rating ?? 0) - Number(a.attributes?.SHO ?? a.rating ?? 0);
+      return (
+        Number(b.attributes?.SHO ?? b.rating ?? 0) - Number(a.attributes?.SHO ?? a.rating ?? 0)
+      );
     });
     setPenaltyOrderIds(ordered.map((player) => player.id));
     setPhase("penalty_order");
@@ -1393,8 +1345,14 @@ function MatchPage() {
     const userOrder = penaltyOrderIds;
     const penaltyResult = simulatePenaltyShootout(homeXI, awayXI, {
       injuries,
-      homePenaltyTakerId: fixture.homeId === userId ? activeTacticsRef.current.penaltyTakerId : loadTactics(fixture.homeId).penaltyTakerId,
-      awayPenaltyTakerId: fixture.awayId === userId ? activeTacticsRef.current.penaltyTakerId : loadTactics(fixture.awayId).penaltyTakerId,
+      homePenaltyTakerId:
+        fixture.homeId === userId
+          ? activeTacticsRef.current.penaltyTakerId
+          : loadTactics(fixture.homeId).penaltyTakerId,
+      awayPenaltyTakerId:
+        fixture.awayId === userId
+          ? activeTacticsRef.current.penaltyTakerId
+          : loadTactics(fixture.awayId).penaltyTakerId,
       homePenaltyOrderIds: userIsHome ? userOrder : undefined,
       awayPenaltyOrderIds: userIsHome ? undefined : userOrder,
     });
@@ -1506,10 +1464,8 @@ function MatchPage() {
       let found = null;
       if (isEuropeanFixture(fixture)) {
         found = findFixtureInEuropeanCompetitions(s, fixture.id);
-
       } else if (matchType === "UCL" && s.uclFixtures) {
         found = s.uclFixtures.find((f) => f.id === fixture.id);
-
       }
       // If not found in UCL, check cup fixtures
       if (!found) {
@@ -1581,10 +1537,8 @@ function MatchPage() {
       let found = null;
       if (isEuropeanFixture(fixture)) {
         found = findFixtureInEuropeanCompetitions(s, fixture.id);
-
       } else if (matchType === "UCL" && s.uclFixtures) {
         found = s.uclFixtures.find((f) => f.id === fixture.id);
-
       }
       // If not found in UCL, check cup fixtures
       if (!found) {
@@ -1623,6 +1577,18 @@ function MatchPage() {
   async function simulateRemainingCupMatches(matchday: number, saveToUse: SaveGame | null = null) {
     try {
       const currentSave = saveToUse || save;
+      const liveFixture = fixtureRef.current;
+      if (liveFixture && isContinentalOrFaseLFixture(liveFixture)) {
+        const throughDate = liveFixture.date ?? usePlayersStore.getState().currentDate;
+        const updatedSave = liveFixture.faseLCompetition
+          ? simulateFaseLThroughDate(currentSave, throughDate)
+          : String(liveFixture.league) === "afc"
+            ? simulateAfcThroughDate(currentSave, throughDate)
+            : simulateSouthAmericanThroughDate(currentSave, throughDate);
+        saveSaveWithRetry(updatedSave);
+        setSave(updatedSave);
+        return;
+      }
       const userCountry = LEAGUES[currentSave.myLeague]?.country;
       const userCupLeague = userCountry
         ? (getPrimaryLeagueForCountry(userCountry) as LeagueId)
@@ -1736,10 +1702,57 @@ function MatchPage() {
       .filter((sub: any) => sub.matchPeriod === "extraTime")
       .map((sub: any) => markExtraTimeEvent(sub));
 
-    if (isUCL) {
+    if (fixtureRef.current && isContinentalOrFaseLFixture(fixtureRef.current)) {
       const s = loadSave();
-      const europeanCompetition = fixtureRef.current?.europeanCompetition as "uel" | "uecl" | undefined;
-      const fixtureList = europeanCompetition ? getEuropeanFixtureList(s, europeanCompetition) : (s?.uclFixtures ?? []);
+      const fx = s ? findFixtureInContinental(s, fixtureId) : null;
+      if (s && fx) {
+        const result: any = {
+          ...(fx.result ?? {}),
+          homeGoals: homeScore - (extraTimeData?.homeGoals || 0),
+          awayGoals: awayScore - (extraTimeData?.awayGoals || 0),
+          events: allEventsRef.current,
+          cards: allCardsRef.current,
+          injuries: fx.result?.injuries ?? [],
+          xgHome: Number.isFinite(fx.result?.xgHome) ? fx.result.xgHome : 0,
+          xgAway: Number.isFinite(fx.result?.xgAway) ? fx.result.xgAway : 0,
+          substitutions: liveSubstitutions.length
+            ? liveSubstitutions
+            : mergeMatchSubstitutions(fx.result),
+        };
+        try {
+          Object.assign(result, buildLiveMatchExtras(s, fx.homeId, fx.awayId));
+        } catch (err) {
+          console.error("Error building live match extras (continental):", err);
+        }
+        if (extraTimeData) {
+          result.extraTime = {
+            homeGoals: extraTimeData.homeGoals,
+            awayGoals: extraTimeData.awayGoals,
+            events: extraTimeEventsRef.current,
+            substitutions: extraTimeSubstitutions,
+          };
+          result.substitutions = mergeMatchSubstitutions({
+            substitutions: result.substitutions,
+            extraTime: result.extraTime,
+          });
+        }
+        if (penaltyData) {
+          result.penalties = {
+            homeGoals: penaltyData.homeGoals,
+            awayGoals: penaltyData.awayGoals,
+            shootout: penaltyShootoutData,
+          };
+        }
+        commitLiveInjuriesToPlayersStore(fx, result);
+        persistResultToSave(fixtureId, result);
+      }
+    } else if (isUCL) {
+      const s = loadSave();
+      const europeanCompetition = fixtureRef.current?.europeanCompetition as
+        "uel" | "uecl" | undefined;
+      const fixtureList = europeanCompetition
+        ? getEuropeanFixtureList(s, europeanCompetition)
+        : (s?.uclFixtures ?? []);
       if (s && fixtureList) {
         const fx = fixtureList.find((f) => f.id === fixtureId);
         // For UCL matches, homeGoals and awayGoals should be regular time only
@@ -1783,7 +1796,6 @@ function MatchPage() {
             substitutions: result.substitutions,
             extraTime: result.extraTime,
           });
-
         }
 
         if (penaltyData) {
@@ -1792,18 +1804,24 @@ function MatchPage() {
             awayGoals: penaltyData.awayGoals,
             shootout: penaltyShootoutData,
           };
-
         }
-
 
         commitLiveInjuriesToPlayersStore(fx, result);
 
-        const updated = fixtureList.map((f) => (f.id === fixtureId ? { ...f, result, europeanCompetition: europeanCompetition ?? f.europeanCompetition } : f));
+        const updated = fixtureList.map((f) =>
+          f.id === fixtureId
+            ? { ...f, result, europeanCompetition: europeanCompetition ?? f.europeanCompetition }
+            : f,
+        );
         const newSave = europeanCompetition
           ? { ...s, [europeanCompetition === "uel" ? "uelFixtures" : "ueclFixtures"]: updated }
           : { ...s, uclFixtures: updated };
         saveSaveWithRetry(newSave as any);
-        console.log(europeanCompetition ? `${europeanCompetition} result saved successfully` : "UCL result saved successfully");
+        console.log(
+          europeanCompetition
+            ? `${europeanCompetition} result saved successfully`
+            : "UCL result saved successfully",
+        );
       }
     } else if (isCup) {
       const s = loadSave();
@@ -1852,7 +1870,6 @@ function MatchPage() {
             substitutions: result.substitutions,
             extraTime: result.extraTime,
           });
-
         }
 
         if (penaltyData) {
@@ -1861,9 +1878,7 @@ function MatchPage() {
             awayGoals: penaltyData.awayGoals,
             shootout: penaltyShootoutData,
           };
-
         }
-
 
         commitLiveInjuriesToPlayersStore(cupFx, result);
 
@@ -1900,7 +1915,7 @@ function MatchPage() {
   useEffect(() => {
     const s = loadSave();
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     if (resumeLive) return; // handled by the live-resume effect
@@ -1933,12 +1948,14 @@ function MatchPage() {
       let cupFixture: any = null;
       for (const list of Object.values(s.cupFixtures || {})) {
         if (!Array.isArray(list)) continue;
-        cupFixture = list.find((f: any) => f.id === pendingUserMatch.id) ?? list.find(
-          (f: any) =>
-            f.homeId === pendingUserMatch.homeTeam &&
-            f.awayId === pendingUserMatch.awayTeam &&
-            !f.result,
-        );
+        cupFixture =
+          list.find((f: any) => f.id === pendingUserMatch.id) ??
+          list.find(
+            (f: any) =>
+              f.homeId === pendingUserMatch.homeTeam &&
+              f.awayId === pendingUserMatch.awayTeam &&
+              !f.result,
+          );
         if (cupFixture) break;
       }
       fixtureRef.current = cupFixture || null;
@@ -1959,17 +1976,23 @@ function MatchPage() {
         const european = findFixtureInEuropeanCompetitions(s, fixtureId);
         if (european) foundFixture = european as any;
       }
+      if (!foundFixture) {
+        foundFixture = findFixtureInContinental(s, fixtureId) as any;
+      }
       fixtureRef.current = foundFixture || null;
 
       // If fixture has a result, load it into the UI
       if (foundFixture?.result) {
-
         console.log("Has extraTime:", !!foundFixture.result.extraTime);
         console.log("Has penalties:", !!foundFixture.result.penalties);
 
-        const savedExtraTimeEvents = (foundFixture.result.extraTime?.events || []).map((event: any) => markExtraTimeEvent(event));
+        const savedExtraTimeEvents = (foundFixture.result.extraTime?.events || []).map(
+          (event: any) => markExtraTimeEvent(event),
+        );
         const sameSavedGoal = (a: any, b: any) =>
-          Number(a.minute) === Number(b.minute) && a.team === b.team && a.type === b.type &&
+          Number(a.minute) === Number(b.minute) &&
+          a.team === b.team &&
+          a.type === b.type &&
           String(a.scorerId ?? a.playerName ?? "") === String(b.scorerId ?? b.playerName ?? "");
         const storedEvents = [
           ...(foundFixture.result.events || []).map((event: any) =>
@@ -1977,8 +2000,9 @@ function MatchPage() {
               ? markExtraTimeEvent(event)
               : event,
           ),
-          ...savedExtraTimeEvents.filter((extra: any) =>
-            !(foundFixture.result.events || []).some((event: any) => sameSavedGoal(event, extra)),
+          ...savedExtraTimeEvents.filter(
+            (extra: any) =>
+              !(foundFixture.result.events || []).some((event: any) => sameSavedGoal(event, extra)),
           ),
         ];
         allEventsRef.current = storedEvents;
@@ -2018,15 +2042,14 @@ function MatchPage() {
 
         // Load penalty data if present
         if (foundFixture.result.penalties) {
-
           setPenaltyHomeScore(foundFixture.result.penalties.homeGoals);
           setPenaltyAwayScore(foundFixture.result.penalties.awayGoals);
           setPenaltyShootoutData(foundFixture.result.penalties.shootout || []);
         }
 
         setPhase("done");
-        setIsCupMatch(foundFixture.competition === "cup");
-        console.log("Phase set to done, isCupMatch:", foundFixture.competition === "cup");
+        setIsCupMatch(isLiveKnockoutFixture(foundFixture));
+        console.log("Phase set to done, isCupMatch:", isLiveKnockoutFixture(foundFixture));
       }
     } else {
       // Open the fixture explicitly selected from the Season page. Falling
@@ -2050,6 +2073,9 @@ function MatchPage() {
         if (!foundFixture) {
           foundFixture = findFixtureInEuropeanCompetitions(saveToUse, fixtureId);
         }
+        if (!foundFixture) {
+          foundFixture = findFixtureInContinental(saveToUse, fixtureId);
+        }
 
         fixtureRef.current = foundFixture || null;
       } else {
@@ -2058,7 +2084,7 @@ function MatchPage() {
 
       // Set isCupMatch based on fixture competition
       if (fixtureRef.current) {
-        setIsCupMatch(fixtureRef.current.competition === "cup");
+        setIsCupMatch(isLiveKnockoutFixture(fixtureRef.current));
       }
     }
 
@@ -2097,10 +2123,7 @@ function MatchPage() {
       }
     }
 
-    const { save: newSave, fixture } = playSpecificFixture(
-      simulationSave,
-      fixtureRef.current.id,
-    );
+    const { save: newSave, fixture } = playSpecificFixture(simulationSave, fixtureRef.current.id);
 
     if (!fixture || !fixture.result) return;
     fixture.result.stoppageTime = normalizeStoppageTimes(fixture.result);
@@ -2167,19 +2190,23 @@ function MatchPage() {
     // Standard cup ties go to extra time on a draw. Promotion playoffs only
     // use ET after the return leg, and only when their aggregate is level.
     const isPromotionPlayoff = Boolean(fixture.promotionPlayoff);
-    const playoffTieLevel = isPromotionPlayoff && promotionTieLevelAtScores(
-      newSave,
-      fixture,
-      fixture.result.homeGoals,
-      fixture.result.awayGoals,
-    );
+    const playoffTieLevel =
+      isPromotionPlayoff &&
+      promotionTieLevelAtScores(
+        newSave,
+        fixture,
+        fixture.result.homeGoals,
+        fixture.result.awayGoals,
+      );
     const playoffTiebreak = fixture.promotionPlayoff?.tiebreak ?? "penalties";
-    const isCupDraw = isCupMatch && (isPromotionPlayoff
-      ? playoffTieLevel &&
-        (playoffTiebreak === "penalties" ||
-          playoffTiebreak === "advantage-after-extra-time" ||
-          playoffTiebreak === "penalties-no-extra-time")
-      : fixture.result.homeGoals === fixture.result.awayGoals);
+    const isCupDraw =
+      isCupMatch &&
+      (isPromotionPlayoff
+        ? playoffTieLevel &&
+          (playoffTiebreak === "penalties" ||
+            playoffTiebreak === "advantage-after-extra-time" ||
+            playoffTiebreak === "penalties-no-extra-time")
+        : fixture.result.homeGoals === fixture.result.awayGoals);
 
     if (!isCupDraw) {
       // If we used a temporary lineup, restore the original base lineup before saving
@@ -2317,8 +2344,14 @@ function MatchPage() {
     myTeamIdRef.current = s.myTeamId;
     const squad = getSimSquad(s.myTeamId);
     const ids = (matchLineup || s.lineups?.[s.myTeamId] || []).filter(Boolean).slice(0, 11);
-    const initialXIPlayers = ids.map((id) => squad.find((player: any) => player.id === id)).filter(Boolean) as any[];
-    const initialTactics = resolveMatchTactics(loadTactics(s.myTeamId), initialXIPlayers, s.myTeamId);
+    const initialXIPlayers = ids
+      .map((id) => squad.find((player: any) => player.id === id))
+      .filter(Boolean) as any[];
+    const initialTactics = resolveMatchTactics(
+      loadTactics(s.myTeamId),
+      initialXIPlayers,
+      s.myTeamId,
+    );
     activeTacticsRef.current = initialTactics;
     setActiveTactics(initialTactics);
     lastTacticChangeMinuteRef.current = -99;
@@ -2341,7 +2374,7 @@ function MatchPage() {
     );
     const matchDate = (fixtureRef.current as any)?.date ?? usePlayersStore.getState().currentDate;
     const matchday = Number((fixtureRef.current as any)?.matchday ?? 1);
-    let benchIds = configuredSubstitutes
+    const benchIds = configuredSubstitutes
       .map((id) => String(id))
       .filter((id) => !ids.includes(id))
       .map((id) => squad.find((p) => p.id === id))
@@ -2443,27 +2476,41 @@ function MatchPage() {
   function withCurrentMatchClockContext<T extends Record<string, any>>(item: T): T {
     const eventMinute = Number(item.minute ?? minuteRef.current);
     const isExtraTime = isExtraTimeRef.current;
-    const periodBase = stoppagePeriodRef.current === "firstHalf" ? 45
-      : stoppagePeriodRef.current === "secondHalf" ? 90
-      : stoppagePeriodRef.current === "extraFirstHalf" ? 105
-      : stoppagePeriodRef.current === "extraSecondHalf" ? 120
-      : null;
-    const boundaryLabel = eventMinute === 45 ? "45+1"
-      : eventMinute === 90 ? "90+1"
-      : eventMinute === 105 && isExtraTime ? "105+1"
-      : eventMinute === 120 && isExtraTime ? "120+1"
-      : null;
+    const periodBase =
+      stoppagePeriodRef.current === "firstHalf"
+        ? 45
+        : stoppagePeriodRef.current === "secondHalf"
+          ? 90
+          : stoppagePeriodRef.current === "extraFirstHalf"
+            ? 105
+            : stoppagePeriodRef.current === "extraSecondHalf"
+              ? 120
+              : null;
+    const boundaryLabel =
+      eventMinute === 45
+        ? "45+1"
+        : eventMinute === 90
+          ? "90+1"
+          : eventMinute === 105 && isExtraTime
+            ? "105+1"
+            : eventMinute === 120 && isExtraTime
+              ? "120+1"
+              : null;
     return {
       ...item,
       matchPeriod: item.matchPeriod ?? (isExtraTime ? "extraTime" : "regular"),
-      ...(stoppagePeriodRef.current ? {
-        stoppagePeriod: item.stoppagePeriod ?? stoppagePeriodRef.current,
-        stoppageElapsed: item.stoppageElapsed ?? stoppageElapsedRef.current,
-      } : {}),
+      ...(stoppagePeriodRef.current
+        ? {
+            stoppagePeriod: item.stoppagePeriod ?? stoppagePeriodRef.current,
+            stoppageElapsed: item.stoppageElapsed ?? stoppageElapsedRef.current,
+          }
+        : {}),
       ...(!item.minuteLabel && !item.displayMinuteLabel && boundaryLabel
         ? { displayMinuteLabel: boundaryLabel }
         : {}),
-      ...(periodBase !== null && item.addedTimeBase === undefined ? { addedTimeBase: periodBase } : {}),
+      ...(periodBase !== null && item.addedTimeBase === undefined
+        ? { addedTimeBase: periodBase }
+        : {}),
     };
   }
 
@@ -2608,8 +2655,10 @@ function MatchPage() {
     window.setTimeout(() => {
       if (pausedRef.current) return;
       if (addedPeriod) runAddedTimeTicks(addedPeriod, stoppageElapsedRef.current);
-      else if (!extraTime && startMinute === 45 && !halftimeDoneRef.current) runAddedTimeTicks("firstHalf");
-      else if (extraTime && startMinute === 105 && !etHalftimeDoneRef.current) runAddedTimeTicks("extraFirstHalf");
+      else if (!extraTime && startMinute === 45 && !halftimeDoneRef.current)
+        runAddedTimeTicks("firstHalf");
+      else if (extraTime && startMinute === 105 && !etHalftimeDoneRef.current)
+        runAddedTimeTicks("extraFirstHalf");
       else if (extraTime) runExtraTimeClock(startMinute);
       else runClock(startMinute);
     }, 0);
@@ -2642,8 +2691,12 @@ function MatchPage() {
     // El sistema principal y sus instrucciones modifican el desgaste minuto a minuto.
     const staminaMult = tacticsModifiers(tactics, xi, {
       minute: minuteRef.current,
-      scoreDiff: homeScoreRef.current === awayScoreRef.current ? 0 :
-        (mySideOf(fixtureRef.current) === "home" ? homeScoreRef.current - awayScoreRef.current : awayScoreRef.current - homeScoreRef.current),
+      scoreDiff:
+        homeScoreRef.current === awayScoreRef.current
+          ? 0
+          : mySideOf(fixtureRef.current) === "home"
+            ? homeScoreRef.current - awayScoreRef.current
+            : awayScoreRef.current - homeScoreRef.current,
       averageStamina: currentAvgStamina(),
     }).stamina;
     const next = { ...staminaRef.current };
@@ -2679,12 +2732,16 @@ function MatchPage() {
     const sameMinute = (injury: any) => Number(injury.minute ?? 60) === m;
 
     const ownInjuries = (fx.result.injuries ?? []).filter(
-      (injury: any) => injury.team === mySide && sameMinute(injury) &&
+      (injury: any) =>
+        injury.team === mySide &&
+        sameMinute(injury) &&
         !handledInjuriesRef.current.includes(String(injury.playerId)) &&
         myXIRef.current.includes(String(injury.playerId)),
     );
     const opponentInjuries = (fx.result.injuries ?? []).filter(
-      (injury: any) => injury.team === opponentSide && sameMinute(injury) &&
+      (injury: any) =>
+        injury.team === opponentSide &&
+        sameMinute(injury) &&
         !handledInjuriesRef.current.includes(`opponent:${injury.playerId}`) &&
         oppXIRef.current.some((player: any) => String(player?.id) === String(injury.playerId)),
     );
@@ -2692,17 +2749,22 @@ function MatchPage() {
 
     // El mismo snapshot puede contener lesiones de ambos equipos en el mismo
     // minuto: se marcan todas como atendidas antes de mostrar una única parada.
-    handledInjuriesRef.current = Array.from(new Set([
-      ...handledInjuriesRef.current,
-      ...ownInjuries.map((injury: any) => String(injury.playerId)),
-      ...opponentInjuries.map((injury: any) => `opponent:${injury.playerId}`),
-    ]));
+    handledInjuriesRef.current = Array.from(
+      new Set([
+        ...handledInjuriesRef.current,
+        ...ownInjuries.map((injury: any) => String(injury.playerId)),
+        ...opponentInjuries.map((injury: any) => `opponent:${injury.playerId}`),
+      ]),
+    );
     commitLiveInjuriesToPlayersStore(fx, fx.result);
 
-    const legalBenchIds = () => myBenchRef.current.filter((id) =>
-      !!id && !goneRef.current.includes(id) &&
-      !isPlayerInjuredAtDate(playerById(id), usePlayersStore.getState().currentDate),
-    );
+    const legalBenchIds = () =>
+      myBenchRef.current.filter(
+        (id) =>
+          !!id &&
+          !goneRef.current.includes(id) &&
+          !isPlayerInjuredAtDate(playerById(id), usePlayersStore.getState().currentDate),
+      );
     const injuryNames: string[] = [];
     let canReplaceAny = false;
 
@@ -2712,12 +2774,15 @@ function MatchPage() {
       if (currentIndex < 0) return;
       injuryNames.push(String(injury.playerName ?? playerById(playerId)?.name ?? "Jugador"));
 
-      const check = canSubstitute({
-        subsUsed: subsUsedRef.current + index,
-        windowsUsed: windowsUsedRef.current + (index > 0 ? 1 : 0),
-        isExtraTime: isExtraTimeRef.current,
-        phase: currentLivePhase(),
-      }, 1);
+      const check = canSubstitute(
+        {
+          subsUsed: subsUsedRef.current + index,
+          windowsUsed: windowsUsedRef.current + (index > 0 ? 1 : 0),
+          isExtraTime: isExtraTimeRef.current,
+          phase: currentLivePhase(),
+        },
+        1,
+      );
       const canReplace = check.ok && legalBenchIds().length > index;
       playWithOneLess(playerId, injury.playerName, "injury", false);
       if (canReplace) {
@@ -2749,8 +2814,9 @@ function MatchPage() {
 
     const rivalDetails = opponentInjuries.map((injury: any) => {
       const outgoingId = String(injury.playerId);
-      const sub = oppSubsDoneRef.current.find((entry: any) =>
-        Number(entry.minute) === m && String(entry.playerOutId ?? entry.outId) === outgoingId,
+      const sub = oppSubsDoneRef.current.find(
+        (entry: any) =>
+          Number(entry.minute) === m && String(entry.playerOutId ?? entry.outId) === outgoingId,
       );
       const name = String(injury.playerName ?? outgoingId);
       return sub
@@ -2758,10 +2824,16 @@ function MatchPage() {
         : `${name}: no quedaba un cambio de campo disponible y el equipo sigue con un jugador menos.`;
     });
     const bodyParts = [
-      ...(ownInjuries.length > 0 ? [canReplaceAny
-        ? `${injuryNames.join(", ")} ${injuryNames.length > 1 ? "salen" : "sale"} por lesión. Puedes completar los huecos disponibles en la alineación antes de continuar.`
-        : `${injuryNames.join(", ")} ${injuryNames.length > 1 ? "salen" : "sale"} por lesión y el equipo seguirá con menos jugadores porque no hay cambios legales disponibles.`] : []),
-      ...(rivalDetails.length > 0 ? [`Incidencia médica del rival: ${rivalDetails.join(" ")}`] : []),
+      ...(ownInjuries.length > 0
+        ? [
+            canReplaceAny
+              ? `${injuryNames.join(", ")} ${injuryNames.length > 1 ? "salen" : "sale"} por lesión. Puedes completar los huecos disponibles en la alineación antes de continuar.`
+              : `${injuryNames.join(", ")} ${injuryNames.length > 1 ? "salen" : "sale"} por lesión y el equipo seguirá con menos jugadores porque no hay cambios legales disponibles.`,
+          ]
+        : []),
+      ...(rivalDetails.length > 0
+        ? [`Incidencia médica del rival: ${rivalDetails.join(" ")}`]
+        : []),
     ];
     const mainInjury = ownInjuries[0] ?? opponentInjuries[0];
     const mainSide = ownInjuries.length > 0 ? mySide : opponentSide;
@@ -2771,7 +2843,8 @@ function MatchPage() {
       type: isRivalOnly ? "injury" : "injury_substitution",
       minute: m,
       kicker: "🚑 Parte médico",
-      title: ownInjuries.length > 1 ? "LESIONES MÚLTIPLES" : isRivalOnly ? "LESIÓN DEL RIVAL" : "LESIÓN",
+      title:
+        ownInjuries.length > 1 ? "LESIONES MÚLTIPLES" : isRivalOnly ? "LESIÓN DEL RIVAL" : "LESIÓN",
       body: bodyParts.join(" "),
       playerName: String(mainInjury?.playerName ?? "Jugador lesionado"),
       playerId: String(mainInjury?.playerId ?? ""),
@@ -2779,9 +2852,9 @@ function MatchPage() {
       teamSide: mainSide,
       teamLeagueName: getLeagueName(mainSide === "home" ? home.league : away.league),
       emoji: "🚑",
-      detail: [...ownInjuries, ...opponentInjuries].map((injury: any) =>
-        `${injury.playerName ?? "Jugador"}: ${injury.reason || "Lesión"}`,
-      ).join(" · "),
+      detail: [...ownInjuries, ...opponentInjuries]
+        .map((injury: any) => `${injury.playerName ?? "Jugador"}: ${injury.reason || "Lesión"}`)
+        .join(" · "),
       forceLineupEdit: ownInjuries.length > 0 && canReplaceAny,
       hardPause: true,
     } as any;
@@ -2837,10 +2910,7 @@ function MatchPage() {
     // They are still blocked by `liveGoneIds()`, so they cannot return, but
     // they must not visually disappear from the substitutes panel.
     myBenchRef.current = Array.from(
-      new Set([
-        ...myBenchRef.current.filter((id) => id !== playerId),
-        playerId,
-      ]),
+      new Set([...myBenchRef.current.filter((id) => id !== playerId), playerId]),
     );
     setMyBench(myBenchRef.current);
 
@@ -2996,9 +3066,10 @@ function MatchPage() {
 
     const playerStore = usePlayersStore.getState();
     const rawMatchDate = fixture.date || playerStore.currentDate;
-    const matchDate = typeof rawMatchDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawMatchDate)
-      ? rawMatchDate
-      : playerStore.currentDate;
+    const matchDate =
+      typeof rawMatchDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawMatchDate)
+        ? rawMatchDate
+        : playerStore.currentDate;
 
     for (const injury of injuries) {
       try {
@@ -3016,24 +3087,27 @@ function MatchPage() {
 
         const requestedDays = Number(injury.durationDays);
         const requestedWeeks = Number(injury.weeks);
-        const durationDays = Math.min(180,
+        const durationDays = Math.min(
+          180,
           Number.isFinite(requestedDays) && requestedDays > 0
             ? requestedDays
-            : Math.max(7, Number.isFinite(requestedWeeks) && requestedWeeks > 0 ? requestedWeeks * 7 : 7),
+            : Math.max(
+                7,
+                Number.isFinite(requestedWeeks) && requestedWeeks > 0 ? requestedWeeks * 7 : 7,
+              ),
         );
         const safeDuration = Number.isFinite(durationDays) && durationDays > 0 ? durationDays : 7;
         const untilDate = addDaysToIso(matchDate, safeDuration);
         const teamLeague = teamById(player.teamId)?.league;
-        const currentLeagueMd = teamLeague
-          ? (save?.currentMatchday?.[teamLeague] ?? 1)
-          : 1;
+        const currentLeagueMd = teamLeague ? (save?.currentMatchday?.[teamLeague] ?? 1) : 1;
         const fallbackWeeks = Math.max(1, Math.ceil(safeDuration / 7));
 
         playerStore.recordInjury(
           playerId,
-          currentLeagueMd + (Number.isFinite(requestedWeeks) && requestedWeeks > 0
-            ? Math.ceil(requestedWeeks)
-            : fallbackWeeks),
+          currentLeagueMd +
+            (Number.isFinite(requestedWeeks) && requestedWeeks > 0
+              ? Math.ceil(requestedWeeks)
+              : fallbackWeeks),
           injury.reason || injury.diagnosis || "Lesión",
           {
             startDate: matchDate,
@@ -3082,9 +3156,15 @@ function MatchPage() {
       if (side === mySide && initialMyXIRef.current.length > 0) {
         return initialMyXIRef.current.slice(0, 11);
       }
-      const fallback = side === "home" ? result.homeStartingLineup ?? result.homeLineup : result.awayStartingLineup ?? result.awayLineup;
+      const fallback =
+        side === "home"
+          ? (result.homeStartingLineup ?? result.homeLineup)
+          : (result.awayStartingLineup ?? result.awayLineup);
       return Array.isArray(fallback)
-        ? fallback.map((p: any) => p?.id ?? p).filter(Boolean).slice(0, 11)
+        ? fallback
+            .map((p: any) => p?.id ?? p)
+            .filter(Boolean)
+            .slice(0, 11)
         : [];
     };
 
@@ -3120,9 +3200,7 @@ function MatchPage() {
     ]);
 
     const resolvePlayer = (side: "home" | "away", id: string) =>
-      squadCache
-        .get(side === "home" ? fx.homeId : fx.awayId)
-        ?.find((p: any) => p.id === id);
+      squadCache.get(side === "home" ? fx.homeId : fx.awayId)?.find((p: any) => p.id === id);
 
     // Final XI = who is actually on the pitch at full time.
     const finalLineup = (initial: any[], side: "home" | "away") => {
@@ -3269,7 +3347,7 @@ function MatchPage() {
     if (finalPerformanceRecordedRef.current) return null;
     const fx = fixtureRef.current;
     if (!fx) return null;
-    const statsCompetition = fx.europeanCompetition ?? fx.competition;
+    const statsCompetition = liveStatsCompetition(fx);
 
     const performance = buildActualLivePerformance(result);
     if (!performance) return null;
@@ -3278,45 +3356,53 @@ function MatchPage() {
     const participants = [...performance.homeParticipants, ...performance.awayParticipants];
 
     withPlayerStatsBatch(() => {
-    // Every player who actually appeared gets one appearance, regardless of
-    // whether he started or entered from the bench. Do this for BOTH teams.
-    for (const p of participants) {
-      store.recordAppearance(p.id, statsCompetition, performance.minutesPlayed[p.id] ?? 1);
-    }
-
-    // Persist match ratings for every player who actually appeared, including
-    // starters who were later substituted and substitutes who entered.
-    for (const pr of performance.ratings) {
-      store.recordMatchRating(pr.playerId, pr.rating);
-    }
-
-    const finalHomeGoals = (result.homeGoals ?? 0) + (result.extraTime?.homeGoals ?? 0);
-    const finalAwayGoals = (result.awayGoals ?? 0) + (result.extraTime?.awayGoals ?? 0);
-
-    // Preserve the existing clean-sheet behaviour, but evaluate the goalkeeper
-    // who was actually on the pitch at full time for each side.
-    if (finalAwayGoals === 0) {
-      const gk = performance.homeFinalXI.find((p: any) => p.positions?.includes("GK"));
-      if (gk && performance.minutesPlayed[gk.id] > 0) {
-        store.recordCleanSheet(gk.id, statsCompetition);
+      // Every player who actually appeared gets one appearance, regardless of
+      // whether he started or entered from the bench. Do this for BOTH teams.
+      for (const p of participants) {
+        store.recordAppearance(p.id, statsCompetition, performance.minutesPlayed[p.id] ?? 1);
       }
-      for (const defender of performance.homeParticipants.filter((p: any) => p.positions?.some((pos: string) => ["DFC", "LD", "LI"].includes(pos)) && performance.minutesPlayed[p.id] > 0)) {
-        store.recordDefensiveCleanSheet(defender.id);
-      }
-    }
-    if (finalHomeGoals === 0) {
-      const gk = performance.awayFinalXI.find((p: any) => p.positions?.includes("GK"));
-      if (gk && performance.minutesPlayed[gk.id] > 0) {
-        store.recordCleanSheet(gk.id, statsCompetition);
-      }
-      for (const defender of performance.awayParticipants.filter((p: any) => p.positions?.some((pos: string) => ["DFC", "LD", "LI"].includes(pos)) && performance.minutesPlayed[p.id] > 0)) {
-        store.recordDefensiveCleanSheet(defender.id);
-      }
-    }
 
-    if (performance.mvp) {
-      store.recordMotm(performance.mvp.playerId, statsCompetition);
-    }
+      // Persist match ratings for every player who actually appeared, including
+      // starters who were later substituted and substitutes who entered.
+      for (const pr of performance.ratings) {
+        store.recordMatchRating(pr.playerId, pr.rating);
+      }
+
+      const finalHomeGoals = (result.homeGoals ?? 0) + (result.extraTime?.homeGoals ?? 0);
+      const finalAwayGoals = (result.awayGoals ?? 0) + (result.extraTime?.awayGoals ?? 0);
+
+      // Preserve the existing clean-sheet behaviour, but evaluate the goalkeeper
+      // who was actually on the pitch at full time for each side.
+      if (finalAwayGoals === 0) {
+        const gk = performance.homeFinalXI.find((p: any) => p.positions?.includes("GK"));
+        if (gk && performance.minutesPlayed[gk.id] > 0) {
+          store.recordCleanSheet(gk.id, statsCompetition);
+        }
+        for (const defender of performance.homeParticipants.filter(
+          (p: any) =>
+            p.positions?.some((pos: string) => ["DFC", "LD", "LI"].includes(pos)) &&
+            performance.minutesPlayed[p.id] > 0,
+        )) {
+          store.recordDefensiveCleanSheet(defender.id);
+        }
+      }
+      if (finalHomeGoals === 0) {
+        const gk = performance.awayFinalXI.find((p: any) => p.positions?.includes("GK"));
+        if (gk && performance.minutesPlayed[gk.id] > 0) {
+          store.recordCleanSheet(gk.id, statsCompetition);
+        }
+        for (const defender of performance.awayParticipants.filter(
+          (p: any) =>
+            p.positions?.some((pos: string) => ["DFC", "LD", "LI"].includes(pos)) &&
+            performance.minutesPlayed[p.id] > 0,
+        )) {
+          store.recordDefensiveCleanSheet(defender.id);
+        }
+      }
+
+      if (performance.mvp) {
+        store.recordMotm(performance.mvp.playerId, statsCompetition);
+      }
     });
 
     // Match energy is physical state, independent from form. Persist the
@@ -3334,7 +3420,8 @@ function MatchPage() {
 
     if (opponentTeamId) {
       const opponentSide: "home" | "away" = fx.homeId === opponentTeamId ? "home" : "away";
-      const opponentInitial = opponentSide === "home" ? performance.homeParticipants : performance.awayParticipants;
+      const opponentInitial =
+        opponentSide === "home" ? performance.homeParticipants : performance.awayParticipants;
       const opponentSubstitutions = [
         ...(oppSubsDoneRef.current || [])
           .filter((sub: any) => sub.team === opponentSide)
@@ -3344,9 +3431,10 @@ function MatchPage() {
             playerInId: sub.inId ?? sub.playerInId,
           })),
       ].sort((a, b) => a.minute - b.minute);
-      const opponentScoreDiff = opponentSide === "home"
-        ? homeScoreRef.current - awayScoreRef.current
-        : awayScoreRef.current - homeScoreRef.current;
+      const opponentScoreDiff =
+        opponentSide === "home"
+          ? homeScoreRef.current - awayScoreRef.current
+          : awayScoreRef.current - homeScoreRef.current;
       const opponentStartingXI = opponentInitial.slice(0, 11) as any[];
       const opponentTactics = resolveMatchTactics(
         loadTactics(opponentTeamId),
@@ -3377,9 +3465,8 @@ function MatchPage() {
           opponentPressure as "low" | "medium" | "high",
           opponentStaminaMultiplier,
         );
-        opponentEnergy[player.id] = Math.round(
-          Math.max(0, Math.min(100, startEnergy - mins * drain)) * 10,
-        ) / 10;
+        opponentEnergy[player.id] =
+          Math.round(Math.max(0, Math.min(100, startEnergy - mins * drain)) * 10) / 10;
       }
 
       store.setTeamMatchEnergy(opponentTeamId, opponentEnergy, fx.date);
@@ -3393,7 +3480,7 @@ function MatchPage() {
     const fx = fixtureRef.current;
     if (!fx?.result) return;
     const comp = fx.competition;
-    const statsCompetition = fx.europeanCompetition ?? fx.competition;
+    const statsCompetition = liveStatsCompetition(fx);
     const store = usePlayersStore.getState();
 
     // The live match is provisional until it ends, so its goals/assists must
@@ -3408,10 +3495,9 @@ function MatchPage() {
       const scoringEvents = [
         ...playedEventsRef.current.map(strip),
         ...extraTimeEventsRef.current,
-      ].filter((ev: any) =>
-        ev &&
-        ["goal", "penalty_goal", "free_kick_goal"].includes(ev.type) &&
-        ev.scorerId,
+      ].filter(
+        (ev: any) =>
+          ev && ["goal", "penalty_goal", "free_kick_goal"].includes(ev.type) && ev.scorerId,
       );
 
       // Goal/assist mutations can touch the persisted player store several
@@ -3595,8 +3681,11 @@ function MatchPage() {
       // banquillo; si cae el portero y no queda otro POR, un jugador de campo
       // ocupa la portería de emergencia para que nunca quede vacía.
       const currentPitchIds = new Set(xi.filter(Boolean).map((player: any) => String(player.id)));
-      const eligibleBench = bench.filter((player: any) =>
-        player && String(player.id) !== String(injury.playerId) && !currentPitchIds.has(String(player.id)),
+      const eligibleBench = bench.filter(
+        (player: any) =>
+          player &&
+          String(player.id) !== String(injury.playerId) &&
+          !currentPitchIds.has(String(player.id)),
       );
       const keeperCandidates = eligibleBench.filter((player: any) => isGkPlayer(player));
       const fieldCandidates = eligibleBench.filter((player: any) => !isGkPlayer(player));
@@ -3609,18 +3698,31 @@ function MatchPage() {
         return "OTHER";
       };
       const outgoingGroup = groupForPosition(outgoingPosition);
-      const rankCandidates = (pool: any[]) => pool.slice().sort((a: any, b: any) => {
-        const samePosition = (player: any) => {
-          const positions = [player?.position, ...(Array.isArray(player?.positions) ? player.positions : [])]
-            .filter(Boolean).map((value: any) => String(value).toUpperCase());
-          if (positions.includes(outgoingPosition)) return 0;
-          if (positions.some((value: string) => groupForPosition(value) === outgoingGroup)) return 1;
-          return 2;
-        };
-        return samePosition(a) - samePosition(b) || Number(b.rating ?? b.OVR ?? 0) - Number(a.rating ?? a.OVR ?? 0);
-      });
+      const rankCandidates = (pool: any[]) =>
+        pool.slice().sort((a: any, b: any) => {
+          const samePosition = (player: any) => {
+            const positions = [
+              player?.position,
+              ...(Array.isArray(player?.positions) ? player.positions : []),
+            ]
+              .filter(Boolean)
+              .map((value: any) => String(value).toUpperCase());
+            if (positions.includes(outgoingPosition)) return 0;
+            if (positions.some((value: string) => groupForPosition(value) === outgoingGroup))
+              return 1;
+            return 2;
+          };
+          return (
+            samePosition(a) - samePosition(b) ||
+            Number(b.rating ?? b.OVR ?? 0) - Number(a.rating ?? a.OVR ?? 0)
+          );
+        });
       let incoming = replacementId
-        ? eligibleBench.find((player: any) => String(player.id) === replacementId && (outgoingIsKeeper ? isGkPlayer(player) : !isGkPlayer(player)))
+        ? eligibleBench.find(
+            (player: any) =>
+              String(player.id) === replacementId &&
+              (outgoingIsKeeper ? isGkPlayer(player) : !isGkPlayer(player)),
+          )
         : undefined;
       if (!incoming) {
         const preferredPool = outgoingIsKeeper ? keeperCandidates : fieldCandidates;
@@ -3652,7 +3754,8 @@ function MatchPage() {
       xi[outIndex] = incoming;
       bench = bench.filter((player: any) => String(player?.id) !== String(incoming.id));
       oppPlanRef.current = oppPlanRef.current.filter(
-        (plan) => !(plan.minute > m && (plan.inId === incoming.id || plan.outId === injury.playerId)),
+        (plan) =>
+          !(plan.minute > m && (plan.inId === incoming.id || plan.outId === injury.playerId)),
       );
       made.push({
         minute: m,
@@ -3756,23 +3859,44 @@ function MatchPage() {
   function applyCoachOption(option: any, decision: any) {
     const effects = option?.effects ?? {};
     const current = { ...managerEffectsRef.current };
-    for (const key of ["attack", "defense", "staminaMultiplier", "counter", "width", "central"] as const) {
-      if (Number.isFinite(Number(effects[key]))) current[key] = Number(current[key] ?? 1) * Number(effects[key]);
+    for (const key of [
+      "attack",
+      "defense",
+      "staminaMultiplier",
+      "counter",
+      "width",
+      "central",
+    ] as const) {
+      if (Number.isFinite(Number(effects[key])))
+        current[key] = Number(current[key] ?? 1) * Number(effects[key]);
     }
-    current.risk = Math.max(0, Math.min(100, Number(current.risk ?? 50) + Number(effects.risk ?? 0)));
+    current.risk = Math.max(
+      0,
+      Math.min(100, Number(current.risk ?? 50) + Number(effects.risk ?? 0)),
+    );
     current.momentumBias = Number(current.momentumBias ?? 0) + Number(effects.momentumBias ?? 0);
     managerEffectsRef.current = current;
     setManagerEffects(current);
     const immediate = Number(effects.immediateStamina ?? 0);
     if (immediate) {
       const next = { ...staminaRef.current };
-      for (const id of myXIRef.current) next[id] = Math.max(0, Math.min(100, (next[id] ?? STAMINA_START) + immediate));
+      for (const id of myXIRef.current)
+        next[id] = Math.max(0, Math.min(100, (next[id] ?? STAMINA_START) + immediate));
       staminaRef.current = next;
       setStamina(next);
     }
     applyDecisionToUpcomingFootball(effects);
-    lastCoachDecisionRef.current = { id: decision.id, minute: minuteRef.current, kind: decision.kind };
-    pushCommentary({ id: `coach-${decision.id}-${option.id}`, minute: minuteRef.current, tone: "normal", text: `Decisión del banquillo: ${option.label}. ${option.description}` });
+    lastCoachDecisionRef.current = {
+      id: decision.id,
+      minute: minuteRef.current,
+      kind: decision.kind,
+    };
+    pushCommentary({
+      id: `coach-${decision.id}-${option.id}`,
+      minute: minuteRef.current,
+      tone: "normal",
+      text: `Decisión del banquillo: ${option.label}. ${option.description}`,
+    });
     toast.success(`Decisión aplicada: ${option.label}`);
     persistLive();
   }
@@ -3836,7 +3960,9 @@ function MatchPage() {
     }
 
     if (scene?.kind === "card") {
-      const remainingCards = Array.isArray(scene.source?.remainingCards) ? scene.source.remainingCards : [];
+      const remainingCards = Array.isArray(scene.source?.remainingCards)
+        ? scene.source.remainingCards
+        : [];
       const currentMinute = minuteRef.current;
       if (remainingCards.length > 0) {
         const [card, ...restCards] = remainingCards;
@@ -3855,18 +3981,21 @@ function MatchPage() {
 
       pendingSceneRef.current = null;
       setLiveMoment(null);
-      const myRedCardAtMinute = playedCardsRef.current.some((card: any) =>
-        card.team === mySideOf(fixtureRef.current) && Number(card.minute ?? -1) === currentMinute &&
-        isExpulsionCard(card),
+      const myRedCardAtMinute = playedCardsRef.current.some(
+        (card: any) =>
+          card.team === mySideOf(fixtureRef.current) &&
+          Number(card.minute ?? -1) === currentMinute &&
+          isExpulsionCard(card),
       );
       if (myRedCardAtMinute) {
         // La edición obligatoria del once también permite resolver un hueco por
         // lesión que haya coincidido con la tarjeta roja en el mismo minuto.
         if (deferredInjuryMinuteRef.current === currentMinute) {
-          const hasOwnInjury = (fixtureRef.current?.result?.injuries ?? []).some((injury: any) =>
-            Number(injury.minute ?? 60) === currentMinute &&
-            injury.team === mySideOf(fixtureRef.current) &&
-            myXIRef.current.includes(String(injury.playerId)),
+          const hasOwnInjury = (fixtureRef.current?.result?.injuries ?? []).some(
+            (injury: any) =>
+              Number(injury.minute ?? 60) === currentMinute &&
+              injury.team === mySideOf(fixtureRef.current) &&
+              myXIRef.current.includes(String(injury.playerId)),
           );
           if (hasOwnInjury && processDeferredInjuriesAt(currentMinute)) return;
         }
@@ -3951,7 +4080,9 @@ function MatchPage() {
         return;
       }
 
-      const remainingPostCards = Array.isArray(scene.source?.remainingCards) ? scene.source.remainingCards : [];
+      const remainingPostCards = Array.isArray(scene.source?.remainingCards)
+        ? scene.source.remainingCards
+        : [];
       if (remainingPostCards.length > 0) {
         const [card, ...restCards] = remainingPostCards;
         pendingSceneRef.current = {
@@ -4042,7 +4173,9 @@ function MatchPage() {
     const shouldOpenLineupForInjury =
       wasUserInjury && (liveMoment as any).forceLineupEdit !== false;
     const wasOpponentInjury =
-      liveMoment.type === "injury" && liveMoment.teamSide && liveMoment.teamSide !== mySideOf(fixtureRef.current);
+      liveMoment.type === "injury" &&
+      liveMoment.teamSide &&
+      liveMoment.teamSide !== mySideOf(fixtureRef.current);
     const wasMyRedCard =
       liveMoment.type === "red_card" && liveMoment.teamSide === mySideOf(fixtureRef.current);
     const wasHalftime = liveMoment.type === "halftime";
@@ -4100,7 +4233,10 @@ function MatchPage() {
             (item: any) =>
               !deferredForced.some(
                 (d: any) =>
-                  d.minute === item.minute && d.type === item.type && d.team === item.team && d.playerId === item.playerId,
+                  d.minute === item.minute &&
+                  d.type === item.type &&
+                  d.team === item.team &&
+                  d.playerId === item.playerId,
               ),
           ),
         ]);
@@ -4161,14 +4297,20 @@ function MatchPage() {
   function registerMomentum(next: number, m: number) {
     momentumRef.current = next;
     setMomentum(next);
-    const periodBase = stoppagePeriodRef.current === "firstHalf" ? 45
-      : stoppagePeriodRef.current === "secondHalf" ? 90
-      : stoppagePeriodRef.current === "extraFirstHalf" ? 105
-      : stoppagePeriodRef.current === "extraSecondHalf" ? 120
-      : null;
-    const elapsedMinute = periodBase !== null && stoppageElapsedRef.current > 0
-      ? periodBase + stoppageElapsedRef.current
-      : m;
+    const periodBase =
+      stoppagePeriodRef.current === "firstHalf"
+        ? 45
+        : stoppagePeriodRef.current === "secondHalf"
+          ? 90
+          : stoppagePeriodRef.current === "extraFirstHalf"
+            ? 105
+            : stoppagePeriodRef.current === "extraSecondHalf"
+              ? 120
+              : null;
+    const elapsedMinute =
+      periodBase !== null && stoppageElapsedRef.current > 0
+        ? periodBase + stoppageElapsedRef.current
+        : m;
     const point = { minute: elapsedMinute, value: next };
     momentumHistoryRef.current = [...momentumHistoryRef.current, point].slice(-130);
   }
@@ -4180,9 +4322,10 @@ function MatchPage() {
 
   function liveManagerEffectsWithTactics(minuteValue = minuteRef.current): LiveManagerEffects {
     const xi = myXIRef.current.map((id) => playerById(id)).filter(Boolean) as any[];
-    const diff = mySideOf(fixtureRef.current) === "home"
-      ? homeScoreRef.current - awayScoreRef.current
-      : awayScoreRef.current - homeScoreRef.current;
+    const diff =
+      mySideOf(fixtureRef.current) === "home"
+        ? homeScoreRef.current - awayScoreRef.current
+        : awayScoreRef.current - homeScoreRef.current;
     const mods = tacticsModifiers(activeTacticsRef.current, xi, {
       minute: minuteValue,
       scoreDiff: diff,
@@ -4194,7 +4337,10 @@ function MatchPage() {
       defense: managerEffectsRef.current.defense * mods.defense,
       staminaMultiplier: managerEffectsRef.current.staminaMultiplier * mods.stamina,
       counter: managerEffectsRef.current.counter * (1 + mods.counterThreat * 0.18),
-      risk: Math.max(0, Math.min(100, managerEffectsRef.current.risk + (mods.defensiveRisk - 1) * 24)),
+      risk: Math.max(
+        0,
+        Math.min(100, managerEffectsRef.current.risk + (mods.defensiveRisk - 1) * 24),
+      ),
     };
   }
 
@@ -4247,18 +4393,21 @@ function MatchPage() {
     const myId = myTeamIdRef.current || save?.myTeamId;
     let players: any[];
     if (fx?.homeId === myId) {
-      players = team === "home"
-        ? myXIRef.current.map((id) => playerById(id)).filter(Boolean)
-        : (oppXIRef.current || []).filter(Boolean);
+      players =
+        team === "home"
+          ? myXIRef.current.map((id) => playerById(id)).filter(Boolean)
+          : (oppXIRef.current || []).filter(Boolean);
     } else if (fx?.awayId === myId) {
-      players = team === "away"
-        ? myXIRef.current.map((id) => playerById(id)).filter(Boolean)
-        : (oppXIRef.current || []).filter(Boolean);
+      players =
+        team === "away"
+          ? myXIRef.current.map((id) => playerById(id)).filter(Boolean)
+          : (oppXIRef.current || []).filter(Boolean);
     } else {
       // Defensive fallback for older saves without a consistent myTeamId.
-      players = team === mySideOf(fx)
-        ? myXIRef.current.map((id) => playerById(id)).filter(Boolean)
-        : (oppXIRef.current || []).filter(Boolean);
+      players =
+        team === mySideOf(fx)
+          ? myXIRef.current.map((id) => playerById(id)).filter(Boolean)
+          : (oppXIRef.current || []).filter(Boolean);
     }
 
     // Older live snapshots may contain a stale player in the XI after an injury.
@@ -4266,9 +4415,11 @@ function MatchPage() {
     // an in-play penalty and the shootout, even if a legacy snapshot is stale.
     const injuredIds = new Set(
       (fx?.result?.injuries ?? [])
-        .filter((injury: any) =>
-          injury.team === team && injury.playerId &&
-          Number(injury.minute ?? 60) <= Number(minuteRef.current ?? 0),
+        .filter(
+          (injury: any) =>
+            injury.team === team &&
+            injury.playerId &&
+            Number(injury.minute ?? 60) <= Number(minuteRef.current ?? 0),
         )
         .map((injury: any) => String(injury.playerId)),
     );
@@ -4285,10 +4436,7 @@ function MatchPage() {
     const tactics = source.team === mySide ? activeTacticsRef.current : loadTactics(kickingTeamId);
     const designatedId = tactics.penaltyTakerId;
     const eventTakerId = source.scorerId ?? source.playerId;
-    const preferred = selectPenaltyTaker(
-      attackingPlayers as any[],
-      designatedId ?? eventTakerId,
-    );
+    const preferred = selectPenaltyTaker(attackingPlayers as any[], designatedId ?? eventTakerId);
     const defendingPlayers = getCurrentPitchPlayers(
       source.team === "home" ? "away" : "home",
     ) as any[];
@@ -4404,9 +4552,15 @@ function MatchPage() {
           const score = (p: any) => {
             const s = getPlayerShootingStats(p?.id, p?.attributes);
             const penalties = Number(p?.penaltyRating ?? p?.penalties ?? s.penalties ?? 0);
-            return (penalties * 0.45) + (s.finishing * 0.22) + (s.shooting * 0.13) +
-              (s.composure * 0.10) + (s.shotPower * 0.05) + (s.volleys * 0.03) +
-              (s.longShots * 0.02);
+            return (
+              penalties * 0.45 +
+              s.finishing * 0.22 +
+              s.shooting * 0.13 +
+              s.composure * 0.1 +
+              s.shotPower * 0.05 +
+              s.volleys * 0.03 +
+              s.longShots * 0.02
+            );
           };
           return score(b) - score(a) || Number(b.rating ?? 0) - Number(a.rating ?? 0);
         })[0];
@@ -4415,7 +4569,9 @@ function MatchPage() {
     ) as any[];
     const keeper = defendingPlayers.find((p) => isGoalkeeperForDanger(p));
 
-    const takerRating = Number(selected?.penaltyRating ?? selected?.penalties ?? selected?.rating ?? 74);
+    const takerRating = Number(
+      selected?.penaltyRating ?? selected?.penalties ?? selected?.rating ?? 74,
+    );
     const keeperRating = Number(keeper?.rating ?? 72);
     const baselineBias = pending.baselineScored ? 0.02 : -0.015;
     const zoneDifficulty: Record<PenaltyZoneId, number> = {
@@ -4536,18 +4692,20 @@ function MatchPage() {
       Number(source.minute) || minuteRef.current,
       scored ? [finalEvent] : [],
       [],
-      scored ? [] : [
-        {
-          minute: Number(source.minute) || minuteRef.current,
-          team: attackingSide,
-          type: "penalty_missed",
-          playerId: selected?.id ?? source.scorerId,
-          playerName: playerName,
-          detail: pending.attacking
-            ? `El portero evita el lanzamiento en ${penaltyZoneLabel(actualTargetZone)}.`
-            : `${playerName} lanza a ${penaltyZoneLabel(actualTargetZone)} y el portero detiene el penalti.`,
-        },
-      ],
+      scored
+        ? []
+        : [
+            {
+              minute: Number(source.minute) || minuteRef.current,
+              team: attackingSide,
+              type: "penalty_missed",
+              playerId: selected?.id ?? source.scorerId,
+              playerName: playerName,
+              detail: pending.attacking
+                ? `El portero evita el lanzamiento en ${penaltyZoneLabel(actualTargetZone)}.`
+                : `${playerName} lanza a ${penaltyZoneLabel(actualTargetZone)} y el portero detiene el penalti.`,
+            },
+          ],
     );
     const resolution = {
       success,
@@ -4753,7 +4911,16 @@ function MatchPage() {
       deferredOpponentSubMinutesRef.current.add(m);
     }
 
-    const boundaryLabel = m === 45 ? "45+1'" : m === 90 ? "90+1'" : m === 105 ? "105+1'" : m === 120 ? "120+1'" : undefined;
+    const boundaryLabel =
+      m === 45
+        ? "45+1'"
+        : m === 90
+          ? "90+1'"
+          : m === 105
+            ? "105+1'"
+            : m === 120
+              ? "120+1'"
+              : undefined;
     const withBoundaryLabel = (item: any) => {
       const contextual = isExtraTimeRef.current ? markExtraTimeEvent(item) : item;
       return boundaryLabel ? { ...contextual, displayMinuteLabel: boundaryLabel } : contextual;
@@ -4796,11 +4963,7 @@ function MatchPage() {
       const mySide =
         fixtureRef.current?.homeId === (myTeamIdRef.current || save?.myTeamId) ? "home" : "away";
       for (const c of cards) {
-        if (
-          c.team === mySide &&
-          isExpulsionCard(c) &&
-          myXIRef.current.includes(c.playerId)
-        ) {
+        if (c.team === mySide && isExpulsionCard(c) && myXIRef.current.includes(c.playerId)) {
           // A red card removes the player immediately, but the vacant formation
           // slot is deliberately left unassigned. The manager chooses the hole
           // position in the live lineup editor after the notification.
@@ -4839,15 +5002,23 @@ function MatchPage() {
   function dangerRoleWeight(player: any) {
     const positions = playerPositionCodesForDanger(player);
     if (positions.some((p) => ["ST", "CF", "SS", "DC", "DEL", "DC9", "SD"].includes(p))) return 7.2;
-    if (positions.some((p) => ["LW", "RW", "LM", "RM", "EI", "ED", "MI", "MD", "EXTREMO"].includes(p))) return 6.2;
+    if (
+      positions.some((p) => ["LW", "RW", "LM", "RM", "EI", "ED", "MI", "MD", "EXTREMO"].includes(p))
+    )
+      return 6.2;
     if (positions.some((p) => ["CAM", "AM", "MCO", "MP", "MCOF"].includes(p))) return 5.6;
     if (positions.some((p) => ["CM", "MC", "CDM", "MCD", "DM", "MDMC"].includes(p))) return 4.5;
-    if (positions.some((p) => ["LB", "RB", "LWB", "RWB", "LI", "LD", "CAI", "CAD"].includes(p))) return 2.6;
+    if (positions.some((p) => ["LB", "RB", "LWB", "RWB", "LI", "LD", "CAI", "CAD"].includes(p)))
+      return 2.6;
     if (positions.some((p) => ["CB", "DFC", "DCB", "LIB", "D", "DEF"].includes(p))) return 1.8;
     return 2.4;
   }
 
-  function pickWeightedDangerPlayer(players: any[], roleWeight: (p: any) => number, excludeIds: string[] = []) {
+  function pickWeightedDangerPlayer(
+    players: any[],
+    roleWeight: (p: any) => number,
+    excludeIds: string[] = [],
+  ) {
     const candidates = players.filter(
       (p) => p && p.id && !excludeIds.includes(p.id) && !isGoalkeeperForDanger(p),
     );
@@ -4884,14 +5055,17 @@ function MatchPage() {
 
     const lastId = lastDangerAttackerRef.current[side];
     const chosen =
-      pickWeightedDangerPlayer(players, dangerRoleWeight, lastId ? [lastId] : []) ??
-      players[0];
+      pickWeightedDangerPlayer(players, dangerRoleWeight, lastId ? [lastId] : []) ?? players[0];
 
     lastDangerAttackerRef.current[side] = chosen?.id ?? lastId ?? null;
     return chosen;
   }
 
-  function getDangerDefender(side: "home" | "away", preferredId?: string, excludeIds: string[] = []) {
+  function getDangerDefender(
+    side: "home" | "away",
+    preferredId?: string,
+    excludeIds: string[] = [],
+  ) {
     const players = (getCurrentPitchPlayers(side) as any[]).filter(
       (p) => p && !isGoalkeeperForDanger(p) && !excludeIds.includes(p.id),
     );
@@ -4899,18 +5073,40 @@ function MatchPage() {
     const defenders = players.filter((p) => {
       const positions = playerPositionCodesForDanger(p);
       return positions.some((pos) =>
-        ["CB", "DFC", "DCB", "LB", "RB", "LWB", "RWB", "LI", "LD", "CAI", "CAD", "CDM", "MCD"].includes(pos),
+        [
+          "CB",
+          "DFC",
+          "DCB",
+          "LB",
+          "RB",
+          "LWB",
+          "RWB",
+          "LI",
+          "LD",
+          "CAI",
+          "CAD",
+          "CDM",
+          "MCD",
+        ].includes(pos),
       );
     });
     const pool = defenders.length ? defenders : players;
-    return (preferredId && pool.find((p) => p.id === preferredId)) ??
+    return (
+      (preferredId && pool.find((p) => p.id === preferredId)) ??
       pickWeightedDangerPlayer(pool, (p) => {
         const positions = playerPositionCodesForDanger(p);
         if (positions.some((pos) => ["CB", "DFC", "DCB"].includes(pos))) return 6.5;
-        if (positions.some((pos) => ["LB", "RB", "LWB", "RWB", "LI", "LD", "CAI", "CAD"].includes(pos))) return 5;
+        if (
+          positions.some((pos) =>
+            ["LB", "RB", "LWB", "RWB", "LI", "LD", "CAI", "CAD"].includes(pos),
+          )
+        )
+          return 5;
         if (positions.some((pos) => ["CDM", "MCD"].includes(pos))) return 4;
         return 2;
-      }) ?? pool[0];
+      }) ??
+      pool[0]
+    );
   }
 
   function playerSideOnPitch(playerId?: string): "home" | "away" | null {
@@ -5009,20 +5205,40 @@ function MatchPage() {
     const mySide = mySideOf(fx);
     const teamMomentum = team === mySide ? momentumRef.current : 100 - momentumRef.current;
     const teamId = team === "home" ? fx.homeId : fx.awayId;
-    const attackingScoreDiff = team === "home"
-      ? homeScoreRef.current - awayScoreRef.current
-      : awayScoreRef.current - homeScoreRef.current;
+    const attackingScoreDiff =
+      team === "home"
+        ? homeScoreRef.current - awayScoreRef.current
+        : awayScoreRef.current - homeScoreRef.current;
     const defendingScoreDiff = -attackingScoreDiff;
-    const attackingTactics = team === mySide
-      ? activeTacticsRef.current
-      : resolveMatchTactics(loadTactics(teamId), attackingPlayers as any[], teamId, { minute, scoreDiff: attackingScoreDiff });
-    const defendingTactics = defending === mySide
-      ? activeTacticsRef.current
-      : resolveMatchTactics(loadTactics(defending === "home" ? fx.homeId : fx.awayId), defendingPlayers as any[], defending === "home" ? fx.homeId : fx.awayId, { minute, scoreDiff: defendingScoreDiff });
-    const mods = tacticsModifiers(attackingTactics, attackingPlayers as any[], { minute, averageStamina: attackEnergy });
-    const rivalMods = tacticsModifiers(defendingTactics, defendingPlayers as any[], { minute, averageStamina: defenseEnergy });
-    const styleEdge = (mods.attack - rivalMods.defense) * 0.8 +
-      (attackingTactics.system ? (tacticalMatchupMultiplier(attackingTactics.system, defendingTactics.system) - 1) * 1.5 : 0);
+    const attackingTactics =
+      team === mySide
+        ? activeTacticsRef.current
+        : resolveMatchTactics(loadTactics(teamId), attackingPlayers as any[], teamId, {
+            minute,
+            scoreDiff: attackingScoreDiff,
+          });
+    const defendingTactics =
+      defending === mySide
+        ? activeTacticsRef.current
+        : resolveMatchTactics(
+            loadTactics(defending === "home" ? fx.homeId : fx.awayId),
+            defendingPlayers as any[],
+            defending === "home" ? fx.homeId : fx.awayId,
+            { minute, scoreDiff: defendingScoreDiff },
+          );
+    const mods = tacticsModifiers(attackingTactics, attackingPlayers as any[], {
+      minute,
+      averageStamina: attackEnergy,
+    });
+    const rivalMods = tacticsModifiers(defendingTactics, defendingPlayers as any[], {
+      minute,
+      averageStamina: defenseEnergy,
+    });
+    const styleEdge =
+      (mods.attack - rivalMods.defense) * 0.8 +
+      (attackingTactics.system
+        ? (tacticalMatchupMultiplier(attackingTactics.system, defendingTactics.system) - 1) * 1.5
+        : 0);
     const ratingEdge = (attackRating - defenseRating) * 0.004;
     const energyEdge = (attackEnergy - defenseEnergy) * 0.0025;
     const momentumEdge = (teamMomentum - 50) * 0.0028;
@@ -5087,10 +5303,12 @@ function MatchPage() {
       playedHighlightsRef.current = [
         ...playedHighlightsRef.current.filter(
           (h: any) =>
-            !(h.type === "var_disallowed" &&
+            !(
+              h.type === "var_disallowed" &&
               h.minute === varHighlight.minute &&
               h.team === varHighlight.team &&
-              h.playerId === varHighlight.playerId),
+              h.playerId === varHighlight.playerId
+            ),
         ),
         varHighlight,
       ];
@@ -5098,10 +5316,12 @@ function MatchPage() {
         varHighlight,
         ...prev.filter(
           (h: any) =>
-            !(h.type === "var_disallowed" &&
+            !(
+              h.type === "var_disallowed" &&
               h.minute === varHighlight.minute &&
               h.team === varHighlight.team &&
-              h.playerId === varHighlight.playerId),
+              h.playerId === varHighlight.playerId
+            ),
         ),
       ]);
     }
@@ -5109,10 +5329,12 @@ function MatchPage() {
     allEventsRef.current = (allEventsRef.current || []).filter((ev: any) => !sameGoal(ev));
     allHighlightsRef.current = (allHighlightsRef.current || []).filter(
       (h: any) =>
-        !(h.type === "var_disallowed" &&
+        !(
+          h.type === "var_disallowed" &&
           h.minute === varHighlight?.minute &&
           h.team === varHighlight?.team &&
-          h.playerId === varHighlight?.playerId),
+          h.playerId === varHighlight?.playerId
+        ),
     );
     if (varHighlight && !allHighlightsRef.current.includes(varHighlight)) {
       allHighlightsRef.current = [...allHighlightsRef.current, varHighlight].sort(
@@ -5132,7 +5354,12 @@ function MatchPage() {
     } as any;
 
     if (varHighlight) {
-      applyLiveMomentumForResolvedAction(Number(goal.minute) || minuteRef.current, [], [], [varHighlight]);
+      applyLiveMomentumForResolvedAction(
+        Number(goal.minute) || minuteRef.current,
+        [],
+        [],
+        [varHighlight],
+      );
     }
 
     pushCommentary({
@@ -5162,35 +5389,35 @@ function MatchPage() {
       // scorer belongs to the opposite team. Never replace the own-goal scorer
       // with an attacker from the scoring team, otherwise a defender/keeper
       // from the wrong side can appear as the scorer.
-      const resolvedGoal = goal.type === "own_goal"
-        ? { ...goal }
-        : (() => {
-            const attacker = getDangerAttacker(goal.team, goal.scorerId);
-            return {
-              ...goal,
-              scorerId: attacker?.id ?? goal.scorerId,
-              scorerName: attacker?.name ?? goal.scorerName,
-            };
-          })();
+      const resolvedGoal =
+        goal.type === "own_goal"
+          ? { ...goal }
+          : (() => {
+              const attacker = getDangerAttacker(goal.team, goal.scorerId);
+              return {
+                ...goal,
+                scorerId: attacker?.id ?? goal.scorerId,
+                scorerName: attacker?.name ?? goal.scorerName,
+              };
+            })();
 
       // VAR must always reference the same scorer as the goal it reviews.
       // Older generated highlights could carry a different player id/name,
       // which is why a disallowed Mbappé goal could be displayed as Vinícius.
-      const varDecision = varDecisionRaw && resolvedGoal
-        ? {
-            ...varDecisionRaw,
-            team: resolvedGoal.team,
-            playerId: resolvedGoal.scorerId,
-            playerName: resolvedGoal.scorerName,
-            detail: varDecisionRaw.detail || `Gol de ${resolvedGoal.scorerName} anulado por VAR`,
-          }
-        : varDecisionRaw;
+      const varDecision =
+        varDecisionRaw && resolvedGoal
+          ? {
+              ...varDecisionRaw,
+              team: resolvedGoal.team,
+              playerId: resolvedGoal.scorerId,
+              playerName: resolvedGoal.scorerName,
+              detail: varDecisionRaw.detail || `Gol de ${resolvedGoal.scorerName} anulado por VAR`,
+            }
+          : varDecisionRaw;
 
       // The VAR-generated goal is intentionally shown first. Only its final
       // decision determines whether it remains in the official chronicle.
-      const stays = varDecision
-        ? true
-        : goalStandsInLiveContext(goal.team, minute, goal.scorerId);
+      const stays = varDecision ? true : goalStandsInLiveContext(goal.team, minute, goal.scorerId);
       if (!stays) {
         allEventsRef.current = (allEventsRef.current || []).filter(
           (e: any) =>
@@ -5247,8 +5474,7 @@ function MatchPage() {
         const currentEvents = [...(allEventsRef.current || [])];
         const replaceAt = currentEvents.findIndex(
           (event: any) =>
-            Number(event.minute) === Number(rawGoal.minute) &&
-            event.type === rawGoal.type,
+            Number(event.minute) === Number(rawGoal.minute) && event.type === rawGoal.type,
         );
         if (replaceAt >= 0) {
           currentEvents[replaceAt] = resolvedGoal;
@@ -5334,9 +5560,8 @@ function MatchPage() {
     );
     const goal = rawGoal?.type === "own_goal" ? normalizeOwnGoalEvent(rawGoal) : rawGoal;
     const keyHighlight = !goal
-      ? rawHighlights.find(
-          (h: any) =>
-            ["save", "woodwork", "big_chance", "penalty_awarded"].includes(h.type),
+      ? rawHighlights.find((h: any) =>
+          ["save", "woodwork", "big_chance", "penalty_awarded"].includes(h.type),
         )
       : null;
     if (!goal && !keyHighlight) return false;
@@ -5357,7 +5582,10 @@ function MatchPage() {
       // receives the goal. With an own goal, however, the actual scorer is a
       // player from the opposite team, so that player is only revealed in the
       // resolution and must never replace the attacking protagonist here.
-      const attacker = getDangerAttacker(goal.team, goal.type === "own_goal" ? undefined : goal.scorerId);
+      const attacker = getDangerAttacker(
+        goal.team,
+        goal.type === "own_goal" ? undefined : goal.scorerId,
+      );
       const presentedGoal = attacker
         ? {
             ...goal,
@@ -5407,66 +5635,246 @@ function MatchPage() {
     // única plantilla y tampoco dependa del resultado que ya esté simulado.
     const actor = String(dangerBase?.playerName ?? "El equipo");
     const narratives = [
-      ["CAMBIO DE RITMO", `${actor} participa en una acción que acelera el partido. Los dos equipos ajustan sus posiciones.`],
-      ["EL PARTIDO SE ESTIRA", `La jugada gana metros y obliga a ambas líneas defensivas a reorganizarse.`],
-      ["DUELO EN EL ÚLTIMO TERCIO", `${actor} entra en una zona decisiva y el rival se prepara para disputar cada balón.`],
-      ["ESPACIO ENTRE LÍNEAS", `Aparece un pasillo por el que puede progresar la acción. La siguiente decisión será importante.`],
-      ["ATAQUE EN MARCHA", `El equipo mueve el balón con intención y busca la mejor forma de continuar la jugada.`],
-      ["PRESIÓN CERCA DEL ÁREA", `La defensa recibe presión y debe coordinar las coberturas sin perder las marcas.`],
-      ["UNA DECISIÓN POR TOMAR", `${actor} interviene cerca de la zona de ataque. Hay varias opciones abiertas para continuar.`],
-      ["SE ABRE UNA VÍA", `Un movimiento cambia las referencias defensivas y crea una nueva línea de pase.`],
-      ["TRANSICIÓN EN CURSO", `El balón cambia de zona con rapidez y los dos equipos se recolocan sobre la marcha.`],
-      ["EL BLOQUE SE MUEVE", `El equipo rival bascula para proteger los espacios mientras la posesión busca una salida.`],
-      ["ACCIÓN POR LA BANDA", `La jugada se desplaza hacia un costado y aparecen compañeros para apoyar la continuación.`],
-      ["COMBINACIÓN CORTA", `${actor} conecta con sus compañeros en una secuencia rápida que mueve a la defensa.`],
-      ["BALÓN DIVIDIDO", `Ambos equipos se preparan para disputar una pelota que puede cambiar el sentido del ataque.`],
-      ["ATAQUE CON PACIENCIA", `La posesión circula y espera el momento adecuado para encontrar un espacio.`],
-      ["SE BUSCA PROFUNDIDAD", `El equipo intenta ganar terreno a la espalda de la línea rival, que vigila los desmarques.`],
-      ["MOVIMIENTO SIN BALÓN", `${actor} cambia la referencia de marca y provoca ajustes en la defensa.`],
-      ["SEGUNDA JUGADA", `El balón queda en una zona disputada y varios jugadores se acercan para ganar la siguiente acción.`],
-      ["EL RIVAL SE REPLIEGA", `El equipo atacante se aproxima y encuentra una defensa que intenta cerrar los espacios interiores.`],
-      ["APOYO CERCANO", `${actor} recibe ayuda de un compañero y la acción puede continuar por más de una vía.`],
-      ["PASE ENTRE DEFENSAS", `Se intenta conectar con un compañero entre líneas, mientras la zaga protege el área.`],
-      ["RITMO ALTO", `La acción se desarrolla con pocos toques y obliga a reaccionar rápido a los futbolistas cercanos.`],
-      ["CAMBIO DE ORIENTACIÓN", `El balón busca otro sector del campo y la defensa debe ajustar distancias y referencias.`],
-      ["MARCAJE AJUSTADO", `${actor} encuentra oposición cerca y debe decidir cómo seguir ante la presión rival.`],
-      ["OPCIÓN POR DENTRO", `Una línea interior queda disponible durante un instante; el rival intenta anticiparse.`],
-      ["APOYO POR FUERA", `Un compañero ofrece amplitud y la defensa valora si mantener la posición o salir a presionar.`],
-      ["SE CARGA EL ÁREA", `Varios futbolistas se acercan a la zona de acción y preparan las posibles continuaciones.`],
-      ["LA JUGADA CAMBIA", `Un toque altera la dirección de la acción y obliga a ambos equipos a reaccionar.`],
-      ["VENTANA DE PASE", `Hay una posibilidad para avanzar, aunque las líneas de cobertura siguen muy cerca.`],
-      ["DUELO TÁCTICO", `El movimiento ofensivo se encuentra con una respuesta defensiva y la jugada sigue abierta.`],
-      ["BALÓN EN ZONA CLAVE", `La pelota llega a un sector importante del campo. Todavía no está decidido cómo acabará la acción.`],
-      ["PROGRESIÓN POR DENTRO", `${actor} acompaña el avance y los defensores intentan impedir que el equipo gire hacia portería.`],
-      ["APARECE UN APOYO", `La llegada de un compañero abre una alternativa y fuerza al rival a repartir responsabilidades.`],
-      ["PUGNA POR LA POSESIÓN", `La presión aumenta alrededor del balón, con varias opciones de pase y recuperación.`],
-      ["ATAQUE EN CONSTRUCCIÓN", `La posesión continúa cerca de la zona ofensiva y la defensa prepara el siguiente ajuste.`],
-      ["MOVIMIENTO HACIA EL ESPACIO", `${actor} se desplaza para ofrecer una línea de pase mientras el rival intenta seguirle.`],
-      ["UNA ACCIÓN ABIERTA", `La jugada está viva y puede resolverse de distintas maneras; los jugadores se preparan para el siguiente toque.`],
-      ["EL JUEGO BUSCA CONTINUIDAD", `El equipo intenta enlazar una acción con la siguiente sin perder el orden colectivo.`],
-      ["SE ABRE EL CAMPO", `Los jugadores ocupan nuevas zonas y aparece más de una alternativa para avanzar.`],
-      ["COBERTURA A TIEMPO", `La defensa ajusta una marca y los apoyos cercanos siguen atentos a la segunda jugada.`],
-      ["LECTURA DEL ESPACIO", `${actor} observa las opciones cercanas mientras el rival intenta cerrar los caminos.`],
-      ["EL BALÓN VIAJA ENTRE LÍNEAS", `La posesión cambia de altura y los centrocampistas se preparan para la siguiente disputa.`],
-      ["UN APOYO EN DIAGONAL", `Un compañero se mueve hacia dentro y obliga a reajustar las referencias defensivas.`],
-      ["LA ZAGA AJUSTA DISTANCIAS", `Los defensores coordinan sus movimientos para proteger los espacios entre ellos.`],
-      ["EL CENTRO DEL CAMPO SE ACTIVA", `Varios jugadores se acercan a la pelota y la siguiente decisión puede cambiar la orientación.`],
-      ["CAMBIO DE REFERENCIAS", `El movimiento ofensivo altera los emparejamientos y el rival reorganiza sus coberturas.`],
-      ["SE PREPARA UNA COMBINACIÓN", `${actor} dispone de apoyos próximos y la posesión busca una conexión limpia.`],
-      ["LA PRESIÓN SE INTENSIFICA", `El espacio alrededor del balón se reduce y cada equipo prepara una respuesta inmediata.`],
-      ["UN PASILLO QUE VIGILAR", `Se dibuja un espacio junto a la línea defensiva, aunque todavía hay coberturas por delante.`],
-      ["EL BLOQUE BASCULA", `El rival desplaza su estructura para acompañar el balón y proteger el lado contrario.`],
-      ["LA POSESIÓN CAMBIA DE ZONA", `El balón se mueve hacia otro sector y los jugadores reajustan sus posiciones.`],
-      ["SE BUSCA EL TERCER HOMBRE", `Una combinación intenta encontrar un apoyo libre mientras las marcas siguen la circulación.`],
-      ["DUELO EN EL CARRIL", `La acción se concentra en una banda y los apoyos de ambos equipos se aproximan.`],
-      ["EL EQUIPO MIDE LOS RIESGOS", `Los jugadores valoran si acelerar o mantener la posesión ante la organización rival.`],
-      ["SE MUEVE LA SEGUNDA LÍNEA", `Los centrocampistas acompañan la acción para ofrecer una salida y cubrir una posible pérdida.`],
-      ["OPCIONES A AMBOS LADOS", `La posesión conserva alternativas por dentro y por fuera, y la defensa debe repartir atención.`],
-      ["SE CIERRA UN CAMINO", `Una cobertura rival tapa una línea de pase y obliga a buscar otra solución.`],
-      ["EL BALÓN REGRESA AL APOYO", `La acción vuelve a un compañero cercano para reorganizar el siguiente movimiento.`],
-      ["CAMBIO DE ALTURA", `El equipo intenta progresar por otra línea mientras los rivales reajustan su presión.`],
-      ["MARCAS EN MOVIMIENTO", `Los jugadores siguen los desmarques y buscan conservar las distancias entre líneas.`],
-      ["EL PARTIDO SIGUE ABIERTO", `Ninguno de los equipos ha cerrado la jugada y varias continuaciones siguen siendo posibles.`],
+      [
+        "CAMBIO DE RITMO",
+        `${actor} participa en una acción que acelera el partido. Los dos equipos ajustan sus posiciones.`,
+      ],
+      [
+        "EL PARTIDO SE ESTIRA",
+        `La jugada gana metros y obliga a ambas líneas defensivas a reorganizarse.`,
+      ],
+      [
+        "DUELO EN EL ÚLTIMO TERCIO",
+        `${actor} entra en una zona decisiva y el rival se prepara para disputar cada balón.`,
+      ],
+      [
+        "ESPACIO ENTRE LÍNEAS",
+        `Aparece un pasillo por el que puede progresar la acción. La siguiente decisión será importante.`,
+      ],
+      [
+        "ATAQUE EN MARCHA",
+        `El equipo mueve el balón con intención y busca la mejor forma de continuar la jugada.`,
+      ],
+      [
+        "PRESIÓN CERCA DEL ÁREA",
+        `La defensa recibe presión y debe coordinar las coberturas sin perder las marcas.`,
+      ],
+      [
+        "UNA DECISIÓN POR TOMAR",
+        `${actor} interviene cerca de la zona de ataque. Hay varias opciones abiertas para continuar.`,
+      ],
+      [
+        "SE ABRE UNA VÍA",
+        `Un movimiento cambia las referencias defensivas y crea una nueva línea de pase.`,
+      ],
+      [
+        "TRANSICIÓN EN CURSO",
+        `El balón cambia de zona con rapidez y los dos equipos se recolocan sobre la marcha.`,
+      ],
+      [
+        "EL BLOQUE SE MUEVE",
+        `El equipo rival bascula para proteger los espacios mientras la posesión busca una salida.`,
+      ],
+      [
+        "ACCIÓN POR LA BANDA",
+        `La jugada se desplaza hacia un costado y aparecen compañeros para apoyar la continuación.`,
+      ],
+      [
+        "COMBINACIÓN CORTA",
+        `${actor} conecta con sus compañeros en una secuencia rápida que mueve a la defensa.`,
+      ],
+      [
+        "BALÓN DIVIDIDO",
+        `Ambos equipos se preparan para disputar una pelota que puede cambiar el sentido del ataque.`,
+      ],
+      [
+        "ATAQUE CON PACIENCIA",
+        `La posesión circula y espera el momento adecuado para encontrar un espacio.`,
+      ],
+      [
+        "SE BUSCA PROFUNDIDAD",
+        `El equipo intenta ganar terreno a la espalda de la línea rival, que vigila los desmarques.`,
+      ],
+      [
+        "MOVIMIENTO SIN BALÓN",
+        `${actor} cambia la referencia de marca y provoca ajustes en la defensa.`,
+      ],
+      [
+        "SEGUNDA JUGADA",
+        `El balón queda en una zona disputada y varios jugadores se acercan para ganar la siguiente acción.`,
+      ],
+      [
+        "EL RIVAL SE REPLIEGA",
+        `El equipo atacante se aproxima y encuentra una defensa que intenta cerrar los espacios interiores.`,
+      ],
+      [
+        "APOYO CERCANO",
+        `${actor} recibe ayuda de un compañero y la acción puede continuar por más de una vía.`,
+      ],
+      [
+        "PASE ENTRE DEFENSAS",
+        `Se intenta conectar con un compañero entre líneas, mientras la zaga protege el área.`,
+      ],
+      [
+        "RITMO ALTO",
+        `La acción se desarrolla con pocos toques y obliga a reaccionar rápido a los futbolistas cercanos.`,
+      ],
+      [
+        "CAMBIO DE ORIENTACIÓN",
+        `El balón busca otro sector del campo y la defensa debe ajustar distancias y referencias.`,
+      ],
+      [
+        "MARCAJE AJUSTADO",
+        `${actor} encuentra oposición cerca y debe decidir cómo seguir ante la presión rival.`,
+      ],
+      [
+        "OPCIÓN POR DENTRO",
+        `Una línea interior queda disponible durante un instante; el rival intenta anticiparse.`,
+      ],
+      [
+        "APOYO POR FUERA",
+        `Un compañero ofrece amplitud y la defensa valora si mantener la posición o salir a presionar.`,
+      ],
+      [
+        "SE CARGA EL ÁREA",
+        `Varios futbolistas se acercan a la zona de acción y preparan las posibles continuaciones.`,
+      ],
+      [
+        "LA JUGADA CAMBIA",
+        `Un toque altera la dirección de la acción y obliga a ambos equipos a reaccionar.`,
+      ],
+      [
+        "VENTANA DE PASE",
+        `Hay una posibilidad para avanzar, aunque las líneas de cobertura siguen muy cerca.`,
+      ],
+      [
+        "DUELO TÁCTICO",
+        `El movimiento ofensivo se encuentra con una respuesta defensiva y la jugada sigue abierta.`,
+      ],
+      [
+        "BALÓN EN ZONA CLAVE",
+        `La pelota llega a un sector importante del campo. Todavía no está decidido cómo acabará la acción.`,
+      ],
+      [
+        "PROGRESIÓN POR DENTRO",
+        `${actor} acompaña el avance y los defensores intentan impedir que el equipo gire hacia portería.`,
+      ],
+      [
+        "APARECE UN APOYO",
+        `La llegada de un compañero abre una alternativa y fuerza al rival a repartir responsabilidades.`,
+      ],
+      [
+        "PUGNA POR LA POSESIÓN",
+        `La presión aumenta alrededor del balón, con varias opciones de pase y recuperación.`,
+      ],
+      [
+        "ATAQUE EN CONSTRUCCIÓN",
+        `La posesión continúa cerca de la zona ofensiva y la defensa prepara el siguiente ajuste.`,
+      ],
+      [
+        "MOVIMIENTO HACIA EL ESPACIO",
+        `${actor} se desplaza para ofrecer una línea de pase mientras el rival intenta seguirle.`,
+      ],
+      [
+        "UNA ACCIÓN ABIERTA",
+        `La jugada está viva y puede resolverse de distintas maneras; los jugadores se preparan para el siguiente toque.`,
+      ],
+      [
+        "EL JUEGO BUSCA CONTINUIDAD",
+        `El equipo intenta enlazar una acción con la siguiente sin perder el orden colectivo.`,
+      ],
+      [
+        "SE ABRE EL CAMPO",
+        `Los jugadores ocupan nuevas zonas y aparece más de una alternativa para avanzar.`,
+      ],
+      [
+        "COBERTURA A TIEMPO",
+        `La defensa ajusta una marca y los apoyos cercanos siguen atentos a la segunda jugada.`,
+      ],
+      [
+        "LECTURA DEL ESPACIO",
+        `${actor} observa las opciones cercanas mientras el rival intenta cerrar los caminos.`,
+      ],
+      [
+        "EL BALÓN VIAJA ENTRE LÍNEAS",
+        `La posesión cambia de altura y los centrocampistas se preparan para la siguiente disputa.`,
+      ],
+      [
+        "UN APOYO EN DIAGONAL",
+        `Un compañero se mueve hacia dentro y obliga a reajustar las referencias defensivas.`,
+      ],
+      [
+        "LA ZAGA AJUSTA DISTANCIAS",
+        `Los defensores coordinan sus movimientos para proteger los espacios entre ellos.`,
+      ],
+      [
+        "EL CENTRO DEL CAMPO SE ACTIVA",
+        `Varios jugadores se acercan a la pelota y la siguiente decisión puede cambiar la orientación.`,
+      ],
+      [
+        "CAMBIO DE REFERENCIAS",
+        `El movimiento ofensivo altera los emparejamientos y el rival reorganiza sus coberturas.`,
+      ],
+      [
+        "SE PREPARA UNA COMBINACIÓN",
+        `${actor} dispone de apoyos próximos y la posesión busca una conexión limpia.`,
+      ],
+      [
+        "LA PRESIÓN SE INTENSIFICA",
+        `El espacio alrededor del balón se reduce y cada equipo prepara una respuesta inmediata.`,
+      ],
+      [
+        "UN PASILLO QUE VIGILAR",
+        `Se dibuja un espacio junto a la línea defensiva, aunque todavía hay coberturas por delante.`,
+      ],
+      [
+        "EL BLOQUE BASCULA",
+        `El rival desplaza su estructura para acompañar el balón y proteger el lado contrario.`,
+      ],
+      [
+        "LA POSESIÓN CAMBIA DE ZONA",
+        `El balón se mueve hacia otro sector y los jugadores reajustan sus posiciones.`,
+      ],
+      [
+        "SE BUSCA EL TERCER HOMBRE",
+        `Una combinación intenta encontrar un apoyo libre mientras las marcas siguen la circulación.`,
+      ],
+      [
+        "DUELO EN EL CARRIL",
+        `La acción se concentra en una banda y los apoyos de ambos equipos se aproximan.`,
+      ],
+      [
+        "EL EQUIPO MIDE LOS RIESGOS",
+        `Los jugadores valoran si acelerar o mantener la posesión ante la organización rival.`,
+      ],
+      [
+        "SE MUEVE LA SEGUNDA LÍNEA",
+        `Los centrocampistas acompañan la acción para ofrecer una salida y cubrir una posible pérdida.`,
+      ],
+      [
+        "OPCIONES A AMBOS LADOS",
+        `La posesión conserva alternativas por dentro y por fuera, y la defensa debe repartir atención.`,
+      ],
+      [
+        "SE CIERRA UN CAMINO",
+        `Una cobertura rival tapa una línea de pase y obliga a buscar otra solución.`,
+      ],
+      [
+        "EL BALÓN REGRESA AL APOYO",
+        `La acción vuelve a un compañero cercano para reorganizar el siguiente movimiento.`,
+      ],
+      [
+        "CAMBIO DE ALTURA",
+        `El equipo intenta progresar por otra línea mientras los rivales reajustan su presión.`,
+      ],
+      [
+        "MARCAS EN MOVIMIENTO",
+        `Los jugadores siguen los desmarques y buscan conservar las distancias entre líneas.`,
+      ],
+      [
+        "EL PARTIDO SIGUE ABIERTO",
+        `Ninguno de los equipos ha cerrado la jugada y varias continuaciones siguen siendo posibles.`,
+      ],
     ] as const;
     let narrativeHash = 2166136261;
     const narrativeSeed = `${String(fx.id)}|${Number(m)}|${attackingSide}|${String(dangerBase?.playerId ?? "")}|${rawHighlights.length}`;
@@ -5476,7 +5884,14 @@ function MatchPage() {
     }
     const narrativeIndex = (narrativeHash >>> 0) % narratives.length;
     const narrative = narratives[narrativeIndex];
-    const kickers = ["⚽ Partido en directo", "📍 Acción sobre el césped", "🏟️ Sigue el encuentro", "🔎 Atención a esta jugada", "⚡ Ritmo de partido", "🎯 Momento de decisión"];
+    const kickers = [
+      "⚽ Partido en directo",
+      "📍 Acción sobre el césped",
+      "🏟️ Sigue el encuentro",
+      "🔎 Atención a esta jugada",
+      "⚡ Ritmo de partido",
+      "🎯 Momento de decisión",
+    ];
     const danger = {
       ...dangerBase,
       type: "danger_chance",
@@ -5493,9 +5908,7 @@ function MatchPage() {
     };
 
     lastMajorMomentMinuteRef.current = m;
-    const stagedEvents = rawEvents.map((event: any) =>
-      event === rawGoal && goal ? goal : event,
-    );
+    const stagedEvents = rawEvents.map((event: any) => (event === rawGoal && goal ? goal : event));
     if (rawGoal && goal && rawGoal !== goal) {
       allEventsRef.current = (allEventsRef.current || []).map((event: any) =>
         event === rawGoal ? goal : event,
@@ -5538,7 +5951,14 @@ function MatchPage() {
   /** Simulates stoppage ticks at the period boundary and persists the clock. */
   function runAddedTimeTicks(period: AddedTimePeriod, alreadyElapsed = 0) {
     const total = Math.max(1, Math.min(10, Number(stoppageTimesRef.current[period]) || 1));
-    const baseMinute = period === "firstHalf" ? 45 : period === "secondHalf" ? 90 : period === "extraFirstHalf" ? 105 : 120;
+    const baseMinute =
+      period === "firstHalf"
+        ? 45
+        : period === "secondHalf"
+          ? 90
+          : period === "extraFirstHalf"
+            ? 105
+            : 120;
     let elapsed = Math.max(0, Math.min(total, Math.floor(alreadyElapsed)));
     stoppagePeriodRef.current = period;
     stoppageElapsedRef.current = elapsed;
@@ -5766,7 +6186,8 @@ function MatchPage() {
       // presses “Continuar partido”. This also lets us catch a 45' or 90' scene
       // without accidentally running into 46' / 91'.
       if (importantMoment) {
-        if (m === 45 && importantMoment.type !== "halftime") halftimePendingAfterMomentRef.current = true;
+        if (m === 45 && importantMoment.type !== "halftime")
+          halftimePendingAfterMomentRef.current = true;
         // Cards and the halftime board are transient notifications. They are
         // already rendered from the dedicated card feed / match state and
         // should not create duplicate chronicle entries.
@@ -5824,12 +6245,7 @@ function MatchPage() {
     // During "Saltar" we defer persistence until the final chronicle is committed;
     // writing localStorage once per injury makes fast-forward unnecessarily slow.
     const persistDuringFastForward = false;
-    playWithOneLess(
-      injury.playerId,
-      injury.playerName,
-      "injury",
-      persistDuringFastForward,
-    );
+    playWithOneLess(injury.playerId, injury.playerName, "injury", persistDuringFastForward);
 
     const check = canSubstitute(
       {
@@ -5844,9 +6260,7 @@ function MatchPage() {
 
     const planned = (fx.result.substitutions || []).find(
       (sub: any) =>
-        sub.team === mySide &&
-        Number(sub.minute ?? 0) === m &&
-        sub.playerOutId === injury.playerId,
+        sub.team === mySide && Number(sub.minute ?? 0) === m && sub.playerOutId === injury.playerId,
     );
 
     const benchPlayers = myBenchRef.current
@@ -5854,10 +6268,9 @@ function MatchPage() {
       .map((id) => playerById(id))
       .filter(Boolean);
     const isGK = (p: any) => {
-      const pos = [
-        ...(Array.isArray(p?.positions) ? p.positions : []),
-        p?.position,
-      ].filter(Boolean).map((x: any) => String(x).toUpperCase());
+      const pos = [...(Array.isArray(p?.positions) ? p.positions : []), p?.position]
+        .filter(Boolean)
+        .map((x: any) => String(x).toUpperCase());
       return pos.some((x: string) => ["GK", "POR", "GOALKEEPER", "PORTERO"].includes(x));
     };
     const injuredPlayer = playerById(injury.playerId);
@@ -5866,25 +6279,23 @@ function MatchPage() {
     );
     if (!compatible.length) return [];
 
-    let playerIn = planned
-      ? compatible.find((p: any) => p.id === planned.playerInId)
-      : undefined;
+    let playerIn = planned ? compatible.find((p: any) => p.id === planned.playerInId) : undefined;
     if (!playerIn) {
       const samePosition = injuredPlayer
         ? compatible.filter((p: any) => {
-            const outPositions = new Set([
-              ...(Array.isArray(injuredPlayer.positions) ? injuredPlayer.positions : []),
-              injuredPlayer.position,
-            ].filter(Boolean));
+            const outPositions = new Set(
+              [
+                ...(Array.isArray(injuredPlayer.positions) ? injuredPlayer.positions : []),
+                injuredPlayer.position,
+              ].filter(Boolean),
+            );
             return (Array.isArray(p.positions) ? p.positions : [p.position]).some((pos: any) =>
               outPositions.has(pos),
             );
           })
         : [];
       const pool = samePosition.length ? samePosition : compatible;
-      playerIn = pool.slice().sort(
-        (a: any, b: any) => (b.rating ?? 70) - (a.rating ?? 70),
-      )[0];
+      playerIn = pool.slice().sort((a: any, b: any) => (b.rating ?? 70) - (a.rating ?? 70))[0];
     }
     if (!playerIn) return [];
 
@@ -5896,10 +6307,7 @@ function MatchPage() {
     myXIRef.current = xi;
     setMyXI(xi);
     myBenchRef.current = Array.from(
-      new Set([
-        ...myBenchRef.current.filter((id) => id !== playerIn.id),
-        injury.playerId,
-      ]),
+      new Set([...myBenchRef.current.filter((id) => id !== playerIn.id), injury.playerId]),
     );
     setMyBench(myBenchRef.current);
     staminaRef.current = { ...staminaRef.current, [playerIn.id]: STAMINA_START };
@@ -5928,15 +6336,17 @@ function MatchPage() {
     setSubsMade(subsRef.current);
     delete pendingForcedInjurySlotsRef.current[injury.playerId];
 
-    return [{
-      minute: m,
-      team: mySide,
-      inName: entry.inName,
-      outName: entry.outName,
-      playerInId: entry.inId,
-      playerOutId: entry.outId,
-      forcedInjury: true,
-    }];
+    return [
+      {
+        minute: m,
+        team: mySide,
+        inName: entry.inName,
+        outName: entry.outName,
+        playerInId: entry.inId,
+        playerOutId: entry.outId,
+        forcedInjury: true,
+      },
+    ];
   }
 
   /**
@@ -5947,10 +6357,17 @@ function MatchPage() {
   function buildAutoSubPlan(fromMinute: number): number[] {
     const usableBench = myBenchRef.current.filter((id) => {
       const p = playerById(id);
-      return !!p && !goneRef.current.includes(id) &&
-        !isPlayerInjuredAtDate(p, usePlayersStore.getState().currentDate);
+      return (
+        !!p &&
+        !goneRef.current.includes(id) &&
+        !isPlayerInjuredAtDate(p, usePlayersStore.getState().currentDate)
+      );
     });
-    const maxByRoster = Math.min(5, usableBench.length, Math.max(0, myXIRef.current.filter(Boolean).length - 1));
+    const maxByRoster = Math.min(
+      5,
+      usableBench.length,
+      Math.max(0, myXIRef.current.filter(Boolean).length - 1),
+    );
     if (maxByRoster <= 0 || fromMinute >= 88) return [];
 
     // Realistic distribution: 2-3 changes are common, while 0/1 and 5 remain
@@ -5959,7 +6376,7 @@ function MatchPage() {
     const maxTotal = Math.min(maxByRoster, maxByTime);
     const weights = [0.06, 0.12, 0.27, 0.31, 0.18, 0.06];
     const usableWeight = weights.slice(0, maxTotal + 1).reduce((sum, weight) => sum + weight, 0);
-    let roll = Math.random() * usableWeight;
+    const roll = Math.random() * usableWeight;
     let total = 0;
     for (let i = 0; i <= maxTotal; i++) {
       total += weights[i];
@@ -5967,7 +6384,12 @@ function MatchPage() {
         const selected = i;
         if (selected === 0) return [];
         const minutes: number[] = [];
-        const windows = selected >= 4 ? 2 + Math.floor(Math.random() * 2) : selected >= 2 ? 1 + Math.floor(Math.random() * 2) : 1;
+        const windows =
+          selected >= 4
+            ? 2 + Math.floor(Math.random() * 2)
+            : selected >= 2
+              ? 1 + Math.floor(Math.random() * 2)
+              : 1;
         const counts = Array<number>(windows).fill(1);
         let remaining = selected - windows;
         while (remaining > 0) {
@@ -5977,9 +6399,10 @@ function MatchPage() {
 
         const windowMinutes: number[] = [];
         for (let w = 0; w < windows; w++) {
-          const minStart = w === 0
-            ? Math.max(fromMinute + 3, 55)
-            : windowMinutes[w - 1] + 6 + Math.floor(Math.random() * 7);
+          const minStart =
+            w === 0
+              ? Math.max(fromMinute + 3, 55)
+              : windowMinutes[w - 1] + 6 + Math.floor(Math.random() * 7);
           const maxStart = w === 0 ? 69 : 84;
           if (minStart > maxStart) break;
           const minute = Math.min(maxStart, minStart + Math.floor(Math.random() * 6));
@@ -6016,11 +6439,19 @@ function MatchPage() {
     if (!check.ok || myBenchRef.current.length === 0) return [];
 
     const isGK = (p: any) => {
-      const positions = Array.isArray(p?.positions) ? p.positions.map((x: any) => String(x).toUpperCase()) : [];
+      const positions = Array.isArray(p?.positions)
+        ? p.positions.map((x: any) => String(x).toUpperCase())
+        : [];
       const position = String(p?.position ?? "").toUpperCase();
-      return position === "GK" || position === "POR" || positions.includes("GK") || positions.includes("POR");
+      return (
+        position === "GK" ||
+        position === "POR" ||
+        positions.includes("GK") ||
+        positions.includes("POR")
+      );
     };
-    const isInjured = (p: any) => !!p && isPlayerInjuredAtDate(p, usePlayersStore.getState().currentDate);
+    const isInjured = (p: any) =>
+      !!p && isPlayerInjuredAtDate(p, usePlayersStore.getState().currentDate);
     const alreadyEntered = new Set(subsRef.current.map((s: any) => s.inId));
 
     const candidatesOut = myXIRef.current
@@ -6030,8 +6461,8 @@ function MatchPage() {
 
     // Do not always remove the exact same lowest-stamina player. Pick among the
     // tired/less-fresh group with a small random component.
-    candidatesOut.sort((a, b) =>
-      ((100 - b.st) + Math.random() * 14) - ((100 - a.st) + Math.random() * 14),
+    candidatesOut.sort(
+      (a, b) => 100 - b.st + Math.random() * 14 - (100 - a.st + Math.random() * 14),
     );
     const outPool = candidatesOut.slice(0, Math.min(5, candidatesOut.length));
     const worst = outPool[Math.floor(Math.random() * outPool.length)];
@@ -6046,12 +6477,18 @@ function MatchPage() {
     if (roleCompatible.length === 0) return [];
 
     const samePosition = roleCompatible.filter((p) => {
-      const outPositions = new Set([...(Array.isArray(worst.p.positions) ? worst.p.positions : []), worst.p.position].filter(Boolean));
-      return (Array.isArray(p.positions) ? p.positions : [p.position]).some((pos: any) => outPositions.has(pos));
+      const outPositions = new Set(
+        [...(Array.isArray(worst.p.positions) ? worst.p.positions : []), worst.p.position].filter(
+          Boolean,
+        ),
+      );
+      return (Array.isArray(p.positions) ? p.positions : [p.position]).some((pos: any) =>
+        outPositions.has(pos),
+      );
     });
     const inPool = (samePosition.length > 0 ? samePosition : roleCompatible).slice();
-    inPool.sort((a, b) =>
-      ((b.rating ?? 70) + Math.random() * 6) - ((a.rating ?? 70) + Math.random() * 6),
+    inPool.sort(
+      (a, b) => (b.rating ?? 70) + Math.random() * 6 - ((a.rating ?? 70) + Math.random() * 6),
     );
     const playerIn = inPool[Math.floor(Math.random() * Math.min(4, inPool.length))];
     if (!playerIn) return [];
@@ -6138,8 +6575,7 @@ function MatchPage() {
 
     const eventKey = (e: any) =>
       `${e?.minute}|${e?.team}|${e?.type}|${e?.scorerId ?? e?.playerId ?? ""}|${e?.assistId ?? ""}|${e?.detail ?? ""}`;
-    const cardKey = (c: any) =>
-      `${c?.minute}|${c?.team}|${c?.cardType}|${c?.playerId}`;
+    const cardKey = (c: any) => `${c?.minute}|${c?.team}|${c?.cardType}|${c?.playerId}`;
     const highlightKey = (h: any) =>
       `${h?.minute}|${h?.team}|${h?.type}|${h?.playerId ?? ""}|${h?.detail ?? ""}`;
 
@@ -6174,12 +6610,16 @@ function MatchPage() {
 
     appendUnique(
       playedEventsRef.current,
-      normalizeLiveArray(result.events).filter((e: any) => Number(e?.minute ?? 0) > currentMinute && Number(e?.minute ?? 0) <= 94),
+      normalizeLiveArray(result.events).filter(
+        (e: any) => Number(e?.minute ?? 0) > currentMinute && Number(e?.minute ?? 0) <= 94,
+      ),
       eventKey,
     );
     appendUnique(
       playedCardsRef.current,
-      normalizeLiveArray(result.cards).filter((c: any) => Number(c?.minute ?? 0) > currentMinute && Number(c?.minute ?? 0) <= 94),
+      normalizeLiveArray(result.cards).filter(
+        (c: any) => Number(c?.minute ?? 0) > currentMinute && Number(c?.minute ?? 0) <= 94,
+      ),
       cardKey,
     );
     appendUnique(
@@ -6195,13 +6635,15 @@ function MatchPage() {
     // We do not call autoSubMyTeamAt()/applyOpponentSubsAt() per minute: the
     // pre-simulated fixture already contains the authoritative planned changes.
     const existingMySubKeys = new Set(
-      (subsRef.current || []).map((s: any) =>
-        `${Number(s.minute) || 0}|${s.outId ?? s.playerOutId}|${s.inId ?? s.playerInId}`,
+      (subsRef.current || []).map(
+        (s: any) =>
+          `${Number(s.minute) || 0}|${s.outId ?? s.playerOutId}|${s.inId ?? s.playerInId}`,
       ),
     );
     const existingOppSubKeys = new Set(
-      (oppSubsDoneRef.current || []).map((s: any) =>
-        `${Number(s.minute) || 0}|${s.outId ?? s.playerOutId}|${s.inId ?? s.playerInId}`,
+      (oppSubsDoneRef.current || []).map(
+        (s: any) =>
+          `${Number(s.minute) || 0}|${s.outId ?? s.playerOutId}|${s.inId ?? s.playerInId}`,
       ),
     );
 
@@ -6313,7 +6755,8 @@ function MatchPage() {
     // number of substitutions/cards/injuries is tiny, so this is effectively O(events).
     const skipTactics = myTeamIdRef.current ? loadTactics(myTeamIdRef.current) : null;
     const skipPressure = (skipTactics?.pressure ?? "medium") as "low" | "medium" | "high";
-    const skipStaminaMult = tacticsModifiers(skipTactics).stamina * managerEffectsRef.current.staminaMultiplier;
+    const skipStaminaMult =
+      tacticsModifiers(skipTactics).stamina * managerEffectsRef.current.staminaMultiplier;
     const stamina = { ...staminaRef.current };
     const playerCache = new Map(mySquad().map((p: any) => [p.id, p]));
     const currentPlayers = new Map<string, any>();
@@ -6360,17 +6803,23 @@ function MatchPage() {
     // Score directly from the chronicle; no minute-by-minute score mutation.
     const regularGoalTypes = new Set(["goal", "penalty_goal", "free_kick_goal", "own_goal"]);
     const countChronicleGoals = (team: "home" | "away") =>
-      playedEventsRef.current.filter((e: any) => e.team === team && regularGoalTypes.has(e.type)).length;
+      playedEventsRef.current.filter((e: any) => e.team === team && regularGoalTypes.has(e.type))
+        .length;
 
     // Compatibilidad con partidas antiguas que guardaban el marcador final
     // pero no guardaban ningún evento de gol. Si existe historial de goles,
     // incluida una decisión interactiva/VAR, NO se reconstruyen ni se resucitan
     // goles a partir del resultado precalculado.
     const goalTypes = new Set(["goal", "penalty_goal", "free_kick_goal", "own_goal"]);
-    const hasAnyGoalEvent = playedEventsRef.current.some((event: any) => goalTypes.has(event?.type));
+    const hasAnyGoalEvent = playedEventsRef.current.some((event: any) =>
+      goalTypes.has(event?.type),
+    );
     if (!hasAnyGoalEvent) {
       for (const team of ["home", "away"] as const) {
-        const expected = Math.max(0, Number(team === "home" ? result.homeGoals : result.awayGoals) || 0);
+        const expected = Math.max(
+          0,
+          Number(team === "home" ? result.homeGoals : result.awayGoals) || 0,
+        );
         const sideXI = (team === "home" ? homeXIRef.current : awayXIRef.current).filter(Boolean);
         for (let i = 0; i < expected && sideXI.length; i++) {
           const player = sideXI[i % sideXI.length];
@@ -6403,7 +6852,9 @@ function MatchPage() {
     setAwayScore(awayScoreRef.current);
     setFeed(playedEventsRef.current.slice().sort((a: any, b: any) => b.minute - a.minute));
     setCardFeed(playedCardsRef.current.slice().sort((a: any, b: any) => b.minute - a.minute));
-    setHighlightFeed(playedHighlightsRef.current.slice().sort((a: any, b: any) => b.minute - a.minute));
+    setHighlightFeed(
+      playedHighlightsRef.current.slice().sort((a: any, b: any) => b.minute - a.minute),
+    );
     setStamina(staminaRef.current);
     setMyXI(myXIRef.current);
     setMyBench(myBenchRef.current);
@@ -6498,7 +6949,11 @@ function MatchPage() {
       }
       if (made.length > 0) {
         oppXIRef.current = xi;
-        const existingKeys = new Set((oppSubsDoneRef.current || []).map((s: any) => `${s.minute}|${s.playerOutId ?? s.outId}|${s.playerInId ?? s.inId}`));
+        const existingKeys = new Set(
+          (oppSubsDoneRef.current || []).map(
+            (s: any) => `${s.minute}|${s.playerOutId ?? s.outId}|${s.playerInId ?? s.inId}`,
+          ),
+        );
         oppSubsDoneRef.current = [
           ...(oppSubsDoneRef.current || []),
           ...made.filter((s) => !existingKeys.has(`${s.minute}|${s.playerOutId}|${s.playerInId}`)),
@@ -6595,7 +7050,11 @@ function MatchPage() {
       oppPlayers = Array.isArray(generated?.players) ? generated.players : [];
       oppFmt = normalizeFormation(generated?.formation);
     } catch (error) {
-      console.error("Error generating rival lineup in MatchPage:", { fixtureId: fixture.id, oppId, error });
+      console.error("Error generating rival lineup in MatchPage:", {
+        fixtureId: fixture.id,
+        oppId,
+        error,
+      });
       // Safe fallback: use the current squad, without asking the CPU lineup
       // generator to process a possibly inconsistent legacy save.
       oppPlayers = safeGetSimSquad(oppId).slice(0, 11);
@@ -6603,7 +7062,9 @@ function MatchPage() {
     }
 
     const oppSide = fixture.homeId === oppId ? "home" : "away";
-    const storedOppLineup = normalizeLiveArray(phase !== "preview" ? fixture.result?.[oppSide === "home" ? "homeLineup" : "awayLineup"] : []);
+    const storedOppLineup = normalizeLiveArray(
+      phase !== "preview" ? fixture.result?.[oppSide === "home" ? "homeLineup" : "awayLineup"] : [],
+    );
     const storedOppPlayers = storedOppLineup
       .map((p: any) => (typeof p === "string" ? playerById(p) : p))
       .filter(Boolean);
@@ -6618,8 +7079,7 @@ function MatchPage() {
     oppBenchRef.current = oppSquad
       .filter(
         (p: any) =>
-          !onPitchIds.has(p.id) &&
-          (!currentDate || !isPlayerInjuredAtDate(p, currentDate)),
+          !onPitchIds.has(p.id) && (!currentDate || !isPlayerInjuredAtDate(p, currentDate)),
       )
       .sort((a: any, b: any) => b.rating - a.rating)
       .slice(0, 7);
@@ -6644,11 +7104,17 @@ function MatchPage() {
     const liveIds = phase !== "preview" && myXI.length > 0 ? myXI : null;
     const homeLineupIdsRaw = liveIds || matchLineup || savedLineups[fixture.homeId] || [];
     const homeLineupIds = Array.isArray(homeLineupIdsRaw) ? homeLineupIdsRaw : [];
-    homeLineup = homeLineupIds.slice(0, 11).map((id) => (id ? homeSquad.find((p) => p.id === id) ?? null : null));
+    homeLineup = homeLineupIds
+      .slice(0, 11)
+      .map((id) => (id ? (homeSquad.find((p) => p.id === id) ?? null) : null));
     if (homeLineup.length < 11 && phase !== "preview") {
       const storedHome = normalizeLiveArray(fixture.result?.homeLineup);
       if (storedHome.length > 0) {
-        homeLineup = storedHome.slice(0, 11).map((p: any) => (typeof p === "string" ? (p ? playerById(p) ?? null : null) : p ?? null));
+        homeLineup = storedHome
+          .slice(0, 11)
+          .map((p: any) =>
+            typeof p === "string" ? (p ? (playerById(p) ?? null) : null) : (p ?? null),
+          );
       }
     }
     homeFormation =
@@ -6671,11 +7137,17 @@ function MatchPage() {
     const liveIdsAway = phase !== "preview" && myXI.length > 0 ? myXI : null;
     const awayLineupIdsRaw = liveIdsAway || matchLineup || savedLineups[fixture.awayId] || [];
     const awayLineupIds = Array.isArray(awayLineupIdsRaw) ? awayLineupIdsRaw : [];
-    awayLineup = awayLineupIds.slice(0, 11).map((id) => (id ? awaySquad.find((p) => p.id === id) ?? null : null));
+    awayLineup = awayLineupIds
+      .slice(0, 11)
+      .map((id) => (id ? (awaySquad.find((p) => p.id === id) ?? null) : null));
     if (awayLineup.length < 11 && phase !== "preview") {
       const storedAway = normalizeLiveArray(fixture.result?.awayLineup);
       if (storedAway.length > 0) {
-        awayLineup = storedAway.slice(0, 11).map((p: any) => (typeof p === "string" ? (p ? playerById(p) ?? null : null) : p ?? null));
+        awayLineup = storedAway
+          .slice(0, 11)
+          .map((p: any) =>
+            typeof p === "string" ? (p ? (playerById(p) ?? null) : null) : (p ?? null),
+          );
       }
     }
     awayFormation =
@@ -6709,8 +7181,9 @@ function MatchPage() {
   // knockout instead of exposing that internal day counter.
   const europeanRoundLabel = (round: string | undefined, fallback: number | undefined) => {
     const rawRound = String(round ?? "").trim();
-    const matchdayMatch = rawRound.match(/^(?:md|matchday|jornada)\s*[-_ ]?(\d+)$/i)
-      ?? rawRound.match(/^jornada\s+(\d+)$/i);
+    const matchdayMatch =
+      rawRound.match(/^(?:md|matchday|jornada)\s*[-_ ]?(\d+)$/i) ??
+      rawRound.match(/^jornada\s+(\d+)$/i);
     if (matchdayMatch) return `Jornada ${matchdayMatch[1]}`;
 
     const leg = /leg\s*1|ida/i.test(rawRound)
@@ -6728,7 +7201,8 @@ function MatchPage() {
     // UCL/UEL calendar offsets can be much larger than the competition's actual
     // matchday (e.g. day 76). Only values 1–8 are valid league-phase matchdays.
     const fallbackDay = Number(fallback);
-    if (Number.isFinite(fallbackDay) && fallbackDay >= 1 && fallbackDay <= 8) return `Jornada ${fallbackDay}`;
+    if (Number.isFinite(fallbackDay) && fallbackDay >= 1 && fallbackDay <= 8)
+      return `Jornada ${fallbackDay}`;
     if (Number.isFinite(fallbackDay) && fallbackDay > 8) return "Fase eliminatoria";
     return rawRound || "Competición europea";
   };
@@ -6754,60 +7228,91 @@ function MatchPage() {
     if (matchType === "CUP" || key === "cup") return "cup";
     return "league";
   })();
-  const scorebarCompetitionName = scorebarCompetitionKey === "ucl"
-    ? "Champions League"
-    : scorebarCompetitionKey === "uel"
-      ? "Europa League"
-      : scorebarCompetitionKey === "uecl"
-        ? "Conference League"
-        : scorebarCompetitionKey === "cup"
-          ? getNationalCup(LEAGUES[home.league as LeagueId]?.country).name
-          : (LEAGUES[home.league as LeagueId]?.name || "Liga");
+  const scorebarCompetitionName =
+    scorebarCompetitionKey === "ucl"
+      ? "Champions League"
+      : scorebarCompetitionKey === "uel"
+        ? "Europa League"
+        : scorebarCompetitionKey === "uecl"
+          ? "Conference League"
+          : scorebarCompetitionKey === "cup"
+            ? getNationalCup(LEAGUES[home.league as LeagueId]?.country).name
+            : LEAGUES[home.league as LeagueId]?.name || "Liga";
   const scorebarCompetitionInfo = getCompetitionLogo(
     scorebarCompetitionKey,
     LEAGUES[home.league as LeagueId]?.country,
   );
   const scorebarCompetitionLogo = scorebarCompetitionInfo?.logo ?? null;
 
-  const getVacantSlots = (side: "home" | "away", lineup: any[]): Record<number, "injury" | "red"> => {
+  const getVacantSlots = (
+    side: "home" | "away",
+    lineup: any[],
+  ): Record<number, "injury" | "red"> => {
     const result: Record<number, "injury" | "red"> = {};
     const isUserSide = side === mySideOf(fixture);
-    const initialRaw = isUserSide && initialMyXIRef.current.length
-      ? initialMyXIRef.current
-      : (side === "home" ? fixture.result?.homeStartingLineup ?? fixture.result?.homeLineup : fixture.result?.awayStartingLineup ?? fixture.result?.awayLineup);
+    const initialRaw =
+      isUserSide && initialMyXIRef.current.length
+        ? initialMyXIRef.current
+        : side === "home"
+          ? (fixture.result?.homeStartingLineup ?? fixture.result?.homeLineup)
+          : (fixture.result?.awayStartingLineup ?? fixture.result?.awayLineup);
     const initialIds = Array.isArray(initialRaw)
-      ? initialRaw.map((entry: any) => (typeof entry === "string" ? entry : entry?.id ?? "")).slice(0, 11)
+      ? initialRaw
+          .map((entry: any) => (typeof entry === "string" ? entry : (entry?.id ?? "")))
+          .slice(0, 11)
       : [];
     for (let index = 0; index < lineup.length; index++) {
       if (lineup[index]) continue;
       const initialId = String(initialIds[index] ?? "");
-      const redInUserSlot = isUserSide && Object.values(goneSlotIndexesRef.current).some((slot) => Number(slot) === index);
-      const redAlreadyPlayed = playedCardsRef.current.some((card: any) =>
-        card.team === side && Number(card.minute ?? 0) <= minute &&
-        isExpulsionCard(card) && (!initialId || card.playerId === initialId),
+      const redInUserSlot =
+        isUserSide &&
+        Object.values(goneSlotIndexesRef.current).some((slot) => Number(slot) === index);
+      const redAlreadyPlayed = playedCardsRef.current.some(
+        (card: any) =>
+          card.team === side &&
+          Number(card.minute ?? 0) <= minute &&
+          isExpulsionCard(card) &&
+          (!initialId || card.playerId === initialId),
       );
       if (redInUserSlot || redAlreadyPlayed) {
         result[index] = "red";
         continue;
       }
-      const injuryAlreadyOccurred = injuries.some((injury: any) =>
-        injury.team === side && Number(injury.minute ?? 60) <= minute && (!initialId || injury.playerId === initialId),
+      const injuryAlreadyOccurred = injuries.some(
+        (injury: any) =>
+          injury.team === side &&
+          Number(injury.minute ?? 60) <= minute &&
+          (!initialId || injury.playerId === initialId),
       );
-      const pendingInjurySlot = isUserSide && Object.entries(pendingForcedInjurySlotsRef.current).some(([id, slot]) =>
-        Number(slot) === index && Number(injuries.find((x: any) => x.playerId === id)?.minute ?? 60) <= minute,
-      );
+      const pendingInjurySlot =
+        isUserSide &&
+        Object.entries(pendingForcedInjurySlotsRef.current).some(
+          ([id, slot]) =>
+            Number(slot) === index &&
+            Number(injuries.find((x: any) => x.playerId === id)?.minute ?? 60) <= minute,
+        );
       if (injuryAlreadyOccurred || pendingInjurySlot) result[index] = "injury";
     }
     return result;
   };
 
   const liveMinuteLabel =
-    phase === "preview" ? "" : phase === "penalty_order" ? "PEN" : phase === "penalties" ? "PEN" : phase === "done" ? "FINAL" : (clockLabelOverride ?? `${minute}'`);
+    phase === "preview"
+      ? ""
+      : phase === "penalty_order"
+        ? "PEN"
+        : phase === "penalties"
+          ? "PEN"
+          : phase === "done"
+            ? "FINAL"
+            : (clockLabelOverride ?? `${minute}'`);
   const matchScorebug = (() => {
     if (phase === "preview") return "– : –";
     const result = fixtureRef.current?.result;
-    const finalHome = Number(result?.homeGoals ?? homeScore) + Number(result?.extraTime?.homeGoals ?? 0);
-    const finalAway = Number(result?.awayGoals ?? awayScore) + Number(result?.extraTime?.awayGoals ?? 0);
+    const finalHome =
+      Number(result?.homeGoals ?? homeScore) + Number(result?.extraTime?.homeGoals ?? 0);
+    const finalAway =
+      Number(result?.awayGoals ?? awayScore) + Number(result?.extraTime?.awayGoals ?? 0);
     if (phase === "done" && result?.penalties) {
       return `${finalHome} (${result.penalties.homeGoals}) : (${result.penalties.awayGoals}) ${finalAway}`;
     }
@@ -6817,19 +7322,31 @@ function MatchPage() {
     return `${phase === "done" ? finalHome : homeScore + extraTimeHomeScore} : ${phase === "done" ? finalAway : awayScore + extraTimeAwayScore}`;
   })();
 
-  const liveStoppageBase = stoppagePeriodRef.current === "firstHalf" ? 45
-    : stoppagePeriodRef.current === "secondHalf" ? 90
-    : stoppagePeriodRef.current === "extraFirstHalf" ? 105
-    : stoppagePeriodRef.current === "extraSecondHalf" ? 120
-    : null;
-  const currentStoppageElapsedMinute = liveStoppageBase !== null && stoppageElapsedRef.current > 0
-    ? liveStoppageBase + stoppageElapsedRef.current
-    : minute;
+  const liveStoppageBase =
+    stoppagePeriodRef.current === "firstHalf"
+      ? 45
+      : stoppagePeriodRef.current === "secondHalf"
+        ? 90
+        : stoppagePeriodRef.current === "extraFirstHalf"
+          ? 105
+          : stoppagePeriodRef.current === "extraSecondHalf"
+            ? 120
+            : null;
+  const currentStoppageElapsedMinute =
+    liveStoppageBase !== null && stoppageElapsedRef.current > 0
+      ? liveStoppageBase + stoppageElapsedRef.current
+      : minute;
   const timelineMinute = Math.max(
     currentStoppageElapsedMinute,
     minute,
-    phase === "done" ? (fixture.result?.extraTime ? 120 + Math.max(0, Number(fixture.result?.stoppageTime?.extraSecondHalf) || 0) : 90 + Math.max(0, Number(fixture.result?.stoppageTime?.secondHalf) || 0)) : 0,
-    ...feed.filter((event: any) => event.type !== "penalty").map((event: any) => Number(event.minute) || 0),
+    phase === "done"
+      ? fixture.result?.extraTime
+        ? 120 + Math.max(0, Number(fixture.result?.stoppageTime?.extraSecondHalf) || 0)
+        : 90 + Math.max(0, Number(fixture.result?.stoppageTime?.secondHalf) || 0)
+      : 0,
+    ...feed
+      .filter((event: any) => event.type !== "penalty")
+      .map((event: any) => Number(event.minute) || 0),
     ...cardFeed.map((event: any) => Number(event.minute) || 0),
     ...highlightFeed.map((event: any) => Number(event.minute) || 0),
     ...subFeed.map((event: any) => Number(event.minute) || 0),
@@ -6839,37 +7356,41 @@ function MatchPage() {
   // Build a data-backed editorial preview only before kickoff. It reads the
   // career's real previous results, standings and registered tactical setups;
   // it does not simulate or mutate any match data.
-  const matchPreviewAnalysis = phase === "preview"
-    ? buildMatchPreviewAnalysis({
-        save,
-        fixture,
-        home,
-        away,
-        homeFormation,
-        awayFormation,
-        competitionLabel: headerText,
-        homePlayers: homeLineup.filter(Boolean),
-        awayPlayers: awayLineup.filter(Boolean),
-      })
-    : null;
+  const matchPreviewAnalysis =
+    phase === "preview"
+      ? buildMatchPreviewAnalysis({
+          save,
+          fixture,
+          home,
+          away,
+          homeFormation,
+          awayFormation,
+          competitionLabel: headerText,
+          homePlayers: homeLineup.filter(Boolean),
+          awayPlayers: awayLineup.filter(Boolean),
+        })
+      : null;
 
   const coachDiff = isHome ? homeScore - awayScore : awayScore - homeScore;
-  const coachDecisionCoolingDown = !!lastCoachDecisionRef.current &&
-    minute - lastCoachDecisionRef.current.minute < 10;
-  const liveCoachDecision = (phase === "playing" || phase === "extra_time") && !coachDecisionCoolingDown && !pendingCoachDecision
-    ? buildCoachDecision({
-        minute,
-        homeScore,
-        awayScore,
-        userSide: isHome ? "home" : "away",
-        userTeamName: home && away ? (isHome ? home.name : away.name) : "Tu equipo",
-        opponentName: home && away ? (isHome ? away.name : home.name) : "el rival",
-        momentum,
-        avgStamina: currentAvgStamina(),
-        tacticalSystem: activeTactics.system,
-        lastDecisionKind: lastCoachDecisionRef.current?.kind as any,
-      })
-    : null;
+  const coachDecisionCoolingDown =
+    !!lastCoachDecisionRef.current && minute - lastCoachDecisionRef.current.minute < 10;
+  const liveCoachDecision =
+    (phase === "playing" || phase === "extra_time") &&
+    !coachDecisionCoolingDown &&
+    !pendingCoachDecision
+      ? buildCoachDecision({
+          minute,
+          homeScore,
+          awayScore,
+          userSide: isHome ? "home" : "away",
+          userTeamName: home && away ? (isHome ? home.name : away.name) : "Tu equipo",
+          opponentName: home && away ? (isHome ? away.name : home.name) : "el rival",
+          momentum,
+          avgStamina: currentAvgStamina(),
+          tacticalSystem: activeTactics.system,
+          lastDecisionKind: lastCoachDecisionRef.current?.kind as any,
+        })
+      : null;
   // Updated during render; the unconditional effect above reads this after commit.
   liveCoachDecisionRef.current = liveCoachDecision;
 
@@ -6878,56 +7399,83 @@ function MatchPage() {
       className={`match-screen match-phase-${phase} w-full max-w-[1680px] mx-auto px-2 py-3 sm:px-4 md:px-5 xl:px-6 ${phase === "playing" ? "pb-24 md:pb-8" : "pb-6"}`}
       data-match-phase={phase}
     >
+      <h1 className="sr-only">Partido en directo</h1>
       {/* Marcador compacto durante el encuentro. El resumen final ocupa su lugar al terminar. */}
-      {phase !== "done" && phase !== "preview" && <div className="match-scorebar sticky top-2 z-40 mb-3 flex justify-center">
-        <div className="tv-scorebug flex w-full max-w-4xl items-stretch overflow-hidden rounded-xl">
-          <div className="tv-scorebug-comp flex max-w-[2.8rem] shrink-0 items-center gap-2 px-2 sm:max-w-[13rem] sm:px-3">
-            {scorebarCompetitionLogo ? (
-              <img
-                src={scorebarCompetitionLogo}
-                alt={scorebarCompetitionName}
-                className="h-6 w-6 shrink-0 object-contain sm:h-7 sm:w-7"
-                style={
-                  logoHaloFilter(scorebarCompetitionInfo)
-                    ? { filter: logoHaloFilter(scorebarCompetitionInfo) }
-                    : undefined
-                }
-              />
-            ) : (
-              <LeagueLogo
-                league={scorebarCompetitionName}
-                size="sm"
-                className="h-6 w-6 shrink-0 sm:h-7 sm:w-7"
-                fallback={<Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />}
-              />
-            )}
-            <span className="hidden max-w-[9rem] truncate text-[0.58rem] font-black uppercase tracking-[0.1em] sm:block">
-              {scorebarCompetitionName}
-            </span>
-          </div>
-          <div className="match-score-team flex min-w-0 flex-1 items-center justify-end gap-1.5 px-1.5 py-1.5 sm:gap-2 sm:px-3" style={{ boxShadow: `inset 0 -2px 0 ${matchTeamColors.homeColor}` }}>
-            <span className="max-w-[4.2rem] truncate text-[0.62rem] font-extrabold uppercase tracking-wide text-right sm:max-w-[7rem] sm:text-xs">{home.short}</span>
-            <TeamLogo teamName={home.name} leagueName={getLeagueName(home.league)} size={19} />
-          </div>
-          <div className={`tv-scorebug-score scoreline flex shrink-0 items-center whitespace-nowrap px-2 text-sm font-black tabular-nums sm:px-3 sm:text-lg ${phase === "penalties" || (phase === "done" && fixtureRef.current?.result?.penalties) ? "match-score-penalties" : ""}`}>
-            {matchScorebug}
-          </div>
-          <div className="match-score-team flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1.5 sm:gap-2 sm:px-3" style={{ boxShadow: `inset 0 -2px 0 ${matchTeamColors.awayColor}` }}>
-            <TeamLogo teamName={away.name} leagueName={getLeagueName(away.league)} size={19} />
-            <span className="max-w-[4.2rem] truncate text-[0.62rem] font-extrabold uppercase tracking-wide sm:max-w-[7rem] sm:text-xs">{away.short}</span>
-          </div>
-          <div className="tv-scorebug-clock flex shrink-0 items-center gap-1 px-1.5 scoreline text-xs font-black tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-sm">
-            {phase !== "preview" && phase !== "done" && <span className="tv-live-dot" aria-hidden />}
-            <span className="w-8 text-right sm:w-10">{liveMinuteLabel}</span>
+      {phase !== "done" && phase !== "preview" && (
+        <div className="match-scorebar sticky top-2 z-40 mb-3 flex justify-center">
+          <div className="tv-scorebug flex w-full max-w-4xl items-stretch overflow-hidden rounded-xl">
+            <div className="tv-scorebug-comp flex max-w-[2.8rem] shrink-0 items-center gap-2 px-2 sm:max-w-[13rem] sm:px-3">
+              {scorebarCompetitionLogo ? (
+                <img
+                  src={scorebarCompetitionLogo}
+                  alt={scorebarCompetitionName}
+                  className="h-6 w-6 shrink-0 object-contain sm:h-7 sm:w-7"
+                  style={
+                    logoHaloFilter(scorebarCompetitionInfo)
+                      ? { filter: logoHaloFilter(scorebarCompetitionInfo) }
+                      : undefined
+                  }
+                />
+              ) : (
+                <LeagueLogo
+                  league={scorebarCompetitionName}
+                  size="sm"
+                  className="h-6 w-6 shrink-0 sm:h-7 sm:w-7"
+                  fallback={<Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                />
+              )}
+              <span className="hidden max-w-[9rem] truncate text-[0.58rem] font-black uppercase tracking-[0.1em] sm:block">
+                {scorebarCompetitionName}
+              </span>
+            </div>
+            <div
+              className="match-score-team flex min-w-0 flex-1 items-center justify-end gap-1.5 px-1.5 py-1.5 sm:gap-2 sm:px-3"
+              style={{ boxShadow: `inset 0 -2px 0 ${matchTeamColors.homeColor}` }}
+            >
+              <span className="max-w-[4.2rem] truncate text-[0.62rem] font-extrabold uppercase tracking-wide text-right sm:max-w-[7rem] sm:text-xs">
+                {home.short}
+              </span>
+              <TeamLogo teamName={home.name} leagueName={getLeagueName(home.league)} size={19} />
+            </div>
+            <div
+              className={`tv-scorebug-score scoreline flex shrink-0 items-center whitespace-nowrap px-2 text-sm font-black tabular-nums sm:px-3 sm:text-lg ${phase === "penalties" || (phase === "done" && fixtureRef.current?.result?.penalties) ? "match-score-penalties" : ""}`}
+            >
+              {matchScorebug}
+            </div>
+            <div
+              className="match-score-team flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1.5 sm:gap-2 sm:px-3"
+              style={{ boxShadow: `inset 0 -2px 0 ${matchTeamColors.awayColor}` }}
+            >
+              <TeamLogo teamName={away.name} leagueName={getLeagueName(away.league)} size={19} />
+              <span className="max-w-[4.2rem] truncate text-[0.62rem] font-extrabold uppercase tracking-wide sm:max-w-[7rem] sm:text-xs">
+                {away.short}
+              </span>
+            </div>
+            <div className="tv-scorebug-clock flex shrink-0 items-center gap-1 px-1.5 scoreline text-xs font-black tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-sm">
+              {phase !== "preview" && phase !== "done" && (
+                <span className="tv-live-dot" aria-hidden />
+              )}
+              <span className="w-8 text-right sm:w-10">{liveMinuteLabel}</span>
+            </div>
           </div>
         </div>
-      </div>}
+      )}
 
       {phase === "preview" && (
         <MatchIntroPanel
           competition={headerText}
-          home={{ name: home.name, short: home.short, leagueName: getLeagueName(home.league), formation: homeFormation }}
-          away={{ name: away.name, short: away.short, leagueName: getLeagueName(away.league), formation: awayFormation }}
+          home={{
+            name: home.name,
+            short: home.short,
+            leagueName: getLeagueName(home.league),
+            formation: homeFormation,
+          }}
+          away={{
+            name: away.name,
+            short: away.short,
+            leagueName: getLeagueName(away.league),
+            formation: awayFormation,
+          }}
           homeColor={matchTeamColors.homeColor}
           awayColor={matchTeamColors.awayColor}
           analysis={matchPreviewAnalysis!}
@@ -6937,24 +7485,71 @@ function MatchPage() {
       {phase === "done" && (
         <MatchFinalSummary
           competition={headerText}
-          home={{ name: home.name, short: home.short, leagueName: getLeagueName(home.league), formation: homeFormation }}
-          away={{ name: away.name, short: away.short, leagueName: getLeagueName(away.league), formation: awayFormation }}
-          homeScore={Number(fixture.result?.homeGoals ?? homeScore) + Number(fixture.result?.extraTime?.homeGoals ?? 0)}
-          awayScore={Number(fixture.result?.awayGoals ?? awayScore) + Number(fixture.result?.extraTime?.awayGoals ?? 0)}
+          home={{
+            name: home.name,
+            short: home.short,
+            leagueName: getLeagueName(home.league),
+            formation: homeFormation,
+          }}
+          away={{
+            name: away.name,
+            short: away.short,
+            leagueName: getLeagueName(away.league),
+            formation: awayFormation,
+          }}
+          homeScore={
+            Number(fixture.result?.homeGoals ?? homeScore) +
+            Number(fixture.result?.extraTime?.homeGoals ?? 0)
+          }
+          awayScore={
+            Number(fixture.result?.awayGoals ?? awayScore) +
+            Number(fixture.result?.extraTime?.awayGoals ?? 0)
+          }
           homeColor={matchTeamColors.homeColor}
           awayColor={matchTeamColors.awayColor}
           result={fixture.result}
-          goalEvents={[...feed, ...((fixture.result?.extraTime?.events ?? []) as any[]).map((event: any) => markExtraTimeEvent(event))]}
+          goalEvents={[
+            ...feed,
+            ...((fixture.result?.extraTime?.events ?? []) as any[]).map((event: any) =>
+              markExtraTimeEvent(event),
+            ),
+          ]}
           timelineEvents={[
-            ...feed.map((event: any) => ({ ...event, kind: "goal", playerName: event.scorerName ?? event.playerName })),
-            ...((fixture.result?.extraTime?.events ?? []) as any[]).map((event: any) => ({ ...markExtraTimeEvent(event), kind: "goal", playerName: event.scorerName ?? event.playerName })),
-            ...cardFeed.map((event: any) => ({ ...event, kind: "card", type: event.cardType === "red" || event.isSecondYellow ? "red_card" : "yellow_card" })),
-            ...((fixture.result as any)?.cards ?? []).map((event: any) => ({ ...event, kind: "card", type: event.cardType === "red" || event.isSecondYellow ? "red_card" : "yellow_card" })),
+            ...feed.map((event: any) => ({
+              ...event,
+              kind: "goal",
+              playerName: event.scorerName ?? event.playerName,
+            })),
+            ...((fixture.result?.extraTime?.events ?? []) as any[]).map((event: any) => ({
+              ...markExtraTimeEvent(event),
+              kind: "goal",
+              playerName: event.scorerName ?? event.playerName,
+            })),
+            ...cardFeed.map((event: any) => ({
+              ...event,
+              kind: "card",
+              type: event.cardType === "red" || event.isSecondYellow ? "red_card" : "yellow_card",
+            })),
+            ...((fixture.result as any)?.cards ?? []).map((event: any) => ({
+              ...event,
+              kind: "card",
+              type: event.cardType === "red" || event.isSecondYellow ? "red_card" : "yellow_card",
+            })),
             ...highlightFeed.map((event: any) => ({ ...event, kind: "highlight" })),
-            ...((fixture.result as any)?.highlights ?? []).map((event: any) => ({ ...event, kind: "highlight" })),
+            ...((fixture.result as any)?.highlights ?? []).map((event: any) => ({
+              ...event,
+              kind: "highlight",
+            })),
             ...subFeed.map((event: any) => ({ ...event, kind: "substitution" })),
-            ...((fixture.result as any)?.substitutions ?? []).map((event: any) => ({ ...event, kind: "substitution" })),
-            ...keyMoments.map((event: any) => ({ ...event, kind: "moment", team: event.teamSide ?? event.team })),
+            ...((fixture.result as any)?.substitutions ?? []).map((event: any) => ({
+              ...event,
+              kind: "substitution",
+            })),
+            ...keyMoments.map((event: any) => ({
+              ...event,
+              kind: "moment",
+              team: event.teamSide ?? event.team,
+            })),
           ]}
         />
       )}
@@ -6975,32 +7570,74 @@ function MatchPage() {
         <section className="mx-auto mb-5 w-full max-w-2xl rounded-2xl border border-border/70 bg-card/90 p-4 shadow-xl sm:p-6">
           <div className="mb-4 flex items-start justify-between gap-3">
             <div>
-              <p className="text-[0.65rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">Tanda de penaltis</p>
+              <p className="text-[0.65rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                Tanda de penaltis
+              </p>
               <h2 className="mt-1 text-xl font-black">Elige el orden de los lanzadores</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Organiza quién lanzará cada penalti. Puedes cambiar el orden antes de empezar.</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Organiza quién lanzará cada penalti. Puedes cambiar el orden antes de empezar.
+              </p>
             </div>
-            <span className="rounded-lg bg-muted px-2.5 py-1 text-xs font-bold">{penaltyOrderIds.length} jugadores</span>
+            <span className="rounded-lg bg-muted px-2.5 py-1 text-xs font-bold">
+              {penaltyOrderIds.length} jugadores
+            </span>
           </div>
           <div className="space-y-2">
             {penaltyOrderIds.map((id, index) => {
-              const player = pendingPenaltyShootout.userIsHome ? pendingPenaltyShootout.homeXI.find((p) => p.id === id) : pendingPenaltyShootout.awayXI.find((p) => p.id === id);
+              const player = pendingPenaltyShootout.userIsHome
+                ? pendingPenaltyShootout.homeXI.find((p) => p.id === id)
+                : pendingPenaltyShootout.awayXI.find((p) => p.id === id);
               if (!player) return null;
               return (
-                <div key={id} className="flex items-center gap-3 rounded-xl border border-border/60 bg-background/70 px-3 py-2">
-                  <span className="w-7 text-center text-sm font-black tabular-nums text-muted-foreground">{index + 1}</span>
+                <div
+                  key={id}
+                  className="flex items-center gap-3 rounded-xl border border-border/60 bg-background/70 px-3 py-2"
+                >
+                  <span className="w-7 text-center text-sm font-black tabular-nums text-muted-foreground">
+                    {index + 1}
+                  </span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-bold">{player.name}</div>
-                    <div className="text-[0.68rem] text-muted-foreground">{Array.isArray(player.positions) ? player.positions.slice(0, 2).join(" / ") : "Jugador"}</div>
+                    <div className="text-[0.68rem] text-muted-foreground">
+                      {Array.isArray(player.positions)
+                        ? player.positions.slice(0, 2).join(" / ")
+                        : "Jugador"}
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold text-muted-foreground">{player.attributes?.SHO ?? player.rating ?? "—"}</span>
-                  <button type="button" aria-label={`Subir a ${player.name}`} disabled={index === 0} onClick={() => movePenaltyTaker(index, -1)} className="rounded-lg border border-border p-2 text-muted-foreground transition hover:bg-muted disabled:opacity-25"><ChevronUp className="h-4 w-4" /></button>
-                  <button type="button" aria-label={`Bajar a ${player.name}`} disabled={index === penaltyOrderIds.length - 1} onClick={() => movePenaltyTaker(index, 1)} className="rounded-lg border border-border p-2 text-muted-foreground transition hover:bg-muted disabled:opacity-25"><ChevronDown className="h-4 w-4" /></button>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {player.attributes?.SHO ?? player.rating ?? "—"}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Subir a ${player.name}`}
+                    disabled={index === 0}
+                    onClick={() => movePenaltyTaker(index, -1)}
+                    className="rounded-lg border border-border p-2 text-muted-foreground transition hover:bg-muted disabled:opacity-25"
+                  >
+                    <ChevronUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Bajar a ${player.name}`}
+                    disabled={index === penaltyOrderIds.length - 1}
+                    onClick={() => movePenaltyTaker(index, 1)}
+                    className="rounded-lg border border-border p-2 text-muted-foreground transition hover:bg-muted disabled:opacity-25"
+                  >
+                    <ChevronDown className="h-4 w-4" />
+                  </button>
                 </div>
               );
             })}
           </div>
           <div className="mt-5 flex justify-end">
-            <button type="button" onClick={confirmPenaltyOrder} disabled={penaltyOrderIds.length === 0} className={btnPrimary}>Comenzar tanda</button>
+            <button
+              type="button"
+              onClick={confirmPenaltyOrder}
+              disabled={penaltyOrderIds.length === 0}
+              className={btnPrimary}
+            >
+              Comenzar tanda
+            </button>
           </div>
         </section>
       )}
@@ -7010,14 +7647,38 @@ function MatchPage() {
           <div className="match-pitch-panel panel-glow p-3 sm:p-4 xl:p-4">
             <div className="match-section-head mb-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-[0.58rem] font-extrabold uppercase tracking-[0.18em] text-muted-foreground">{phase === "preview" ? "Centro táctico" : phase === "done" ? "Informe del encuentro" : "Centro del partido"}</div>
-                <h2 className="mt-0.5 truncate text-sm font-extrabold sm:text-base">{phase === "preview" ? "Alineaciones previstas" : phase === "done" ? "Alineaciones del encuentro" : "Alineaciones en directo"}</h2>
-                <div className="mt-0.5 truncate text-[0.58rem] font-semibold text-muted-foreground sm:hidden">{headerText}</div>
+                <div className="text-[0.58rem] font-extrabold uppercase tracking-[0.18em] text-muted-foreground">
+                  {phase === "preview"
+                    ? "Centro táctico"
+                    : phase === "done"
+                      ? "Informe del encuentro"
+                      : "Centro del partido"}
+                </div>
+                <h2 className="mt-0.5 truncate text-sm font-extrabold sm:text-base">
+                  {phase === "preview"
+                    ? "Alineaciones previstas"
+                    : phase === "done"
+                      ? "Alineaciones del encuentro"
+                      : "Alineaciones en directo"}
+                </h2>
+                <div className="mt-0.5 truncate text-[0.58rem] font-semibold text-muted-foreground sm:hidden">
+                  {headerText}
+                </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <span className="chip hidden sm:inline-flex">FORMACIONES</span>
-                <span className={`match-phase-pill ${phase === "playing" || phase === "extra_time" ? "is-live" : phase === "done" ? "is-done" : ""}`}>
-                  {phase === "preview" ? "PREVIA" : phase === "playing" ? "EN JUEGO" : phase === "extra_time" ? "PRÓRROGA" : phase === "penalty_order" || phase === "penalties" ? "PENALTIS" : "FINAL"}
+                <span
+                  className={`match-phase-pill ${phase === "playing" || phase === "extra_time" ? "is-live" : phase === "done" ? "is-done" : ""}`}
+                >
+                  {phase === "preview"
+                    ? "PREVIA"
+                    : phase === "playing"
+                      ? "EN JUEGO"
+                      : phase === "extra_time"
+                        ? "PRÓRROGA"
+                        : phase === "penalty_order" || phase === "penalties"
+                          ? "PENALTIS"
+                          : "FINAL"}
                 </span>
               </div>
             </div>
@@ -7025,9 +7686,15 @@ function MatchPage() {
             <div className="match-pitches-grid grid grid-cols-[minmax(0,1fr)_34px_minmax(0,1fr)] items-start gap-1.5 text-center sm:gap-3">
               <div className="match-team-pitch min-w-0 flex flex-col items-center gap-2 rounded-xl border border-border/60 bg-background/30 p-2 sm:p-3">
                 <div className="match-team-title flex w-full min-w-0 items-center justify-center gap-1.5 sm:gap-2">
-                  <TeamLogo teamName={home.name} leagueName={getLeagueName(home.league)} size={25} />
+                  <TeamLogo
+                    teamName={home.name}
+                    leagueName={getLeagueName(home.league)}
+                    size={25}
+                  />
                   <div className="min-w-0 text-left">
-                    <div className="truncate text-[0.66rem] font-black leading-tight sm:text-sm">{home.name}</div>
+                    <div className="truncate text-[0.66rem] font-black leading-tight sm:text-sm">
+                      {home.name}
+                    </div>
                     <div className="mt-0.5 flex items-center gap-1 text-[0.55rem] text-muted-foreground sm:text-[0.62rem]">
                       <LeagueLogo league={LEAGUES[home.league]?.name || ""} size="sm" />
                       <CountryFlag country={LEAGUES[home.league]?.country || ""} />
@@ -7051,17 +7718,32 @@ function MatchPage() {
                   revealAllInjuries={phase === "done"}
                   vacantSlots={getVacantSlots("home", homeLineup)}
                   stamina={isHome ? stamina : {}}
-                  onPlayerSelect={phase === "preview" || phase === "done" ? (player) => setSelectedMatchPlayer({ player, side: "home" }) : undefined}
+                  onPlayerSelect={
+                    phase === "preview" || phase === "done"
+                      ? (player) => setSelectedMatchPlayer({ player, side: "home" })
+                      : undefined
+                  }
                 />
               </div>
-              <div className="match-pitch-versus flex h-full min-h-20 items-center justify-center pt-12 sm:pt-16" aria-hidden="true">
-                <span className="rounded-full border border-border/70 bg-card/90 px-1.5 py-1 text-[0.55rem] font-black uppercase tracking-wider text-muted-foreground shadow-sm sm:px-2 sm:text-[0.62rem]">VS</span>
+              <div
+                className="match-pitch-versus flex h-full min-h-20 items-center justify-center pt-12 sm:pt-16"
+                aria-hidden="true"
+              >
+                <span className="rounded-full border border-border/70 bg-card/90 px-1.5 py-1 text-[0.55rem] font-black uppercase tracking-wider text-muted-foreground shadow-sm sm:px-2 sm:text-[0.62rem]">
+                  VS
+                </span>
               </div>
               <div className="match-team-pitch min-w-0 flex flex-col items-center gap-2 rounded-xl border border-border/60 bg-background/30 p-2 sm:p-3">
                 <div className="match-team-title flex w-full min-w-0 items-center justify-center gap-1.5 sm:gap-2">
-                  <TeamLogo teamName={away.name} leagueName={getLeagueName(away.league)} size={25} />
+                  <TeamLogo
+                    teamName={away.name}
+                    leagueName={getLeagueName(away.league)}
+                    size={25}
+                  />
                   <div className="min-w-0 text-left">
-                    <div className="truncate text-[0.66rem] font-black leading-tight sm:text-sm">{away.name}</div>
+                    <div className="truncate text-[0.66rem] font-black leading-tight sm:text-sm">
+                      {away.name}
+                    </div>
                     <div className="mt-0.5 flex items-center gap-1 text-[0.55rem] text-muted-foreground sm:text-[0.62rem]">
                       <LeagueLogo league={LEAGUES[away.league]?.name || ""} size="sm" />
                       <CountryFlag country={LEAGUES[away.league]?.country || ""} />
@@ -7085,7 +7767,11 @@ function MatchPage() {
                   revealAllInjuries={phase === "done"}
                   vacantSlots={getVacantSlots("away", awayLineup)}
                   stamina={!isHome ? stamina : {}}
-                  onPlayerSelect={phase === "preview" || phase === "done" ? (player) => setSelectedMatchPlayer({ player, side: "away" }) : undefined}
+                  onPlayerSelect={
+                    phase === "preview" || phase === "done"
+                      ? (player) => setSelectedMatchPlayer({ player, side: "away" })
+                      : undefined
+                  }
                 />
               </div>
             </div>
@@ -7297,7 +7983,8 @@ function MatchPage() {
                           (playoffTiebreakRule === "penalties" ||
                             playoffTiebreakRule === "advantage-after-extra-time" ||
                             playoffTiebreakRule === "penalties-no-extra-time")
-                        : fixtureRef.current?.result?.homeGoals === fixtureRef.current?.result?.awayGoals) &&
+                        : fixtureRef.current?.result?.homeGoals ===
+                          fixtureRef.current?.result?.awayGoals) &&
                       !fixtureRef.current?.result?.extraTime &&
                       !fixtureRef.current?.result?.penalties;
                     const directPenalties =
@@ -7364,40 +8051,83 @@ function MatchPage() {
               {fixture?.result?.stats &&
                 (() => {
                   const acc = accumulateStats(fixture.result.stats, phase === "done" ? 90 : minute);
-                  return <MatchStatsPanel home={acc.home} away={acc.away} homeColor={matchTeamColors.homeColor} awayColor={matchTeamColors.awayColor} />;
+                  return (
+                    <MatchStatsPanel
+                      home={acc.home}
+                      away={acc.away}
+                      homeColor={matchTeamColors.homeColor}
+                      awayColor={matchTeamColors.awayColor}
+                    />
+                  );
                 })()}
-              {phase === "done" && (fixtureRef.current?.result?.tacticalImpact ?? fixture?.result?.tacticalImpact) && (
-                <div className="rounded-xl border border-border/70 bg-card/70 p-3 panel-glow">
-                  <div className="mb-1 text-xs font-black uppercase tracking-[0.14em]">Lo que dejó tu plan</div>
-                  <p className="mb-2 text-[0.6rem] text-muted-foreground">Acciones generadas durante el encuentro.</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    {(["home", "away"] as const).map((side) => {
-                      const impact = (fixtureRef.current?.result?.tacticalImpact ?? fixture.result.tacticalImpact)[side];
-                      const label = side === "home" ? (home.name ?? "Local") : (away.name ?? "Visitante");
-                      const definition = TACTICAL_SYSTEMS.find((item) => item.id === impact.system);
-                      return <div key={side} className="rounded-lg bg-background/60 p-2">
-                        <div className="truncate text-xs font-bold">{label}</div>
-                        <div className="mt-0.5 text-xs font-black text-primary">{definition?.name ?? impact.system}</div>
-                        <div className="mt-0.5 text-[0.6rem] font-semibold text-muted-foreground">{impact.mentality === "defensive" ? "Mentalidad defensiva" : impact.mentality === "offensive" ? "Mentalidad ofensiva" : "Mentalidad equilibrada"} · {TACTICAL_GAME_STYLES.find((item) => item.id === impact.gameStyle)?.name ?? "Mixto"}</div>
-                        <div className="mt-2 grid grid-cols-2 gap-1 text-[0.65rem] text-muted-foreground">
-                          <span>Robos altos <b className="text-foreground">{impact.highRecoveries}</b></span>
-                          <span>Contras <b className="text-foreground">{impact.counterAttacks}</b></span>
-                          <span>Centros <b className="text-foreground">{impact.crosses}</b></span>
-                          <span>Contras recibidas <b className="text-foreground">{impact.counterAttacksConceded}</b></span>
-                        </div>
-                      </div>;
-                    })}
+              {phase === "done" &&
+                (fixtureRef.current?.result?.tacticalImpact ?? fixture?.result?.tacticalImpact) && (
+                  <div className="rounded-xl border border-border/70 bg-card/70 p-3 panel-glow">
+                    <div className="mb-1 text-xs font-black uppercase tracking-[0.14em]">
+                      Lo que dejó tu plan
+                    </div>
+                    <p className="mb-2 text-[0.6rem] text-muted-foreground">
+                      Acciones generadas durante el encuentro.
+                    </p>
+                    <div className="grid grid-cols-2 gap-3">
+                      {(["home", "away"] as const).map((side) => {
+                        const impact = (fixtureRef.current?.result?.tacticalImpact ??
+                          fixture.result.tacticalImpact)[side];
+                        const label =
+                          side === "home" ? (home.name ?? "Local") : (away.name ?? "Visitante");
+                        const definition = TACTICAL_SYSTEMS.find(
+                          (item) => item.id === impact.system,
+                        );
+                        return (
+                          <div key={side} className="rounded-lg bg-background/60 p-2">
+                            <div className="truncate text-xs font-bold">{label}</div>
+                            <div className="mt-0.5 text-xs font-black text-primary">
+                              {definition?.name ?? impact.system}
+                            </div>
+                            <div className="mt-0.5 text-[0.6rem] font-semibold text-muted-foreground">
+                              {impact.mentality === "defensive"
+                                ? "Mentalidad defensiva"
+                                : impact.mentality === "offensive"
+                                  ? "Mentalidad ofensiva"
+                                  : "Mentalidad equilibrada"}{" "}
+                              ·{" "}
+                              {TACTICAL_GAME_STYLES.find((item) => item.id === impact.gameStyle)
+                                ?.name ?? "Mixto"}
+                            </div>
+                            <div className="mt-2 grid grid-cols-2 gap-1 text-[0.65rem] text-muted-foreground">
+                              <span>
+                                Robos altos{" "}
+                                <b className="text-foreground">{impact.highRecoveries}</b>
+                              </span>
+                              <span>
+                                Contras <b className="text-foreground">{impact.counterAttacks}</b>
+                              </span>
+                              <span>
+                                Centros <b className="text-foreground">{impact.crosses}</b>
+                              </span>
+                              <span>
+                                Contras recibidas{" "}
+                                <b className="text-foreground">{impact.counterAttacksConceded}</b>
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
               {phase === "done" && fixture?.result && (
                 <PlayerRatingsPanel
                   ratings={fixture.result.ratings ?? []}
                   mvp={fixture.result.mvp}
                   homeName={fixture.homeTeam?.name ?? "Local"}
                   awayName={fixture.awayTeam?.name ?? "Visitante"}
-                  homeStartingIds={getLineupPlayerIds(fixture.result?.homeStartingLineup ?? fixture.result?.homeLineup)}
-                  awayStartingIds={getLineupPlayerIds(fixture.result?.awayStartingLineup ?? fixture.result?.awayLineup)}
+                  homeStartingIds={getLineupPlayerIds(
+                    fixture.result?.homeStartingLineup ?? fixture.result?.homeLineup,
+                  )}
+                  awayStartingIds={getLineupPlayerIds(
+                    fixture.result?.awayStartingLineup ?? fixture.result?.awayLineup,
+                  )}
                   substitutions={subFeed}
                   finalMinute={fixture.result?.extraTime ? 120 : 90}
                 />
@@ -7410,8 +8140,16 @@ function MatchPage() {
           <div className="match-chronicle panel p-3.5 sm:p-4 xl:sticky xl:top-16">
             <div className="mb-3 flex items-center justify-between gap-3 border-b border-border/60 pb-3">
               <div>
-                <div className="text-[0.58rem] font-extrabold uppercase tracking-[0.18em] text-muted-foreground">{phase === "preview" ? "Análisis previo" : phase === "done" ? "Informe final" : "En directo"}</div>
-                <h3 className="mt-0.5 text-sm font-extrabold">{phase === "preview" ? "Lectura del encuentro" : "Crónica del partido"}</h3>
+                <div className="text-[0.58rem] font-extrabold uppercase tracking-[0.18em] text-muted-foreground">
+                  {phase === "preview"
+                    ? "Análisis previo"
+                    : phase === "done"
+                      ? "Informe final"
+                      : "En directo"}
+                </div>
+                <h3 className="mt-0.5 text-sm font-extrabold">
+                  {phase === "preview" ? "Lectura del encuentro" : "Crónica del partido"}
+                </h3>
               </div>
               <span className="scoreline text-sm font-black text-primary tabular-nums">
                 {phase === "preview" ? "PREVIA" : liveMinuteLabel}
@@ -7419,29 +8157,29 @@ function MatchPage() {
             </div>
             {phase !== "preview" && (
               <>
-              <div className="match-timeline-shell mb-3">
-                <MatchTimeline
-                  minute={timelineMinute}
-                  homeLabel={home.short}
-                  awayLabel={away.short}
-                  homeName={home.name}
-                  awayName={away.name}
-                  events={feed}
-                  cards={cardFeed}
-                  highlights={highlightFeed}
-                  substitutions={subFeed}
-                  moments={keyMoments as any}
-                  clockLabel={liveMinuteLabel}
-                  matchPeriod={isExtraTimeRef.current ? "extraTime" : "regular"}
-                  stoppagePeriod={stoppagePeriodRef.current}
-                  stoppageElapsed={stoppageElapsedRef.current}
-                  momentumHistory={momentumHistoryRef.current}
-                  userSide={isHome ? "home" : "away"}
-                  minuteStats={fixture.result?.stats?.timeline ?? []}
-                  homeColor={matchTeamColors.homeColor}
-                  awayColor={matchTeamColors.awayColor}
-                />
-              </div>
+                <div className="match-timeline-shell mb-3">
+                  <MatchTimeline
+                    minute={timelineMinute}
+                    homeLabel={home.short}
+                    awayLabel={away.short}
+                    homeName={home.name}
+                    awayName={away.name}
+                    events={feed}
+                    cards={cardFeed}
+                    highlights={highlightFeed}
+                    substitutions={subFeed}
+                    moments={keyMoments as any}
+                    clockLabel={liveMinuteLabel}
+                    matchPeriod={isExtraTimeRef.current ? "extraTime" : "regular"}
+                    stoppagePeriod={stoppagePeriodRef.current}
+                    stoppageElapsed={stoppageElapsedRef.current}
+                    momentumHistory={momentumHistoryRef.current}
+                    userSide={isHome ? "home" : "away"}
+                    minuteStats={fixture.result?.stats?.timeline ?? []}
+                    homeColor={matchTeamColors.homeColor}
+                    awayColor={matchTeamColors.awayColor}
+                  />
+                </div>
               </>
             )}
             {phase === "preview" ? (
@@ -7511,21 +8249,27 @@ function MatchPage() {
         </div>
       </div>
 
-      {isPaused && !liveMoment && !pendingPenalty && !halftimeOverlayDismissed && (pauseReason === "halftime" || pauseReason === "et_halftime" || pauseReason === "et_break") && (
-        <HalftimeOverlay
-          minute={minute}
-          homeName={home.name}
-          awayName={away.name}
-          homeScore={homeScore + extraTimeHomeScore}
-          awayScore={awayScore + extraTimeAwayScore}
-          momentum={isHome ? momentum : 100 - momentum}
-          isExtraTime={pauseReason === "et_halftime" || pauseReason === "et_break"}
-          homeLeagueName={getLeagueName(home.league)}
-          awayLeagueName={getLeagueName(away.league)}
-          onContinue={() => setHalftimeOverlayDismissed(true)}
-          onEdit={goEditLineupLive}
-        />
-      )}
+      {isPaused &&
+        !liveMoment &&
+        !pendingPenalty &&
+        !halftimeOverlayDismissed &&
+        (pauseReason === "halftime" ||
+          pauseReason === "et_halftime" ||
+          pauseReason === "et_break") && (
+          <HalftimeOverlay
+            minute={minute}
+            homeName={home.name}
+            awayName={away.name}
+            homeScore={homeScore + extraTimeHomeScore}
+            awayScore={awayScore + extraTimeAwayScore}
+            momentum={isHome ? momentum : 100 - momentum}
+            isExtraTime={pauseReason === "et_halftime" || pauseReason === "et_break"}
+            homeLeagueName={getLeagueName(home.league)}
+            awayLeagueName={getLeagueName(away.league)}
+            onContinue={() => setHalftimeOverlayDismissed(true)}
+            onEdit={goEditLineupLive}
+          />
+        )}
 
       <AnimatePresence>
         {phase !== "preview" && liveMoment && (
@@ -7560,7 +8304,10 @@ function MatchPage() {
         {pendingCoachDecision && (phase === "playing" || phase === "extra_time") && (
           <CoachDecisionCard
             decision={pendingCoachDecision}
-            team={{ name: isHome ? home.name : away.name, leagueName: getLeagueName(isHome ? home.league : away.league) }}
+            team={{
+              name: isHome ? home.name : away.name,
+              leagueName: getLeagueName(isHome ? home.league : away.league),
+            }}
             onChoose={chooseCoachDecision}
           />
         )}
@@ -7573,17 +8320,48 @@ function MatchPage() {
       <MatchPlayerDetailsModal
         player={selectedMatchPlayer?.player ?? null}
         teamName={selectedMatchPlayer?.side === "away" ? away.name : home.name}
-        teamLeagueName={selectedMatchPlayer?.side === "away" ? getLeagueName(away.league) : getLeagueName(home.league)}
+        teamLeagueName={
+          selectedMatchPlayer?.side === "away"
+            ? getLeagueName(away.league)
+            : getLeagueName(home.league)
+        }
         phase={phase}
-        energy={selectedMatchPlayer && selectedMatchPlayer.side === (isHome ? "home" : "away") ? stamina[selectedMatchPlayer.player.id] : undefined}
-        matchInfo={selectedMatchPlayer ? {
-          goals: feed.filter((event: any) => event.scorerId === selectedMatchPlayer.player.id && event.type !== "own_goal").length,
-          assists: feed.filter((event: any) => event.assistId === selectedMatchPlayer.player.id).length,
-          rating: phase === "done" ? fixture.result?.ratings?.find((rating: any) => rating.playerId === selectedMatchPlayer.player.id)?.rating : undefined,
-          hasYellow: cardFeed.some((card: any) => card.playerId === selectedMatchPlayer.player.id && card.cardType === "yellow"),
-          hasRed: cardFeed.some((card: any) => card.playerId === selectedMatchPlayer.player.id && (card.cardType === "red" || card.isSecondYellow)),
-        } : undefined}
-        onOpenChange={(open) => { if (!open) setSelectedMatchPlayer(null); }}
+        energy={
+          selectedMatchPlayer && selectedMatchPlayer.side === (isHome ? "home" : "away")
+            ? stamina[selectedMatchPlayer.player.id]
+            : undefined
+        }
+        matchInfo={
+          selectedMatchPlayer
+            ? {
+                goals: feed.filter(
+                  (event: any) =>
+                    event.scorerId === selectedMatchPlayer.player.id && event.type !== "own_goal",
+                ).length,
+                assists: feed.filter(
+                  (event: any) => event.assistId === selectedMatchPlayer.player.id,
+                ).length,
+                rating:
+                  phase === "done"
+                    ? fixture.result?.ratings?.find(
+                        (rating: any) => rating.playerId === selectedMatchPlayer.player.id,
+                      )?.rating
+                    : undefined,
+                hasYellow: cardFeed.some(
+                  (card: any) =>
+                    card.playerId === selectedMatchPlayer.player.id && card.cardType === "yellow",
+                ),
+                hasRed: cardFeed.some(
+                  (card: any) =>
+                    card.playerId === selectedMatchPlayer.player.id &&
+                    (card.cardType === "red" || card.isSecondYellow),
+                ),
+              }
+            : undefined
+        }
+        onOpenChange={(open) => {
+          if (!open) setSelectedMatchPlayer(null);
+        }}
       />
     </div>
   );

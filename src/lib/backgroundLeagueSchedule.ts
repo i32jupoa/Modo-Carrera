@@ -86,7 +86,8 @@ export function getBackgroundLeagueSimulationSlots(
   }
 
   return [...slots.values()].sort(
-    (a, b) => a.date.localeCompare(b.date) || a.matchday - b.matchday || a.side.localeCompare(b.side),
+    (a, b) =>
+      a.date.localeCompare(b.date) || a.matchday - b.matchday || a.side.localeCompare(b.side),
   );
 }
 
@@ -119,9 +120,10 @@ export function getBackgroundLeagueOverflowRoundDueDate(
     .map((fixture) => validIsoDate(fixture.date))
     .filter((date): date is string => Boolean(date))
     .sort();
-  const dueDate = persistedDates.length > 0
-    ? persistedDates[persistedDates.length - 1]
-    : addIsoDays(leagueKickoffSaturday, (matchday - 1) * 7);
+  const dueDate =
+    persistedDates.length > 0
+      ? persistedDates[persistedDates.length - 1]
+      : addIsoDays(leagueKickoffSaturday, (matchday - 1) * 7);
 
   return dueDate <= today ? dueDate : null;
 }

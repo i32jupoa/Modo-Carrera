@@ -3,8 +3,17 @@ import { measureCalendarJumpPhase, recordCalendarJumpCounter } from "@/lib/calen
 import { buildFullLeagueSchedule, type ScheduleFixture } from "@/lib/leagueSchedule";
 import { deriveCareerCalendarSeed } from "@/lib/season/calendarFactory";
 import { getCurrentSaveId } from "@/lib/savedGames";
-import { clearAcademyAiCacheForSave, hydrateAcademyAiCache, setAcademyAiStateChangeHandler, simulateAcademyLeagueMatchForAiClub } from "./academyPromotionEngine";
-import { clearAcademyAiSave, loadAcademyAiSave, saveAcademyAiClubStates } from "./academyAiPersistence";
+import {
+  clearAcademyAiCacheForSave,
+  hydrateAcademyAiCache,
+  setAcademyAiStateChangeHandler,
+  simulateAcademyLeagueMatchForAiClub,
+} from "./academyPromotionEngine";
+import {
+  clearAcademyAiSave,
+  loadAcademyAiSave,
+  saveAcademyAiClubStates,
+} from "./academyAiPersistence";
 import type { ClubAcademyState } from "./academyTypes";
 
 const BASE_SEASON = 2026;
@@ -77,7 +86,11 @@ function yieldToBrowser(): Promise<void> {
   });
 }
 
-async function ensureRuntime(saveId: string, date: string, userTeamId: string): Promise<RuntimeEntry> {
+async function ensureRuntime(
+  saveId: string,
+  date: string,
+  userTeamId: string,
+): Promise<RuntimeEntry> {
   let entry = runtimeBySave.get(saveId);
   if (!entry) {
     entry = { clubs: {}, pendingChanges: {}, hydrated: false };
@@ -101,7 +114,12 @@ async function ensureRuntime(saveId: string, date: string, userTeamId: string): 
   return entry;
 }
 
-function addFixtureToCalendar(calendar: LeagueCalendar, date: string, homeTeam: string, awayTeam: string): void {
+function addFixtureToCalendar(
+  calendar: LeagueCalendar,
+  date: string,
+  homeTeam: string,
+  awayTeam: string,
+): void {
   if (!date || !homeTeam || !awayTeam || homeTeam === "__BYE__" || awayTeam === "__BYE__") return;
   let teams = calendar.get(date);
   if (!teams) {
@@ -132,8 +150,11 @@ async function buildCalendar(
     const teams = getAllTeams();
     const leagueIds = [...new Set(teams.map((team) => team.league).filter(Boolean))];
     const clubsPerLeague = new Map<string, number>();
-    for (const team of teams) clubsPerLeague.set(team.league, (clubsPerLeague.get(team.league) ?? 0) + 1);
-    const actualUserLeagueFixtures = userLeagueFixtures.filter((fixture) => fixture.competition === "Liga" && Boolean(fixture.date));
+    for (const team of teams)
+      clubsPerLeague.set(team.league, (clubsPerLeague.get(team.league) ?? 0) + 1);
+    const actualUserLeagueFixtures = userLeagueFixtures.filter(
+      (fixture) => fixture.competition === "Liga" && Boolean(fixture.date),
+    );
 
     for (let index = 0; index < leagueIds.length; index += 1) {
       if (!activeSaveIs(saveId)) return calendar;
@@ -195,7 +216,9 @@ export interface SimulateAiAcademyMatchdayArgs {
  * Liga en esa fecha. Se procesa en rebanadas y se escribe IndexedDB una sola
  * vez por fecha, sin bloquear el handler de Avanzar día.
  */
-export async function simulateAiAcademiesForDate(args: SimulateAiAcademyMatchdayArgs): Promise<number> {
+export async function simulateAiAcademiesForDate(
+  args: SimulateAiAcademyMatchdayArgs,
+): Promise<number> {
   const { saveId, date, userTeamId, userLeagueFixtures, fastForward = false } = args;
   if (!saveId || !activeSaveIs(saveId)) return 0;
   const runtime = await ensureRuntime(saveId, date, userTeamId);
@@ -242,8 +265,13 @@ export async function simulateAiAcademiesForDate(args: SimulateAiAcademyMatchday
   recordCalendarJumpCounter("academy.ai.clubsSimulated", changed);
   if (failedClubs.length > 0) {
     recordCalendarJumpCounter("academy.ai.clubsFailed", failedClubs.length);
-    console.error(`[academy-ai] ${failedClubs.length} cantera(s) no pudieron simular su partido juvenil del ${date}; el resto de la simulación continúa.`,
-      failedClubs.map(({ teamId, error }) => ({ teamId, error: error instanceof Error ? error.message : String(error) })));
+    console.error(
+      `[academy-ai] ${failedClubs.length} cantera(s) no pudieron simular su partido juvenil del ${date}; el resto de la simulación continúa.`,
+      failedClubs.map(({ teamId, error }) => ({
+        teamId,
+        error: error instanceof Error ? error.message : String(error),
+      })),
+    );
   }
   if (changed > 0 && activeSaveIs(saveId)) {
     if (fastForward) {
@@ -254,11 +282,7 @@ export async function simulateAiAcademiesForDate(args: SimulateAiAcademyMatchday
       recordCalendarJumpCounter("academy.ai.deferredClubWrites", Object.keys(changedStates).length);
     } else {
       const persisted = await measureCalendarJumpPhase("simulation.academy.ai.persist", () =>
-        saveAcademyAiClubStates(
-          saveId,
-          changedStates,
-          () => !invalidatedSaveIds.has(saveId),
-        ),
+        saveAcademyAiClubStates(saveId, changedStates, () => !invalidatedSaveIds.has(saveId)),
       );
       if (!persisted) console.warn(`[academy-ai] no se pudo persistir el estado del ${date}.`);
     }
@@ -267,7 +291,11 @@ export async function simulateAiAcademiesForDate(args: SimulateAiAcademyMatchday
 }
 
 /** Prepara el runtime juvenil antes de empezar un salto y activa la acumulación en memoria. */
-export async function beginAcademyAiFastForward(saveId: string, date: string, userTeamId: string): Promise<boolean> {
+export async function beginAcademyAiFastForward(
+  saveId: string,
+  date: string,
+  userTeamId: string,
+): Promise<boolean> {
   if (!saveId || !activeSaveIs(saveId)) return false;
   await ensureRuntime(saveId, date, userTeamId);
   if (!activeSaveIs(saveId)) return false;
@@ -290,12 +318,9 @@ export async function flushAcademyAiPendingChanges(saveId: string): Promise<bool
   const snapshotIds = Object.keys(snapshot);
   recordCalendarJumpCounter("academy.ai.pendingClubsFlushed", snapshotIds.length);
   const persisted = await measureCalendarJumpPhase("simulation.academy.ai.persist", () =>
-    saveAcademyAiClubStates(
-      saveId,
-      snapshot,
-      () => activeSaveIs(saveId),
-      { yieldBetweenBatches: false },
-    ),
+    saveAcademyAiClubStates(saveId, snapshot, () => activeSaveIs(saveId), {
+      yieldBetweenBatches: false,
+    }),
   );
   if (!persisted) return false;
 
@@ -322,7 +347,11 @@ export async function discardAcademyAiPendingChanges(saveId: string): Promise<vo
   );
 }
 
-export async function hydrateAcademyAiRuntimeForSave(saveId: string, date: string, userTeamId: string): Promise<void> {
+export async function hydrateAcademyAiRuntimeForSave(
+  saveId: string,
+  date: string,
+  userTeamId: string,
+): Promise<void> {
   if (!saveId || !activeSaveIs(saveId)) return;
   await ensureRuntime(saveId, date, userTeamId);
 }
@@ -330,8 +359,10 @@ export async function hydrateAcademyAiRuntimeForSave(saveId: string, date: strin
 export async function clearAcademyAiRuntimeForSave(saveId: string): Promise<void> {
   invalidatedSaveIds.add(saveId);
   runtimeBySave.delete(saveId);
-  for (const key of scheduleByKey.keys()) if (key.startsWith(`${saveId}|`)) scheduleByKey.delete(key);
-  for (const key of scheduleLoading.keys()) if (key.startsWith(`${saveId}|`)) scheduleLoading.delete(key);
+  for (const key of scheduleByKey.keys())
+    if (key.startsWith(`${saveId}|`)) scheduleByKey.delete(key);
+  for (const key of scheduleLoading.keys())
+    if (key.startsWith(`${saveId}|`)) scheduleLoading.delete(key);
   clearAcademyAiCacheForSave(saveId);
   await clearAcademyAiSave(saveId);
 }

@@ -33,7 +33,9 @@ export function ReplyBar({
   return (
     <div className="ch-reply">
       <form className="ch-freeform" onSubmit={submitCustom}>
-        <label className="ct-label" htmlFor="ch-freeform-message">Mensaje personalizado</label>
+        <label className="ct-label" htmlFor="ch-freeform-message">
+          Mensaje personalizado
+        </label>
         <div className="ch-freeform__row">
           <textarea
             id="ch-freeform-message"
@@ -48,7 +50,10 @@ export function ReplyBar({
             Enviar
           </button>
         </div>
-        <p className="ch-reply__note">Puedes escribirle siempre que quieras. Su reacción y su ánimo dependerán de lo que le digas.</p>
+        <p className="ch-reply__note">
+          Puedes escribirle siempre que quieras. Su reacción y su ánimo dependerán de lo que le
+          digas.
+        </p>
       </form>
 
       {pending && warning ? (
@@ -69,7 +74,11 @@ export function ReplyBar({
             <p className="ch-confirm__text">{warning}</p>
           </div>
           <div className="ch-confirm__actions">
-            <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={() => setConfirming(null)}>
+            <button
+              type="button"
+              className="ct-btn ct-btn--ghost ct-btn--sm"
+              onClick={() => setConfirming(null)}
+            >
               Cancelar
             </button>
             <button

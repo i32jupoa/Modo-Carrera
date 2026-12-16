@@ -36,9 +36,13 @@ beforeEach(() => {
   setUserClubBridge({
     clubId: "rma",
     getBudget: () => budget,
-    setBudget: (v) => { budget = v; },
+    setBudget: (v) => {
+      budget = v;
+    },
     getWageBudget: () => wageBudget,
-    setWageBudget: (v) => { wageBudget = v; },
+    setWageBudget: (v) => {
+      wageBudget = v;
+    },
   });
 });
 

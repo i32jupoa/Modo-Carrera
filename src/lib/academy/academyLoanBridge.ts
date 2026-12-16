@@ -19,7 +19,7 @@ export async function reconcileAcademyLoans(date: string): Promise<void> {
   const clubs = { ...academy.clubs };
 
   for (const [teamId, club] of Object.entries(clubs)) {
-    let players = club.players.slice();
+    const players = club.players.slice();
     const next: AcademyPlayer[] = [];
     for (const player of players) {
       if (player.status !== "loaned") {
@@ -67,14 +67,22 @@ export async function reconcileAcademyLoans(date: string): Promise<void> {
           ...player,
           internalOvr: Number(Number(market.ovr).toFixed(2)),
           ovr: Math.round(Number(market.ovr)),
-          loanReports: [...reports, {
-            date,
-            minutes,
-            averageRating: Number((6.35 + Math.min(1.45, minutesShare * 1.45)).toFixed(2)),
-            ovr: market.ovr,
-            delta,
-            note: appearances >= 8 ? "Está jugando con regularidad y progresa." : appearances >= 4 ? "Está entrando con cierta frecuencia y su evolución es estable." : "Necesita más minutos para acelerar su desarrollo.",
-          }],
+          loanReports: [
+            ...reports,
+            {
+              date,
+              minutes,
+              averageRating: Number((6.35 + Math.min(1.45, minutesShare * 1.45)).toFixed(2)),
+              ovr: market.ovr,
+              delta,
+              note:
+                appearances >= 8
+                  ? "Está jugando con regularidad y progresa."
+                  : appearances >= 4
+                    ? "Está entrando con cierta frecuencia y su evolución es estable."
+                    : "Necesita más minutos para acelerar su desarrollo.",
+            },
+          ],
         });
         changed = true;
       } else {

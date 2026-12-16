@@ -50,7 +50,10 @@ export type RolloverProgress = {
   message: string;
 };
 
-export function remainingInjuryDays(injuredUntilDate: string | undefined, targetDate: string): number {
+export function remainingInjuryDays(
+  injuredUntilDate: string | undefined,
+  targetDate: string,
+): number {
   if (!injuredUntilDate || !/^\d{4}-\d{2}-\d{2}$/.test(injuredUntilDate)) return 0;
   const target = Date.parse(`${targetDate}T00:00:00Z`);
   const until = Date.parse(`${injuredUntilDate}T00:00:00Z`);
@@ -69,23 +72,24 @@ export function resetPlayerSeasonCounters<T extends Record<string, any>>(
 ): T {
   const daysRemaining = remainingInjuryDays(previous.injuredUntilDate, nextStartDate);
   const preserveInjury = daysRemaining > 14;
-  const dynamic = previous.dynamicStats && typeof previous.dynamicStats === "object"
-    ? {
-        ...previous.dynamicStats,
-        seasonGoals: 0,
-        seasonAssists: 0,
-        seasonAppearances: 0,
-        seasonMinutes: 0,
-        seasonMVPs: 0,
-        seasonCleanSheets: 0,
-        seasonAverageRating: 6,
-        seasonRatingTotal: 0,
-        seasonRatingCount: 0,
-        seasonTrophies: 0,
-        monthlyStats: [],
-        formHistory: [],
-      }
-    : previous.dynamicStats;
+  const dynamic =
+    previous.dynamicStats && typeof previous.dynamicStats === "object"
+      ? {
+          ...previous.dynamicStats,
+          seasonGoals: 0,
+          seasonAssists: 0,
+          seasonAppearances: 0,
+          seasonMinutes: 0,
+          seasonMVPs: 0,
+          seasonCleanSheets: 0,
+          seasonAverageRating: 6,
+          seasonRatingTotal: 0,
+          seasonRatingCount: 0,
+          seasonTrophies: 0,
+          monthlyStats: [],
+          formHistory: [],
+        }
+      : previous.dynamicStats;
   return {
     ...defaults,
     dynamicStats: dynamic,

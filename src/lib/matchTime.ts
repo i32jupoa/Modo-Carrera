@@ -76,7 +76,10 @@ function finiteNumber(value: unknown): number | null {
 }
 
 /** Convert a numeric minute or an already formatted clock ("90+4") to elapsed minutes. */
-export function getMatchMinuteElapsedValue(value: unknown, context: MatchMinuteContext = {}): number | null {
+export function getMatchMinuteElapsedValue(
+  value: unknown,
+  context: MatchMinuteContext = {},
+): number | null {
   let minute: number | null = null;
   if (typeof value === "string") {
     const normalized = cleanMinuteLabel(value);
@@ -92,7 +95,8 @@ export function getMatchMinuteElapsedValue(value: unknown, context: MatchMinuteC
   // the stoppage counter separately. Convert that pair to an elapsed position
   // for timeline placement without losing the formatted label.
   const periodKey = String(context.stoppagePeriod ?? context.addedTimePeriod ?? "");
-  const base = finiteNumber(context.addedTimeBase ?? context.minuteBase) ?? STOPPAGE_BASES[periodKey];
+  const base =
+    finiteNumber(context.addedTimeBase ?? context.minuteBase) ?? STOPPAGE_BASES[periodKey];
   if (base !== undefined && base !== null) {
     const elapsed = finiteNumber(context.stoppageElapsed ?? context.addedMinute) ?? minute - base;
     if (elapsed > 0) return Math.round(base) + Math.round(elapsed);
@@ -109,7 +113,8 @@ export function formatMatchMinute(minuteValue: unknown, context: MatchMinuteCont
   const stoppageBase = explicitBase ?? STOPPAGE_BASES[periodKey];
   if (stoppageBase !== undefined && stoppageBase !== null) {
     const explicitElapsed = finiteNumber(context.stoppageElapsed ?? context.addedMinute);
-    const elapsed = explicitElapsed ?? (getMatchMinuteElapsedValue(minuteValue) ?? 0) - stoppageBase;
+    const elapsed =
+      explicitElapsed ?? (getMatchMinuteElapsedValue(minuteValue) ?? 0) - stoppageBase;
     if (elapsed > 0) return `${Math.round(stoppageBase)}+${Math.round(elapsed)}`;
   }
 
@@ -131,7 +136,9 @@ export function formatMatchMinute(minuteValue: unknown, context: MatchMinuteCont
   if (minute === null) return "—";
   const roundedMinute = Math.max(0, Math.round(minute));
 
-  const phase = String(context.matchPeriod ?? context.phase ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  const phase = String(context.matchPeriod ?? context.phase ?? "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
   const isExtraTime = context.isExtraTime === true || phase === "extratime" || phase === "et";
 
   if (isExtraTime) {
@@ -149,15 +156,20 @@ export function formatMatchMinute(minuteValue: unknown, context: MatchMinuteCont
   return String(roundedMinute);
 }
 
-export function formatMatchMinuteWithMark(minuteValue: unknown, context: MatchMinuteContext = {}): string {
+export function formatMatchMinuteWithMark(
+  minuteValue: unknown,
+  context: MatchMinuteContext = {},
+): string {
   return `${formatMatchMinute(minuteValue, context)}′`;
 }
 
-
 /** Attach phase metadata to events stored in the extra-time result bucket. */
-export function markExtraTimeEvent<T extends Record<string, any>>(event: T): T & MatchMinuteContext {
+export function markExtraTimeEvent<T extends Record<string, any>>(
+  event: T,
+): T & MatchMinuteContext {
   const minute = finiteNumber(event.minute);
-  const existingLabel = cleanMinuteLabel(event.minuteLabel) ?? cleanMinuteLabel(event.displayMinuteLabel);
+  const existingLabel =
+    cleanMinuteLabel(event.minuteLabel) ?? cleanMinuteLabel(event.displayMinuteLabel);
   const boundaryLabel = minute === 105 ? "105+1" : minute === 120 ? "120+1" : undefined;
   return {
     ...event,
@@ -167,7 +179,10 @@ export function markExtraTimeEvent<T extends Record<string, any>>(event: T): T &
 }
 
 /** Numeric key for ordering events when two phases reuse similar minute values. */
-export function getMatchMinuteSortValue(minuteValue: unknown, context: MatchMinuteContext = {}): number {
+export function getMatchMinuteSortValue(
+  minuteValue: unknown,
+  context: MatchMinuteContext = {},
+): number {
   const minute = getMatchMinuteElapsedValue(minuteValue);
   if (minute === null) return Number.POSITIVE_INFINITY;
 
@@ -180,7 +195,9 @@ export function getMatchMinuteSortValue(minuteValue: unknown, context: MatchMinu
     return base + Math.max(0, elapsed) / 100;
   }
 
-  const phase = String(context.matchPeriod ?? context.phase ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  const phase = String(context.matchPeriod ?? context.phase ?? "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
   const isExtraTime = context.isExtraTime === true || phase === "extratime" || phase === "et";
   if (!isExtraTime && minute > 90 && minute <= 100) {
     return 90 + (minute - 90) / 100;

@@ -65,12 +65,7 @@ const H2H_FIRST: TiebreakCriterion[] = [
   "goalsFor",
   "wins",
 ];
-const WINS_BEFORE_GD: TiebreakCriterion[] = [
-  "points",
-  "wins",
-  "goalDifference",
-  "goalsFor",
-];
+const WINS_BEFORE_GD: TiebreakCriterion[] = ["points", "wins", "goalDifference", "goalsFor"];
 const MLS_CHAIN: TiebreakCriterion[] = [
   "points",
   "wins",
@@ -81,12 +76,7 @@ const MLS_CHAIN: TiebreakCriterion[] = [
   "homeGoalDifference",
   "homeGoalsFor",
 ];
-const GF_BEFORE_GD: TiebreakCriterion[] = [
-  "points",
-  "goalsFor",
-  "goalDifference",
-  "wins",
-];
+const GF_BEFORE_GD: TiebreakCriterion[] = ["points", "goalsFor", "goalDifference", "wins"];
 
 /** Cadena de desempate de las 47 ligas jugables. */
 export const LEAGUE_TIEBREAKS: Record<string, TiebreakCriterion[]> = {
@@ -209,10 +199,7 @@ export function homeAwayStats(
   fixtures: readonly TiebreakFixture[],
 ): Map<string, HomeAwayStats> {
   const stats = new Map<string, HomeAwayStats>(
-    teamIds.map((teamId) => [
-      teamId,
-      { awayGd: 0, awayGf: 0, homeGd: 0, homeGf: 0 },
-    ]),
+    teamIds.map((teamId) => [teamId, { awayGd: 0, awayGf: 0, homeGd: 0, homeGf: 0 }]),
   );
   for (const fixture of fixtures) {
     const score = fixtureScore(fixture);
@@ -270,10 +257,16 @@ export function sortRowsWithTiebreaks<T extends TiebreakRow>(
     const group = byPoints.slice(index, end);
     if (group.length > 1) {
       const h2h = chain.includes("headToHead")
-        ? headToHeadStats(group.map((row) => row.teamId), fixtures)
+        ? headToHeadStats(
+            group.map((row) => row.teamId),
+            fixtures,
+          )
         : null;
       const homeAway = chain.includes("awayGoalDifference")
-        ? homeAwayStats(group.map((row) => row.teamId), fixtures)
+        ? homeAwayStats(
+            group.map((row) => row.teamId),
+            fixtures,
+          )
         : null;
       group.sort((a, b) => {
         for (const criterion of chain) {
@@ -302,8 +295,7 @@ export function sortRowsWithTiebreaks<T extends TiebreakRow>(
                     ? "homeGd"
                     : "homeGf";
             const diff =
-              (homeAway?.get(b.teamId)?.[key] ?? 0) -
-              (homeAway?.get(a.teamId)?.[key] ?? 0);
+              (homeAway?.get(b.teamId)?.[key] ?? 0) - (homeAway?.get(a.teamId)?.[key] ?? 0);
             if (diff !== 0) return diff;
             continue;
           }
@@ -335,11 +327,7 @@ export function isTotalTie(
       const stats = headToHeadStats([a.teamId, b.teamId], fixtures);
       const aStats = stats.get(a.teamId)!;
       const bStats = stats.get(b.teamId)!;
-      if (
-        aStats.points !== bStats.points ||
-        aStats.gd !== bStats.gd ||
-        aStats.gf !== bStats.gf
-      ) {
+      if (aStats.points !== bStats.points || aStats.gd !== bStats.gd || aStats.gf !== bStats.gf) {
         return false;
       }
       continue;

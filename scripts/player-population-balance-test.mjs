@@ -46,7 +46,12 @@ let pop = raw.map((p) => ({
   starter: starterIds.has(String(p.ID)),
   retired: false,
   dyn: initializeDynamicStats(p.OVR, p.potential ?? p.OVR, {
-    PAC: p.PAC, SHO: p.SHO, PAS: p.PAS, DRI: p.DRI, DEF: p.DEF, PHY: p.PHY,
+    PAC: p.PAC,
+    SHO: p.SHO,
+    PAS: p.PAS,
+    DRI: p.DRI,
+    DEF: p.DEF,
+    PHY: p.PHY,
   }),
 }));
 
@@ -115,11 +120,18 @@ for (let season = 1; season <= 10; season++) {
   const cands = pop
     .filter((p) => !p.retired)
     .map((p) => ({
-      id: p.id, name: p.id, age: p.age, ovr: p.dyn.currentOVR, clubId: "x",
-      isGoalkeeper: p.pos[0] === "GK", contractYearsLeft: 2,
+      id: p.id,
+      name: p.id,
+      age: p.age,
+      ovr: p.dyn.currentOVR,
+      clubId: "x",
+      isGoalkeeper: p.pos[0] === "GK",
+      contractYearsLeft: 2,
     }));
   const rets = selectSeasonRetirements(cands, {
-    seed: 99, season: "s" + season, retiredAt: "2027-06-30",
+    seed: 99,
+    season: "s" + season,
+    retiredAt: "2027-06-30",
   });
   const retIds = new Set(rets.map((r) => r.playerId));
   for (const p of pop) if (retIds.has(p.id)) p.retired = true;
@@ -150,7 +162,9 @@ function seasonDelta(age, ovr = 84, potential = 84, rating = 6.85) {
 const deltas = {};
 for (const age of [24, 28, 32, 35, 38]) {
   deltas[age] = seasonDelta(age);
-  console.log(`MC 84 titular nota6.85 edad${age}: ${deltas[age] >= 0 ? "+" : ""}${deltas[age].toFixed(2)}/temporada`);
+  console.log(
+    `MC 84 titular nota6.85 edad${age}: ${deltas[age] >= 0 ? "+" : ""}${deltas[age].toFixed(2)}/temporada`,
+  );
 }
 
 assert.ok(
@@ -169,10 +183,19 @@ assert.ok(
   `media estable a 5 temporadas (${t0.mean.toFixed(2)} -> ${t5.mean.toFixed(2)})`,
 );
 assert.ok(t5.mean <= t0.mean + 0.8, `sin inflación ya a 5 temporadas (${t5.mean.toFixed(2)})`);
-assert.ok(t10.ge85 <= 200, `jugadores >=85 en rango razonable a 10 temporadas (${t10.ge85}, antes 1.666)`);
-assert.ok(t10.ge90 <= 35, `jugadores >=90 en rango razonable a 10 temporadas (${t10.ge90}, antes 443)`);
+assert.ok(
+  t10.ge85 <= 200,
+  `jugadores >=85 en rango razonable a 10 temporadas (${t10.ge85}, antes 1.666)`,
+);
+assert.ok(
+  t10.ge90 <= 35,
+  `jugadores >=90 en rango razonable a 10 temporadas (${t10.ge90}, antes 443)`,
+);
 assert.ok(t10.p90 <= 77, `p90 estable a 10 temporadas (${t10.p90.toFixed(1)}, antes 85,0)`);
 assert.ok(deltas[35] < 0, `un titular de 35 debe declinar (${deltas[35].toFixed(2)})`);
 assert.ok(deltas[38] < -0.8, `un titular de 38 debe declinar fuerte (${deltas[38].toFixed(2)})`);
-assert.ok(deltas[32] <= 0.35, `un titular de 32 ya no crece como un joven (${deltas[32].toFixed(2)})`);
+assert.ok(
+  deltas[32] <= 0.35,
+  `un titular de 32 ya no crece como un joven (${deltas[32].toFixed(2)})`,
+);
 console.log("player-population-balance-test: OK");

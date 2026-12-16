@@ -23,8 +23,22 @@ import {
 } from "./BudgetManager";
 import { getClubPlayers, getPlayer, updatePlayer } from "./PlayerIndex";
 import { getSquadReport } from "./SquadAnalyzer";
-import { askingPrice, calculateMarketValuation, isAvailable, isKeyPlayer, valuePlayer } from "./MarketValuation";
-import { decideOnMove, desireToLeave, minimumSquadRole, preferredContractYears, roleRank, wageDemand, wantsOut } from "./PlayerDecision";
+import {
+  askingPrice,
+  calculateMarketValuation,
+  isAvailable,
+  isKeyPlayer,
+  valuePlayer,
+} from "./MarketValuation";
+import {
+  decideOnMove,
+  desireToLeave,
+  minimumSquadRole,
+  preferredContractYears,
+  roleRank,
+  wageDemand,
+  wantsOut,
+} from "./PlayerDecision";
 import { competitionFor, dropInterest, registerInterest, sellerShouldWait } from "./BidWar";
 import {
   buildLoanTerms,
@@ -39,11 +53,25 @@ import {
 import { completeTransfer } from "./TransferEngine";
 import { recordTransfer } from "./TransferHistory";
 import { withUserApproval, isPlayerSettled, playerMovementBlockReason } from "./MarketLocks";
-import { getSimulationState, isDeadlineDay, windowForDate, windowKeyForDate } from "./MarketSimulation";
+import {
+  getSimulationState,
+  isDeadlineDay,
+  windowForDate,
+  windowKeyForDate,
+} from "./MarketSimulation";
 import { isMarketOpenForIso } from "@/lib/transferWindows";
-import { FREE_AGENT_IMPORTANT_OVR, MARKET_TIMING, RELEASE_CLAUSE_RULES, WAGE_RULES } from "./constants";
+import {
+  FREE_AGENT_IMPORTANT_OVR,
+  MARKET_TIMING,
+  RELEASE_CLAUSE_RULES,
+  WAGE_RULES,
+} from "./constants";
 import { clamp, seededInt, seededPick, seededUnit } from "./random";
-import { releaseClauseCanBePaid, releaseClauseCurrentRole, releaseClauseWageDemand as calculateReleaseClauseWageDemand } from "./ReleaseClauseEngine";
+import {
+  releaseClauseCanBePaid,
+  releaseClauseCurrentRole,
+  releaseClauseWageDemand as calculateReleaseClauseWageDemand,
+} from "./ReleaseClauseEngine";
 import type {
   MarketPlayer,
   MarketValuation,
@@ -232,7 +260,10 @@ function deadlineToday(date: string): boolean {
  * El almacenamiento interno (`wageShare`) representa siempre lo que paga el
  * club destino de la cesión.
  */
-function myClubLoanWageSharePercent(direction: UserDealDirection, destinationShare: number): number {
+function myClubLoanWageSharePercent(
+  direction: UserDealDirection,
+  destinationShare: number,
+): number {
   const normalized = Math.round(clamp(destinationShare, 0, 1) * 100);
   return direction === "out" ? 100 - normalized : normalized;
 }
@@ -267,7 +298,9 @@ function isBlockedForWindow(blockedForWindow: string | undefined, date: string):
 }
 
 function isImportantFreeAgent(player: MarketPlayer | undefined): boolean {
-  return Boolean(player && !player.retired && !player.clubId && player.ovr >= FREE_AGENT_IMPORTANT_OVR);
+  return Boolean(
+    player && !player.retired && !player.clubId && player.ovr >= FREE_AGENT_IMPORTANT_OVR,
+  );
 }
 
 /**
@@ -278,11 +311,7 @@ function isImportantFreeAgent(player: MarketPlayer | undefined): boolean {
  * para un Mbappé, dependiendo de la valoración dinámica de la partida).
  */
 function freeAgentSigningBonusFor(player: MarketPlayer): number {
-  const rate = clamp(
-    0.25 + (player.ovr - FREE_AGENT_IMPORTANT_OVR) * (0.37 / 11),
-    0.25,
-    0.62,
-  );
+  const rate = clamp(0.25 + (player.ovr - FREE_AGENT_IMPORTANT_OVR) * (0.37 / 11), 0.25, 0.62);
   return Math.max(0, Math.round((player.value * rate) / 100_000) * 100_000);
 }
 
@@ -356,7 +385,8 @@ function playerFinanciallyBlockedNow(deal: UserDeal): boolean {
 
 function normalPlayerMessageAfterFinancialBlock(deal: UserDeal, date: string): string {
   const player = getPlayer(deal.playerId);
-  if (!player) return `Ya podemos retomar la negociación. Estoy listo para valorar vuestra propuesta.`;
+  if (!player)
+    return `Ya podemos retomar la negociación. Estoy listo para valorar vuestra propuesta.`;
   if (isLoanOffer(deal.offer.type)) {
     return `Ya hay margen para retomar la operación. Quiero seguir valorando las condiciones de la cesión antes de tomar una decisión.`;
   }
@@ -379,8 +409,14 @@ function normalPlayerMessageAfterFinancialBlock(deal: UserDeal, date: string): s
 }
 
 function isFinancialBlockMessage(message: string): boolean {
-  return message.startsWith("Ahora mismo no dispongo de dinero suficiente para realizar la operación.")
-    || message.startsWith("Ahora mismo no dispongo del margen salarial necesario para cerrar esta operación.");
+  return (
+    message.startsWith(
+      "Ahora mismo no dispongo de dinero suficiente para realizar la operación.",
+    ) ||
+    message.startsWith(
+      "Ahora mismo no dispongo del margen salarial necesario para cerrar esta operación.",
+    )
+  );
 }
 
 function startPlayerFinancialBlock(deal: UserDeal, date: string): void {
@@ -416,7 +452,9 @@ function failClubResponseTimeout(deal: UserDeal, date: string): UserDealEvent[] 
   deal.lastUserCounterAmount = undefined;
   deal.lastUserCounterClauses = undefined;
   if (deal.direction === "in") dropInterest(deal.playerId, deal.userClubId);
-  deal.clubMessage = seededPick(messages, deal.id, "club-response-timeout", date) ?? `${club} retira la negociación por falta de respuesta.`;
+  deal.clubMessage =
+    seededPick(messages, deal.id, "club-response-timeout", date) ??
+    `${club} retira la negociación por falta de respuesta.`;
   deal.playerMessage = "";
   log(deal, date, deal.clubMessage);
   pushEvent(events, deal, deal.clubMessage, "bad");
@@ -429,17 +467,18 @@ function failPlayerResponseTimeout(deal: UserDeal, date: string): UserDealEvent[
   deal.finishedOn = date;
   deal.blockedForWindow = marketWindowKey(date);
   deal.offer.status = "final-rejection";
-  deal.playerMessage = seededPick(
-    [
-      `He esperado varios días por tu propuesta y necesito una decisión. Como no hemos avanzado, prefiero terminar la negociación.`,
-      `Llevo unos días esperando tus condiciones y no quiero mantener la negociación abierta indefinidamente. Por mi parte, lo dejamos aquí.`,
-      `Necesito que la negociación avance. Han pasado tres días sin una nueva oferta y prefiero cerrar esta operación.`,
-      `He dado tiempo para que me hagáis una propuesta, pero no ha llegado. Para mí, la negociación termina aquí.`,
-    ],
-    deal.id,
-    "player-response-timeout",
-    date,
-  ) ?? `He esperado varios días por una nueva propuesta y prefiero terminar la negociación.`;
+  deal.playerMessage =
+    seededPick(
+      [
+        `He esperado varios días por tu propuesta y necesito una decisión. Como no hemos avanzado, prefiero terminar la negociación.`,
+        `Llevo unos días esperando tus condiciones y no quiero mantener la negociación abierta indefinidamente. Por mi parte, lo dejamos aquí.`,
+        `Necesito que la negociación avance. Han pasado tres días sin una nueva oferta y prefiero cerrar esta operación.`,
+        `He dado tiempo para que me hagáis una propuesta, pero no ha llegado. Para mí, la negociación termina aquí.`,
+      ],
+      deal.id,
+      "player-response-timeout",
+      date,
+    ) ?? `He esperado varios días por una nueva propuesta y prefiero terminar la negociación.`;
   deal.playerResponseDeadline = undefined;
   clearPlayerFinancialBlock(deal);
   dropInterest(deal.playerId, deal.userClubId);
@@ -454,16 +493,17 @@ function failPlayerFinancialBlock(deal: UserDeal, date: string): UserDealEvent[]
   deal.finishedOn = date;
   deal.blockedForWindow = marketWindowKey(date);
   deal.offer.status = "final-rejection";
-  deal.playerMessage = seededPick(
-    [
-      "He esperado estos días, pero no habéis podido recuperar el margen necesario para cerrar mi contrato. Prefiero dar por terminada la negociación.",
-      "Entiendo la situación del presupuesto, pero después de esperar varios días sigo sin ver margen suficiente para hacer el fichaje. Por mi parte, lo dejamos aquí.",
-      "He dado tiempo para que se desbloquee la situación, pero el presupuesto sigue sin permitir la operación. Prefiero terminar la negociación en este punto.",
-    ],
-    deal.id,
-    "player-financial-timeout",
-    date,
-  ) ?? "El presupuesto sigue sin permitir la operación y prefiero terminar la negociación.";
+  deal.playerMessage =
+    seededPick(
+      [
+        "He esperado estos días, pero no habéis podido recuperar el margen necesario para cerrar mi contrato. Prefiero dar por terminada la negociación.",
+        "Entiendo la situación del presupuesto, pero después de esperar varios días sigo sin ver margen suficiente para hacer el fichaje. Por mi parte, lo dejamos aquí.",
+        "He dado tiempo para que se desbloquee la situación, pero el presupuesto sigue sin permitir la operación. Prefiero terminar la negociación en este punto.",
+      ],
+      deal.id,
+      "player-financial-timeout",
+      date,
+    ) ?? "El presupuesto sigue sin permitir la operación y prefiero terminar la negociación.";
   clearPlayerFinancialBlock(deal);
   dropInterest(deal.playerId, deal.userClubId);
   log(deal, date, deal.playerMessage);
@@ -473,11 +513,16 @@ function failPlayerFinancialBlock(deal: UserDeal, date: string): UserDealEvent[]
 
 function playerRoleLabel(role: SquadRole): string {
   switch (role) {
-    case "star": return "Estrella";
-    case "starter": return "Titular";
-    case "rotation": return "Rotación";
-    case "prospect": return "Futuro del club / Promesa";
-    default: return "Secundario";
+    case "star":
+      return "Estrella";
+    case "starter":
+      return "Titular";
+    case "rotation":
+      return "Rotación";
+    case "prospect":
+      return "Futuro del club / Promesa";
+    default:
+      return "Secundario";
   }
 }
 
@@ -496,9 +541,18 @@ function playerNegotiationMessage(input: {
   signingBonusRequested?: number;
 }): string {
   const {
-    role, requiredRole, wageOffer, wageRequested, years, requiredYears,
-    dealId, round, date, forceRequest = false,
-    signingBonusOffer = 0, signingBonusRequested = 0,
+    role,
+    requiredRole,
+    wageOffer,
+    wageRequested,
+    years,
+    requiredYears,
+    dealId,
+    round,
+    date,
+    forceRequest = false,
+    signingBonusOffer = 0,
+    signingBonusRequested = 0,
   } = input;
 
   const wageRatio = wageRequested > 0 ? wageOffer / wageRequested : 1;
@@ -513,7 +567,9 @@ function playerNegotiationMessage(input: {
   } else if (roleGap === 1) {
     requests.push(`me gustaría subir un escalón el rol, hasta ${playerRoleLabel(requiredRole)}`);
   } else if (roleGap === 2) {
-    requests.push(`necesito un rol algo más importante, idealmente ${playerRoleLabel(requiredRole)}`);
+    requests.push(
+      `necesito un rol algo más importante, idealmente ${playerRoleLabel(requiredRole)}`,
+    );
   } else {
     requests.push(`para mí es importante que el rol se acerque a ${playerRoleLabel(requiredRole)}`);
   }
@@ -523,7 +579,9 @@ function playerNegotiationMessage(input: {
   } else if (wageRatio >= 0.94) {
     positives.push(`el salario está bastante cerca de lo que esperaba`);
   } else if (wageRatio >= 0.82) {
-    requests.push(`me gustaría llevar la ficha a unos ${fmt(Math.round(wageRequested * 0.96))}/año`);
+    requests.push(
+      `me gustaría llevar la ficha a unos ${fmt(Math.round(wageRequested * 0.96))}/año`,
+    );
   } else if (wageRatio >= 0.68) {
     requests.push(`quiero acercar un poco más la ficha a lo que considero justo`);
   } else {
@@ -533,7 +591,9 @@ function playerNegotiationMessage(input: {
   if (yearsGap <= 0) {
     positives.push(`${years} ${years === 1 ? "año" : "años"} de contrato me encaja perfectamente`);
   } else if (yearsGap === 1) {
-    positives.push(`${years} ${years === 1 ? "año" : "años"} de contrato me parece una duración bastante buena`);
+    positives.push(
+      `${years} ${years === 1 ? "año" : "años"} de contrato me parece una duración bastante buena`,
+    );
   } else if (yearsGap === 2) {
     requests.push(`preferiría acercar la duración a ${Math.max(1, requiredYears - 1)} años`);
   } else {
@@ -544,12 +604,16 @@ function playerNegotiationMessage(input: {
     const bonusRatio = signingBonusOffer / Math.max(1, signingBonusRequested);
     if (bonusRatio >= 1.0) {
       positives.push(`la prima de fichaje de ${fmt(signingBonusOffer)} me parece muy buena`);
-    } else if (bonusRatio >= 0.90) {
+    } else if (bonusRatio >= 0.9) {
       positives.push(`la prima de fichaje está bastante cerca de lo que esperaba`);
     } else if (bonusRatio >= 0.75) {
-      requests.push(`me gustaría acercar la prima de fichaje a ${fmt(Math.round(signingBonusRequested * 0.94))}`);
+      requests.push(
+        `me gustaría acercar la prima de fichaje a ${fmt(Math.round(signingBonusRequested * 0.94))}`,
+      );
     } else {
-      requests.push(`necesito mejorar la prima de fichaje, idealmente hasta ${fmt(signingBonusRequested)}`);
+      requests.push(
+        `necesito mejorar la prima de fichaje, idealmente hasta ${fmt(signingBonusRequested)}`,
+      );
     }
   }
 
@@ -559,10 +623,16 @@ function playerNegotiationMessage(input: {
   if (forceRequest && requests.length === 0) {
     const candidates = [
       `me gustaría mejorar ligeramente la ficha hasta ${fmt(Math.round(wageOffer * 1.03))}/año`,
-      years < 6 ? `me daría más seguridad ampliar el contrato a ${years + 1} años` : "me gustaría incluir una pequeña mejora salarial antes de firmar",
-      roleRank(role) < roleRank("star") ? `me gustaría que el rol fuese un poco más importante: ${playerRoleLabel(nextHigherRole(role))}` : `me gustaría mejorar ligeramente la ficha antes de dar el último paso`,
+      years < 6
+        ? `me daría más seguridad ampliar el contrato a ${years + 1} años`
+        : "me gustaría incluir una pequeña mejora salarial antes de firmar",
+      roleRank(role) < roleRank("star")
+        ? `me gustaría que el rol fuese un poco más importante: ${playerRoleLabel(nextHigherRole(role))}`
+        : `me gustaría mejorar ligeramente la ficha antes de dar el último paso`,
     ];
-    const index = Math.floor(seededUnit(dealId, "fallback-request", round, date) * candidates.length);
+    const index = Math.floor(
+      seededUnit(dealId, "fallback-request", round, date) * candidates.length,
+    );
     requests.push(candidates[Math.max(0, Math.min(candidates.length - 1, index))]);
   }
 
@@ -596,11 +666,16 @@ function playerNegotiationMessage(input: {
 
 function nextHigherRole(role: SquadRole): SquadRole {
   switch (role) {
-    case "prospect": return "secondary";
-    case "secondary": return "rotation";
-    case "rotation": return "starter";
-    case "starter": return "star";
-    default: return "star";
+    case "prospect":
+      return "secondary";
+    case "secondary":
+      return "rotation";
+    case "rotation":
+      return "starter";
+    case "starter":
+      return "star";
+    default:
+      return "star";
   }
 }
 
@@ -655,7 +730,8 @@ export function listUserDeals(direction?: UserDealDirection, currentDate?: strin
   // también se elimina su marca de fijado para no arrastrarla a otra ventana.
   if (currentDate) {
     for (const deal of all) {
-      if (deal.pinnedAt === undefined || (deal.stage !== "completed" && deal.stage !== "failed")) continue;
+      if (deal.pinnedAt === undefined || (deal.stage !== "completed" && deal.stage !== "failed"))
+        continue;
       const finishedOn = deal.finishedOn ?? deal.updatedOn;
       if (daysBetween(finishedOn, currentDate) >= 3) delete deal.pinnedAt;
     }
@@ -688,10 +764,11 @@ export function getCommittedIncomingTransferFees(
   excludeDealId?: string,
 ): number {
   return listOpenUserDeals("in")
-    .filter((deal) =>
-      deal.id !== excludeDealId &&
-      (deal.stage === "player-terms" || deal.stage === "ready") &&
-      !isLoanOffer(deal.offer.type),
+    .filter(
+      (deal) =>
+        deal.id !== excludeDealId &&
+        (deal.stage === "player-terms" || deal.stage === "ready") &&
+        !isLoanOffer(deal.offer.type),
     )
     .reduce((sum, deal) => sum + Math.max(0, Math.round(deal.offer.amount)), 0);
 }
@@ -842,10 +919,12 @@ export interface SubmitOfferResult {
 export function submitUserOffer(input: SubmitOfferInput): SubmitOfferResult {
   const player = getPlayer(input.playerId);
   if (!player) return { ok: false, reason: "Jugador no encontrado en el mercado." };
-  if (player.retired) return { ok: false, reason: "Este jugador se ha retirado y ya no está disponible." };
+  if (player.retired)
+    return { ok: false, reason: "Este jugador se ha retirado y ya no está disponible." };
   const isFreeAgent = !player.clubId;
   if (player.clubId === input.userClubId) return { ok: false, reason: "Ya es tu jugador." };
-  if (player.loanClubId) return { ok: false, reason: "El jugador está cedido y no puede cambiar de operación ahora." };
+  if (player.loanClubId)
+    return { ok: false, reason: "El jugador está cedido y no puede cambiar de operación ahora." };
   if (input.userClubId === "ath" && player.nation.trim().toLowerCase() !== "españa") {
     return { ok: false, reason: "Athletic Club solo puede fichar jugadores españoles." };
   }
@@ -887,7 +966,8 @@ export function submitUserOffer(input: SubmitOfferInput): SubmitOfferResult {
   if (!isLoan && isPlayerSettled(input.playerId)) {
     return {
       ok: false,
-      reason: "El jugador acaba de fichar por su club: no se puede ofertar en firme por él hasta la próxima ventana.",
+      reason:
+        "El jugador acaba de fichar por su club: no se puede ofertar en firme por él hasta la próxima ventana.",
     };
   }
   if (isLoan && isKeyPlayer(input.playerId, input.date)) {
@@ -1006,7 +1086,8 @@ export function startReleaseClauseNegotiation(input: {
   if (!player || player.retired) return { ok: false, reason: "Jugador no disponible." };
   const eligibility = releaseClauseCanBePaid(input.playerId, input.userClubId, input.date);
   if (!eligibility.success) return { ok: false, reason: eligibility.reason };
-  if (player.loanClubId) return { ok: false, reason: "El jugador está cedido y no puede cambiar de operación ahora." };
+  if (player.loanClubId)
+    return { ok: false, reason: "El jugador está cedido y no puede cambiar de operación ahora." };
   if (input.userClubId === "ath" && player.nation.trim().toLowerCase() !== "españa") {
     return { ok: false, reason: "Athletic Club solo puede fichar jugadores españoles." };
   }
@@ -1019,7 +1100,10 @@ export function startReleaseClauseNegotiation(input: {
     return { ok: false, reason: "La negociación con este jugador ya terminó este mercado." };
   }
   if (listOpenUserDeals("in").length >= MARKET_TIMING.maxNegotiationsPerClub) {
-    return { ok: false, reason: `No puedes tener más de ${MARKET_TIMING.maxNegotiationsPerClub} negociaciones abiertas.` };
+    return {
+      ok: false,
+      reason: `No puedes tener más de ${MARKET_TIMING.maxNegotiationsPerClub} negociaciones abiertas.`,
+    };
   }
 
   const cacheKey = cacheKeyFor(input.date);
@@ -1066,10 +1150,12 @@ export function startReleaseClauseNegotiation(input: {
     rounds: 1,
     createdOn: input.date,
     updatedOn: input.date,
-    log: [{
-      date: input.date,
-      text: `Negociación de cláusula iniciada. El club vendedor no interviene. Importe íntegro pendiente de pago: ${fmt(clause)}. Primero debes acordar el contrato con el jugador.`,
-    }],
+    log: [
+      {
+        date: input.date,
+        text: `Negociación de cláusula iniciada. El club vendedor no interviene. Importe íntegro pendiente de pago: ${fmt(clause)}. Primero debes acordar el contrato con el jugador.`,
+      },
+    ],
   };
   deals.set(deal.id, deal);
   preparePlayerTerms(deal, input.date);
@@ -1109,9 +1195,7 @@ export function improveUserOffer(
   // anterior del club. En el resto de fases conservamos la cantidad vigente
   // cuando no se proporciona un nuevo importe.
   const isIncomingClubCounter = deal.stage === "club-counter";
-  const requestedAmount = patch.amount !== undefined
-    ? Math.round(patch.amount)
-    : deal.offer.amount;
+  const requestedAmount = patch.amount !== undefined ? Math.round(patch.amount) : deal.offer.amount;
   const amount = isIncomingClubCounter
     ? Math.max(0, requestedAmount)
     : Math.max(deal.offer.amount, Math.max(0, requestedAmount));
@@ -1128,10 +1212,12 @@ export function improveUserOffer(
     if (player) deal.offer.wageOffer = Math.round(player.contract.wage);
     if (patch.clauses) {
       const next = { ...deal.offer.clauses };
-      if (patch.clauses.wageShare !== undefined) next.wageShare = quantizeLoanWageShare(patch.clauses.wageShare);
+      if (patch.clauses.wageShare !== undefined)
+        next.wageShare = quantizeLoanWageShare(patch.clauses.wageShare);
       if (patch.clauses.loanDurationMonths !== undefined) {
         const duration = Math.round(patch.clauses.loanDurationMonths);
-        next.loanDurationMonths = duration === 6 || duration === 12 || duration === 24 ? duration : next.loanDurationMonths;
+        next.loanDurationMonths =
+          duration === 6 || duration === 12 || duration === 24 ? duration : next.loanDurationMonths;
       }
       if (patch.clauses.optionFee !== undefined && deal.offer.type !== "loan") {
         next.optionFee = Math.max(0, Math.round(patch.clauses.optionFee));
@@ -1143,11 +1229,7 @@ export function improveUserOffer(
   } else if (patch.clauses) {
     deal.offer.clauses = {
       ...deal.offer.clauses,
-      sellOnPercent: clamp(
-        patch.clauses.sellOnPercent ?? deal.offer.clauses.sellOnPercent,
-        0,
-        0.5,
-      ),
+      sellOnPercent: clamp(patch.clauses.sellOnPercent ?? deal.offer.clauses.sellOnPercent, 0, 0.5),
       // Rol/salario/años no se tocan hasta que el club haya aceptado.
       squadRole: undefined,
       contractYears: undefined,
@@ -1193,7 +1275,11 @@ export function counterOutgoingDeal(
   clauses?: Partial<OfferClauses>,
 ): IncomingResponseResult {
   const deal = deals.get(dealId);
-  if (!deal || deal.direction !== "out" || (deal.stage !== "incoming" && deal.stage !== "club-counter")) {
+  if (
+    !deal ||
+    deal.direction !== "out" ||
+    (deal.stage !== "incoming" && deal.stage !== "club-counter")
+  ) {
     return { ok: false, reason: "No hay una oferta del club que puedas contraofertar." };
   }
   deal.clubResponseDeadline = undefined;
@@ -1221,22 +1307,33 @@ export function counterOutgoingDeal(
   if (isLoanOffer(deal.offer.type)) {
     const currentShare = clamp(deal.offer.clauses.wageShare ?? 0, 0, 1);
     const currentDuration = deal.offer.clauses.loanDurationMonths || defaultLoanDuration(date);
-    const currentType = deal.offer.type as Extract<TransferType, "loan" | "loan-option" | "loan-obligation">;
+    const currentType = deal.offer.type as Extract<
+      TransferType,
+      "loan" | "loan-option" | "loan-obligation"
+    >;
     const requestedShare = clamp(
       clauses?.wageShare ?? deal.clubWageShareDemand ?? currentShare,
       0,
       1,
     );
-    const requestedDurationRaw = clauses?.loanDurationMonths ?? deal.clubLoanDurationDemand ?? currentDuration;
+    const requestedDurationRaw =
+      clauses?.loanDurationMonths ?? deal.clubLoanDurationDemand ?? currentDuration;
     const requestedDuration = [6, 12, 24].includes(Math.round(requestedDurationRaw))
       ? Math.round(requestedDurationRaw)
       : currentDuration;
-    const requestedType = clauses?.loanType && isLoanOffer(clauses.loanType)
-      ? clauses.loanType
-      : (deal.clubLoanTypeDemand ?? currentType);
-    const requestedOptionFee = requestedType === "loan"
-      ? 0
-      : Math.max(0, Math.round(clauses?.optionFee ?? deal.clubOptionFeeDemand ?? deal.offer.clauses.optionFee ?? 0));
+    const requestedType =
+      clauses?.loanType && isLoanOffer(clauses.loanType)
+        ? clauses.loanType
+        : (deal.clubLoanTypeDemand ?? currentType);
+    const requestedOptionFee =
+      requestedType === "loan"
+        ? 0
+        : Math.max(
+            0,
+            Math.round(
+              clauses?.optionFee ?? deal.clubOptionFeeDemand ?? deal.offer.clauses.optionFee ?? 0,
+            ),
+          );
 
     // Guardamos TU contraoferta por separado. `offer` sigue representando la
     // última propuesta real del club, para que el motor pueda compararlas y
@@ -1254,23 +1351,21 @@ export function counterOutgoingDeal(
       squadRole: deal.clubSquadRoleDemand,
     };
 
-    const purchaseText = requestedType === "loan"
-      ? "sin opción de compra"
-      : `${requestedType === "loan-option" ? "opción" : "compra obligatoria"} de ${fmt(requestedOptionFee)}`;
+    const purchaseText =
+      requestedType === "loan"
+        ? "sin opción de compra"
+        : `${requestedType === "loan-option" ? "opción" : "compra obligatoria"} de ${fmt(requestedOptionFee)}`;
     deal.clubMessage =
-      `Has contraofertado la cesión: ${fmt(counterDemand)} de prima · `
-      + `mi club paga el ${myClubLoanWageSharePercent(deal.direction, requestedShare)}% del sueldo · ${requestedDuration} meses · ${purchaseText} · rol ${playerRoleLabel(deal.clubSquadRoleDemand ?? "rotation")}.`;
+      `Has contraofertado la cesión: ${fmt(counterDemand)} de prima · ` +
+      `mi club paga el ${myClubLoanWageSharePercent(deal.direction, requestedShare)}% del sueldo · ${requestedDuration} meses · ${purchaseText} · rol ${playerRoleLabel(deal.clubSquadRoleDemand ?? "rotation")}.`;
     log(deal, date, deal.clubMessage);
   } else {
-    const sellOn = clamp(
-      clauses?.sellOnPercent ?? deal.offer.clauses.sellOnPercent ?? 0,
-      0,
-      0.5,
-    );
+    const sellOn = clamp(clauses?.sellOnPercent ?? deal.offer.clauses.sellOnPercent ?? 0, 0, 0.5);
     deal.lastUserCounterClauses = { sellOnPercent: sellOn };
     deal.offer.clauses.sellOnPercent = sellOn;
-    deal.clubMessage = `Has contraofertado ${fmt(counterDemand)}`
-      + (sellOn > 0 ? ` con un ${Math.round(sellOn * 100)}% de futura venta.` : ".");
+    deal.clubMessage =
+      `Has contraofertado ${fmt(counterDemand)}` +
+      (sellOn > 0 ? ` con un ${Math.round(sellOn * 100)}% de futura venta.` : ".");
     log(deal, date, deal.clubMessage);
   }
 
@@ -1296,7 +1391,10 @@ export function acceptClubDemand(dealId: string, date: string): SubmitOfferResul
       deal.agreedLoanClauses = {
         wageShare: clamp(deal.offer.clauses.wageShare ?? 0, 0, 1),
         loanDurationMonths: deal.offer.clauses.loanDurationMonths || defaultLoanDuration(date),
-        loanType: (deal.offer.clauses.loanType as Extract<TransferType, "loan" | "loan-option" | "loan-obligation"> | undefined) ?? (deal.offer.type as Extract<TransferType, "loan" | "loan-option" | "loan-obligation">),
+        loanType:
+          (deal.offer.clauses.loanType as
+            Extract<TransferType, "loan" | "loan-option" | "loan-obligation"> | undefined) ??
+          (deal.offer.type as Extract<TransferType, "loan" | "loan-option" | "loan-obligation">),
         optionFee: Math.max(0, Math.round(deal.offer.clauses.optionFee ?? 0)),
         squadRole: deal.offer.clauses.squadRole ?? "rotation",
       };
@@ -1307,21 +1405,31 @@ export function acceptClubDemand(dealId: string, date: string): SubmitOfferResul
       deal.stage = "player-decision";
       deal.respondsOn = playerDecisionDate(date);
       deal.clubMessage = `${clubNameSafe(deal.otherClubId)} y tu club han acordado las condiciones de la cesión.`;
-      deal.playerMessage = `${deal.playerName} está valorando la cesión.`
-        + (deal.respondsOn === date
+      deal.playerMessage =
+        `${deal.playerName} está valorando la cesión.` +
+        (deal.respondsOn === date
           ? " La decisión es inmediata porque quedan pocos días para el cierre del mercado."
           : " Recibirás su decisión en unos 2 días.");
-      log(deal, date, `Has aceptado las condiciones propuestas por ${clubNameSafe(deal.otherClubId)}. ${deal.playerMessage}`);
+      log(
+        deal,
+        date,
+        `Has aceptado las condiciones propuestas por ${clubNameSafe(deal.otherClubId)}. ${deal.playerMessage}`,
+      );
       return { ok: true, deal };
     }
     deal.stage = "player-decision";
     deal.respondsOn = playerDecisionDate(date);
     deal.clubMessage = `${clubNameSafe(deal.otherClubId)} y tu club han acordado el traspaso.`;
-    deal.playerMessage = `${deal.playerName} está valorando su salida al ${clubNameSafe(deal.otherClubId)}.`
-      + (deal.respondsOn === date
+    deal.playerMessage =
+      `${deal.playerName} está valorando su salida al ${clubNameSafe(deal.otherClubId)}.` +
+      (deal.respondsOn === date
         ? " La decisión es inmediata porque quedan pocos días para el cierre del mercado."
         : " Recibirás su decisión en unos 2 días.");
-    log(deal, date, `Has aceptado las condiciones propuestas por ${clubNameSafe(deal.otherClubId)}. Acuerdo entre clubes.`);
+    log(
+      deal,
+      date,
+      `Has aceptado las condiciones propuestas por ${clubNameSafe(deal.otherClubId)}. Acuerdo entre clubes.`,
+    );
     log(deal, date, deal.playerMessage);
     return { ok: true, deal };
   }
@@ -1343,18 +1451,27 @@ export function acceptClubDemand(dealId: string, date: string): SubmitOfferResul
     deal.stage = "player-decision";
     deal.respondsOn = playerDecisionDate(date);
     deal.clubMessage = `${clubNameSafe(deal.otherClubId)} acepta las condiciones acordadas para la cesión.`;
-    deal.playerMessage = `${deal.playerName} está valorando la cesión.`
-      + (deal.respondsOn === date
+    deal.playerMessage =
+      `${deal.playerName} está valorando la cesión.` +
+      (deal.respondsOn === date
         ? " La decisión es inmediata porque quedan pocos días para el cierre del mercado."
         : " Recibirás su decisión en unos 2 días.");
-    log(deal, date, `Has aceptado las condiciones de ${clubNameSafe(deal.otherClubId)}: ${fmt(acceptedAmount)} de prima. ${deal.playerMessage}`);
+    log(
+      deal,
+      date,
+      `Has aceptado las condiciones de ${clubNameSafe(deal.otherClubId)}: ${fmt(acceptedAmount)} de prima. ${deal.playerMessage}`,
+    );
     return { ok: true, deal };
   }
 
   // En un fichaje el club ya está de acuerdo. Ahora comienza el paso 2 con el
   // jugador, sin esperar otra respuesta del club.
   preparePlayerTerms(deal, date);
-  log(deal, date, `Has aceptado las condiciones propuestas por ${clubNameSafe(deal.otherClubId)}: ${fmt(acceptedAmount)}. Ahora negociaremos con ${deal.playerName}.`);
+  log(
+    deal,
+    date,
+    `Has aceptado las condiciones propuestas por ${clubNameSafe(deal.otherClubId)}: ${fmt(acceptedAmount)}. Ahora negociaremos con ${deal.playerName}.`,
+  );
   return { ok: true, deal };
 }
 
@@ -1423,7 +1540,9 @@ export function improvePlayerTerms(
     deal.playerNegotiationRounds = legacyPlayerNegotiationRounds(deal);
   }
   if (!deal.playerTermsStartedOn) {
-    const firstPlayerProposal = deal.log.find((entry) => entry.text.startsWith("Nueva propuesta al jugador:"));
+    const firstPlayerProposal = deal.log.find((entry) =>
+      entry.text.startsWith("Nueva propuesta al jugador:"),
+    );
     deal.playerTermsStartedOn = firstPlayerProposal?.date ?? deal.updatedOn;
   }
   deal.playerNegotiationRounds += 1;
@@ -1438,7 +1557,11 @@ export function improvePlayerTerms(
       : `Nueva propuesta al jugador: ${fmt(deal.offer.wageOffer)}/año · ${deal.offer.clauses.squadRole ?? "rotation"} · ${deal.offer.clauses.contractYears ?? preferredContractYears(deal.playerId)} años${!isLoanOffer(deal.offer.type) && !getPlayer(deal.playerId)?.clubId ? ` · prima ${fmt(deal.offer.amount)}` : ""}.`,
   );
   processPlayerTerms(deal, date);
-  if (deal.stage === "player-terms" && !deal.playerFinancialBlockStartedOn && !deal.playerFinancialBlockUntil) {
+  if (
+    deal.stage === "player-terms" &&
+    !deal.playerFinancialBlockStartedOn &&
+    !deal.playerFinancialBlockUntil
+  ) {
     deal.playerResponseDeadline = addDays(date, 3);
   }
   return { ok: true, deal };
@@ -1527,7 +1650,10 @@ export function finalizeUserDeal(dealId: string, date: string): FinalizeResult {
   const deal = deals.get(dealId);
   if (!deal) return { ok: false, reason: "Negociación no encontrada." };
   if (getPlayer(deal.playerId)?.retired) {
-    return { ok: false, reason: "El jugador se ha retirado y la negociación ya no puede completarse." };
+    return {
+      ok: false,
+      reason: "El jugador se ha retirado y la negociación ya no puede completarse.",
+    };
   }
   const movementBlock = playerMovementBlockReason(deal.playerId, date);
   if (movementBlock) return { ok: false, reason: movementBlock };
@@ -1541,7 +1667,9 @@ export function finalizeUserDeal(dealId: string, date: string): FinalizeResult {
   // al llegar al club comprador. Ese mismo salario es el que se devuelve a la
   // caja del vendedor y el que debe desaparecer de su masa salarial.
   const sellingPlayerWage =
-    deal.direction === "out" ? getPlayer(deal.playerId)?.contract.wage ?? 0 : deal.offer.wageOffer;
+    deal.direction === "out"
+      ? (getPlayer(deal.playerId)?.contract.wage ?? 0)
+      : deal.offer.wageOffer;
 
   if (deal.direction === "in" && !isLoanOffer(deal.offer.type)) {
     const finances = getFinances(deal.userClubId);
@@ -1716,7 +1844,12 @@ export function advanceUserDeals(userClubId: string, date: string): UserDealEven
       deal.blockedForWindow = undefined;
       dropInterest(deal.playerId, deal.direction === "in" ? deal.userClubId : deal.otherClubId);
       log(deal, date, `${deal.playerName} se ha retirado; la negociación queda anulada.`);
-      pushEvent(events, deal, `${deal.playerName} se ha retirado. La negociación queda anulada.`, "bad");
+      pushEvent(
+        events,
+        deal,
+        `${deal.playerName} se ha retirado. La negociación queda anulada.`,
+        "bad",
+      );
       continue;
     }
 
@@ -1735,7 +1868,12 @@ export function advanceUserDeals(userClubId: string, date: string): UserDealEven
       deal.blockedForWindow = undefined;
       dropInterest(deal.playerId, deal.otherClubId);
       log(deal, date, `${clubNameSafe(deal.otherClubId)} retira la oferta por falta de respuesta.`);
-      pushEvent(events, deal, `${clubNameSafe(deal.otherClubId)} ha retirado la oferta por ${deal.playerName}.`, "bad");
+      pushEvent(
+        events,
+        deal,
+        `${clubNameSafe(deal.otherClubId)} ha retirado la oferta por ${deal.playerName}.`,
+        "bad",
+      );
       continue;
     }
 
@@ -1762,7 +1900,11 @@ export function advanceUserDeals(userClubId: string, date: string): UserDealEven
         continue;
       }
 
-      if (financiallyBlocked && deal.playerFinancialBlockUntil && date >= deal.playerFinancialBlockUntil) {
+      if (
+        financiallyBlocked &&
+        deal.playerFinancialBlockUntil &&
+        date >= deal.playerFinancialBlockUntil
+      ) {
         events.push(...failPlayerFinancialBlock(deal, date));
         continue;
       }
@@ -1772,8 +1914,8 @@ export function advanceUserDeals(userClubId: string, date: string): UserDealEven
         deal.respondsOn = playerDecisionDate(date);
         deal.updatedOn = date;
         deal.playerMessage = isLoanOffer(deal.offer.type)
-          ? `${deal.playerName} está valorando la cesión a ${clubNameSafe(deal.otherClubId)}.`
-            + (deal.respondsOn === date
+          ? `${deal.playerName} está valorando la cesión a ${clubNameSafe(deal.otherClubId)}.` +
+            (deal.respondsOn === date
               ? " La decisión es inmediata porque quedan pocos días para el cierre del mercado."
               : " Recibirás su decisión en unos 2 días.")
           : normalPlayerMessageAfterFinancialBlock(deal, date);
@@ -1794,7 +1936,8 @@ export function advanceUserDeals(userClubId: string, date: string): UserDealEven
       const financialWageLimit = playerWageBudgetForDeal(deal);
       const financialNeed = playerFinanciallyBlockedNow(deal);
       const financiallyBlocked =
-        deal.playerFinancialBlockStartedOn !== undefined || deal.playerFinancialBlockUntil !== undefined;
+        deal.playerFinancialBlockStartedOn !== undefined ||
+        deal.playerFinancialBlockUntil !== undefined;
 
       // Compatibilidad con partidas guardadas antes de existir el plazo de
       // respuesta del jugador: se toma la última actividad como punto de
@@ -1941,7 +2084,12 @@ function processIncomingResponse(deal: UserDeal, date: string): UserDealEvent[] 
     deal.clubMessage = `El club acepta tu oferta de ${fmt(deal.offer.amount)}.`;
     log(deal, date, deal.clubMessage);
     preparePlayerTerms(deal, date);
-    pushEvent(events, deal, `Acuerdo con el club por ${deal.playerName}: ahora debes ofrecerle sus condiciones.`, "good");
+    pushEvent(
+      events,
+      deal,
+      `Acuerdo con el club por ${deal.playerName}: ahora debes ofrecerle sus condiciones.`,
+      "good",
+    );
     return events;
   }
 
@@ -1974,7 +2122,12 @@ function processIncomingResponse(deal: UserDeal, date: string): UserDealEvent[] 
   if (response.status === "accepted") {
     log(deal, date, response.message);
     preparePlayerTerms(deal, date);
-    pushEvent(events, deal, `Acuerdo con el club por ${deal.playerName}: ahora debes ofrecerle sus condiciones.`, "good");
+    pushEvent(
+      events,
+      deal,
+      `Acuerdo con el club por ${deal.playerName}: ahora debes ofrecerle sus condiciones.`,
+      "good",
+    );
     return events;
   }
 
@@ -2033,13 +2186,19 @@ function processIncomingLoanResponse(deal: UserDeal, date: string): UserDealEven
     deal.stage = "player-decision";
     deal.respondsOn = playerDecisionDate(date);
     deal.clubMessage = `El club acepta la cesión por ${fmt(deal.offer.amount)}. Mi club pagará el ${myClubLoanWageSharePercent(deal.direction, deal.offer.clauses.wageShare)}% del sueldo y la cesión durará ${deal.offer.clauses.loanDurationMonths} meses.`;
-    deal.playerMessage = `${deal.playerName} está valorando la cesión.`
-      + (deal.respondsOn === date
+    deal.playerMessage =
+      `${deal.playerName} está valorando la cesión.` +
+      (deal.respondsOn === date
         ? " La decisión es inmediata porque quedan pocos días para el cierre del mercado."
         : " Recibirás su decisión en unos 2 días.");
     log(deal, date, deal.clubMessage);
     log(deal, date, deal.playerMessage);
-    pushEvent(events, deal, `El club acepta la cesión de ${deal.playerName}. ${deal.playerMessage}`, "good");
+    pushEvent(
+      events,
+      deal,
+      `El club acepta la cesión de ${deal.playerName}. ${deal.playerMessage}`,
+      "good",
+    );
     return events;
   }
 
@@ -2047,10 +2206,7 @@ function processIncomingLoanResponse(deal: UserDeal, date: string): UserDealEven
   deal.offer.round += 1;
   deal.stage = "club-counter";
   deal.clubDemand = Math.max(deal.offer.amount, minimumFee);
-  deal.offer.clauses.wageShare = Math.max(
-    deal.offer.clauses.wageShare,
-    minimumWageShare,
-  );
+  deal.offer.clauses.wageShare = Math.max(deal.offer.clauses.wageShare, minimumWageShare);
   deal.clubWageShareDemand = undefined;
   deal.clubLoanDurationDemand = undefined;
   deal.clubLoanTypeDemand = undefined;
@@ -2058,8 +2214,8 @@ function processIncomingLoanResponse(deal: UserDeal, date: string): UserDealEven
   deal.respondsOn = addDays(date, seededInt(1, 2, deal.id, deal.rounds));
   deal.clubResponseDeadline = addDays(date, 3);
   deal.clubMessage =
-    `Contraoferta de cesión: ${fmt(deal.clubDemand)} de prima y `
-    + `Mi club pagará el ${myClubLoanWageSharePercent(deal.direction, deal.offer.clauses.wageShare)}% de la ficha.`;
+    `Contraoferta de cesión: ${fmt(deal.clubDemand)} de prima y ` +
+    `Mi club pagará el ${myClubLoanWageSharePercent(deal.direction, deal.offer.clauses.wageShare)}% de la ficha.`;
   log(deal, date, deal.clubMessage);
   pushEvent(events, deal, deal.clubMessage, "info");
   return events;
@@ -2089,29 +2245,59 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
   const clubOfferFee = Math.max(0, Math.round(deal.offer.amount));
   const clubOfferShare = clamp(deal.offer.clauses.wageShare ?? 0, 0, 1);
   const clubOfferDuration = deal.offer.clauses.loanDurationMonths || defaultLoanDuration(date);
-  const clubOfferType = deal.offer.type as Extract<TransferType, "loan" | "loan-option" | "loan-obligation">;
-  const clubOfferOptionFee = clubOfferType === "loan" ? 0 : Math.max(0, Math.round(deal.offer.clauses.optionFee ?? 0));
+  const clubOfferType = deal.offer.type as Extract<
+    TransferType,
+    "loan" | "loan-option" | "loan-obligation"
+  >;
+  const clubOfferOptionFee =
+    clubOfferType === "loan" ? 0 : Math.max(0, Math.round(deal.offer.clauses.optionFee ?? 0));
   const clubOfferRole = deal.offer.clauses.squadRole ?? "rotation";
 
   const userCounterClauses = deal.lastUserCounterClauses ?? {};
-  const askedFee = Math.max(0, Math.round(deal.lastUserCounterAmount ?? deal.clubDemand ?? clubOfferFee));
+  const askedFee = Math.max(
+    0,
+    Math.round(deal.lastUserCounterAmount ?? deal.clubDemand ?? clubOfferFee),
+  );
   const askedShare = quantizeLoanWageShare(
     (userCounterClauses.wageShare ?? deal.clubWageShareDemand ?? clubOfferShare) as number,
   );
-  const askedDuration = [6, 12, 24].includes(Math.round((userCounterClauses.loanDurationMonths ?? deal.clubLoanDurationDemand ?? clubOfferDuration) as number))
-    ? Math.round((userCounterClauses.loanDurationMonths ?? deal.clubLoanDurationDemand ?? clubOfferDuration) as number)
+  const askedDuration = [6, 12, 24].includes(
+    Math.round(
+      (userCounterClauses.loanDurationMonths ??
+        deal.clubLoanDurationDemand ??
+        clubOfferDuration) as number,
+    ),
+  )
+    ? Math.round(
+        (userCounterClauses.loanDurationMonths ??
+          deal.clubLoanDurationDemand ??
+          clubOfferDuration) as number,
+      )
     : clubOfferDuration;
   const requestedLoanType = userCounterClauses.loanType ?? deal.clubLoanTypeDemand;
-  const askedType = requestedLoanType && isLoanOffer(requestedLoanType)
-    ? requestedLoanType
-    : clubOfferType;
-  const askedOptionFee = askedType === "loan"
-    ? 0
-    : Math.max(0, Math.round((userCounterClauses.optionFee ?? deal.clubOptionFeeDemand ?? clubOfferOptionFee) as number));
-  const askedRole = (userCounterClauses.squadRole as SquadRole | undefined) ?? deal.clubSquadRoleDemand ?? clubOfferRole;
+  const askedType =
+    requestedLoanType && isLoanOffer(requestedLoanType) ? requestedLoanType : clubOfferType;
+  const askedOptionFee =
+    askedType === "loan"
+      ? 0
+      : Math.max(
+          0,
+          Math.round(
+            (userCounterClauses.optionFee ??
+              deal.clubOptionFeeDemand ??
+              clubOfferOptionFee) as number,
+          ),
+        );
+  const askedRole =
+    (userCounterClauses.squadRole as SquadRole | undefined) ??
+    deal.clubSquadRoleDemand ??
+    clubOfferRole;
 
   const profile = getClubProfile(deal.otherClubId);
-  const ceiling = Math.max(0, Math.min(maxSpend(deal.otherClubId), deal.valuation.maximumPrice * profile.buyingWillingness));
+  const ceiling = Math.max(
+    0,
+    Math.min(maxSpend(deal.otherClubId), deal.valuation.maximumPrice * profile.buyingWillingness),
+  );
   const step = clamp(profile.aggression * 0.5 + 0.35, 0.35, 0.85);
 
   // El club acepta una contraoferta si no empeora sus condiciones más allá
@@ -2146,12 +2332,16 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
   // en contra: se acepta directamente. Evita respuestas absurdas a propuestas
   // que ya resuelven el interés principal del comprador.
   const economicallyBetterForClub =
-    userCounterCost <= clubCurrentCost * 1.02 &&
-    roleRank(askedRole) <= roleRank(clubOfferRole) + 1;
+    userCounterCost <= clubCurrentCost * 1.02 && roleRank(askedRole) <= roleRank(clubOfferRole) + 1;
 
   if (
-    (feeAcceptable && shareAcceptable && durationAcceptable && typeAcceptable && optionAcceptable && roleAcceptable)
-    || economicallyBetterForClub
+    (feeAcceptable &&
+      shareAcceptable &&
+      durationAcceptable &&
+      typeAcceptable &&
+      optionAcceptable &&
+      roleAcceptable) ||
+    economicallyBetterForClub
   ) {
     // Este snapshot es la única fuente válida de las condiciones aceptadas
     // por el club. Así, por ejemplo, una contraoferta al 0% nunca puede
@@ -2176,13 +2366,19 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
     deal.lastUserCounterClauses = undefined;
     deal.clubMessage = `${clubNameSafe(deal.otherClubId)} acepta la cesión: ${fmt(askedFee)} de prima, mi club paga el ${myClubLoanWageSharePercent(deal.direction, askedShare)}% de la ficha, ${askedDuration} meses${askedType === "loan" ? " sin opción de compra" : askedType === "loan-option" ? ` con opción de compra de ${fmt(askedOptionFee)}` : ` con compra obligatoria de ${fmt(askedOptionFee)}`} y rol ${playerRoleLabel(askedRole)}.`;
     deal.respondsOn = playerDecisionDate(date);
-    deal.playerMessage = `${deal.playerName} está valorando la cesión a ${clubNameSafe(deal.otherClubId)}.`
-      + (deal.respondsOn === date
+    deal.playerMessage =
+      `${deal.playerName} está valorando la cesión a ${clubNameSafe(deal.otherClubId)}.` +
+      (deal.respondsOn === date
         ? " La decisión es inmediata porque quedan pocos días para el cierre del mercado."
         : " Recibirás su decisión en unos 2 días.");
     log(deal, date, deal.clubMessage);
     log(deal, date, deal.playerMessage);
-    pushEvent(events, deal, `El club comprador acepta las condiciones de la cesión de ${deal.playerName}. ${deal.playerMessage}`, "good");
+    pushEvent(
+      events,
+      deal,
+      `El club comprador acepta las condiciones de la cesión de ${deal.playerName}. ${deal.playerMessage}`,
+      "good",
+    );
     return events;
   }
 
@@ -2195,16 +2391,17 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
     deal.blockedForWindow = marketWindowKey(date);
     deal.offer.status = "final-rejection";
     deal.playerMessage = "";
-    deal.clubMessage = seededPick(
-      [
-        `${clubNameSafe(deal.otherClubId)} no puede aceptar tu última propuesta y prefiere cerrar la negociación.`,
-        `${clubNameSafe(deal.otherClubId)} ha valorado todas las propuestas, pero no habéis llegado a un acuerdo. La negociación termina aquí.`,
-        `${clubNameSafe(deal.otherClubId)} no encuentra un punto de acuerdo después de estas rondas y retira la operación.`,
-      ],
-      deal.id,
-      "outgoing-loan-final-counter-rejection",
-      date,
-    ) ?? `${clubNameSafe(deal.otherClubId)} retira la operación al no alcanzarse un acuerdo.`;
+    deal.clubMessage =
+      seededPick(
+        [
+          `${clubNameSafe(deal.otherClubId)} no puede aceptar tu última propuesta y prefiere cerrar la negociación.`,
+          `${clubNameSafe(deal.otherClubId)} ha valorado todas las propuestas, pero no habéis llegado a un acuerdo. La negociación termina aquí.`,
+          `${clubNameSafe(deal.otherClubId)} no encuentra un punto de acuerdo después de estas rondas y retira la operación.`,
+        ],
+        deal.id,
+        "outgoing-loan-final-counter-rejection",
+        date,
+      ) ?? `${clubNameSafe(deal.otherClubId)} retira la operación al no alcanzarse un acuerdo.`;
     log(deal, date, deal.clubMessage);
     pushEvent(events, deal, deal.clubMessage, "bad");
     return events;
@@ -2216,8 +2413,17 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
     deal.finishedOn = date;
     deal.blockedForWindow = marketWindowKey(date);
     deal.offer.status = "final-rejection";
-    log(deal, date, `${clubNameSafe(deal.otherClubId)} no puede alcanzar las condiciones económicas de la cesión.`);
-    pushEvent(events, deal, `${clubNameSafe(deal.otherClubId)} se retira de la cesión de ${deal.playerName}.`, "bad");
+    log(
+      deal,
+      date,
+      `${clubNameSafe(deal.otherClubId)} no puede alcanzar las condiciones económicas de la cesión.`,
+    );
+    pushEvent(
+      events,
+      deal,
+      `${clubNameSafe(deal.otherClubId)} se retira de la cesión de ${deal.playerName}.`,
+      "bad",
+    );
     return events;
   }
 
@@ -2226,28 +2432,36 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
   // como `club-counter`, de modo que el usuario puede aceptarla o volver a
   // contraofertar; nunca se queda la negociación bloqueada en espera.
   const nextFee = roundFee(Math.max(clubOfferFee, clubOfferFee + (askedFee - clubOfferFee) * step));
-  const nextShare = askedShare >= clubOfferShare
-    ? clubOfferShare + (askedShare - clubOfferShare) * step
-    : Math.min(clubOfferShare, askedShare + (clubOfferShare - askedShare) * step);
-  const nextDuration = askedDuration > clubOfferDuration
-    ? Math.round(clubOfferDuration + (askedDuration - clubOfferDuration) * step)
-    : askedDuration;
+  const nextShare =
+    askedShare >= clubOfferShare
+      ? clubOfferShare + (askedShare - clubOfferShare) * step
+      : Math.min(clubOfferShare, askedShare + (clubOfferShare - askedShare) * step);
+  const nextDuration =
+    askedDuration > clubOfferDuration
+      ? Math.round(clubOfferDuration + (askedDuration - clubOfferDuration) * step)
+      : askedDuration;
   const nextType = askedType;
-  const nextOption = nextType === "loan"
-    ? 0
-    : Math.round(clubOfferOptionFee + (askedOptionFee - clubOfferOptionFee) * step);
+  const nextOption =
+    nextType === "loan"
+      ? 0
+      : Math.round(clubOfferOptionFee + (askedOptionFee - clubOfferOptionFee) * step);
   const roleSequence: SquadRole[] = ["secondary", "prospect", "rotation", "starter", "star"];
   const currentRoleIndex = roleSequence.indexOf(clubOfferRole);
   const askedRoleIndex = roleSequence.indexOf(askedRole);
   const roleDirection = askedRoleIndex >= currentRoleIndex ? 1 : -1;
   const roleDistance = Math.abs(askedRoleIndex - currentRoleIndex);
   const roleStep = Math.max(1, Math.floor(roleDistance * step));
-  const nextRoleIndex = Math.max(0, Math.min(roleSequence.length - 1, currentRoleIndex + roleDirection * roleStep));
+  const nextRoleIndex = Math.max(
+    0,
+    Math.min(roleSequence.length - 1, currentRoleIndex + roleDirection * roleStep),
+  );
   const nextRole = roleDistance === 0 ? clubOfferRole : roleSequence[nextRoleIndex];
 
   deal.offer.amount = Math.min(ceiling, nextFee);
   deal.offer.clauses.wageShare = quantizeLoanWageShare(nextShare);
-  deal.offer.clauses.loanDurationMonths = [6, 12, 24].includes(nextDuration) ? nextDuration : clubOfferDuration;
+  deal.offer.clauses.loanDurationMonths = [6, 12, 24].includes(nextDuration)
+    ? nextDuration
+    : clubOfferDuration;
   deal.offer.type = nextType;
   deal.offer.clauses.loanType = nextType;
   deal.offer.clauses.optionFee = nextType === "loan" ? 0 : Math.max(0, nextOption);
@@ -2286,9 +2500,7 @@ function preparePlayerTerms(deal: UserDeal, date: string): void {
     : wageDemand(player.id, deal.userClubId);
   deal.playerRoleDemand = minimumSquadRole(player.id, deal.userClubId, cacheKeyFor(date));
   deal.playerYearsDemand = preferredContractYears(player.id);
-  deal.playerSigningBonusDemand = !player.clubId
-    ? freeAgentSigningBonusDemand(player)
-    : undefined;
+  deal.playerSigningBonusDemand = !player.clubId ? freeAgentSigningBonusDemand(player) : undefined;
   deal.playerNegotiationRounds = 0;
   deal.playerTermsStartedOn = date;
 
@@ -2304,10 +2516,10 @@ function preparePlayerTerms(deal: UserDeal, date: string): void {
       ? `Estoy satisfecho en ${clubNameSafe(player.clubId ?? "")} y no tengo intención de marcharme. Si queréis convencerme, las condiciones del contrato tendrán que ser claramente mejores.`
       : `Sé que podéis pagar mi cláusula, pero primero quiero valorar el proyecto, el rol y las condiciones del contrato.`
     : isLoanOffer(deal.offer.type)
-    ? `Quiero valorar bien la cesión, pero mi ficha actual y el rol que tenga con vosotros serán importantes para mí.`
-    : !player.clubId
-      ? `Siendo agente libre, quiero negociar conjuntamente el sueldo, el rol, los años y la prima de fichaje.`
-      : `Quiero conocer bien las condiciones que me ofreces. Para mí son importantes el sueldo, el rol y la duración del contrato.`;
+      ? `Quiero valorar bien la cesión, pero mi ficha actual y el rol que tenga con vosotros serán importantes para mí.`
+      : !player.clubId
+        ? `Siendo agente libre, quiero negociar conjuntamente el sueldo, el rol, los años y la prima de fichaje.`
+        : `Quiero conocer bien las condiciones que me ofreces. Para mí son importantes el sueldo, el rol y la duración del contrato.`;
   deal.stage = "player-terms";
   deal.respondsOn = date;
   deal.playerResponseDeadline = addDays(date, 3);
@@ -2348,7 +2560,8 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
   const satisfaction = 1 - desire;
   const loyalty = clamp(player.personality.loyalty, 0, 1);
   const currentClubRole = releaseClauseCurrentRole(player);
-  const clauseAcceptanceRatio = 0.82 +
+  const clauseAcceptanceRatio =
+    0.82 +
     satisfaction * RELEASE_CLAUSE_RULES.contentmentAcceptancePremium +
     satisfaction * loyalty * RELEASE_CLAUSE_RULES.loyaltyAcceptancePremium +
     RELEASE_CLAUSE_RULES.roleAcceptanceResistance[currentClubRole];
@@ -2361,9 +2574,7 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
   const signingBonusRequested = freeAgent
     ? Math.max(0, Math.round(deal.playerSigningBonusDemand ?? freeAgentSigningBonusDemand(player)))
     : 0;
-  const signingBonusRatio = freeAgent
-    ? signingBonusOffer / Math.max(1, signingBonusRequested)
-    : 1;
+  const signingBonusRatio = freeAgent ? signingBonusOffer / Math.max(1, signingBonusRequested) : 1;
 
   deal.playerWageDemand = wageRequested;
   deal.playerRoleDemand = requiredRole;
@@ -2376,13 +2587,15 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
   // oferta simplemente peor de lo que pide el jugador genera una contraoferta
   // y permite acercar posturas.
   const hardRoleMismatch = !loanDeal && roleGap >= 5;
-  const veryLowWage = !loanDeal && wageRatio < (deal.offer.isReleaseClause && satisfaction > 0.65 ? 0.55 : 0.38);
+  const veryLowWage =
+    !loanDeal && wageRatio < (deal.offer.isReleaseClause && satisfaction > 0.65 ? 0.55 : 0.38);
   const veryLowSigningBonus = freeAgent && signingBonusRatio < 0.35;
   const immediateBreak = hardRoleMismatch || veryLowWage || veryLowSigningBonus;
 
   // Márgenes deliberadamente amplios: salario, rol y años pueden quedar
   // ligeramente por debajo de la demanda si el conjunto es razonable.
-  const wageAcceptable = loanDeal || wageRatio >= (deal.offer.isReleaseClause ? clauseAcceptanceRatio : 0.80);
+  const wageAcceptable =
+    loanDeal || wageRatio >= (deal.offer.isReleaseClause ? clauseAcceptanceRatio : 0.8);
   const roleAcceptable =
     loanDeal ||
     roleGap <= 1 ||
@@ -2390,12 +2603,8 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
     (roleGap === 3 && wageRatio >= 0.96) ||
     roleGap < 0;
   const yearsAcceptable =
-    loanDeal ||
-    yearsGap <= 2 ||
-    (yearsGap === 3 && wageRatio >= 0.90) ||
-    yearsGap < 0;
-  const signingBonusAcceptable =
-    !freeAgent || signingBonusRatio >= 0.78;
+    loanDeal || yearsGap <= 2 || (yearsGap === 3 && wageRatio >= 0.9) || yearsGap < 0;
+  const signingBonusAcceptable = !freeAgent || signingBonusRatio >= 0.78;
   const conditionsAcceptable =
     wageAcceptable && roleAcceptable && yearsAcceptable && signingBonusAcceptable;
 
@@ -2404,10 +2613,12 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
   // ofertón cierra la negociación al instante.
   const exceptionalOffer =
     !loanDeal &&
-    wageRatio >= (deal.offer.isReleaseClause
-      ? 1.18 + satisfaction * RELEASE_CLAUSE_RULES.contentmentAcceptancePremium +
-        loyalty * satisfaction * RELEASE_CLAUSE_RULES.loyaltyAcceptancePremium
-      : 1.12) &&
+    wageRatio >=
+      (deal.offer.isReleaseClause
+        ? 1.18 +
+          satisfaction * RELEASE_CLAUSE_RULES.contentmentAcceptancePremium +
+          loyalty * satisfaction * RELEASE_CLAUSE_RULES.loyaltyAcceptancePremium
+        : 1.12) &&
     roleGap <= 0 &&
     yearsGap <= 0 &&
     (!freeAgent || signingBonusRatio >= 1.08);
@@ -2442,7 +2653,7 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
     deal.offer.status = "final-rejection";
     deal.playerResponseDeadline = undefined;
     deal.playerMessage = veryLowSigningBonus
-      ? seededPick(
+      ? (seededPick(
           [
             `La prima de fichaje está demasiado lejos de lo que esperaba para dar este paso. Prefiero que la acerquemos antes de seguir.`,
             `Para mí la prima de fichaje es importante en este caso y la propuesta se queda demasiado corta. Podemos hablarlo, pero necesito acercarla.`,
@@ -2452,30 +2663,30 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
           "player-hard-bonus-rejection",
           round,
           date,
-        ) ?? `Necesito una prima de fichaje bastante más cercana a mis expectativas.`
+        ) ?? `Necesito una prima de fichaje bastante más cercana a mis expectativas.`)
       : veryLowWage
-      ? seededPick(
-          [
-            `Te soy sincero: con una ficha tan baja no puedo aceptar la propuesta. No me parece una oferta seria para mi situación.`,
-            `Entiendo que tengáis vuestro presupuesto, pero el salario está demasiado lejos de lo que puedo aceptar. Prefiero no seguir.`,
-            `Con esta ficha no puedo dar el paso. El sueldo está demasiado por debajo de mis expectativas y no creo que tenga sentido continuar.`,
-          ],
-          deal.id,
-          "player-hard-wage-rejection",
-          round,
-          date,
-        ) ?? `Con estas condiciones económicas no puedo aceptar la propuesta.`
-      : seededPick(
-          [
-            `El rol que me ofreces está demasiado lejos de lo que necesito. Para mí es importante tener un papel acorde a mi nivel y prefiero no seguir así.`,
-            `Puedo ser flexible en otras cosas, pero este rol se queda demasiado lejos de lo que busco. En estas condiciones prefiero cerrar aquí.`,
-            `No puedo aceptar un papel tan por debajo de mis expectativas. Prefiero no continuar con la negociación.`,
-          ],
-          deal.id,
-          "player-hard-role-rejection",
-          round,
-          date,
-        ) ?? `El rol que me ofreces está demasiado lejos de lo que necesito.`;
+        ? (seededPick(
+            [
+              `Te soy sincero: con una ficha tan baja no puedo aceptar la propuesta. No me parece una oferta seria para mi situación.`,
+              `Entiendo que tengáis vuestro presupuesto, pero el salario está demasiado lejos de lo que puedo aceptar. Prefiero no seguir.`,
+              `Con esta ficha no puedo dar el paso. El sueldo está demasiado por debajo de mis expectativas y no creo que tenga sentido continuar.`,
+            ],
+            deal.id,
+            "player-hard-wage-rejection",
+            round,
+            date,
+          ) ?? `Con estas condiciones económicas no puedo aceptar la propuesta.`)
+        : (seededPick(
+            [
+              `El rol que me ofreces está demasiado lejos de lo que necesito. Para mí es importante tener un papel acorde a mi nivel y prefiero no seguir así.`,
+              `Puedo ser flexible en otras cosas, pero este rol se queda demasiado lejos de lo que busco. En estas condiciones prefiero cerrar aquí.`,
+              `No puedo aceptar un papel tan por debajo de mis expectativas. Prefiero no continuar con la negociación.`,
+            ],
+            deal.id,
+            "player-hard-role-rejection",
+            round,
+            date,
+          ) ?? `El rol que me ofreces está demasiado lejos de lo que necesito.`);
     dropInterest(deal.playerId, deal.userClubId);
     log(deal, date, deal.playerMessage);
     pushEvent(events, deal, deal.playerMessage, "bad");
@@ -2490,20 +2701,26 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
     deal.playerResponseDeadline = undefined;
     deal.offer.status = "accepted";
     deal.respondsOn = date;
-    deal.playerMessage = seededPick(
-      [
-        `Me parecen buenas condiciones. El salario, el rol y la duración me encajan y estoy dispuesto a firmar.`,
-        `Estoy satisfecho con el contrato. Creo que hemos encontrado un punto razonable para los dos y quiero seguir adelante.`,
-        `La propuesta me convence. Las condiciones están dentro de lo que buscaba y por mi parte podemos cerrar.`,
-        `Me gusta cómo ha quedado el contrato. El sueldo, el rol y los años me parecen adecuados y estoy preparado para firmar.`,
-      ],
-      deal.id,
-      "player-final-acceptance-chat",
-      round,
-      date,
-    ) ?? `Me convencen las condiciones y estoy dispuesto a firmar.`;
+    deal.playerMessage =
+      seededPick(
+        [
+          `Me parecen buenas condiciones. El salario, el rol y la duración me encajan y estoy dispuesto a firmar.`,
+          `Estoy satisfecho con el contrato. Creo que hemos encontrado un punto razonable para los dos y quiero seguir adelante.`,
+          `La propuesta me convence. Las condiciones están dentro de lo que buscaba y por mi parte podemos cerrar.`,
+          `Me gusta cómo ha quedado el contrato. El sueldo, el rol y los años me parecen adecuados y estoy preparado para firmar.`,
+        ],
+        deal.id,
+        "player-final-acceptance-chat",
+        round,
+        date,
+      ) ?? `Me convencen las condiciones y estoy dispuesto a firmar.`;
     log(deal, date, deal.playerMessage);
-    pushEvent(events, deal, `${deal.playerName} ha aceptado las condiciones. Puedes cerrar el fichaje.`, "good");
+    pushEvent(
+      events,
+      deal,
+      `${deal.playerName} ha aceptado las condiciones. Puedes cerrar el fichaje.`,
+      "good",
+    );
     return events;
   }
 
@@ -2539,35 +2756,40 @@ function processPlayerTerms(deal: UserDeal, date: string): UserDealEvent[] {
   deal.playerResponseDeadline = undefined;
 
   const finalReasons: string[] = [];
-  if (!wageAcceptable) finalReasons.push(
-    deal.offer.isReleaseClause && satisfaction > 0.65 && loyalty > 0.55
-      ? "estoy satisfecho y soy leal a mi club actual, así que no quiero marcharme por estas condiciones"
-      : "la ficha todavía se queda algo corta",
-  );
+  if (!wageAcceptable)
+    finalReasons.push(
+      deal.offer.isReleaseClause && satisfaction > 0.65 && loyalty > 0.55
+        ? "estoy satisfecho y soy leal a mi club actual, así que no quiero marcharme por estas condiciones"
+        : "la ficha todavía se queda algo corta",
+    );
   if (!roleAcceptable) finalReasons.push("el rol que tendría sigue siendo menor del que busco");
-  if (!yearsAcceptable) finalReasons.push("la duración sigue siendo algo más corta de lo que busco");
-  if (!signingBonusAcceptable) finalReasons.push("la prima de fichaje todavía está algo por debajo de mis expectativas");
-  if (finalReasons.length === 0) finalReasons.push("necesito una pequeña mejora en alguna de las condiciones del contrato");
+  if (!yearsAcceptable)
+    finalReasons.push("la duración sigue siendo algo más corta de lo que busco");
+  if (!signingBonusAcceptable)
+    finalReasons.push("la prima de fichaje todavía está algo por debajo de mis expectativas");
+  if (finalReasons.length === 0)
+    finalReasons.push("necesito una pequeña mejora en alguna de las condiciones del contrato");
 
-  deal.playerMessage = deal.offer.isReleaseClause && satisfaction > 0.65 && loyalty > 0.55 && !wageAcceptable
-    ? `Estoy muy satisfecho en ${clubNameSafe(player.clubId ?? "")} y tengo un fuerte vínculo con el club. Aunque podáis pagar la cláusula, no quiero marcharme con estas condiciones.`
-    : seededPick(
-    finalReasons.length === 1
-      ? [
-          `He intentado encontrar un punto medio, pero ${finalReasons[0]}. Prefiero dejarlo aquí.`,
-          `Gracias por la negociación. He valorado la propuesta, pero ${finalReasons[0]} y no voy a firmar.`,
-          `Hemos negociado bastante y ${finalReasons[0]}. Creo que lo mejor es cerrar aquí.`,
-        ]
-      : [
-          `He intentado acercar posturas, pero ${finalReasons.join(" y ")}. Prefiero terminar aquí la negociación.`,
-          `Hemos hablado bastante y todavía ${finalReasons.join(" y ")}. En estas condiciones no voy a firmar.`,
-          `Agradezco el esfuerzo, pero después de estas rondas sigo necesitando ${finalReasons.join(" y ")}. Creo que lo mejor es cerrar la negociación.`,
-        ],
-    deal.id,
-    "player-final-rejection-chat",
-    round,
-    date,
-  ) ?? `Hemos negociado varias veces y prefiero no seguir con la operación.`;
+  deal.playerMessage =
+    deal.offer.isReleaseClause && satisfaction > 0.65 && loyalty > 0.55 && !wageAcceptable
+      ? `Estoy muy satisfecho en ${clubNameSafe(player.clubId ?? "")} y tengo un fuerte vínculo con el club. Aunque podáis pagar la cláusula, no quiero marcharme con estas condiciones.`
+      : (seededPick(
+          finalReasons.length === 1
+            ? [
+                `He intentado encontrar un punto medio, pero ${finalReasons[0]}. Prefiero dejarlo aquí.`,
+                `Gracias por la negociación. He valorado la propuesta, pero ${finalReasons[0]} y no voy a firmar.`,
+                `Hemos negociado bastante y ${finalReasons[0]}. Creo que lo mejor es cerrar aquí.`,
+              ]
+            : [
+                `He intentado acercar posturas, pero ${finalReasons.join(" y ")}. Prefiero terminar aquí la negociación.`,
+                `Hemos hablado bastante y todavía ${finalReasons.join(" y ")}. En estas condiciones no voy a firmar.`,
+                `Agradezco el esfuerzo, pero después de estas rondas sigo necesitando ${finalReasons.join(" y ")}. Creo que lo mejor es cerrar la negociación.`,
+              ],
+          deal.id,
+          "player-final-rejection-chat",
+          round,
+          date,
+        ) ?? `Hemos negociado varias veces y prefiero no seguir con la operación.`);
   dropInterest(deal.playerId, deal.userClubId);
   log(deal, date, deal.playerMessage);
   pushEvent(events, deal, deal.playerMessage, "bad");
@@ -2603,13 +2825,12 @@ function processLoanPlayerDecision(deal: UserDeal, date: string): UserDealEvent[
   });
 
   const acceptanceChance = clamp(
-    0.82 +
-      (decision.score - 0.5) * 0.14 +
-      (wantsOut(player.id, cacheKeyFor(date)) ? 0.06 : -0.02),
+    0.82 + (decision.score - 0.5) * 0.14 + (wantsOut(player.id, cacheKeyFor(date)) ? 0.06 : -0.02),
     0.65,
     0.97,
   );
-  const accepted = seededUnit(player.id, targetClub, deal.id, "loan-decision", date) < acceptanceChance;
+  const accepted =
+    seededUnit(player.id, targetClub, deal.id, "loan-decision", date) < acceptanceChance;
 
   if (!accepted) {
     deal.stage = "failed";
@@ -2649,7 +2870,11 @@ function processLoanPlayerDecision(deal: UserDeal, date: string): UserDealEvent[
   return events;
 }
 
-function finalizeOutgoingPlayerDecision(deal: UserDeal, date: string, events: UserDealEvent[]): UserDealEvent[] {
+function finalizeOutgoingPlayerDecision(
+  deal: UserDeal,
+  date: string,
+  events: UserDealEvent[],
+): UserDealEvent[] {
   const player = getPlayer(deal.playerId);
   if (!player) return events;
   const targetClub = deal.otherClubId;
@@ -2696,13 +2921,17 @@ function finalizeOutgoingPlayerDecision(deal: UserDeal, date: string, events: Us
   // dependiendo del destino: un proyecto poco atractivo, un cambio de nivel
   // muy grande o poca afinidad pueden hacer que decline. La tirada es
   // determinista para que una misma partida no cambie de resultado al refrescar.
-  const baseAcceptance = 0.80;
+  const baseAcceptance = 0.8;
   const appealAdjustment = (decision.score - 0.5) * 0.18;
   const willingnessAdjustment = wantsOut(player.id, cacheKeyFor(date)) ? 0.08 : -0.03;
   const transferListedAdjustment = player.transferListed ? 0.05 : 0;
   const loanAdjustment = isLoanOffer(deal.offer.type) ? 0.04 : 0;
   const acceptanceChance = clamp(
-    baseAcceptance + appealAdjustment + willingnessAdjustment + transferListedAdjustment + loanAdjustment,
+    baseAcceptance +
+      appealAdjustment +
+      willingnessAdjustment +
+      transferListedAdjustment +
+      loanAdjustment,
     0.55,
     0.97,
   );
@@ -2747,10 +2976,7 @@ function processOutgoingBid(deal: UserDeal, date: string): UserDealEvent[] {
   const profile = getClubProfile(deal.otherClubId);
   const ceiling = Math.max(
     0,
-    Math.min(
-      maxSpend(deal.otherClubId),
-      deal.valuation.maximumPrice * profile.buyingWillingness,
-    ),
+    Math.min(maxSpend(deal.otherClubId), deal.valuation.maximumPrice * profile.buyingWillingness),
   );
   const offeredWorth = offerWorth(deal.offer, deal.valuation);
   const requestedFutureValue = expectedSellOnValue(
@@ -2769,18 +2995,14 @@ function processOutgoingBid(deal: UserDeal, date: string): UserDealEvent[] {
     deal.stage = "player-decision";
     deal.clubMessage = `${clubNameSafe(deal.otherClubId)} acepta el precio de ${fmt(asked)}.`;
     deal.respondsOn = playerDecisionDate(date);
-    deal.playerMessage = `${deal.playerName} está valorando su salida al ${clubNameSafe(deal.otherClubId)}.`
-      + (deal.respondsOn === date
+    deal.playerMessage =
+      `${deal.playerName} está valorando su salida al ${clubNameSafe(deal.otherClubId)}.` +
+      (deal.respondsOn === date
         ? " La decisión es inmediata porque quedan pocos días para el cierre del mercado."
         : " Recibirás su decisión en unos 2 días.");
     log(deal, date, `El club comprador acepta ${fmt(asked)}. Acuerdo entre clubes.`);
     log(deal, date, deal.playerMessage);
-    pushEvent(
-      events,
-      deal,
-      `${deal.clubMessage} ${deal.playerMessage}`,
-      "good",
-    );
+    pushEvent(events, deal, `${deal.clubMessage} ${deal.playerMessage}`, "good");
     return events;
   }
 
@@ -2789,19 +3011,23 @@ function processOutgoingBid(deal: UserDeal, date: string): UserDealEvent[] {
     deal.finishedOn = date;
     deal.blockedForWindow = marketWindowKey(date);
     deal.offer.status = "withdrawn";
-    log(deal, date, `${clubNameSafe(deal.otherClubId)} retira su oferta: el coste total, incluida la futura venta, está fuera de su alcance.`);
-    pushEvent(events, deal, `${clubNameSafe(deal.otherClubId)} retira su oferta por ${deal.playerName}.`, "bad");
+    log(
+      deal,
+      date,
+      `${clubNameSafe(deal.otherClubId)} retira su oferta: el coste total, incluida la futura venta, está fuera de su alcance.`,
+    );
+    pushEvent(
+      events,
+      deal,
+      `${clubNameSafe(deal.otherClubId)} retira su oferta por ${deal.playerName}.`,
+      "bad",
+    );
     return events;
   }
 
   const step = clamp(0.35 + profile.aggression * 0.5 - profile.patience * 0.25, 0.2, 0.95);
   const economicGap = Math.max(0, requestedEconomicCost - offeredWorth);
-  const next = roundFee(
-    Math.min(
-      ceiling,
-      Math.max(offered, offered + economicGap * step),
-    ),
-  );
+  const next = roundFee(Math.min(ceiling, Math.max(offered, offered + economicGap * step)));
   if (next <= offered) {
     deal.stage = "club-counter";
     deal.respondsOn = date;
@@ -2817,8 +3043,8 @@ function processOutgoingBid(deal: UserDeal, date: string): UserDealEvent[] {
   deal.stage = "incoming";
   deal.clubResponseDeadline = addDays(date, 3);
   deal.clubMessage =
-    `${clubNameSafe(deal.otherClubId)} mejora su oferta a ${fmt(next)}.`
-    + (deal.offer.clauses.sellOnPercent > 0
+    `${clubNameSafe(deal.otherClubId)} mejora su oferta a ${fmt(next)}.` +
+    (deal.offer.clauses.sellOnPercent > 0
       ? ` Mantiene un ${Math.round(deal.offer.clauses.sellOnPercent * 100)}% de futura venta.`
       : "");
 
@@ -2879,9 +3105,10 @@ export function submitUserLoanOutOffer(input: {
   const clauses = {
     ...emptyClauses(),
     wageShare: clamp(input.wageShare, 0, 1),
-    loanDurationMonths: requestedDuration === 6 || requestedDuration === 12 || requestedDuration === 24
-      ? requestedDuration
-      : defaultLoanDuration(input.date),
+    loanDurationMonths:
+      requestedDuration === 6 || requestedDuration === 12 || requestedDuration === 24
+        ? requestedDuration
+        : defaultLoanDuration(input.date),
     squadRole: input.squadRole ?? "rotation",
   };
   if (type !== "loan") {
@@ -2908,11 +3135,12 @@ export function submitUserLoanOutOffer(input: {
 
   const destinationSharePercent = Math.round(clauses.wageShare * 100);
   const myClubSharePercent = myClubLoanWageSharePercent("out", clauses.wageShare);
-  const loanPurchaseDescription = type === "loan"
-    ? "sin opción de compra"
-    : type === "loan-option"
-      ? `con opción de compra de ${fmt(clauses.optionFee)}`
-      : `con compra obligatoria de ${fmt(clauses.optionFee)}`;
+  const loanPurchaseDescription =
+    type === "loan"
+      ? "sin opción de compra"
+      : type === "loan-option"
+        ? `con opción de compra de ${fmt(clauses.optionFee)}`
+        : `con compra obligatoria de ${fmt(clauses.optionFee)}`;
   const loanSummary = `Cesión a ${clubNameSafe(input.borrowerClubId)}: ${fmt(offer.amount)} de prima · mi club paga el ${myClubSharePercent}% de la ficha y ${clubNameSafe(input.borrowerClubId)} el ${destinationSharePercent}% · ${clauses.loanDurationMonths} meses · ${loanPurchaseDescription} · rol ${playerRoleLabel(clauses.squadRole)}.`;
   const deal: UserDeal = {
     id: nextDealId(),
@@ -2964,7 +3192,8 @@ function suitorsFor(playerId: string, userClubId: string, date: string): string[
 
     const report = getSquadReport(profile.clubId, cacheKey);
     const need = report.needs.find((n) => n.group === player.group);
-    const groupRating = report.ratingByGroup[player.group] || report.benchRating || report.startingRating;
+    const groupRating =
+      report.ratingByGroup[player.group] || report.benchRating || report.startingRating;
     const benchRating = report.benchRating || Math.max(0, report.startingRating - 6);
     const positionFit = player.ovr >= groupRating - 5 && player.ovr >= benchRating - 3;
     const notTooStrong = player.ovr <= report.startingRating + 7 || profile.financialPower >= 0.8;
@@ -2980,9 +3209,7 @@ function suitorsFor(playerId: string, userClubId: string, date: string): string[
     // especialmente con un club que prioriza jóvenes.
     const improvesDepth = player.ovr >= benchRating - 1 && notTooStrong;
     const youthFit =
-      player.age <= 23 &&
-      player.potential >= player.ovr + 3 &&
-      profile.youthPreference >= 0.55;
+      player.age <= 23 && player.potential >= player.ovr + 3 && profile.youthPreference >= 0.55;
     if (
       (improvesDepth || youthFit) &&
       seededUnit("opportunistic-suitor", playerId, profile.clubId, date) < 0.58
@@ -3010,12 +3237,10 @@ function permanentOfferWeight(player: MarketPlayer, cacheKey: string, date: stri
   const surplus = report && report.countByGroup[player.group] > 4 ? 0.75 : 0;
   const wantsExit = wantsOut(player.id, cacheKey) ? 1.5 : 0;
   const listed = player.transferListed ? 2.1 : 0;
-  const keyPenalty =
-    isKeyPlayer(player.id, cacheKey) && !wantsOut(player.id, cacheKey) ? 0.8 : 0;
+  const keyPenalty = isKeyPlayer(player.id, cacheKey) && !wantsOut(player.id, cacheKey) ? 0.8 : 0;
   const superstarPenalty = player.ovr >= 90 ? 0.7 : player.ovr >= 86 ? 0.35 : 0;
   const middleClassBonus = player.ovr >= 68 && player.ovr <= 83 ? 0.35 : 0;
-  const youthContract =
-    player.age <= 24 && player.contract.yearsLeft >= 3 ? 0.15 : 0;
+  const youthContract = player.age <= 24 && player.contract.yearsLeft >= 3 ? 0.15 : 0;
 
   return Math.max(
     0.25,
@@ -3089,8 +3314,9 @@ function generateOffersForUserPlayers(userClubId: string, date: string): UserDea
     const openForPlayer = openIncomingOffersForPlayer(target.id);
     if (openForPlayer.length >= 3) continue;
 
-    const suitors = suitorsFor(target.id, userClubId, date)
-      .filter((clubId) => !hasOpenIncomingOfferFromClub(target.id, clubId));
+    const suitors = suitorsFor(target.id, userClubId, date).filter(
+      (clubId) => !hasOpenIncomingOfferFromClub(target.id, clubId),
+    );
     if (suitors.length === 0) continue;
 
     // Lo normal es una oferta, pero si existe interés fuerte de varios clubes
@@ -3116,7 +3342,9 @@ function generateOffersForUserPlayers(userClubId: string, date: string): UserDea
 
       const profile = getClubProfile(buyerId);
       const valuation = valuePlayer(target.id, {
-        cacheKey, deadlineDay: deadline, buyerClubId: buyerId,
+        cacheKey,
+        deadlineDay: deadline,
+        buyerClubId: buyerId,
       });
       const t = clamp(profile.aggression * 0.5 + profile.financialPower * 0.5, 0, 1);
       // Vender tu estrella debe ser lucrativo: la IA abre entre el precio
@@ -3168,8 +3396,8 @@ function generateOffersForUserPlayers(userClubId: string, date: string): UserDea
         respondsOn: addDays(date, 3),
         clubDemand: 0,
         clubMessage:
-          `${buyerName} ofrece ${fmt(amount)} por ${target.name}`
-          + (offer.clauses.sellOnPercent > 0
+          `${buyerName} ofrece ${fmt(amount)} por ${target.name}` +
+          (offer.clauses.sellOnPercent > 0
             ? ` y ${Math.round(offer.clauses.sellOnPercent * 100)}% de futura venta.`
             : "."),
         playerWageDemand: 0,
@@ -3178,14 +3406,16 @@ function generateOffersForUserPlayers(userClubId: string, date: string): UserDea
         rounds: 1,
         createdOn: date,
         updatedOn: date,
-        log: [{
-          date,
-          text:
-            `Oferta recibida de ${buyerName}: ${fmt(amount)}`
-            + (offer.clauses.sellOnPercent > 0
-              ? ` con ${Math.round(offer.clauses.sellOnPercent * 100)}% de futura venta.`
-              : "."),
-        }],
+        log: [
+          {
+            date,
+            text:
+              `Oferta recibida de ${buyerName}: ${fmt(amount)}` +
+              (offer.clauses.sellOnPercent > 0
+                ? ` con ${Math.round(offer.clauses.sellOnPercent * 100)}% de futura venta.`
+                : "."),
+          },
+        ],
       };
       deals.set(deal.id, deal);
       pushEvent(events, deal, deal.clubMessage, "info");
@@ -3260,8 +3490,9 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
     if (created >= dailySlots) break;
     if (openIncomingOffersForPlayer(player.id).length >= 3) continue;
 
-    const suitors = loanSuitorsFor(player.id, userClubId, date)
-      .filter((clubId) => !hasOpenIncomingOfferFromClub(player.id, clubId));
+    const suitors = loanSuitorsFor(player.id, userClubId, date).filter(
+      (clubId) => !hasOpenIncomingOfferFromClub(player.id, clubId),
+    );
     if (suitors.length === 0) continue;
 
     const offerCountForPlayer = Math.min(
@@ -3288,9 +3519,17 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
         ...buildLoanTerms(player.id, type, `${player.id}-${borrowerId}-${date}`),
         squadRole: minimumSquadRole(player.id, borrowerId, cacheKey),
       };
-      const fee = seededUnit("loan-fee", player.id, borrowerId, date) < 0.65
-        ? 0
-        : Math.max(0, Math.round(player.value * (0.005 + seededUnit("loan-fee-rate", player.id, borrowerId, date) * 0.02) / 100_000) * 100_000);
+      const fee =
+        seededUnit("loan-fee", player.id, borrowerId, date) < 0.65
+          ? 0
+          : Math.max(
+              0,
+              Math.round(
+                (player.value *
+                  (0.005 + seededUnit("loan-fee-rate", player.id, borrowerId, date) * 0.02)) /
+                  100_000,
+              ) * 100_000,
+            );
 
       const offer = createTransferOffer({
         playerId: player.id,
@@ -3304,7 +3543,9 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
         date,
       });
       const valuation = valuePlayer(player.id, {
-        cacheKey, deadlineDay: deadlineToday(date), buyerClubId: borrowerId,
+        cacheKey,
+        deadlineDay: deadlineToday(date),
+        buyerClubId: borrowerId,
       });
       const borrowerName = teamById(borrowerId).name;
       const deal: UserDeal = {
@@ -3328,13 +3569,20 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
         clubResponseDeadline: addDays(date, 3),
         createdOn: date,
         updatedOn: date,
-        log: [{
-          date,
-          text: `Oferta de cesión a ${borrowerName}: ${fmt(fee)} de prima · mi club paga el ${myClubLoanWageSharePercent("out", clauses.wageShare)}% de la ficha y ${borrowerName} el ${Math.round(clauses.wageShare * 100)}% · ${clauses.loanDurationMonths} meses · ${type === "loan" ? "sin opción de compra" : type === "loan-option" ? `opción de compra de ${fmt(clauses.optionFee)}` : `compra obligatoria de ${fmt(clauses.optionFee)}`} · rol ${playerRoleLabel(clauses.squadRole ?? "rotation")}.`,
-        }],
+        log: [
+          {
+            date,
+            text: `Oferta de cesión a ${borrowerName}: ${fmt(fee)} de prima · mi club paga el ${myClubLoanWageSharePercent("out", clauses.wageShare)}% de la ficha y ${borrowerName} el ${Math.round(clauses.wageShare * 100)}% · ${clauses.loanDurationMonths} meses · ${type === "loan" ? "sin opción de compra" : type === "loan-option" ? `opción de compra de ${fmt(clauses.optionFee)}` : `compra obligatoria de ${fmt(clauses.optionFee)}`} · rol ${playerRoleLabel(clauses.squadRole ?? "rotation")}.`,
+          },
+        ],
       };
       deals.set(deal.id, deal);
-      pushEvent(events, deal, `Oferta de cesión recibida por ${player.name} desde ${borrowerName}.`, "info");
+      pushEvent(
+        events,
+        deal,
+        `Oferta de cesión recibida por ${player.name} desde ${borrowerName}.`,
+        "info",
+      );
       created += 1;
     }
   }
@@ -3374,7 +3622,11 @@ export function acceptIncomingOffer(
   if (isLoanOffer(deal.offer.type) && clauses?.squadRole) {
     deal.offer.clauses.squadRole = clauses.squadRole;
     deal.clubSquadRoleDemand = undefined;
-    log(deal, date, `Has aceptado también el rol de ${playerRoleLabel(clauses.squadRole)} para ${deal.playerName}.`);
+    log(
+      deal,
+      date,
+      `Has aceptado también el rol de ${playerRoleLabel(clauses.squadRole)} para ${deal.playerName}.`,
+    );
   }
 
   // El club ya ha aceptado la oferta, pero la decisión del jugador nunca debe
@@ -3385,11 +3637,16 @@ export function acceptIncomingOffer(
   deal.stage = "player-decision";
   deal.respondsOn = playerDecisionDate(date);
   deal.clubMessage = `${clubNameSafe(deal.otherClubId)} acepta tu oferta y el acuerdo entre clubes queda alcanzado.`;
-  deal.playerMessage = `${deal.playerName} está valorando su salida al ${clubNameSafe(deal.otherClubId)}.`
-    + (deal.respondsOn === date
+  deal.playerMessage =
+    `${deal.playerName} está valorando su salida al ${clubNameSafe(deal.otherClubId)}.` +
+    (deal.respondsOn === date
       ? " La decisión es inmediata porque quedan pocos días para el cierre del mercado."
       : " Recibirás su decisión en unos 2 días.");
-  log(deal, date, `Has aceptado la oferta de ${clubNameSafe(deal.otherClubId)}. Acuerdo entre clubes.`);
+  log(
+    deal,
+    date,
+    `Has aceptado la oferta de ${clubNameSafe(deal.otherClubId)}. Acuerdo entre clubes.`,
+  );
   log(deal, date, deal.playerMessage);
   return { ok: true, deal };
 }
@@ -3430,16 +3687,21 @@ export function counterIncomingOffer(
     deal.offer.amount = counterDemand;
   }
   if (isLoanOffer(deal.offer.type)) {
-    const requestedShare = quantizeLoanWageShare(clauses?.wageShare ?? deal.offer.clauses.wageShare ?? 0);
-    const requestedDuration = clauses?.loanDurationMonths !== undefined
-      ? Math.round(clauses.loanDurationMonths)
-      : deal.offer.clauses.loanDurationMonths;
-    const validDuration = requestedDuration === 6 || requestedDuration === 12 || requestedDuration === 24
-      ? requestedDuration
-      : deal.offer.clauses.loanDurationMonths;
-    const requestedOptionFee = clauses?.optionFee !== undefined
-      ? Math.max(0, Math.round(clauses.optionFee))
-      : deal.offer.clauses.optionFee;
+    const requestedShare = quantizeLoanWageShare(
+      clauses?.wageShare ?? deal.offer.clauses.wageShare ?? 0,
+    );
+    const requestedDuration =
+      clauses?.loanDurationMonths !== undefined
+        ? Math.round(clauses.loanDurationMonths)
+        : deal.offer.clauses.loanDurationMonths;
+    const validDuration =
+      requestedDuration === 6 || requestedDuration === 12 || requestedDuration === 24
+        ? requestedDuration
+        : deal.offer.clauses.loanDurationMonths;
+    const requestedOptionFee =
+      clauses?.optionFee !== undefined
+        ? Math.max(0, Math.round(clauses.optionFee))
+        : deal.offer.clauses.optionFee;
     const requestedRole = clauses?.squadRole ?? deal.offer.clauses.squadRole ?? "rotation";
 
     // La condición de rol pertenece a TODA la negociación de la cesión.
@@ -3448,9 +3710,11 @@ export function counterIncomingOffer(
     deal.clubSquadRoleDemand = requestedRole;
     deal.clubWageShareDemand = requestedShare;
     deal.clubLoanDurationDemand = validDuration;
-    deal.clubLoanTypeDemand = clauses?.loanType && isLoanOffer(clauses.loanType)
-      ? clauses.loanType
-      : (deal.clubLoanTypeDemand ?? deal.offer.type as Extract<TransferType, "loan" | "loan-option" | "loan-obligation">);
+    deal.clubLoanTypeDemand =
+      clauses?.loanType && isLoanOffer(clauses.loanType)
+        ? clauses.loanType
+        : (deal.clubLoanTypeDemand ??
+          (deal.offer.type as Extract<TransferType, "loan" | "loan-option" | "loan-obligation">));
     deal.clubOptionFeeDemand = deal.clubLoanTypeDemand === "loan" ? 0 : requestedOptionFee;
     deal.clubSquadRoleDemand = requestedRole;
     deal.offer.clauses.loanType = deal.clubLoanTypeDemand;
@@ -3470,12 +3734,19 @@ export function counterIncomingOffer(
 
     const myClubShare = myClubLoanWageSharePercent(deal.direction, requestedShare);
     const otherClubShare = 100 - myClubShare;
-    const requestedType = deal.clubLoanTypeDemand ?? deal.offer.type as Extract<TransferType, "loan" | "loan-option" | "loan-obligation">;
-    const purchaseText = requestedType === "loan"
-      ? "sin opción de compra"
-      : `${requestedType === "loan-option" ? "opción" : "compra obligatoria"} de ${fmt(deal.clubOptionFeeDemand)}`;
+    const requestedType =
+      deal.clubLoanTypeDemand ??
+      (deal.offer.type as Extract<TransferType, "loan" | "loan-option" | "loan-obligation">);
+    const purchaseText =
+      requestedType === "loan"
+        ? "sin opción de compra"
+        : `${requestedType === "loan-option" ? "opción" : "compra obligatoria"} de ${fmt(deal.clubOptionFeeDemand)}`;
     deal.clubMessage = `Contraoferta de cesión: ${fmt(deal.clubDemand)} de prima · mi club paga el ${myClubShare}% del sueldo / ${clubNameSafe(deal.otherClubId)} el ${otherClubShare}% · ${deal.clubLoanDurationDemand} meses · ${purchaseText} · rol ${playerRoleLabel(requestedRole)}.`;
-    log(deal, date, `Has contraofertado la cesión: ${fmt(deal.clubDemand)}, mi club paga el ${myClubShare}% del sueldo, ${deal.clubLoanDurationDemand} meses, ${purchaseText} y rol ${playerRoleLabel(requestedRole)}.`);
+    log(
+      deal,
+      date,
+      `Has contraofertado la cesión: ${fmt(deal.clubDemand)}, mi club paga el ${myClubShare}% del sueldo, ${deal.clubLoanDurationDemand} meses, ${purchaseText} y rol ${playerRoleLabel(requestedRole)}.`,
+    );
   } else {
     // En una venta también puedes negociar el porcentaje de futura venta.
     // Esta cláusula forma parte de la contraoferta y debe quedar guardada para
@@ -3486,8 +3757,8 @@ export function counterIncomingOffer(
     log(
       deal,
       date,
-      `Has pedido ${fmt(deal.clubDemand)} para negociar la salida`
-        + (deal.offer.clauses.sellOnPercent > 0
+      `Has pedido ${fmt(deal.clubDemand)} para negociar la salida` +
+        (deal.offer.clauses.sellOnPercent > 0
           ? ` con un ${Math.round(deal.offer.clauses.sellOnPercent * 100)}% de futura venta.`
           : "."),
     );

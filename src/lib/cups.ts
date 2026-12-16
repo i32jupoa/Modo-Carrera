@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   TEAMS,
   teamById,
@@ -12,6 +11,7 @@ import {
 } from "@/data/teams";
 import type { Fixture } from "@/lib/season";
 import { uclCalendarForSeason, uclStartForSeason } from "@/data/ucl";
+import { assignPotsByMedia } from "@/lib/drawPots";
 import { findSafeNationalCupDateOnOrBefore, nationalCupStartForSeason } from "@/lib/calendarRules";
 import { INITIAL_SEASON_START_YEAR } from "@/lib/season/calendarFactory";
 import { addDaysToIso } from "@/lib/transferWindows";
@@ -89,8 +89,10 @@ export function calculateCupBracket(teams: Team[]): {
   // Sort teams by division/reputation (best teams first - higher tier = lower tier number)
   const sortedTeams = [...teams].sort((a, b) => {
     // Sort by league tier (lower tier number = better division)
-    const aLeague = LEAGUES[a.league as LeagueId];
-    const bLeague = LEAGUES[b.league as LeagueId];
+    // Fase M: LEAGUES no expone tier; en runtime siempre caía a 999 y el
+    // orden real era por media. Se conserva ese comportamiento exacto.
+    const aLeague = LEAGUES[a.league as LeagueId] as { tier?: number } | undefined;
+    const bLeague = LEAGUES[b.league as LeagueId] as { tier?: number } | undefined;
     const aTier = aLeague?.tier ?? 999;
     const bTier = bLeague?.tier ?? 999;
 
@@ -149,12 +151,18 @@ function getRoundNameForSize(size: number): string {
 }
 
 // Calculate total teams in a country (sum of all teams from all leagues)
+const totalTeamsInCountryCache = new Map<string, number>();
 export function getTotalTeamsInCountry(country: string, context?: TeamLeagueContext): number {
+  if (!context) {
+    const cached = totalTeamsInCountryCache.get(country);
+    if (cached !== undefined) return cached;
+  }
   const countryLeagues = Object.values(LEAGUES).filter((lg) => lg.country === country);
   let total = 0;
   for (const league of countryLeagues) {
     total += teamsByLeague(league.id as LeagueId, context).length;
   }
+  if (!context) totalTeamsInCountryCache.set(country, total);
   return total;
 }
 
@@ -188,6 +196,7 @@ type CupScheduleStep = {
 };
 
 const GLOBAL_CUP_SCHEDULE_CACHE = new Map<string, CupScheduleStep[]>();
+const GLOBAL_CUP_MATCHDAYS_CACHE = new Map<string, number[]>();
 let GLOBAL_CUP_ROUND_COUNT_CACHE: number | null = null;
 
 function getMainBracketSizeForCountry(country: string, context?: TeamLeagueContext): number {
@@ -216,7 +225,6 @@ function getLocalCupRoundDefinitions(country: string, context?: TeamLeagueContex
   if (preliminaryTeams > 0) rounds.push({ name: "Preliminar", size: preliminaryTeams });
 
   for (const entry of ROUND_CALENDAR) {
-    if (entry.size === 0) continue;
     if (mainBracketSize >= entry.size) {
       rounds.push({ name: entry.name, size: entry.size });
     }
@@ -272,6 +280,23 @@ export function getGlobalCupScheduleForCountry(
   const startSlot = Math.max(0, maxRounds - local.rounds.length);
 
   const cupStart = nationalCupStartForSeason(seasonStartYear);
+  const matchdaysCacheKey = `${seasonStartYear}|${maxRounds}`;
+  const cachedMatchdays = GLOBAL_CUP_MATCHDAYS_CACHE.get(matchdaysCacheKey);
+  if (cachedMatchdays) {
+    const schedule = local.rounds.map((round, localIndex) => {
+      const globalSlot = startSlot + localIndex;
+      const matchday = cachedMatchdays[globalSlot];
+      return {
+        matchday,
+        round: round.name,
+        size: round.size,
+        drawMatchday: matchday - GLOBAL_CUP_DRAW_GAP,
+        globalSlot,
+      };
+    });
+    GLOBAL_CUP_SCHEDULE_CACHE.set(cacheKey, schedule);
+    return schedule;
+  }
   const globalMatchdays = new Array<number>(maxRounds);
   // Search backwards from the late-season final target until each slot lands on
   // a safe Tue/Wed/Thu in a non-European week. The target remains May 21
@@ -279,13 +304,12 @@ export function getGlobalCupScheduleForCountry(
   const targetFinalIso = `${seasonStartYear + 1}-${GLOBAL_CUP_FINAL_TARGET_MONTH_DAY}`;
   let currentIso = findSafeNationalCupDateOnOrBefore(targetFinalIso, seasonStartYear);
   globalMatchdays[maxRounds - 1] = Math.round(
-    (new Date(`${currentIso}T00:00:00Z`).getTime() -
-      new Date(`${cupStart}T00:00:00Z`).getTime()) /
+    (new Date(`${currentIso}T00:00:00Z`).getTime() - new Date(`${cupStart}T00:00:00Z`).getTime()) /
       86400000,
   );
 
   for (let slot = maxRounds - 2; slot >= 0; slot--) {
-    let candidate = new Date(`${currentIso}T00:00:00Z`);
+    const candidate = new Date(`${currentIso}T00:00:00Z`);
     candidate.setUTCDate(candidate.getUTCDate() - GLOBAL_CUP_ROUND_GAP);
     let candidateIso = candidate.toISOString().slice(0, 10);
     candidateIso = findSafeNationalCupDateOnOrBefore(candidateIso, seasonStartYear);
@@ -311,6 +335,7 @@ export function getGlobalCupScheduleForCountry(
     };
   });
 
+  GLOBAL_CUP_MATCHDAYS_CACHE.set(matchdaysCacheKey, globalMatchdays);
   GLOBAL_CUP_SCHEDULE_CACHE.set(cacheKey, schedule);
   return schedule;
 }
@@ -490,14 +515,8 @@ export function initUCL(): {
   // Trim to 32 and deduplicate
   pool = pool.slice(0, 32);
 
-  // Pot-based seeding: pot 1 = top 8, pot 2 = next 8, etc.
-  const sorted = pool.slice().sort((a, b) => ovr(b) - ovr(a));
-  const pots = [
-    sorted.slice(0, 8),
-    sorted.slice(8, 16),
-    sorted.slice(16, 24),
-    sorted.slice(24, 32),
-  ];
+  // Bombos por media actual: los 8 mejores al Bombo 1, etc.
+  const pots = assignPotsByMedia(pool, 4, 8);
 
   // 8 groups: pick 1 from each pot in round-robin order
   const groups: UCLGroup[] = [];
@@ -678,18 +697,19 @@ export function buildNextKORound(
       // `scheduleStep.matchday` in this legacy grouped UCL bracket is a league
       // matchday threshold (18/22/28/34), not a day offset from July 1. Keep
       // the progression value for old saves but store the actual UEFA date.
-      date: comp === "cup"
-        ? addDaysToIso(nationalCupStartForSeason(seasonStartYear), scheduleStep.matchday)
-        : addDaysToIso(
-            uclStartForSeason(seasonStartYear),
-            scheduleStep.round === "R16"
-              ? uclCalendarForSeason(seasonStartYear).r16Leg1
-              : scheduleStep.round === "QF"
-                ? uclCalendarForSeason(seasonStartYear).qfLeg1
-                : scheduleStep.round === "SF"
-                  ? uclCalendarForSeason(seasonStartYear).sfLeg1
-                  : uclCalendarForSeason(seasonStartYear).final,
-          ),
+      date:
+        comp === "cup"
+          ? addDaysToIso(nationalCupStartForSeason(seasonStartYear), scheduleStep.matchday)
+          : addDaysToIso(
+              uclStartForSeason(seasonStartYear),
+              scheduleStep.round === "R16"
+                ? uclCalendarForSeason(seasonStartYear).r16Leg1
+                : scheduleStep.round === "QF"
+                  ? uclCalendarForSeason(seasonStartYear).qfLeg1
+                  : scheduleStep.round === "SF"
+                    ? uclCalendarForSeason(seasonStartYear).sfLeg1
+                    : uclCalendarForSeason(seasonStartYear).final,
+            ),
       homeId: shuffled[i],
       awayId: shuffled[i + 1],
     });

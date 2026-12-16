@@ -100,10 +100,29 @@ export type PromotionRelegationInput = {
 };
 
 export const DEFAULT_PROMOTION_PYRAMIDS: readonly PromotionPyramidConfig[] = [
-  { country: "España", leagueIds: ["laliga", "laliga2"], mode: "promotion-playoff", playoffCandidates: 4 },
-  { country: "Inglaterra", leagueIds: ["premier", "championship", "leagueone", "leaguetwo"], mode: "promotion-playoff", playoffCandidates: 4 },
-  { country: "Italia", leagueIds: ["seriea", "serieb"], mode: "promotion-playoff", playoffCandidates: 6 },
-  { country: "Alemania", leagueIds: ["bundesliga", "bundesliga2", "liga3"], mode: "relegation-playoff" },
+  {
+    country: "España",
+    leagueIds: ["laliga", "laliga2"],
+    mode: "promotion-playoff",
+    playoffCandidates: 4,
+  },
+  {
+    country: "Inglaterra",
+    leagueIds: ["premier", "championship", "leagueone", "leaguetwo"],
+    mode: "promotion-playoff",
+    playoffCandidates: 4,
+  },
+  {
+    country: "Italia",
+    leagueIds: ["seriea", "serieb"],
+    mode: "promotion-playoff",
+    playoffCandidates: 6,
+  },
+  {
+    country: "Alemania",
+    leagueIds: ["bundesliga", "bundesliga2", "liga3"],
+    mode: "relegation-playoff",
+  },
   { country: "Francia", leagueIds: ["ligue1", "ligue2"], mode: "relegation-playoff" },
 ];
 
@@ -133,19 +152,21 @@ function overall(team: PromotionClub): number {
 
 function softenModerateRatingGap(diff: number): number {
   const magnitude = Math.abs(diff);
-  const factor = magnitude <= 10
-    ? 0.58
-    : magnitude < 18
-      ? 0.58 + ((magnitude - 10) / 8) * 0.42
-      : 1;
+  const factor = magnitude <= 10 ? 0.58 : magnitude < 18 ? 0.58 + ((magnitude - 10) / 8) * 0.42 : 1;
   return Math.sign(diff) * magnitude * factor;
 }
 
-function seasonFormOffset(team: PromotionClub, input: PromotionRelegationInput, leagueId: string): number {
+function seasonFormOffset(
+  team: PromotionClub,
+  input: PromotionRelegationInput,
+  leagueId: string,
+): number {
   // Solo entra como desempate cuando los datos deportivos de la tabla empatan.
   // La pequeña oscilación cambia campañas de equipos parejos sin ocultar una
   // diferencia clara de plantilla (amplitud máxima: cuatro puntos por club).
-  const sample = stableSeed(`${input.seed}|${input.seasonStartYear}|${leagueId}|${team.id}|season-form`) / 0xffffffff;
+  const sample =
+    stableSeed(`${input.seed}|${input.seasonStartYear}|${leagueId}|${team.id}|season-form`) /
+    0xffffffff;
   return (sample - 0.5) * 8;
 }
 
@@ -184,7 +205,7 @@ function rankingForLeague(
       // rather than letting the same alphabetical clubs move up every year.
       const fallbackA = overall(a) + seasonFormOffset(a, input, leagueId);
       const fallbackB = overall(b) + seasonFormOffset(b, input, leagueId);
-      return (fallbackB - fallbackA) || a.name.localeCompare(b.name);
+      return fallbackB - fallbackA || a.name.localeCompare(b.name);
     });
 }
 
@@ -199,7 +220,12 @@ function poisson(lambda: number, random: () => number): number {
   return count - 1;
 }
 
-function goalsFor(attacker: PromotionClub, defender: PromotionClub, home: boolean, random: () => number): number {
+function goalsFor(
+  attacker: PromotionClub,
+  defender: PromotionClub,
+  home: boolean,
+  random: () => number,
+): number {
   const attack = Number(attacker.att || overall(attacker));
   const defence = Number(defender.def || overall(defender));
   const lambda = 1.22 + softenModerateRatingGap(attack - defence) * 0.035 + (home ? 0.14 : 0);
@@ -271,8 +297,16 @@ function simulatePromotionPlayoff(
     return match(semiA, semiB, `${stagePrefix}-final`).id;
   }
 
-  const semifinalA = match(candidates[0], candidates[candidates.length - 1], `${stagePrefix}-semifinal-1`);
-  const semifinalB = match(candidates[1], candidates[candidates.length - 2], `${stagePrefix}-semifinal-2`);
+  const semifinalA = match(
+    candidates[0],
+    candidates[candidates.length - 1],
+    `${stagePrefix}-semifinal-1`,
+  );
+  const semifinalB = match(
+    candidates[1],
+    candidates[candidates.length - 2],
+    `${stagePrefix}-semifinal-2`,
+  );
   return match(semifinalA, semifinalB, `${stagePrefix}-final`).id;
 }
 
@@ -281,7 +315,9 @@ function simulatePromotionPlayoff(
  * preserved because each movement across a boundary is paired with a movement
  * in the opposite direction. The bottom tier never relegates anyone further.
  */
-function calculateLegacyPromotionRelegation(input: PromotionRelegationInput): PromotionRelegationResult {
+function calculateLegacyPromotionRelegation(
+  input: PromotionRelegationInput,
+): PromotionRelegationResult {
   const pyramids = input.pyramids ?? DEFAULT_PROMOTION_PYRAMIDS;
   const effectiveTeamLeague = new Map(input.teams.map((team) => [team.id, team.leagueId] as const));
   const movements: ClubMovement[] = [];
@@ -294,7 +330,13 @@ function calculateLegacyPromotionRelegation(input: PromotionRelegationInput): Pr
   const addMovement = (team: PromotionClub, toLeague: string, reason: ClubMovement["reason"]) => {
     if (moved.has(team.id) || team.leagueId === toLeague) return;
     moved.add(team.id);
-    movements.push({ teamId: team.id, teamName: team.name, fromLeague: team.leagueId, toLeague, reason });
+    movements.push({
+      teamId: team.id,
+      teamName: team.name,
+      fromLeague: team.leagueId,
+      toLeague,
+      reason,
+    });
     if (reason === "direct-promotion" || reason === "promotion-playoff") {
       (promotedByLeague[team.leagueId] ??= []).push(team.id);
     } else {
@@ -304,7 +346,10 @@ function calculateLegacyPromotionRelegation(input: PromotionRelegationInput): Pr
 
   for (const pyramid of pyramids) {
     if (pyramid.leagueIds.length < 2) {
-      skippedPyramids.push({ country: pyramid.country, reason: "La pirámide no contiene al menos dos divisiones" });
+      skippedPyramids.push({
+        country: pyramid.country,
+        reason: "La pirámide no contiene al menos dos divisiones",
+      });
       continue;
     }
 
@@ -314,15 +359,20 @@ function calculateLegacyPromotionRelegation(input: PromotionRelegationInput): Pr
       const upper = rankingForLeague(upperLeague, input, effectiveTeamLeague);
       const lower = rankingForLeague(lowerLeague, input, effectiveTeamLeague);
       if (upper.length < 5 || lower.length < 3) {
-        skippedPyramids.push({ country: pyramid.country, reason: `${upperLeague}/${lowerLeague}: faltan equipos para resolver los movimientos y posibles playoffs` });
+        skippedPyramids.push({
+          country: pyramid.country,
+          reason: `${upperLeague}/${lowerLeague}: faltan equipos para resolver los movimientos y posibles playoffs`,
+        });
         continue;
       }
 
       const directCount = Math.min(2, upper.length - 1, lower.length - 1);
-      const requiredPlayoffCandidates = pyramid.mode === "promotion-playoff"
-        ? (pyramid.playoffCandidates ?? 4)
-        : 0;
-      if (pyramid.mode === "promotion-playoff" && lower.length - directCount < requiredPlayoffCandidates) {
+      const requiredPlayoffCandidates =
+        pyramid.mode === "promotion-playoff" ? (pyramid.playoffCandidates ?? 4) : 0;
+      if (
+        pyramid.mode === "promotion-playoff" &&
+        lower.length - directCount < requiredPlayoffCandidates
+      ) {
         skippedPyramids.push({
           country: pyramid.country,
           reason: `${lowerLeague}/${upperLeague}: hacen falta ${requiredPlayoffCandidates} candidatos de playoff tras los ascensos directos`,
@@ -332,22 +382,27 @@ function calculateLegacyPromotionRelegation(input: PromotionRelegationInput): Pr
 
       // Direct access: the first two in the lower tier rise and the last two
       // in the upper tier descend. These are disjoint from the playoff places.
-      for (const team of lower.slice(0, directCount)) addMovement(team, upperLeague, "direct-promotion");
-      for (const team of upper.slice(-directCount)) addMovement(team, lowerLeague, "direct-relegation");
+      for (const team of lower.slice(0, directCount))
+        addMovement(team, upperLeague, "direct-promotion");
+      for (const team of upper.slice(-directCount))
+        addMovement(team, lowerLeague, "direct-relegation");
 
       if (pyramid.mode === "promotion-playoff") {
         const candidateCount = Math.min(requiredPlayoffCandidates, lower.length - directCount);
         const candidates = lower.slice(directCount, directCount + candidateCount);
         const playedWinnerId = input.playoffWinners?.[pyramid.country];
-        const winnerId = playedWinnerId && candidates.some((team) => team.id === playedWinnerId)
-          ? playedWinnerId
-          : simulatePromotionPlayoff(
-              candidates,
-              stableSeed(`${input.seed}|${input.seasonStartYear}|${pyramid.country}|${lowerLeague}|${upperLeague}`),
-              pyramid.country,
-              `${lowerLeague}-ascenso`,
-              playoffTies,
-            );
+        const winnerId =
+          playedWinnerId && candidates.some((team) => team.id === playedWinnerId)
+            ? playedWinnerId
+            : simulatePromotionPlayoff(
+                candidates,
+                stableSeed(
+                  `${input.seed}|${input.seasonStartYear}|${pyramid.country}|${lowerLeague}|${upperLeague}`,
+                ),
+                pyramid.country,
+                `${lowerLeague}-ascenso`,
+                playoffTies,
+              );
         const winner = lower.find((team) => team.id === winnerId);
         if (winner) addMovement(winner, upperLeague, "promotion-playoff");
         // Spain, England and Italy use a third promotion/relegation place.
@@ -360,15 +415,18 @@ function calculateLegacyPromotionRelegation(input: PromotionRelegationInput): Pr
         const upperCandidate = upper[upper.length - 3];
         const lowerCandidate = lower[2];
         const playedWinnerId = input.playoffWinners?.[pyramid.country];
-        const tie = playedWinnerId && [upperCandidate.id, lowerCandidate.id].includes(playedWinnerId)
-          ? { winnerId: playedWinnerId }
-          : simulateTwoLegTie(
-              upperCandidate,
-              lowerCandidate,
-              stableSeed(`${input.seed}|${input.seasonStartYear}|${pyramid.country}|${upperLeague}|${lowerLeague}|relegation-playoff`),
-              pyramid.country,
-              `${upperLeague}-permanencia`,
-            );
+        const tie =
+          playedWinnerId && [upperCandidate.id, lowerCandidate.id].includes(playedWinnerId)
+            ? { winnerId: playedWinnerId }
+            : simulateTwoLegTie(
+                upperCandidate,
+                lowerCandidate,
+                stableSeed(
+                  `${input.seed}|${input.seasonStartYear}|${pyramid.country}|${upperLeague}|${lowerLeague}|relegation-playoff`,
+                ),
+                pyramid.country,
+                `${upperLeague}-permanencia`,
+              );
         if ("firstLeg" in tie) playoffTies.push(tie);
         if (tie.winnerId === lowerCandidate.id) {
           addMovement(upperCandidate, lowerLeague, "relegation-playoff");
@@ -415,8 +473,16 @@ function poolRanking(
   // ni asciendan siempre los mismos; un descendido fuerte suele volver,
   // pero no siempre.
   return members.slice().sort((a, b) => {
-    const formA = (stableSeed(`${input.seed}|${input.seasonStartYear}|${leagueId}|${a.id}|pool-form`) / 0xffffffff - 0.5) * 10;
-    const formB = (stableSeed(`${input.seed}|${input.seasonStartYear}|${leagueId}|${b.id}|pool-form`) / 0xffffffff - 0.5) * 10;
+    const formA =
+      (stableSeed(`${input.seed}|${input.seasonStartYear}|${leagueId}|${a.id}|pool-form`) /
+        0xffffffff -
+        0.5) *
+      10;
+    const formB =
+      (stableSeed(`${input.seed}|${input.seasonStartYear}|${leagueId}|${b.id}|pool-form`) /
+        0xffffffff -
+        0.5) *
+      10;
     return overall(b) + formB - (overall(a) + formA) || a.name.localeCompare(b.name);
   });
 }
@@ -631,7 +697,13 @@ function calculateF2PromotionRelegation(
   const addMovement = (team: PromotionClub, toLeague: string, reason: ClubMovement["reason"]) => {
     if (moved.has(team.id) || team.leagueId === toLeague) return;
     moved.add(team.id);
-    movements.push({ teamId: team.id, teamName: team.name, fromLeague: team.leagueId, toLeague, reason });
+    movements.push({
+      teamId: team.id,
+      teamName: team.name,
+      fromLeague: team.leagueId,
+      toLeague,
+      reason,
+    });
     if (reason === "direct-promotion" || reason === "promotion-playoff") {
       (promotedByLeague[team.leagueId] ??= []).push(team.id);
     } else {
@@ -724,8 +796,7 @@ function calculateF2PromotionRelegation(
           ? candidates.find((candidate) => candidate.team.id === playedWinnerId)
           : undefined;
         promotionPlayoffWinner =
-          playedWinner ??
-          simulatePromotionBracket(boundary, spec, candidates, input, playoffTies);
+          playedWinner ?? simulatePromotionBracket(boundary, spec, candidates, input, playoffTies);
       }
       const feedsSurvival = (boundary.survivalTies ?? []).some(
         (tie) => tie.lowerFromPromotionPlayoff,
@@ -749,20 +820,16 @@ function calculateF2PromotionRelegation(
       if (playedWinnerId && [upperTeam.id, lowerSeeded.team.id].includes(playedWinnerId)) {
         winnerId = playedWinnerId;
       } else {
-        const result = simulateF2Tie(
-          { team: upperTeam, seed: tie.upperPosition },
-          lowerSeeded,
-          {
-            legs: tie.legs,
-            tiebreak: tie.tiebreak,
-            seed: stableSeed(
-              `${input.seed}|${input.seasonStartYear}|${boundary.id}|survival-${tie.upperPosition}|${upperTeam.id}|${lowerSeeded.team.id}`,
-            ),
-            country: boundary.country,
-            stage: `${boundary.id}-permanencia-${tie.upperPosition}`,
-            boundaryId: boundary.id,
-          },
-        );
+        const result = simulateF2Tie({ team: upperTeam, seed: tie.upperPosition }, lowerSeeded, {
+          legs: tie.legs,
+          tiebreak: tie.tiebreak,
+          seed: stableSeed(
+            `${input.seed}|${input.seasonStartYear}|${boundary.id}|survival-${tie.upperPosition}|${upperTeam.id}|${lowerSeeded.team.id}`,
+          ),
+          country: boundary.country,
+          stage: `${boundary.id}-permanencia-${tie.upperPosition}`,
+          boundaryId: boundary.id,
+        });
         playoffTies.push(result);
         winnerId = result.winnerId;
       }
@@ -782,8 +849,7 @@ function calculateF2PromotionRelegation(
       const worse = upperAt(worsePosition);
       const betterPoints = pointsOf(boundary.upperLeague, better.id);
       const worsePoints = pointsOf(boundary.upperLeague, worse.id);
-      const gap =
-        betterPoints != null && worsePoints != null ? betterPoints - worsePoints : null;
+      const gap = betterPoints != null && worsePoints != null ? betterPoints - worsePoints : null;
       const mustPlay = spec.onlyIfLevelOnPoints
         ? gap === 0
         : spec.maxPointsGap == null || gap == null || gap <= spec.maxPointsGap;
@@ -843,8 +909,7 @@ export function calculatePromotionRelegation(
   input: PromotionRelegationInput,
 ): PromotionRelegationResult {
   const explicitBoundaries =
-    input.boundaries ??
-    input.pyramids?.flatMap((pyramid) => pyramid.boundaries ?? []);
+    input.boundaries ?? input.pyramids?.flatMap((pyramid) => pyramid.boundaries ?? []);
   if (input.formatVersion === "legacy") {
     return calculateLegacyPromotionRelegation(input);
   }

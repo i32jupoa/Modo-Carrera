@@ -74,15 +74,15 @@ function shoppingRamp(date: string): number {
   // se cerraba entre el 5 y el 14 de julio y agosto estaba muerto. Ahora
   // julio arranca despacio y la actividad crece hasta el deadline day.
   const points = [
-    [0.00, 0.03],
+    [0.0, 0.03],
     [0.08, 0.07],
     [0.18, 0.14],
     [0.32, 0.26],
     [0.48, 0.42],
-    [0.64, 0.60],
-    [0.80, 0.78],
+    [0.64, 0.6],
+    [0.8, 0.78],
     [0.92, 0.92],
-    [1.00, 1.00],
+    [1.0, 1.0],
   ] as const;
 
   for (let i = 1; i < points.length; i += 1) {

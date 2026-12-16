@@ -13,7 +13,13 @@
  */
 
 import { teamById } from "@/data/teams";
-import { CONTRACT_RULES, POSITION_AGE_CURVE, SQUAD_LIMITS, WAGE_RULES, releaseClauseFor } from "./constants";
+import {
+  CONTRACT_RULES,
+  POSITION_AGE_CURVE,
+  SQUAD_LIMITS,
+  WAGE_RULES,
+  releaseClauseFor,
+} from "./constants";
 import { getClubProfile } from "./ClubStrategy";
 import {
   getFinances,
@@ -37,7 +43,13 @@ import { decideOnRenewal, wantsOut } from "./PlayerDecision";
 import { clamp, seededUnit } from "./random";
 import { logRenewal, setRenewalLogDate } from "./RenewalLog";
 import { isClosed, listNegotiations } from "./NegotiationEngine";
-import { clubRenewalProbability, getContractRenewalPhase, getContractRenewalPhaseKey, renewalWageRoom, type ContractRenewalPhase } from "./RenewalPolicy";
+import {
+  clubRenewalProbability,
+  getContractRenewalPhase,
+  getContractRenewalPhaseKey,
+  renewalWageRoom,
+  type ContractRenewalPhase,
+} from "./RenewalPolicy";
 import type { Contract, MarketPlayer, SquadReport, TransferListReason } from "./types";
 
 // ============================================================================
@@ -96,7 +108,10 @@ export function renewUserPlayer(input: UserRenewalInput): UserRenewalOutcome {
   };
   if (!player || player.clubId !== input.clubId) return base;
   if (getUserClubId() !== input.clubId) {
-    return { ...base, message: "El club del usuario no está conectado al presupuesto de la partida." };
+    return {
+      ...base,
+      message: "El club del usuario no está conectado al presupuesto de la partida.",
+    };
   }
 
   const years = clamp(Math.round(input.years), CONTRACT_RULES.minYears, CONTRACT_RULES.maxYears);
@@ -219,12 +234,16 @@ export function clubWantsToRenew(
   const report = getSquadReport(clubId, cacheKey);
   const profile = getClubProfile(clubId);
   const renewalCurve = POSITION_AGE_CURVE[player.group];
-  const isDecliningVeteran = player.age > renewalCurve.declineEnd && player.ovr < report.startingRating;
+  const isDecliningVeteran =
+    player.age > renewalCurve.declineEnd && player.ovr < report.startingRating - 4;
   if (isDecliningVeteran) return false;
 
   const isYoungProspect =
     player.age <= SQUAD_LIMITS.youngAge && player.potential >= report.startingRating - 1;
-  const isUseful = player.ovr >= report.startingRating - SQUAD_LIMITS.benchGapForSale / 2;
+  // Fase H: útil incluye a la rotación (XI-6), no solo al banquillo
+  // inmediato (XI-3). Con XI-3, media plantilla expiraba sin oferta cada
+  // ciclo y el pool senior se drenaba temporada a temporada.
+  const isUseful = player.ovr >= report.startingRating - SQUAD_LIMITS.benchGapForSale;
   const keyPlayer = isKeyPlayer(playerId, cacheKey);
 
   // No se renuevan descartes salvo que sean una promesa con recorrido o un
@@ -238,6 +257,7 @@ export function clubWantsToRenew(
     isYoungProspect,
     isUseful,
     isDecliningVeteran,
+    yearsLeft: player.contract.yearsLeft,
   });
   return seededUnit(clubId, playerId, cacheKey, "renew-club-willingness") < chance;
 }
@@ -246,7 +266,12 @@ export function clubWantsToRenew(
  * Intenta renovar a un jugador: el club ofrece la ficha que puede pagar y el
  * jugador decide. Si pide más y cabe en el tope, el club mejora una vez.
  */
-export function attemptRenewal(clubId: string, playerId: string, cacheKey: string, date?: string): RenewalOutcome {
+export function attemptRenewal(
+  clubId: string,
+  playerId: string,
+  cacheKey: string,
+  date?: string,
+): RenewalOutcome {
   const player = getPlayer(playerId);
   const base: RenewalOutcome = {
     playerId,
@@ -262,7 +287,7 @@ export function attemptRenewal(clubId: string, playerId: string, cacheKey: strin
 
   const finances = getFinances(clubId);
   const wageRoom = Math.max(0, Math.round(finances.wageBudget - finances.wageBill));
-  const transferRoom = Math.max(0, Math.round(finances.budget - finances.initialBudget * 0.05));
+  const transferRoom = Math.max(0, Math.round(finances.budget - finances.initialBudget * 0.02));
   const squadReport = getSquadReport(clubId, cacheKey);
   const corePlayer =
     isKeyPlayer(playerId, cacheKey) ||
@@ -281,7 +306,8 @@ export function attemptRenewal(clubId: string, playerId: string, cacheKey: strin
   });
   const maxRaiseFromBudget = Math.max(
     0,
-    Math.floor((transferRoom + player.contract.wage) / (1 + CONTRACT_RULES.signingBonusShare)) - player.contract.wage,
+    Math.floor((transferRoom + player.contract.wage) / (1 + CONTRACT_RULES.signingBonusShare)) -
+      player.contract.wage,
   );
   const affordableCeiling = player.contract.wage + Math.min(usableWageRoom, maxRaiseFromBudget);
   // maxWageOffer es el margen para un salario NUEVO; en una renovación el
@@ -293,7 +319,10 @@ export function attemptRenewal(clubId: string, playerId: string, cacheKey: strin
     Math.max(maxWageOffer(clubId), Math.round(player.contract.wage * 1.3)),
   );
   const ask = decideOnRenewal(playerId, cacheKey, undefined, date);
-  let offeredWage = Math.min(ceiling, Math.round(player.contract.wage * CONTRACT_RULES.renewalRaise));
+  let offeredWage = Math.min(
+    ceiling,
+    Math.round(player.contract.wage * CONTRACT_RULES.renewalRaise),
+  );
   let decision = decideOnRenewal(playerId, cacheKey, offeredWage, date);
 
   if (!decision.accepted && ask.wageRequested <= ceiling) {
@@ -301,12 +330,13 @@ export function attemptRenewal(clubId: string, playerId: string, cacheKey: strin
     decision = decideOnRenewal(playerId, cacheKey, offeredWage, date);
   }
 
-  const betterExternalOffer = listNegotiations().some(({ offer }) =>
-    offer.playerId === playerId &&
-    offer.sellerClubId === clubId &&
-    offer.buyerClubId !== clubId &&
-    !isClosed(offer.status) &&
-    offer.wageOffer > offeredWage
+  const betterExternalOffer = listNegotiations().some(
+    ({ offer }) =>
+      offer.playerId === playerId &&
+      offer.sellerClubId === clubId &&
+      offer.buyerClubId !== clubId &&
+      !isClosed(offer.status) &&
+      offer.wageOffer > offeredWage,
   );
   if (betterExternalOffer && decision.accepted) {
     decision = {
@@ -318,7 +348,7 @@ export function attemptRenewal(clubId: string, playerId: string, cacheKey: strin
 
   const wageCommitment = additionalWageCommitment(player.contract.wage, offeredWage);
   const signingBonus = Math.round(offeredWage * CONTRACT_RULES.signingBonusShare);
-  const cashRoom = Math.max(0, Math.round(finances.budget - finances.initialBudget * 0.05));
+  const cashRoom = Math.max(0, Math.round(finances.budget - finances.initialBudget * 0.02));
   if (
     !decision.accepted ||
     wageCommitment > usableWageRoom ||
@@ -327,9 +357,13 @@ export function attemptRenewal(clubId: string, playerId: string, cacheKey: strin
     // Si no renueva y le queda un año o menos, pasa a ser vendible. Las
     // renovaciones posteriores no le fuerzan a firmar ni ignoran su rechazo.
     if (player.contract.yearsLeft <= 1) listForTransfer(playerId, "contract-ending");
-    return { ...base, wage: offeredWage, message: decision.accepted
-      ? "El club no dispone de margen salarial o económico suficiente para cerrar la renovación."
-      : decision.message };
+    return {
+      ...base,
+      wage: offeredWage,
+      message: decision.accepted
+        ? "El club no dispone de margen salarial o económico suficiente para cerrar la renovación."
+        : decision.message,
+    };
   }
 
   const years = clamp(
@@ -467,20 +501,31 @@ export function runClubContractCycle(
   if (options.renewalsEnabled !== false && phase !== null && clubId !== getUserClubId()) {
     syncWageBill(clubId);
     const phaseKey = getContractRenewalPhaseKey(options.date, phase);
+    // Fase H: la revisión incluye a quien entra en sus 2 últimos años
+    // (la política decide con menos urgencia; ver RenewalPolicy). Solo
+    // mirar el último año concentraba las expiraciones en masa.
     const expiring = getClubPlayers(clubId)
-      .filter((player) =>
-        !player.retired &&
-        player.contract.yearsLeft <= 1 &&
-        !player.loanClubId &&
-        !options.excludePlayerIds?.has(player.id)
+      .filter(
+        (player) =>
+          !player.retired &&
+          player.contract.yearsLeft <= 2 &&
+          !player.loanClubId &&
+          !options.excludePlayerIds?.has(player.id),
       )
       .sort((a, b) => {
         const report = getSquadReport(clubId, phaseKey);
         const rank = (player: MarketPlayer) => {
           const key = isKeyPlayer(player.id, phaseKey);
-          const young = player.age <= SQUAD_LIMITS.youngAge && player.potential >= report.startingRating - 1;
+          const young =
+            player.age <= SQUAD_LIMITS.youngAge && player.potential >= report.startingRating - 1;
           const useful = player.ovr >= report.startingRating - SQUAD_LIMITS.benchGapForSale / 2;
-          return Number(key) * 1_000 + Number(young) * 500 + Number(useful) * 250 + player.ovr * 2 + player.potential * 0.1;
+          return (
+            Number(key) * 1_000 +
+            Number(young) * 500 +
+            Number(useful) * 250 +
+            player.ovr * 2 +
+            player.potential * 0.1
+          );
         };
         return rank(b) - rank(a);
       });
@@ -534,7 +579,10 @@ export interface ContractExpiry {
  * Cierra la temporada en lo que a contratos respecta: descuenta un año a
  * todos, deja libres a los que se acaban y limpia las listas.
  */
-export function advanceSeason(date: string, options: { excludePlayerIds?: ReadonlySet<string> } = {}): ContractExpiry[] {
+export function advanceSeason(
+  date: string,
+  options: { excludePlayerIds?: ReadonlySet<string> } = {},
+): ContractExpiry[] {
   const expiries: ContractExpiry[] = [];
 
   const userClubId = getUserClubId();

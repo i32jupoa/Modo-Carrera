@@ -71,7 +71,11 @@ export type MarketRow = {
 export type DealTone = "action" | "wait" | "ok" | "bad";
 
 export function isLoanDeal(deal: UserDeal): boolean {
-  return deal.offer.type === "loan" || deal.offer.type === "loan-option" || deal.offer.type === "loan-obligation";
+  return (
+    deal.offer.type === "loan" ||
+    deal.offer.type === "loan-option" ||
+    deal.offer.type === "loan-obligation"
+  );
 }
 
 export function dealIsRejected(deal: UserDeal): boolean {
@@ -112,7 +116,13 @@ export function dealSteps(deal: UserDeal): { steps: string[]; current: number } 
   if (deal.direction === "out") {
     const steps = ["Oferta recibida", "Negociación", "Cierre"];
     const current =
-      stage === "incoming" ? 0 : stage === "closing" || stage === "ready" ? 2 : stage === "completed" ? 3 : 1;
+      stage === "incoming"
+        ? 0
+        : stage === "closing" || stage === "ready"
+          ? 2
+          : stage === "completed"
+            ? 3
+            : 1;
     return { steps, current };
   }
   if (deal.offer.isReleaseClause) {
@@ -123,7 +133,13 @@ export function dealSteps(deal: UserDeal): { steps: string[]; current: number } 
   if (deal.offer.type === "free") {
     const steps = ["Propuesta al jugador", "Decisión", "Firma"];
     const current =
-      stage === "player-decision" ? 1 : stage === "ready" || stage === "closing" ? 2 : stage === "completed" ? 3 : 0;
+      stage === "player-decision"
+        ? 1
+        : stage === "ready" || stage === "closing"
+          ? 2
+          : stage === "completed"
+            ? 3
+            : 0;
     return { steps, current };
   }
   const steps = ["Oferta al club", "Acuerdo entre clubes", "Contrato del jugador", "Firma"];
@@ -150,7 +166,10 @@ export function daysBetween(fromIso: string, toIso: string): number {
 }
 
 /** Progreso (0..1) y días restantes de un informe en curso. */
-export function scoutProgress(entry: ScoutingEntry, today: string): { ratio: number; daysLeft: number } {
+export function scoutProgress(
+  entry: ScoutingEntry,
+  today: string,
+): { ratio: number; daysLeft: number } {
   const total = Math.max(1, daysBetween(entry.startedAt, entry.readyAt));
   const done = Math.max(0, Math.min(total, daysBetween(entry.startedAt, today)));
   return { ratio: done / total, daysLeft: Math.max(0, total - done) };
@@ -159,7 +178,10 @@ export function scoutProgress(entry: ScoutingEntry, today: string): { ratio: num
 /** "12 jul." a partir de una fecha ISO. */
 export function shortDate(iso: string): string {
   try {
-    return parseDateOnly(iso.slice(0, 10)).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
+    return parseDateOnly(iso.slice(0, 10)).toLocaleDateString("es-ES", {
+      day: "numeric",
+      month: "short",
+    });
   } catch {
     return iso;
   }

@@ -37,7 +37,7 @@ export function wageDemand(playerId: string, toClubId: string | null): number {
   const fair = Math.max(WAGE_RULES.minimumWage, Math.round(player.value * WAGE_RULES.valueToWage));
   const base = Math.max(current, fair);
 
-  let raise = WAGE_RULES.moveRaise + player.personality.greed * 0.35;
+  let raise = WAGE_RULES.moveRaise + player.personality.greed * 0.2;
 
   if (toClubId) {
     const target = getClubProfile(toClubId);
@@ -50,7 +50,10 @@ export function wageDemand(playerId: string, toClubId: string | null): number {
     raise += (1 - target.financialPower) * 0.05;
   }
 
-  if (!player.clubId) raise = 1; // agente libre: sin prima de cambio de club.
+  // Agente libre: sin prima de cambio y con rebaja por estar sin equipo
+  // (fase H: pedir la ficha íntegra de su último contrato dejaba a los
+  // libres veteranos fuera del margen salarial de casi todo el mundo).
+  if (!player.clubId) raise = 0.85;
 
   return Math.max(WAGE_RULES.minimumWage, Math.round((base * raise) / 5_000) * 5_000);
 }
@@ -103,7 +106,6 @@ function nationOf(player: MarketPlayer): string {
   return player.nation || "";
 }
 
-
 /** Rol mínimo que un jugador considera razonable para aceptar un destino. */
 export function minimumSquadRole(playerId: string, toClubId: string, cacheKey: string): SquadRole {
   const player = getPlayer(playerId);
@@ -134,7 +136,9 @@ const ROLE_RANK: Record<SquadRole, number> = {
   star: 4,
 };
 
-export function roleRank(role: SquadRole): number { return ROLE_RANK[role]; }
+export function roleRank(role: SquadRole): number {
+  return ROLE_RANK[role];
+}
 
 // ============================================================================
 // ¿QUIERE SALIR?
@@ -256,19 +260,17 @@ export function decideOnMove(input: MoveDecisionInput): PlayerDecision {
     const target = getClubProfile(input.toClubId);
     const origin = player.clubId ? getClubProfile(player.clubId) : null;
     const reputationGap = origin ? origin.reputation - target.reputation : 0;
-    const eliteLevel =
-      player.ovr >= 92 ? 3 : player.ovr >= 88 ? 2 : player.ovr >= 84 ? 1 : 0;
+    const eliteLevel = player.ovr >= 92 ? 3 : player.ovr >= 88 ? 2 : player.ovr >= 84 ? 1 : 0;
 
     if (eliteLevel > 0 && reputationGap > 0.12) {
-      const sportingPenalty =
-        eliteLevel === 3 ? 0.24 : eliteLevel === 2 ? 0.17 : 0.10;
+      const sportingPenalty = eliteLevel === 3 ? 0.24 : eliteLevel === 2 ? 0.17 : 0.1;
       score -= sportingPenalty * clamp(reputationGap / 0.35, 0.3, 1);
 
       // Una oferta desproporcionada o una situación contractual difícil puede
       // torcer la decisión, pero no elimina por completo el factor deportivo.
       const exceptionalMove =
         leave >= 0.8 &&
-        wageRatio >= (eliteLevel === 3 ? 1.30 : eliteLevel === 2 ? 1.24 : 1.18) &&
+        wageRatio >= (eliteLevel === 3 ? 1.3 : eliteLevel === 2 ? 1.24 : 1.18) &&
         target.financialPower >= (eliteLevel === 3 ? 0.78 : 0.62);
       if (!exceptionalMove && target.reputation < (eliteLevel === 3 ? 0.82 : 0.68)) {
         score -= sportingPenalty * 0.85;
@@ -307,51 +309,55 @@ function messageFor(
 ): string {
   switch (verdict) {
     case "accepted":
-      return seededPick(
-        [
-          `${player.name} acepta las condiciones y quiere firmar.`,
-          `${player.name} está satisfecho con la propuesta y da el sí.`,
-          `${player.name} considera que el acuerdo es razonable y quiere cerrar el fichaje.`,
-        ],
-        player.id,
-        "player-decision-accepted",
-      ) ?? `${player.name} acepta las condiciones y quiere firmar.`;
+      return (
+        seededPick(
+          [
+            `${player.name} acepta las condiciones y quiere firmar.`,
+            `${player.name} está satisfecho con la propuesta y da el sí.`,
+            `${player.name} considera que el acuerdo es razonable y quiere cerrar el fichaje.`,
+          ],
+          player.id,
+          "player-decision-accepted",
+        ) ?? `${player.name} acepta las condiciones y quiere firmar.`
+      );
     case "negotiating":
-      return seededPick(
-        wageRatio < 1
-          ? [
-              `${player.name} está interesado, pero cree que todavía podemos ajustar un poco la ficha.`,
-              `${player.name} ve el acuerdo bastante bien, aunque pide una pequeña mejora salarial.`,
-              `${player.name} está cerca del sí y quiere que revisemos ligeramente la ficha.`,
-            ]
-          : [
-              `${player.name} está interesado y quiere perfilar algunos detalles antes de decidir.`,
-              `${player.name} considera atractivo el proyecto, pero prefiere negociar un último ajuste.`,
-              `${player.name} está abierto al fichaje y quiere terminar de pulir las condiciones.`,
-            ],
-        player.id,
-        "player-decision-negotiating",
-      ) ?? `${player.name} está interesado y quiere seguir negociando.`;
+      return (
+        seededPick(
+          wageRatio < 1
+            ? [
+                `${player.name} está interesado, pero cree que todavía podemos ajustar un poco la ficha.`,
+                `${player.name} ve el acuerdo bastante bien, aunque pide una pequeña mejora salarial.`,
+                `${player.name} está cerca del sí y quiere que revisemos ligeramente la ficha.`,
+              ]
+            : [
+                `${player.name} está interesado y quiere perfilar algunos detalles antes de decidir.`,
+                `${player.name} considera atractivo el proyecto, pero prefiere negociar un último ajuste.`,
+                `${player.name} está abierto al fichaje y quiere terminar de pulir las condiciones.`,
+              ],
+          player.id,
+          "player-decision-negotiating",
+        ) ?? `${player.name} está interesado y quiere seguir negociando.`
+      );
     case "rejected-wage":
       return `${player.name} cree que la ficha ofrecida se queda demasiado lejos de sus expectativas.`;
     default:
       return appeal < 0.35
-        ? seededPick(
+        ? (seededPick(
             [
               `${player.name} no termina de ver claro el proyecto deportivo.`,
               `${player.name} tiene dudas sobre el proyecto y prefiere no dar el paso todavía.`,
             ],
             player.id,
             "player-decision-project",
-          ) ?? `${player.name} no termina de ver claro el proyecto deportivo.`
-        : seededPick(
+          ) ?? `${player.name} no termina de ver claro el proyecto deportivo.`)
+        : (seededPick(
             [
               `${player.name} prefiere quedarse donde está por ahora.`,
               `${player.name} aún no está convencido de dejar su club actual.`,
             ],
             player.id,
             "player-decision-stay",
-          ) ?? `${player.name} prefiere quedarse donde está por ahora.`;
+          ) ?? `${player.name} prefiere quedarse donde está por ahora.`);
   }
 }
 
@@ -389,8 +395,8 @@ export function decideOnRenewal(
 
   const fair = Math.max(WAGE_RULES.minimumWage, Math.round(player.value * WAGE_RULES.valueToWage));
   const requested = Math.round(
-    Math.max(player.contract.wage * CONTRACT_RULES.renewalRaise, fair) *
-      (1 + player.personality.greed * 0.15),
+    Math.max(player.contract.wage * CONTRACT_RULES.renewalRaise, fair * 0.9) *
+      (1 + player.personality.greed * 0.05),
   );
   const byAge = CONTRACT_RULES.yearsByAge.find((entry) => player.age <= entry.maxAge);
   const yearsRequested = clamp(
@@ -421,22 +427,31 @@ export function decideOnRenewal(
   const usage = date ? getPlayerUsage(playerId, player.clubId, date) : null;
   const hasUsageSignal = Boolean((usage?.minutes ?? 0) > 0 || player.minutesShare > 0);
   const minutesShare = (usage?.minutes ?? 0) > 0 ? usage!.minutesShare : player.minutesShare;
-  const starIgnored = hasUsageSignal && player.ovr >= squad.startingRating + 3 && minutesShare < 0.42;
+  const starIgnored =
+    hasUsageSignal && player.ovr >= squad.startingRating + 3 && minutesShare < 0.42;
   const lowMinutes = hasUsageSignal && minutesShare < 0.32;
   const wantsOutPublicly = hasMailboxWantsOut(playerId);
 
   // No renovamos únicamente por azar: una estrella que casi no juega puede
   // estar molesta, pedir un rol mayor o buscar un proyecto más ambicioso. La
   // lealtad reduce esos conflictos, pero no los anula si la situación es grave.
-  const playingTimeFrustration = starIgnored ? 0.34 : lowMinutes && player.personality.playingTimeDesire >= 0.6 ? 0.20 : 0;
-  const projectFrustration = ambitionMismatch >= 0.28 ? (ambitionMismatch - 0.20) * 0.32 : 0;
+  const playingTimeFrustration = starIgnored
+    ? 0.34
+    : lowMinutes && player.personality.playingTimeDesire >= 0.6
+      ? 0.2
+      : 0;
+  const projectFrustration = ambitionMismatch >= 0.28 ? (ambitionMismatch - 0.2) * 0.32 : 0;
   // Unas pocas situaciones graves impiden que el club "compre" la renovación
   // sólo con salario: estrella ignorada con alta necesidad de minutos, o jugador
   // muy ambicioso cuya lealtad ya no compensa la diferencia de proyecto.
   const severeRoleConflict =
-    starIgnored && player.personality.playingTimeDesire >= 0.72 && player.personality.loyalty <= 0.55;
+    starIgnored &&
+    player.personality.playingTimeDesire >= 0.72 &&
+    player.personality.loyalty <= 0.55;
   const severeProjectConflict =
-    ambitionMismatch >= 0.45 && player.personality.ambition >= 0.72 && player.personality.loyalty <= 0.34;
+    ambitionMismatch >= 0.45 &&
+    player.personality.ambition >= 0.72 &&
+    player.personality.loyalty <= 0.34;
   const leave = clamp(
     desireToLeave(playerId, cacheKey) +
       ambitionMismatch * 0.18 +

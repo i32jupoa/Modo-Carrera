@@ -99,7 +99,12 @@ export interface UserMarketApi {
     squadRole?: import("@/lib/transfers").SquadRole;
     type?: Extract<TransferType, "loan" | "loan-option" | "loan-obligation">;
   }) => void;
-  improveOffer: (dealId: string, amount: number, wageOffer: number, clauses?: Partial<OfferClauses>) => void;
+  improveOffer: (
+    dealId: string,
+    amount: number,
+    wageOffer: number,
+    clauses?: Partial<OfferClauses>,
+  ) => void;
   acceptDemand: (dealId: string) => void;
   improveWage: (dealId: string, wage: number, clauses?: Partial<OfferClauses>) => void;
   confirmDeal: (dealId: string) => void;
@@ -145,7 +150,10 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
     }
   }, [ready, myTeamId, currentDate, tick]);
 
-  const deals = useMemo(() => (ready ? listUserDeals(undefined, currentDate) : []), [ready, tick, currentDate]);
+  const deals = useMemo(
+    () => (ready ? listUserDeals(undefined, currentDate) : []),
+    [ready, tick, currentDate],
+  );
   const incoming = useMemo(() => deals.filter((d) => d.direction === "out"), [deals]);
   const outgoing = useMemo(() => deals.filter((d) => d.direction === "in"), [deals]);
   const rumors = useMemo(
@@ -215,35 +223,47 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
     [ready, myTeamId, currentDate],
   );
 
-  const scouting = useMemo(() => (ready ? listScouting(currentDate) : []), [ready, currentDate, tick]);
-  const activeScouts = useMemo(() => (ready ? activeScoutingCount(currentDate) : 0), [ready, currentDate, tick]);
+  const scouting = useMemo(
+    () => (ready ? listScouting(currentDate) : []),
+    [ready, currentDate, tick],
+  );
+  const activeScouts = useMemo(
+    () => (ready ? activeScoutingCount(currentDate) : 0),
+    [ready, currentDate, tick],
+  );
 
-  const beginScouting = useCallback((playerId: string) => {
-    if (!ready) return false;
-    const result = startScouting(playerId, currentDate);
-    if (result.ok) {
-      const scout = getScoutingEntry(playerId, currentDate);
-      const capabilities = scout ? getScoutCapabilities(scout.scoutRating) : null;
-      toast.success("Jugador añadido al ojeador.", {
-        description: capabilities
-          ? `El informe estará listo en ${capabilities.minDays}–${capabilities.maxDays} días.`
-          : undefined,
-      });
+  const beginScouting = useCallback(
+    (playerId: string) => {
+      if (!ready) return false;
+      const result = startScouting(playerId, currentDate);
+      if (result.ok) {
+        const scout = getScoutingEntry(playerId, currentDate);
+        const capabilities = scout ? getScoutCapabilities(scout.scoutRating) : null;
+        toast.success("Jugador añadido al ojeador.", {
+          description: capabilities
+            ? `El informe estará listo en ${capabilities.minDays}–${capabilities.maxDays} días.`
+            : undefined,
+        });
+        saveTransferSystem();
+        refresh();
+        return true;
+      }
+      toast.error(result.reason);
+      refresh();
+      return false;
+    },
+    [ready, currentDate, refresh],
+  );
+
+  const deleteScouting = useCallback(
+    (playerId: string) => {
+      removeScouting(playerId);
+      toast.success("Jugador eliminado de la lista de ojeador.");
       saveTransferSystem();
       refresh();
-      return true;
-    }
-    toast.error(result.reason);
-    refresh();
-    return false;
-  }, [ready, currentDate, refresh]);
-
-  const deleteScouting = useCallback((playerId: string) => {
-    removeScouting(playerId);
-    toast.success("Jugador eliminado de la lista de ojeador.");
-    saveTransferSystem();
-    refresh();
-  }, [refresh]);
+    },
+    [refresh],
+  );
 
   const makeOffer = useCallback<UserMarketApi["makeOffer"]>(
     ({ playerId, amount, wageOffer, type, clauses }) => {
@@ -254,8 +274,7 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
       const wageAllocation = Math.max(0, store.wageBudget);
       const wageRoom = Math.max(0, wageAllocation - Math.max(0, store.wageBill));
       const transferBudget = Math.max(0, totalBudget - wageAllocation);
-      const isLoan =
-        type === "loan" || type === "loan-option" || type === "loan-obligation";
+      const isLoan = type === "loan" || type === "loan-option" || type === "loan-obligation";
       const wageCommitment = isLoan
         ? wageOffer * Math.max(0, Math.min(1, clauses?.wageShare ?? 0.5))
         : wageOffer;
@@ -292,26 +311,34 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
     [myTeamId, currentDate, commit, syncBudget],
   );
 
-  const beginReleaseClauseNegotiation = useCallback((playerId: string): boolean => {
-    if (!myTeamId) return false;
-    syncBudget();
-    const result = startReleaseClauseNegotiation({
-      playerId,
-      userClubId: myTeamId,
-      date: currentDate,
-    });
-    if (!result.ok || !result.deal) {
-      commit(undefined, result.reason ?? "No se pudo iniciar la negociación de la cláusula.");
-      return false;
-    }
-    commit(`Negociación abierta con ${result.deal.playerName}. Primero debes acordar su contrato; todavía no se ha pagado la cláusula.`);
-    return true;
-  }, [myTeamId, currentDate, syncBudget, commit]);
+  const beginReleaseClauseNegotiation = useCallback(
+    (playerId: string): boolean => {
+      if (!myTeamId) return false;
+      syncBudget();
+      const result = startReleaseClauseNegotiation({
+        playerId,
+        userClubId: myTeamId,
+        date: currentDate,
+      });
+      if (!result.ok || !result.deal) {
+        commit(undefined, result.reason ?? "No se pudo iniciar la negociación de la cláusula.");
+        return false;
+      }
+      commit(
+        `Negociación abierta con ${result.deal.playerName}. Primero debes acordar su contrato; todavía no se ha pagado la cláusula.`,
+      );
+      return true;
+    },
+    [myTeamId, currentDate, syncBudget, commit],
+  );
 
-  const setLoanListed = useCallback((playerId: string, listed: boolean) => {
-    setUserPlayerLoanListed(playerId, listed);
-    commit(listed ? "Búsqueda de cesión activada." : "Búsqueda de cesión cancelada.");
-  }, [commit]);
+  const setLoanListed = useCallback(
+    (playerId: string, listed: boolean) => {
+      setUserPlayerLoanListed(playerId, listed);
+      commit(listed ? "Búsqueda de cesión activada." : "Búsqueda de cesión cancelada.");
+    },
+    [commit],
+  );
 
   const makeLoanOutOffer = useCallback<UserMarketApi["makeLoanOutOffer"]>(
     ({ playerId, borrowerClubId, loanFee, wageShare, durationMonths, type, squadRole }) => {
@@ -327,10 +354,7 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
         type,
         squadRole,
       });
-      commit(
-        result.ok ? "Propuesta de cesión enviada al club." : undefined,
-        result.reason,
-      );
+      commit(result.ok ? "Propuesta de cesión enviada al club." : undefined, result.reason);
     },
     [myTeamId, currentDate, commit],
   );
@@ -339,7 +363,10 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
     (dealId: string, amount: number, wageOffer: number, clauses?: Partial<OfferClauses>) => {
       const result = improveUserOffer(dealId, { amount, wageOffer, clauses }, currentDate);
       if (!result.silent) commit(undefined, result.reason);
-      else { saveTransferSystem(); refresh(); }
+      else {
+        saveTransferSystem();
+        refresh();
+      }
     },
     [currentDate, commit, refresh],
   );
@@ -351,7 +378,10 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
         commit();
         return;
       }
-      commit(result.ok ? "Has aceptado las condiciones propuestas por el club." : undefined, result.reason);
+      commit(
+        result.ok ? "Has aceptado las condiciones propuestas por el club." : undefined,
+        result.reason,
+      );
     },
     [currentDate, commit],
   );
@@ -582,7 +612,9 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
         if (currentSaveAfterLoan) recalculateUserSquadRoles(currentSaveAfterLoan, true);
         flushWorldMoves();
         syncBudget();
-        commit(`Cesión cerrada por ${(result.fee / 1_000_000).toFixed(1)}M € · vuelve el ${endDate}.`);
+        commit(
+          `Cesión cerrada por ${(result.fee / 1_000_000).toFixed(1)}M € · vuelve el ${endDate}.`,
+        );
         return;
       }
 
@@ -623,13 +655,20 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
       flushWorldMoves();
       syncBudget();
       if (result.record.isReleaseClause) {
-        useNotificationsStore.getState().add([{
-          direction: "in",
-          kind: "good",
-          title: "Cláusula pagada",
-          text: `Has pagado la cláusula a ${result.record.fromClubId ?? "su club de origen"} por ${formatEuro(result.fee)} y has fichado a ${result.record.playerName}.`,
-        }], currentDate);
-        commit(`Clausulazo completado: ${result.record.playerName} por ${formatEuro(result.fee)}. El pago se ha descontado del presupuesto de fichajes y el salario del margen salarial.`);
+        useNotificationsStore.getState().add(
+          [
+            {
+              direction: "in",
+              kind: "good",
+              title: "Cláusula pagada",
+              text: `Has pagado la cláusula a ${result.record.fromClubId ?? "su club de origen"} por ${formatEuro(result.fee)} y has fichado a ${result.record.playerName}.`,
+            },
+          ],
+          currentDate,
+        );
+        commit(
+          `Clausulazo completado: ${result.record.playerName} por ${formatEuro(result.fee)}. El pago se ha descontado del presupuesto de fichajes y el salario del margen salarial.`,
+        );
       } else {
         commit(`Fichaje cerrado por ${(result.fee / 1_000_000).toFixed(1)}M €.`);
       }
@@ -644,7 +683,6 @@ export function useUserMarket(enabled: boolean): UserMarketApi {
     },
     [currentDate, commit],
   );
-
 
   /**
    * Acepta la venta de forma atómica: se valida la plantilla antes de cerrar y

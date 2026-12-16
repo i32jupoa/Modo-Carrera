@@ -44,10 +44,14 @@ export function NotificationCard({
             <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="Sin leer" />
           )}
         </div>
-        <p className={`text-xs leading-snug text-muted-foreground ${compact ? "line-clamp-2" : ""}`}>
+        <p
+          className={`text-xs leading-snug text-muted-foreground ${compact ? "line-clamp-2" : ""}`}
+        >
           {item.text}
         </p>
-        {item.date && <div className="mt-1 text-[0.6rem] text-muted-foreground/70">{item.date}</div>}
+        {item.date && (
+          <div className="mt-1 text-[0.6rem] text-muted-foreground/70">{item.date}</div>
+        )}
       </div>
     </div>
   );

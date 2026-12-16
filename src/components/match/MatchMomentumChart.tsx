@@ -62,17 +62,25 @@ export function MatchMomentumChart({
     moments,
   });
   const currentBar = [...bars].reverse().find((bar) => bar.active && bar.side);
-  const dominanceLabel = currentBar?.side === "home"
-    ? `${homeLabel} ${completed ? "dominó el último tramo" : "domina ahora"}`
-    : currentBar?.side === "away"
-      ? `${awayLabel} ${completed ? "dominó el último tramo" : "domina ahora"}`
-      : "Partido equilibrado";
-  const ticks = chartEndMinute > 90
-    ? [0, 15, 30, 45, 60, 75, 90, 105, 120].filter((tick) => tick <= chartEndMinute)
-    : [0, 15, 30, 45, 60, 75, 90];
+  const dominanceLabel =
+    currentBar?.side === "home"
+      ? `${homeLabel} ${completed ? "dominó el último tramo" : "domina ahora"}`
+      : currentBar?.side === "away"
+        ? `${awayLabel} ${completed ? "dominó el último tramo" : "domina ahora"}`
+        : "Partido equilibrado";
+  const ticks =
+    chartEndMinute > 90
+      ? [0, 15, 30, 45, 60, 75, 90, 105, 120].filter((tick) => tick <= chartEndMinute)
+      : [0, 15, 30, 45, 60, 75, 90];
   const markerPosition = Math.max(0, Math.min(100, (currentElapsedMinute / chartEndMinute) * 100));
   const momentMarkers = (() => {
-    const markers: Array<{ minute: number; side: TeamSide; symbol: string; label: string; key: string }> = [];
+    const markers: Array<{
+      minute: number;
+      side: TeamSide;
+      symbol: string;
+      label: string;
+      key: string;
+    }> = [];
     const seen = new Set<string>();
     const add = (minuteValue: unknown, sideValue: unknown, type: string, detail = "") => {
       const minute = Math.floor(Number(minuteValue));
@@ -81,19 +89,42 @@ export function MatchMomentumChart({
       const normalized = type.toLowerCase();
       let symbol = "";
       let label = "";
-      if (["penalty_goal", "penalty_scored"].includes(normalized)) { symbol = "⚽"; label = "Penalti convertido"; }
-      else if (["goal", "free_kick_goal", "own_goal"].includes(normalized)) { symbol = "⚽"; label = "Gol"; }
-      else if (["var_disallowed", "goal_disallowed"].includes(normalized)) { symbol = "🚫"; label = "Gol anulado"; }
-      else if (["penalty_missed", "penalty_failed"].includes(normalized)) { symbol = "✕"; label = "Penalti fallado"; }
-      else if (normalized === "woodwork") { symbol = "🥅"; label = "Remate al palo"; }
+      if (["penalty_goal", "penalty_scored"].includes(normalized)) {
+        symbol = "⚽";
+        label = "Penalti convertido";
+      } else if (["goal", "free_kick_goal", "own_goal"].includes(normalized)) {
+        symbol = "⚽";
+        label = "Gol";
+      } else if (["var_disallowed", "goal_disallowed"].includes(normalized)) {
+        symbol = "🚫";
+        label = "Gol anulado";
+      } else if (["penalty_missed", "penalty_failed"].includes(normalized)) {
+        symbol = "✕";
+        label = "Penalti fallado";
+      } else if (normalized === "woodwork") {
+        symbol = "🥅";
+        label = "Remate al palo";
+      }
       if (!symbol) return;
       const key = `${minute}:${side}:${label}:${detail}`;
       if (seen.has(key)) return;
       seen.add(key);
       markers.push({ minute, side, symbol, label, key });
     };
-    for (const event of events) add(event?.minute, event?.teamSide ?? event?.team, String(event?.type ?? ""), String(event?.detail ?? ""));
-    for (const item of [...highlights, ...moments]) add(item?.minute, item?.teamSide ?? item?.team, String(item?.type ?? ""), String(item?.detail ?? ""));
+    for (const event of events)
+      add(
+        event?.minute,
+        event?.teamSide ?? event?.team,
+        String(event?.type ?? ""),
+        String(event?.detail ?? ""),
+      );
+    for (const item of [...highlights, ...moments])
+      add(
+        item?.minute,
+        item?.teamSide ?? item?.team,
+        String(item?.type ?? ""),
+        String(item?.detail ?? ""),
+      );
     return markers.sort((a, b) => a.minute - b.minute);
   })();
 
@@ -124,14 +155,17 @@ export function MatchMomentumChart({
         <div className="absolute inset-x-0 top-1/2 z-[1] h-px bg-border/90" />
         <div className="absolute inset-y-0 left-0 right-0 flex items-stretch gap-px">
           {bars.map((bar) => {
-            const color = bar.side === "home" ? homeColor : bar.side === "away" ? awayColor : "transparent";
+            const color =
+              bar.side === "home" ? homeColor : bar.side === "away" ? awayColor : "transparent";
             return (
               <div
                 key={bar.minute}
                 className="relative min-w-0 flex-1"
-                title={bar.active
-                  ? `${formatMatchMinuteWithMark(bar.minute, { matchPeriod })} · ${bar.side === "home" ? homeName ?? homeLabel : bar.side === "away" ? awayName ?? awayLabel : "Equilibrado"}`
-                  : `${bar.minute}' · Sin jugar`}
+                title={
+                  bar.active
+                    ? `${formatMatchMinuteWithMark(bar.minute, { matchPeriod })} · ${bar.side === "home" ? (homeName ?? homeLabel) : bar.side === "away" ? (awayName ?? awayLabel) : "Equilibrado"}`
+                    : `${bar.minute}' · Sin jugar`
+                }
               >
                 {bar.active && bar.side && (
                   <div
@@ -152,10 +186,14 @@ export function MatchMomentumChart({
           <div
             key={item.key}
             className={`pointer-events-none absolute z-[3] flex h-4 min-w-4 -translate-x-1/2 items-center justify-center rounded-full border border-white/70 bg-slate-950/90 px-0.5 text-[9px] leading-none shadow ${item.side === "home" ? "top-0.5" : "bottom-0.5"}`}
-            style={{ left: `${Math.max(1.5, Math.min(98.5, (item.minute / chartEndMinute) * 100))}%` }}
-            title={`${formatMatchMinuteWithMark(item.minute, { matchPeriod })} · ${item.label} · ${item.side === "home" ? homeName ?? homeLabel : awayName ?? awayLabel}`}
+            style={{
+              left: `${Math.max(1.5, Math.min(98.5, (item.minute / chartEndMinute) * 100))}%`,
+            }}
+            title={`${formatMatchMinuteWithMark(item.minute, { matchPeriod })} · ${item.label} · ${item.side === "home" ? (homeName ?? homeLabel) : (awayName ?? awayLabel)}`}
             aria-label={`${item.label}, ${item.side === "home" ? homeLabel : awayLabel}`}
-          >{item.symbol}</div>
+          >
+            {item.symbol}
+          </div>
         ))}
         <motion.div
           className="pointer-events-none absolute inset-y-0 z-[2] w-px bg-foreground/65 shadow-[0_0_5px_rgba(255,255,255,.35)]"
@@ -166,14 +204,22 @@ export function MatchMomentumChart({
 
       <div className="relative mt-1.5 h-3 text-[0.53rem] tabular-nums text-muted-foreground">
         {ticks.map((tick) => (
-          <span key={tick} className="absolute -translate-x-1/2" style={{ left: `${(tick / chartEndMinute) * 100}%` }}>
+          <span
+            key={tick}
+            className="absolute -translate-x-1/2"
+            style={{ left: `${(tick / chartEndMinute) * 100}%` }}
+          >
             {tick === 0 ? "0'" : `${tick}'`}
           </span>
         ))}
       </div>
       <div className="mt-2 flex items-center justify-between text-[0.58rem] text-muted-foreground">
         <span>Inicio</span>
-        <span>{completed ? "Partido finalizado" : `En directo · ${formatMatchMinuteWithMark(minute, clockContext)}`}</span>
+        <span>
+          {completed
+            ? "Partido finalizado"
+            : `En directo · ${formatMatchMinuteWithMark(minute, clockContext)}`}
+        </span>
         <span>{formatMatchMinuteWithMark(chartEndMinute, { matchPeriod })}</span>
       </div>
     </section>

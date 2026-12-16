@@ -13,7 +13,10 @@ export type ContinentalCompetitionId = "libertadores" | "sudamericana" | "afc";
  * en vivo (SOUTH_AMERICAN_PRIZES en southAmerica.ts y AFC_PRIZES en afc.ts).
  * Se duplican aquí para que este núcleo siga siendo puro/headless.
  */
-export const CONTINENTAL_PRIZES: Record<ContinentalCompetitionId, { participation: number; win: number; champion: number }> = {
+export const CONTINENTAL_PRIZES: Record<
+  ContinentalCompetitionId,
+  { participation: number; win: number; champion: number }
+> = {
   libertadores: { participation: 3_000_000, win: 300_000, champion: 18_000_000 },
   sudamericana: { participation: 1_200_000, win: 120_000, champion: 6_000_000 },
   afc: { participation: 800_000, win: 80_000, champion: 4_000_000 },
@@ -112,47 +115,86 @@ const MAX_AI_BUDGET_MULTIPLE = 2.5;
 const MAX_USER_BUDGET_MULTIPLE = 2.8;
 const SAUDI_LEAGUE_ID = "roshnsaudileague";
 
+// Fase H: los ingresos de liquidación se reescalan a la economía del
+// juego (presupuestos de 200 M€ en la élite, ~7 M€ en Championship). Con
+// la escala anterior (TV de LaLiga 10 M€, tope del 35% del presupuesto de
+// referencia y gastos del 55% + 12% de la masa salarial) el neto anual
+// era ~0 o negativo para casi todo el mundo: gastar la mitad de la caja
+// cada verano llevaba al suelo en pocas temporadas y el mercado largo se
+// apagaba. Ahora el neto repone del orden de un tercio a la mitad del
+// presupuesto de referencia a quien gasta, con amortiguación para quien
+// acumula (ver calculateSeasonEconomyForClub) y el techo de 2,5x intacto.
+// También se completan los perfiles que caían al genérico (Arabia,
+// Bélgica, Austria, Suiza, Polonia, Suecia, Noruega, Rumanía, Dinamarca,
+// Perú, Bolivia, Venezuela: 31 ids en la auditoría 2).
 const LEAGUE_PROFILES: Record<string, LeagueEconomyProfile> = {
-  premier: { tierFactor: 1, broadcast: 18 * M, positionPool: 22 * M, cupPrize: 4 * M },
-  laliga: { tierFactor: 0.95, broadcast: 10 * M, positionPool: 12 * M, cupPrize: 2.8 * M },
-  seriea: { tierFactor: 0.85, broadcast: 9 * M, positionPool: 10 * M, cupPrize: 2.5 * M },
-  bundesliga: { tierFactor: 0.9, broadcast: 10 * M, positionPool: 10 * M, cupPrize: 2.4 * M },
-  ligue1: { tierFactor: 0.75, broadcast: 7 * M, positionPool: 8 * M, cupPrize: 1.8 * M },
-  championship: { tierFactor: 0.52, broadcast: 4 * M, positionPool: 4 * M, cupPrize: 900_000 },
-  laliga2: { tierFactor: 0.4, broadcast: 2_500_000, positionPool: 2 * M, cupPrize: 700_000 },
-  serieb: { tierFactor: 0.43, broadcast: 2_400_000, positionPool: 2 * M, cupPrize: 650_000 },
-  bundesliga2: { tierFactor: 0.48, broadcast: 2_800_000, positionPool: 2 * M, cupPrize: 700_000 },
-  ligue2: { tierFactor: 0.4, broadcast: 2 * M, positionPool: 1_800_000, cupPrize: 600_000 },
-  leagueone: { tierFactor: 0.25, broadcast: 1_500_000, positionPool: M, cupPrize: 400_000 },
-  leaguetwo: { tierFactor: 0.18, broadcast: M, positionPool: 700_000, cupPrize: 300_000 },
-  liga3: { tierFactor: 0.28, broadcast: 1_300_000, positionPool: 900_000, cupPrize: 350_000 },
-  ligaportugal: { tierFactor: 0.48, broadcast: 4 * M, positionPool: 3 * M, cupPrize: 900_000 },
-  eredivisie: { tierFactor: 0.45, broadcast: 3_800_000, positionPool: 2_500_000, cupPrize: 800_000 },
-  trendyolsuperlig: { tierFactor: 0.42, broadcast: 3_200_000, positionPool: 2_200_000, cupPrize: 700_000 },
-  trendyolsperlig: { tierFactor: 0.42, broadcast: 3_200_000, positionPool: 2_200_000, cupPrize: 700_000 },
-  scottish: { tierFactor: 0.36, broadcast: 2_500_000, positionPool: 1_500_000, cupPrize: 600_000 },
-  mls: { tierFactor: 0.4, broadcast: 2_500_000, positionPool: 1_500_000, cupPrize: 500_000 },
-  lpf: { tierFactor: 0.32, broadcast: 2_200_000, positionPool: 1_300_000, cupPrize: 450_000 },
-  // Ligas nuevas: calibradas contra ligas actuales de nivel parecido
-  brasileirao: { tierFactor: 0.46, broadcast: 4_200_000, positionPool: 3_000_000, cupPrize: 900_000 },
-  ligabbvamx: { tierFactor: 0.44, broadcast: 4_000_000, positionPool: 2_600_000, cupPrize: 800_000 },
-  hellasliga: { tierFactor: 0.38, broadcast: 2_800_000, positionPool: 1_800_000, cupPrize: 600_000 },
-  ceskaliga: { tierFactor: 0.34, broadcast: 2_200_000, positionPool: 1_400_000, cupPrize: 500_000 },
-  ukrayinaliha: { tierFactor: 0.3, broadcast: 1_800_000, positionPool: 1_100_000, cupPrize: 400_000 },
-  ligahrvatska: { tierFactor: 0.3, broadcast: 1_700_000, positionPool: 1_000_000, cupPrize: 380_000 },
-  ligacyprus: { tierFactor: 0.26, broadcast: 1_400_000, positionPool: 850_000, cupPrize: 320_000 },
-  magyarliga: { tierFactor: 0.28, broadcast: 1_600_000, positionPool: 950_000, cupPrize: 350_000 },
-  sseairtricitypd: { tierFactor: 0.2, broadcast: 1_000_000, positionPool: 600_000, cupPrize: 250_000 },
-  ligabetplay: { tierFactor: 0.32, broadcast: 2_200_000, positionPool: 1_400_000, cupPrize: 500_000 },
-  chileprimera: { tierFactor: 0.3, broadcast: 2_000_000, positionPool: 1_200_000, cupPrize: 450_000 },
-  ligaproecuador: { tierFactor: 0.3, broadcast: 1_900_000, positionPool: 1_150_000, cupPrize: 420_000 },
-  uruguayprimera: { tierFactor: 0.3, broadcast: 1_900_000, positionPool: 1_150_000, cupPrize: 420_000 },
-  paraguayprimera: { tierFactor: 0.28, broadcast: 1_700_000, positionPool: 1_000_000, cupPrize: 380_000 },
-  j1league: { tierFactor: 0.4, broadcast: 3_400_000, positionPool: 2_200_000, cupPrize: 700_000 },
-  kleague1: { tierFactor: 0.36, broadcast: 2_800_000, positionPool: 1_700_000, cupPrize: 550_000 },
-  csl: { tierFactor: 0.38, broadcast: 3_200_000, positionPool: 1_900_000, cupPrize: 600_000 },
-  aleague: { tierFactor: 0.3, broadcast: 2_000_000, positionPool: 1_100_000, cupPrize: 400_000 },
-  isl: { tierFactor: 0.26, broadcast: 1_600_000, positionPool: 900_000, cupPrize: 320_000 },
+  premier: { tierFactor: 1, broadcast: 45 * M, positionPool: 35 * M, cupPrize: 6 * M },
+  laliga: { tierFactor: 0.95, broadcast: 32 * M, positionPool: 26 * M, cupPrize: 4 * M },
+  seriea: { tierFactor: 0.85, broadcast: 28 * M, positionPool: 22 * M, cupPrize: 3.5 * M },
+  bundesliga: { tierFactor: 0.9, broadcast: 30 * M, positionPool: 24 * M, cupPrize: 3.5 * M },
+  ligue1: { tierFactor: 0.75, broadcast: 22 * M, positionPool: 18 * M, cupPrize: 2.8 * M },
+  roshnsaudileague: { tierFactor: 0.8, broadcast: 26 * M, positionPool: 18 * M, cupPrize: 3 * M },
+  championship: { tierFactor: 0.52, broadcast: 12 * M, positionPool: 8 * M, cupPrize: 1.5 * M },
+  laliga2: { tierFactor: 0.4, broadcast: 7 * M, positionPool: 5 * M, cupPrize: M },
+  serieb: { tierFactor: 0.43, broadcast: 7 * M, positionPool: 5 * M, cupPrize: M },
+  bundesliga2: { tierFactor: 0.48, broadcast: 8 * M, positionPool: 5.5 * M, cupPrize: 1.1 * M },
+  ligue2: { tierFactor: 0.4, broadcast: 6 * M, positionPool: 4.5 * M, cupPrize: 900_000 },
+  leagueone: { tierFactor: 0.25, broadcast: 3.5 * M, positionPool: 2.5 * M, cupPrize: 600_000 },
+  leaguetwo: { tierFactor: 0.18, broadcast: 2.5 * M, positionPool: 1.8 * M, cupPrize: 450_000 },
+  liga3: { tierFactor: 0.28, broadcast: 3 * M, positionPool: 2.2 * M, cupPrize: 500_000 },
+  ligaportugal: { tierFactor: 0.48, broadcast: 12 * M, positionPool: 8 * M, cupPrize: 1.4 * M },
+  eredivisie: { tierFactor: 0.45, broadcast: 11 * M, positionPool: 7 * M, cupPrize: 1.2 * M },
+  "1aproleague": { tierFactor: 0.45, broadcast: 10 * M, positionPool: 6.5 * M, cupPrize: 1.1 * M },
+  trendyolsuperlig: { tierFactor: 0.42, broadcast: 9 * M, positionPool: 6 * M, cupPrize: M },
+  trendyolsperlig: { tierFactor: 0.42, broadcast: 9 * M, positionPool: 6 * M, cupPrize: M },
+  scottish: { tierFactor: 0.36, broadcast: 7 * M, positionPool: 4.5 * M, cupPrize: 900_000 },
+  bracksuperleague: { tierFactor: 0.4, broadcast: 7.5 * M, positionPool: 5 * M, cupPrize: 900_000 },
+  austrianbundesliga: {
+    tierFactor: 0.38,
+    broadcast: 7 * M,
+    positionPool: 4.5 * M,
+    cupPrize: 850_000,
+  },
+  "3fsuperliga": { tierFactor: 0.35, broadcast: 6 * M, positionPool: 4 * M, cupPrize: 750_000 },
+  ekstraklasa: { tierFactor: 0.3, broadcast: 5 * M, positionPool: 3.5 * M, cupPrize: 650_000 },
+  pkobpekstraklasa: { tierFactor: 0.3, broadcast: 5 * M, positionPool: 3.5 * M, cupPrize: 650_000 },
+  allsvenskan: { tierFactor: 0.3, broadcast: 4.5 * M, positionPool: 3 * M, cupPrize: 600_000 },
+  eliteserien: { tierFactor: 0.3, broadcast: 4.5 * M, positionPool: 3 * M, cupPrize: 600_000 },
+  superliga: { tierFactor: 0.28, broadcast: 4 * M, positionPool: 2.8 * M, cupPrize: 550_000 },
+  mls: { tierFactor: 0.4, broadcast: 9 * M, positionPool: 5 * M, cupPrize: 800_000 },
+  lpf: { tierFactor: 0.32, broadcast: 7 * M, positionPool: 4.5 * M, cupPrize: 700_000 },
+  brasileirao: { tierFactor: 0.46, broadcast: 12 * M, positionPool: 8 * M, cupPrize: 1.4 * M },
+  ligabbvamx: { tierFactor: 0.44, broadcast: 11 * M, positionPool: 7 * M, cupPrize: 1.2 * M },
+  hellasliga: { tierFactor: 0.38, broadcast: 7 * M, positionPool: 4.5 * M, cupPrize: 850_000 },
+  ceskaliga: { tierFactor: 0.34, broadcast: 6 * M, positionPool: 4 * M, cupPrize: 750_000 },
+  ukrayinaliha: { tierFactor: 0.3, broadcast: 5 * M, positionPool: 3.2 * M, cupPrize: 600_000 },
+  ligahrvatska: { tierFactor: 0.3, broadcast: 4.8 * M, positionPool: 3 * M, cupPrize: 580_000 },
+  ligacyprus: { tierFactor: 0.26, broadcast: 3.8 * M, positionPool: 2.5 * M, cupPrize: 500_000 },
+  magyarliga: { tierFactor: 0.28, broadcast: 4.2 * M, positionPool: 2.8 * M, cupPrize: 550_000 },
+  sseairtricitypd: {
+    tierFactor: 0.2,
+    broadcast: 2.6 * M,
+    positionPool: 1.8 * M,
+    cupPrize: 400_000,
+  },
+  ligabetplay: { tierFactor: 0.32, broadcast: 6 * M, positionPool: 4 * M, cupPrize: 750_000 },
+  chileprimera: { tierFactor: 0.3, broadcast: 5.5 * M, positionPool: 3.5 * M, cupPrize: 650_000 },
+  ligaproecuador: { tierFactor: 0.3, broadcast: 5 * M, positionPool: 3.2 * M, cupPrize: 600_000 },
+  uruguayprimera: { tierFactor: 0.3, broadcast: 5 * M, positionPool: 3.2 * M, cupPrize: 600_000 },
+  paraguayprimera: { tierFactor: 0.28, broadcast: 4.5 * M, positionPool: 3 * M, cupPrize: 550_000 },
+  j1league: { tierFactor: 0.4, broadcast: 10 * M, positionPool: 6 * M, cupPrize: M },
+  kleague1: { tierFactor: 0.36, broadcast: 8 * M, positionPool: 5 * M, cupPrize: 850_000 },
+  csl: { tierFactor: 0.38, broadcast: 9 * M, positionPool: 5.5 * M, cupPrize: 900_000 },
+  aleague: { tierFactor: 0.3, broadcast: 5.5 * M, positionPool: 3.5 * M, cupPrize: 650_000 },
+  isl: { tierFactor: 0.26, broadcast: 4.5 * M, positionPool: 3 * M, cupPrize: 550_000 },
+  liga1peru: { tierFactor: 0.3, broadcast: 5 * M, positionPool: 3.2 * M, cupPrize: 600_000 },
+  divisionprofesionalbolivia: {
+    tierFactor: 0.24,
+    broadcast: 3.5 * M,
+    positionPool: 2.4 * M,
+    cupPrize: 450_000,
+  },
+  ligafutve: { tierFactor: 0.24, broadcast: 3.5 * M, positionPool: 2.4 * M, cupPrize: 450_000 },
 };
 
 function finiteNonNegative(value: unknown, fallback = 0): number {
@@ -210,10 +252,19 @@ function calculateRevenue(input: SeasonEconomyClubInput, baseline: number): Seas
   // Champions League milestones are already paid by the match engine, so UCL
   // payments are not duplicated for that club.
   const euParticipation = input.currentEuropeanCompetition;
-  let europeanParticipationRevenue = euParticipation === "ucl" ? 18_600_000
-    : euParticipation === "uel" ? 7_500_000
-      : euParticipation === "uecl" ? 3_500_000 : 0;
-  if (input.mode === "user" && euParticipation === "ucl" && input.userUclPrizeLedgerAlreadyPaid !== false) {
+  let europeanParticipationRevenue =
+    euParticipation === "ucl"
+      ? 18_600_000
+      : euParticipation === "uel"
+        ? 7_500_000
+        : euParticipation === "uecl"
+          ? 3_500_000
+          : 0;
+  if (
+    input.mode === "user" &&
+    euParticipation === "ucl" &&
+    input.userUclPrizeLedgerAlreadyPaid !== false
+  ) {
     europeanParticipationRevenue = 0;
   }
 
@@ -233,48 +284,71 @@ function calculateRevenue(input: SeasonEconomyClubInput, baseline: number): Seas
   const continental = input.continentalCompetition
     ? CONTINENTAL_PRIZES[input.continentalCompetition]
     : null;
-  const continentalAlreadyPaid = input.mode === "user" && input.continentalPrizeAlreadyPaid !== false;
-  const continentalParticipationRevenue = continental && !continentalAlreadyPaid
-    ? continental.participation : 0;
-  const continentalWinRevenue = continental && !continentalAlreadyPaid
-    ? continental.win * finiteNonNegative(input.continentalWins) : 0;
-  const continentalChampionPrize = input.continentalChampion && !continentalAlreadyPaid
-    ? CONTINENTAL_PRIZES[input.continentalChampion].champion : 0;
+  const continentalAlreadyPaid =
+    input.mode === "user" && input.continentalPrizeAlreadyPaid !== false;
+  const continentalParticipationRevenue =
+    continental && !continentalAlreadyPaid ? continental.participation : 0;
+  const continentalWinRevenue =
+    continental && !continentalAlreadyPaid
+      ? continental.win * finiteNonNegative(input.continentalWins)
+      : 0;
+  const continentalChampionPrize =
+    input.continentalChampion && !continentalAlreadyPaid
+      ? CONTINENTAL_PRIZES[input.continentalChampion].champion
+      : 0;
 
   // A small commercial uplift for the next campaign's European participation
   // is not UEFA prize money and does not replace the next season's milestones.
-  const nextSeasonCommercialRevenue = input.nextEuropeanCompetition === "ucl" ? 2_500_000
-    : input.nextEuropeanCompetition === "uel" ? 1_200_000
-      : input.nextEuropeanCompetition === "uecl" ? 600_000 : 0;
+  const nextSeasonCommercialRevenue =
+    input.nextEuropeanCompetition === "ucl"
+      ? 2_500_000
+      : input.nextEuropeanCompetition === "uel"
+        ? 1_200_000
+        : input.nextEuropeanCompetition === "uecl"
+          ? 600_000
+          : 0;
 
   // Fase B (P1-1): los ingresos domésticos escalan con el tamaño del club
   // (antes un mediano de LaLiga cobraba casi como el Madrid en proporción
   // a su presupuesto y saturaba el techo sin vender a nadie).
   const clubScale = clamp(0.55 + (baseline / (baseline + 40 * M)) * 0.9, 0.55, 1.45);
+  // Fase H: el tope del 35% del presupuesto de referencia dejaba a un club
+  // modesto cobrando ~1 M€ de TV cobrara lo que cobrara su liga. El tope
+  // ahora es el 90% de la referencia (la escala por tamaño sigue mandando
+  // en la práctica para los grandes).
   const safeBroadcast = Math.round(
-    Math.min(broadcastRevenue, Math.max(1_000_000, baseline * 0.35)) * clubScale,
+    Math.min(broadcastRevenue, Math.max(1_000_000, baseline * 0.9)) * clubScale,
   );
   const scaledPositionPrize = Math.round(leaguePositionPrize * clubScale);
   const scaledCupPrize = Math.round(domesticCupPrize * clubScale);
-  const totalRevenue = safeBroadcast + scaledPositionPrize + scaledCupPrize
-    + europeanParticipationRevenue + europeanChampionPrize
-    + continentalParticipationRevenue + continentalWinRevenue + continentalChampionPrize
-    + nextSeasonCommercialRevenue;
+  const totalRevenue =
+    safeBroadcast +
+    scaledPositionPrize +
+    scaledCupPrize +
+    europeanParticipationRevenue +
+    europeanChampionPrize +
+    continentalParticipationRevenue +
+    continentalWinRevenue +
+    continentalChampionPrize +
+    nextSeasonCommercialRevenue;
 
   // Gastos reales, escalados a la economía del juego: los ingresos de
   // liquidación son la parte de premios/TV, no la facturación completa del
-  // club, así que la masa salarial se carga a una tasa de servicio (12%)
-  // y no al 100%. Aun así, un club con masa desproporcionada pierde dinero
-  // cada año si no vende, y ninguno acumula sin límite.
+  // club, así que la masa salarial se carga a una tasa de servicio y no
+  // al 100%. Fase H: 55% de ingresos + 12% de masa dejaba el neto en ~0
+  // para casi todos (un élite con masa de 170 M€ pagaba 20 M€ de
+  // "servicio salarial" contra 25 M€ de ingresos). Ahora 42% + 5%: un
+  // club con masa desproporcionada sigue perdiendo si no vende, pero el
+  // club normal repone una fracción sana de su presupuesto cada año.
   const wageBill = finiteNonNegative(input.wageBill);
   const expenseFactor = input.mode === "user" ? 0.85 : 1;
   // La parte fija usa el presupuesto de referencia previo a la
   // recalibración por ascenso/descenso, para no castigar al ascendido.
   const expenseBaseline = finiteNonNegative(input.initialBudget, baseline);
   const operatingExpenses = Math.round(
-    (totalRevenue * 0.55 + expenseBaseline * 0.025) * expenseFactor,
+    (totalRevenue * 0.42 + expenseBaseline * 0.02) * expenseFactor,
   );
-  const wageServicingExpenses = Math.round(wageBill * 0.12 * expenseFactor);
+  const wageServicingExpenses = Math.round(wageBill * 0.05 * expenseFactor);
   const totalExpenses = operatingExpenses + wageServicingExpenses;
   return {
     broadcastRevenue: safeBroadcast,
@@ -294,16 +368,30 @@ function calculateRevenue(input: SeasonEconomyClubInput, baseline: number): Seas
   };
 }
 
-export function calculateSeasonEconomyForClub(input: SeasonEconomyClubInput): SeasonEconomySettlement {
+export function calculateSeasonEconomyForClub(
+  input: SeasonEconomyClubInput,
+): SeasonEconomySettlement {
   const currentBudget = finiteNonNegative(input.currentBudget);
-  const previousInitialBudget = Math.max(FINANCE_FLOOR, finiteNonNegative(input.initialBudget, FINANCE_FLOOR));
+  const previousInitialBudget = Math.max(
+    FINANCE_FLOOR,
+    finiteNonNegative(input.initialBudget, FINANCE_FLOOR),
+  );
   const initialBudget = recalculatedInitialBudget(input, previousInitialBudget);
   const breakdown = calculateRevenue(input, initialBudget);
   const maxMultiple = input.mode === "user" ? MAX_USER_BUDGET_MULTIPLE : MAX_AI_BUDGET_MULTIPLE;
+  // Fase H (amortiguación anti-saturación): el neto positivo se reduce a
+  // medida que la caja se acerca a 1,6x el presupuesto de referencia, de
+  // modo que repone de verdad a quien gasta cada verano pero un club que
+  // no gasta no se planta en el techo de 2,5x en tres temporadas (la
+  // saturación que cerró la fase B). El neto negativo no se amortigua:
+  // la presión económica sobre masas desproporcionadas sigue intacta.
+  const hoardRatio = currentBudget / Math.max(1, initialBudget * 1.15);
+  const netDamping = breakdown.netRevenue > 0 ? clamp(1 - hoardRatio, 0.05, 1) : 1;
+  const appliedNet = Math.round(breakdown.netRevenue * netDamping);
   // Suelo anti-quiebra en cascada: la liquidación nunca deja a un club a
   // cero; la presión económica actúa vía tope salarial y necesidad de vender.
   const floor = Math.max(FINANCE_FLOOR, Math.round(initialBudget * 0.03));
-  const budget = clamp(currentBudget + breakdown.netRevenue, floor, initialBudget * maxMultiple);
+  const budget = clamp(currentBudget + appliedNet, floor, initialBudget * maxMultiple);
   const wageBill = finiteNonNegative(input.wageBill);
   const oldWageBudget = finiteNonNegative(input.wageBudget);
   let wageBudget: number;
@@ -313,14 +401,8 @@ export function calculateSeasonEconomyForClub(input: SeasonEconomyClubInput): Se
     // Fase B (P0-2): cada temporada arranca con la reserva recalibrada
     // sobre la masa real si esta creció por encima de la reserva anterior,
     // sin dejar el dinero de fichajes bajo el suelo del 18% del total.
-    const recalibrated = Math.min(
-      wageReserveForBill(wageBill),
-      Math.round(budget * 0.82),
-    );
-    wageBudget = Math.max(
-      preserveUserWageBudget(budget, wageBill, oldWageBudget),
-      recalibrated,
-    );
+    const recalibrated = Math.min(wageReserveForBill(wageBill), Math.round(budget * 0.82));
+    wageBudget = Math.max(preserveUserWageBudget(budget, wageBill, oldWageBudget), recalibrated);
     totalBudget = budget;
   } else {
     // Fase B (P1-1): tope salarial IA recalibrado cada temporada sobre la
@@ -357,7 +439,9 @@ export function settleSeasonEconomyForCampaign(
   clubs: readonly SeasonEconomyClubInput[],
   previousLedger: readonly string[] = [],
 ): SeasonEconomyLedgerResult {
-  const ledger = [...new Set(previousLedger.filter((entry) => typeof entry === "string" && entry.length > 0))];
+  const ledger = [
+    ...new Set(previousLedger.filter((entry) => typeof entry === "string" && entry.length > 0)),
+  ];
   if (ledger.includes(season)) {
     return { season, updates: [], ledger, skipped: true, totalRevenue: 0 };
   }

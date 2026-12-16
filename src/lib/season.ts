@@ -12,7 +12,10 @@ import { getLeagueFormat, getLeagueRegularFormat } from "@/lib/leagueFormat";
 import { sortRowsWithTiebreaks, type TiebreakFixture } from "@/lib/leagueFormats/tiebreaks";
 import type { PlayoffTiebreakRule } from "@/lib/leagueFormats/playoffFormats";
 import { getSplitLeagueFormat } from "@/lib/leagueFormats/splitFormats";
-import { generateShortOpeningFixtures, getShortLeagueFormat } from "@/lib/leagueFormats/shortTournaments";
+import {
+  generateShortOpeningFixtures,
+  getShortLeagueFormat,
+} from "@/lib/leagueFormats/shortTournaments";
 import { generateMlsRegularFixtures, getMlsFormat } from "@/lib/leagueFormats/mlsFormat";
 
 export type Competition = "league" | "cup" | "ucl";
@@ -32,6 +35,13 @@ export type Fixture = {
   result?: SimResult;
   /** European cup identity while reusing the Champions League match engine. */
   europeanCompetition?: EuropeanCompetition;
+  /** Fase L: supercopa / Concacaf / Intercontinental / ronda clasificatoria europea. */
+  faseLCompetition?: string;
+  faseLName?: string;
+  faseLKind?: "supercup" | "concacaf" | "clubworld" | "qualifying";
+  faseLStage?: string;
+  /** Eliminatoria a partido único: en vivo, empate = prórroga/penaltis. */
+  liveKnockout?: boolean;
   /** Real, scheduled promotion/relegation playoff tie identity. */
   promotionPlayoff?: {
     country: string;
@@ -145,9 +155,10 @@ export function generateLeagueFixtures(
   options: SeasonCalendarOptions = {},
 ): Fixture[] {
   const seasonStartYear = options.seasonStartYear ?? INITIAL_SEASON_START_YEAR;
-  const teamContext = options.teamLeagueOverrides === undefined
-    ? undefined
-    : { teamLeagueOverrides: options.teamLeagueOverrides };
+  const teamContext =
+    options.teamLeagueOverrides === undefined
+      ? undefined
+      : { teamLeagueOverrides: options.teamLeagueOverrides };
   const teams = teamsByLeague(league, teamContext);
   let ids = teams.map((t) => t.id);
 
@@ -171,12 +182,7 @@ export function generateLeagueFixtures(
     const openingIds =
       openingFormat.kind === "argentina"
         ? ids
-        : createSeasonTeamOrder(
-            ids,
-            seasonStartYear,
-            options.seed,
-            `league-fixtures:${league}`,
-          );
+        : createSeasonTeamOrder(ids, seasonStartYear, options.seed, `league-fixtures:${league}`);
     return generateShortOpeningFixtures(openingFormat, openingIds).map(
       (fixture) => ({ ...fixture, league }) as Fixture,
     );
@@ -215,7 +221,10 @@ export function generateLeagueFixtures(
       for (const pair of pairings) {
         const home = invert ? pair.team2 : pair.team1;
         const away = invert ? pair.team1 : pair.team2;
-        for (const [teamId, side] of [[home, "home"], [away, "away"]] as const) {
+        for (const [teamId, side] of [
+          [home, "home"],
+          [away, "away"],
+        ] as const) {
           const previous = lastHomeAway.get(teamId);
           if (previous?.side === side) cost += previous.streak >= 2 ? 6 : 2;
         }
@@ -224,7 +233,8 @@ export function generateLeagueFixtures(
     };
     const normalCost = orientationCost(false);
     const invertedCost = orientationCost(true);
-    const invertRound = invertedCost < normalCost || (invertedCost === normalCost && random() < 0.5);
+    const invertRound =
+      invertedCost < normalCost || (invertedCost === normalCost && random() < 0.5);
 
     for (const pair of pairings) {
       const home = invertRound ? pair.team2 : pair.team1;
@@ -237,7 +247,10 @@ export function generateLeagueFixtures(
         homeId: home,
         awayId: away,
       });
-      for (const [teamId, side] of [[home, "home"], [away, "away"]] as const) {
+      for (const [teamId, side] of [
+        [home, "home"],
+        [away, "away"],
+      ] as const) {
         const previous = lastHomeAway.get(teamId);
         lastHomeAway.set(teamId, {
           side,
@@ -317,9 +330,7 @@ export function generateLeagueFixtures(
     const derbyEdges = ALEAGUE_DERBY_ROUNDS.flatMap((pairings, roundIndex) =>
       pairings.map(([a, b]) => ({ a, b, roundIndex })),
     );
-    const neededHome = new Map(
-      teams.map((team) => [team.id, 13 - (homeCount.get(team.id) ?? 0)]),
-    );
+    const neededHome = new Map(teams.map((team) => [team.id, 13 - (homeCount.get(team.id) ?? 0)]));
     const remainingDegree = new Map<string, number>(teams.map((team) => [team.id, 0]));
     for (const edge of derbyEdges) {
       remainingDegree.set(edge.a, (remainingDegree.get(edge.a) ?? 0) + 1);
@@ -443,7 +454,10 @@ export function generateLeagueFixtures(
   return fixtures;
 }
 
-export function emptyStandings(league: LeagueId, context?: { teamLeagueOverrides?: Readonly<Record<string, string>> }): Standing[] {
+export function emptyStandings(
+  league: LeagueId,
+  context?: { teamLeagueOverrides?: Readonly<Record<string, string>> },
+): Standing[] {
   return teamsByLeague(league, context).map((t) => ({
     teamId: t.id,
     played: 0,

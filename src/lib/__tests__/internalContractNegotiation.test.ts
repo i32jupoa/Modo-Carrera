@@ -9,8 +9,17 @@ import {
   type InternalContractOffer,
 } from "@/lib/transfers/InternalContractNegotiation";
 import { INTERNAL_CONTRACT_NEGOTIATION } from "@/lib/transfers/constants";
-import { additionalWageCommitment, registerRenewal, setFinances, setUserClubBridge, snapshotFinances } from "@/lib/transfers/BudgetManager";
-import { registerDynamicMarketPlayer, unregisterDynamicMarketPlayer } from "@/lib/transfers/PlayerIndex";
+import {
+  additionalWageCommitment,
+  registerRenewal,
+  setFinances,
+  setUserClubBridge,
+  snapshotFinances,
+} from "@/lib/transfers/BudgetManager";
+import {
+  registerDynamicMarketPlayer,
+  unregisterDynamicMarketPlayer,
+} from "@/lib/transfers/PlayerIndex";
 import { applyMonthlyYouthGrowth } from "@/lib/academy/academyProgression";
 import { syncCalledUpAcademyPlayer } from "@/lib/academy/academyCallUp";
 import type { AcademyPlayer, ClubAcademyState } from "@/lib/academy/academyTypes";
@@ -111,11 +120,18 @@ describe("flujo de cierre tras aceptación", () => {
     if ("blockedUntil" in state) throw new Error("La negociación no debería estar bloqueada");
     const accepted = submitInternalContractOffer({
       negotiationId: state.id,
-      offer: { ...state.offer, wage: Math.max(state.offer.wage, state.demand.wage), years: state.demand.years, squadRole: state.demand.role, signingBonus: state.demand.signingBonus },
+      offer: {
+        ...state.offer,
+        wage: Math.max(state.offer.wage, state.demand.wage),
+        years: state.demand.years,
+        squadRole: state.demand.role,
+        signingBonus: state.demand.signingBonus,
+      },
       date: "2026-10-08",
       context: { morale: 95, currentRole: "starter", yearsAtClub: 6, satisfaction: 95 },
     });
-    if (accepted.verdict !== "accepted") throw new Error("La oferta de prueba debería ser aceptada");
+    if (accepted.verdict !== "accepted")
+      throw new Error("La oferta de prueba debería ser aceptada");
     expect(accepted.negotiation.pendingAcceptedOffer).toBeDefined();
     expect(accepted.negotiation.status).toBe("open");
   });
@@ -124,13 +140,19 @@ describe("flujo de cierre tras aceptación", () => {
 describe("presupuesto salarial de contratos internos", () => {
   it("una renovación descuenta el incremento de la reserva salarial y sólo la prima del presupuesto de fichajes", () => {
     let budget = 200_000_000;
+    // wageBudget es la asignación salarial absoluta (fase B): el margen es
+    // wageBudget - wageBill.
     let wageBudget = 40_000_000;
     setUserClubBridge({
       clubId: "club-test",
       getBudget: () => budget,
-      setBudget: (value) => { budget = value; },
+      setBudget: (value) => {
+        budget = value;
+      },
       getWageBudget: () => wageBudget,
-      setWageBudget: (value) => { wageBudget = value; },
+      setWageBudget: (value) => {
+        wageBudget = value;
+      },
     });
     setFinances({
       clubId: "club-test",
@@ -138,6 +160,8 @@ describe("presupuesto salarial de contratos internos", () => {
       initialBudget: budget,
       totalBudget: budget,
       wageBudget,
+      // La masa real se sincroniza desde la plantilla (solo el jugador
+      // registrado, 1 M€): este valor guardado no manda con bridge activo.
       wageBill: 100_000_000,
       spent: 0,
       earned: 0,
@@ -147,11 +171,15 @@ describe("presupuesto salarial de contratos internos", () => {
     const finances = snapshotFinances().find((entry) => entry.clubId === "club-test")!;
 
     expect(finances.budget).toBe(198_000_000);
-    expect(finances.wageBudget).toBe(21_000_000);
-    expect(finances.wageBill).toBe(119_000_000);
-    expect(finances.budget - finances.wageBudget).toBe(177_000_000);
+    // La asignación no se reduce: el incremento (19 M€) consume margen
+    // salarial (de 40-1=39 M€ a 40-20=20 M€) y sólo la prima (2 M€) sale
+    // del presupuesto total/de fichajes.
+    expect(finances.wageBudget).toBe(40_000_000);
+    expect(finances.wageBill).toBe(20_000_000);
+    expect(finances.wageBudget - finances.wageBill).toBe(20_000_000);
+    expect(finances.budget - finances.wageBudget).toBe(158_000_000);
     expect(budget).toBe(198_000_000);
-    expect(wageBudget).toBe(21_000_000);
+    expect(wageBudget).toBe(40_000_000);
 
     setUserClubBridge(null);
   });
@@ -188,24 +216,29 @@ describe("negociación interna de contratos", () => {
       offer({ wage: 1_050_000, years: 1, squadRole: "secondary", signingBonus: 0 }),
     ];
 
-    const verdicts = candidateOffers.map((candidate) => evaluateInternalOffer({
-      playerId: player.id,
-      kind: "renewal",
-      date: "2026-08-10",
-      player,
-      context: { morale: 62, currentRole: "rotation", yearsAtClub: 1 },
-      offer: candidate,
-    }).verdict);
+    const verdicts = candidateOffers.map(
+      (candidate) =>
+        evaluateInternalOffer({
+          playerId: player.id,
+          kind: "renewal",
+          date: "2026-08-10",
+          player,
+          context: { morale: 62, currentRole: "rotation", yearsAtClub: 1 },
+          offer: candidate,
+        }).verdict,
+    );
 
     expect(verdicts).toContain("counter");
-    expect(evaluateInternalOffer({
-      playerId: player.id,
-      kind: "renewal",
-      date: "2026-08-10",
-      player,
-      context: { morale: 25, currentRole: "rotation", yearsAtClub: 0 },
-      offer: offer({ wage: 200_000, years: 1, squadRole: "secondary", signingBonus: 0 }),
-    }).verdict).toBe("rejected");
+    expect(
+      evaluateInternalOffer({
+        playerId: player.id,
+        kind: "renewal",
+        date: "2026-08-10",
+        player,
+        context: { morale: 25, currentRole: "rotation", yearsAtClub: 0 },
+        offer: offer({ wage: 200_000, years: 1, squadRole: "secondary", signingBonus: 0 }),
+      }).verdict,
+    ).toBe("rejected");
   });
 
   it("usa un umbral interno inferior al de los movimientos externos", () => {
@@ -232,7 +265,9 @@ describe("negociación interna de contratos", () => {
         negotiationId: state.id,
         date: `2026-08-${String(11 + index).padStart(2, "0")}`,
         context: { morale: 55, currentRole: "rotation", yearsAtClub: 2 },
-        offer: offer({ wage: 1_500_000, years: 3, squadRole: "secondary", signingBonus: 0 }),
+        // 1,5 M€ ya se acepta con la calibración actual; 1,2 M€ contraoferta
+        // sin ser insultante (ratio >= 0,6 sobre la demanda de 1,845 M€).
+        offer: offer({ wage: 1_200_000, years: 3, squadRole: "secondary", signingBonus: 0 }),
       });
       state = result.negotiation;
       if (result.verdict === "counter") counterRounds += 1;
@@ -264,7 +299,7 @@ describe("progresión de cantera y sincronización", () => {
       morale: 74,
     } as PlayerStats;
     const result = syncCalledUpAcademyPlayer(
-      { ...academyPlayer, status: "called-up", ovr: 76 },
+      { ...academyPlayer, status: "called-up", ovr: 76, minutesThisSeason: 120 },
       undefined,
       stats,
     );
@@ -273,6 +308,9 @@ describe("progresión de cantera y sincronización", () => {
     expect(result.ovr).toBe(82);
     expect(result.potential).toBe(89);
     expect(result.attributes.PAS).toBe(81);
-    expect(result.minutesThisSeason).toBe(735);
+    // minutesThisSeason es estadística de cantera: los 735' con el primer
+    // equipo (seasonMinutes) no la sobrescriben (separación documentada en
+    // academyCallUp.ts).
+    expect(result.minutesThisSeason).toBe(120);
   });
 });

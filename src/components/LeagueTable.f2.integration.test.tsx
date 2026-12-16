@@ -113,7 +113,9 @@ describe("LeagueTable F2 Championship y A-League", () => {
     expect(text).toContain("Playoffs");
     const playoffsText = clickPlayoffsTab();
     expect(playoffsText).toContain("Playoff de ascenso Championship");
-  });
+    // Render de integración pesado: con workers acotados y carga el timeout
+    // por defecto de 5 s lo hacía fallar sin que hubiera regresión (fase M).
+  }, 60_000);
 
   it("A-League: Premiers Plate, Finals y eliminatorias en la pestaña Playoffs", () => {
     const text = renderLeague("aleague", ["aleague"]);

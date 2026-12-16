@@ -1,4 +1,12 @@
-import { ArrowDownToLine, ArrowUpFromLine, Handshake, Inbox, Newspaper, Radar, Search } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Handshake,
+  Inbox,
+  Newspaper,
+  Radar,
+  Search,
+} from "lucide-react";
 import type { MarketTab } from "./marketUtils";
 
 type TabMeta = { value: MarketTab; label: string; icon: typeof Search };
@@ -41,7 +49,11 @@ export function MarketNav({
   badges: Partial<Record<MarketTab, TabBadge>>;
 }) {
   return (
-    <nav className="mk-nav ct-reveal" style={{ ["--i" as string]: 2 }} aria-label="Secciones del mercado">
+    <nav
+      className="mk-nav ct-reveal"
+      style={{ ["--i" as string]: 2 }}
+      aria-label="Secciones del mercado"
+    >
       {GROUPS.map((group) => (
         <div key={group.label} className="mk-nav__group">
           <span className="mk-nav__label" aria-hidden="true">
@@ -66,7 +78,9 @@ export function MarketNav({
                     <span
                       className="mk-count"
                       data-tone={badge.tone}
-                      aria-label={badge.tone === "action" ? `${badge.count} nuevas` : `${badge.count}`}
+                      aria-label={
+                        badge.tone === "action" ? `${badge.count} nuevas` : `${badge.count}`
+                      }
                     >
                       {badge.count > 99 ? "99+" : badge.count}
                     </span>

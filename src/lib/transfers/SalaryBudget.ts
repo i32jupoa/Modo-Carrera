@@ -25,19 +25,23 @@ export function wageReserveForBill(wageBillValue: number): number {
   const wageBill = finiteNonNegative(wageBillValue);
   if (wageBill <= 0) return 0;
   const headroom =
-    wageBill >= 80_000_000 ? USER_WAGE_BUDGET_RULES.headroomElite
-    : wageBill >= 30_000_000 ? USER_WAGE_BUDGET_RULES.headroomLarge
-    : wageBill >= 10_000_000 ? USER_WAGE_BUDGET_RULES.headroomMedium
-    : USER_WAGE_BUDGET_RULES.headroomSmall;
+    wageBill >= 80_000_000
+      ? USER_WAGE_BUDGET_RULES.headroomElite
+      : wageBill >= 30_000_000
+        ? USER_WAGE_BUDGET_RULES.headroomLarge
+        : wageBill >= 10_000_000
+          ? USER_WAGE_BUDGET_RULES.headroomMedium
+          : USER_WAGE_BUDGET_RULES.headroomSmall;
   return Math.round(wageBill * headroom);
 }
 
 /** Reserva por defecto sin dejar el dinero de fichajes por debajo de un suelo. */
 function defaultReserve(totalBudget: number, wageBill: number): number {
   if (totalBudget <= 0) return 0;
-  const reserve = wageBill > 0
-    ? wageReserveForBill(wageBill)
-    : Math.round(totalBudget * USER_WAGE_BUDGET_RULES.defaultShare);
+  const reserve =
+    wageBill > 0
+      ? wageReserveForBill(wageBill)
+      : Math.round(totalBudget * USER_WAGE_BUDGET_RULES.defaultShare);
   const transferFloor = Math.round(totalBudget * USER_WAGE_BUDGET_RULES.minimumTransferShare);
   return Math.max(0, Math.min(totalBudget - transferFloor, reserve));
 }
@@ -62,12 +66,13 @@ export function userWageBudgetBounds(
     250_000,
     Math.round(totalBudget * USER_WAGE_BUDGET_RULES.minimumTransferShare),
   );
-  let min = wageBill > 0
-    ? Math.round(wageBill * USER_WAGE_BUDGET_RULES.sliderMinimumBillShare)
-    : Math.round(totalBudget * 0.05);
+  let min =
+    wageBill > 0
+      ? Math.round(wageBill * USER_WAGE_BUDGET_RULES.sliderMinimumBillShare)
+      : Math.round(totalBudget * 0.05);
   let max = Math.max(
     Math.round(wageBill * USER_WAGE_BUDGET_RULES.sliderMaximumBillShare),
-    Math.round(totalBudget * 0.30),
+    Math.round(totalBudget * 0.3),
   );
   max = Math.min(totalBudget - Math.min(transferFloor, totalBudget), max);
   min = Math.min(min, max);

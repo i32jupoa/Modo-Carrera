@@ -1,10 +1,80 @@
-import playersData from "./playersData";
+import { CATALOG_INDEX, RAW_CATALOG } from "./catalog";
 import { getClubBrandColors } from "./clubBrandColors";
 import newClubMetaRaw from "./newClubMeta.json";
 import { POOL_TEAMS, poolDivisionFor } from "@/lib/leagueFormats/poolClubs";
 
 type NewClubMeta = { city?: string; short?: string; color?: string; secondaryColor?: string };
 const NEW_CLUB_META = newClubMetaRaw as Record<string, NewClubMeta>;
+
+/**
+ * Clave de metadatos de club (fase K): normalización con descomposición
+ * Unicode, para que «Kauno Žalgiris» case con `kaunozalgiris` (la clave
+ * histórica borraba la Ž y el meta nunca se aplicaba).
+ */
+export function clubMetaKey(name: string): string {
+  return String(name ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+export function clubMetaFor(league: string, name: string): NewClubMeta {
+  const key = clubMetaKey(name);
+  const legacyKey = String(name ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  return (
+    NEW_CLUB_META[`${league}|${key}`] ??
+    NEW_CLUB_META[`${league}|${legacyKey}`] ??
+    NEW_CLUB_META[key] ??
+    NEW_CLUB_META[legacyKey] ??
+    NEW_CLUB_META[name] ??
+    {}
+  );
+}
+
+const SHORT_PREFIXES = new Set([
+  "fc",
+  "cd",
+  "ce",
+  "es",
+  "sv",
+  "sc",
+  "fk",
+  "sk",
+  "ik",
+  "ac",
+  "as",
+  "us",
+  "rc",
+  "rcd",
+  "ud",
+  "sd",
+  "cf",
+  "club",
+  "ks",
+  "gks",
+]);
+
+/**
+ * Sigla de 3 letras derivada del nombre (fase K): primera palabra
+ * significativa sin prefijos genéricos. Solo sustituye siglas de 1 letra
+ * (Galatasaray «G» -> «GAL», Ajax «A» -> «AJA»); las de 2 letras son
+ * iniciales reales (OM, OL, AZ) y se respetan.
+ */
+export function deriveTeamShort(name: string, current?: string): string {
+  if (current && current.length !== 1) return current;
+  const words = String(name ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^A-Za-z ]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const significant = words.filter((w, i) => i > 0 || !SHORT_PREFIXES.has(w.toLowerCase()));
+  const base = (significant[0] ?? words[0] ?? current ?? "?").toUpperCase();
+  return base.slice(0, 3).padEnd(3, base.slice(-1) || "?");
+}
 
 export type LeagueId = "laliga" | "premier" | "seriea" | "bundesliga" | "ligue1" | string;
 
@@ -24,7 +94,8 @@ let activeTeamLeagueOverrides: Readonly<Record<string, string>> | undefined;
 export function setActiveTeamLeagueOverrides(
   overrides: Readonly<Record<string, string>> | null | undefined,
 ): void {
-  activeTeamLeagueOverrides = overrides && Object.keys(overrides).length > 0 ? overrides : undefined;
+  activeTeamLeagueOverrides =
+    overrides && Object.keys(overrides).length > 0 ? overrides : undefined;
 }
 
 function resolveTeamLeagueContext(context?: TeamLeagueContext): TeamLeagueContext | undefined {
@@ -35,7 +106,9 @@ function resolveTeamLeagueContext(context?: TeamLeagueContext): TeamLeagueContex
 function withEffectiveLeague(team: Team, context?: TeamLeagueContext): Team {
   const overrides = resolveTeamLeagueContext(context)?.teamLeagueOverrides;
   const effectiveLeague = overrides?.[team.id];
-  return effectiveLeague && effectiveLeague !== team.league ? { ...team, league: effectiveLeague } : team;
+  return effectiveLeague && effectiveLeague !== team.league
+    ? { ...team, league: effectiveLeague }
+    : team;
 }
 
 export type Team = {
@@ -84,7 +157,7 @@ const LEAGUE_TO_COUNTRY: Record<string, { country: string; flag: string }> = {
   "1A Pro League": { country: "Bélgica", flag: "🇧🇪" },
   "BELGIAN PRO LEAGUE": { country: "Bélgica", flag: "🇧🇪" },
   "PKO BP Ekstraklasa": { country: "Polonia", flag: "🇵🇱" },
-  "Ekstraklasa": { country: "Polonia", flag: "🇵🇱" },
+  Ekstraklasa: { country: "Polonia", flag: "🇵🇱" },
   "Brack Super League": { country: "Suiza", flag: "🇨🇭" },
   "3F Superliga": { country: "Dinamarca", flag: "🇩🇰" },
   Allsvenskan: { country: "Suecia", flag: "🇸🇪" },
@@ -131,7 +204,7 @@ const LEAGUE_NAME_TO_ID: Record<string, string> = {
   "LALIGA HYPERMOTION": "laliga2",
   "Trendyol Süper Lig": "trendyolsperlig",
   "Scottish Premiership": "scottish",
-  "Ekstraklasa": "ekstraklasa",
+  Ekstraklasa: "ekstraklasa",
   "PKO BP Ekstraklasa": "ekstraklasa",
   "3F Superliga": "3fsuperliga",
   "BELGIAN PRO LEAGUE": "1aproleague",
@@ -184,15 +257,23 @@ const LEAGUE_NAME_TO_ID: Record<string, string> = {
 };
 
 function normalizeLeagueLabel(value: string): string {
-  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
 }
 
 const NORMALIZED_LEAGUE_NAME_TO_ID: Record<string, string> = Object.fromEntries(
   Object.entries(LEAGUE_NAME_TO_ID).map(([name, id]) => [normalizeLeagueLabel(name), id]),
 );
-const NORMALIZED_LEAGUE_TO_COUNTRY: Record<string, { country: string; flag: string }> = Object.fromEntries(
-  Object.entries(LEAGUE_TO_COUNTRY).map(([name, mapping]) => [normalizeLeagueLabel(name), mapping]),
-);
+const NORMALIZED_LEAGUE_TO_COUNTRY: Record<string, { country: string; flag: string }> =
+  Object.fromEntries(
+    Object.entries(LEAGUE_TO_COUNTRY).map(([name, mapping]) => [
+      normalizeLeagueLabel(name),
+      mapping,
+    ]),
+  );
 
 // Excluded leagues (not loaded into the game)
 export const EXCLUDED_LEAGUES = new Set<string>([
@@ -217,15 +298,25 @@ export const EXCLUDED_LEAGUES = new Set<string>([
 ]);
 
 export function leagueIdFromName(leagueName: string): string {
-  return LEAGUE_NAME_TO_ID[leagueName] ?? NORMALIZED_LEAGUE_NAME_TO_ID[normalizeLeagueLabel(leagueName)] ?? leagueName.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return (
+    LEAGUE_NAME_TO_ID[leagueName] ??
+    NORMALIZED_LEAGUE_NAME_TO_ID[normalizeLeagueLabel(leagueName)] ??
+    leagueName.toLowerCase().replace(/[^a-z0-9]/g, "")
+  );
 }
 
-function extractLeaguesFromJSON(): Record<
-  string,
-  { id: string; name: string; country: string; flag: string }
-> {
+/**
+ * Recalcula las ligas desde el detalle del catálogo. En runtime NO se usa:
+ * `LEAGUES` sale del índice ligero precalculado (fase I-B) para no cargar
+ * los 28 MB al importar. Queda exportado para regenerar el índice
+ * (`scripts/build-catalog-index.mjs`) y para el test que detecta deriva
+ * entre índice y dataset.
+ */
+export function recomputeLeaguesFromCatalog(
+  records: any[] = RAW_CATALOG,
+): Record<string, { id: string; name: string; country: string; flag: string }> {
   const leagues: Record<string, { id: string; name: string; country: string; flag: string }> = {};
-  const dataArray = Array.isArray(playersData) ? playersData : [];
+  const dataArray = Array.isArray(records) ? records : [];
   const seen = new Set<string>();
 
   dataArray.forEach((p: any) => {
@@ -239,7 +330,9 @@ function extractLeaguesFromJSON(): Record<
     if (EXCLUDED_LEAGUES.has(id)) return;
 
     // Only include leagues that are properly mapped in LEAGUE_TO_COUNTRY
-    const mapping = LEAGUE_TO_COUNTRY[leagueName] ?? NORMALIZED_LEAGUE_TO_COUNTRY[normalizeLeagueLabel(leagueName)];
+    const mapping =
+      LEAGUE_TO_COUNTRY[leagueName] ??
+      NORMALIZED_LEAGUE_TO_COUNTRY[normalizeLeagueLabel(leagueName)];
     if (!mapping) return; // Skip unmapped leagues
     // Labels with different casing/legacy names can map to the same canonical league.
     if (leagues[id]) return;
@@ -250,7 +343,7 @@ function extractLeaguesFromJSON(): Record<
   return leagues;
 }
 
-export const LEAGUES = extractLeaguesFromJSON();
+export const LEAGUES = CATALOG_INDEX.leagues;
 
 export type LeagueEntry = { id: string; name: string; country: string; flag: string };
 
@@ -280,7 +373,7 @@ export const TEAMS: Team[] = [
     att: 92,
     mid: 90,
     def: 88,
-    stars: ["Mbappé", "Bellingham", "Vinicius Jr."],
+    stars: ["Kylian Mbappé", "Jude Bellingham", "Thibaut Courtois"],
     color: "#FFFFFF",
   },
   {
@@ -292,7 +385,7 @@ export const TEAMS: Team[] = [
     att: 90,
     mid: 88,
     def: 84,
-    stars: ["Lamine Yamal", "Pedri", "Lewandowski"],
+    stars: ["Lamine Yamal", "Pedri", "Rodri"],
     color: "#A50044",
   },
   {
@@ -304,7 +397,7 @@ export const TEAMS: Team[] = [
     att: 85,
     mid: 84,
     def: 87,
-    stars: ["Griezmann", "Julián Álvarez", "Oblak"],
+    stars: ["Jan Oblak", "Julián Alvarez", "Grimaldo"],
     color: "#CB3524",
   },
   {
@@ -316,7 +409,7 @@ export const TEAMS: Team[] = [
     att: 80,
     mid: 79,
     def: 81,
-    stars: ["Nico Williams", "Iñaki Williams"],
+    stars: ["Unai Simón", "Aymeric Laporte", "Nico Williams"],
     color: "#EE2523",
   },
   {
@@ -328,7 +421,7 @@ export const TEAMS: Team[] = [
     att: 78,
     mid: 79,
     def: 78,
-    stars: ["Take Kubo", "Oyarzabal"],
+    stars: ["Oyarzabal", "Álex Remiro", "Guedes"],
     color: "#0067B1",
   },
   {
@@ -340,7 +433,7 @@ export const TEAMS: Team[] = [
     att: 77,
     mid: 77,
     def: 75,
-    stars: ["Isco", "Antony"],
+    stars: ["Isco", "Abde", "Antony"],
     color: "#00954C",
   },
   {
@@ -352,7 +445,7 @@ export const TEAMS: Team[] = [
     att: 78,
     mid: 77,
     def: 76,
-    stars: ["Yeremy Pino", "Barry"],
+    stars: ["Moleiro", "Péter Gulácsi", "Gerard Moreno"],
     color: "#FFE667",
   },
   {
@@ -364,7 +457,7 @@ export const TEAMS: Team[] = [
     att: 73,
     mid: 72,
     def: 73,
-    stars: ["Diego López"],
+    stars: ["Guido Rodríguez", "Arnau Martínez", "Diego López"],
     color: "#F18E00",
   },
   {
@@ -376,7 +469,7 @@ export const TEAMS: Team[] = [
     att: 74,
     mid: 73,
     def: 74,
-    stars: ["En-Nesyri", "Ocampos"],
+    stars: ["Youssouf Fofana", "Odysseas Vlachodimos", "Rubén Vargas"],
     color: "#D40009",
   },
   {
@@ -388,7 +481,7 @@ export const TEAMS: Team[] = [
     att: 75,
     mid: 74,
     def: 72,
-    stars: ["Iago Aspas"],
+    stars: ["Iago Aspas", "Borja Iglesias", "Aleix Febas"],
     color: "#8AC3EE",
   },
   {
@@ -400,7 +493,7 @@ export const TEAMS: Team[] = [
     att: 76,
     mid: 75,
     def: 73,
-    stars: ["Tsygankov"],
+    stars: ["Azzedine Ounahi", "Viktor Tsygankov", "Abdul Mumin"],
     color: "#CD2229",
   },
   {
@@ -412,7 +505,7 @@ export const TEAMS: Team[] = [
     att: 70,
     mid: 71,
     def: 74,
-    stars: ["Muriqi"],
+    stars: ["Raíllo", "Sergi Darder", "Martin Valjent"],
     color: "#E20613",
   },
   {
@@ -424,7 +517,7 @@ export const TEAMS: Team[] = [
     att: 72,
     mid: 73,
     def: 72,
-    stars: ["Isi Palazón"],
+    stars: ["De Frutos", "Álvaro García", "Andrei Rațiu"],
     color: "#E53027",
   },
   {
@@ -436,7 +529,7 @@ export const TEAMS: Team[] = [
     att: 71,
     mid: 72,
     def: 73,
-    stars: ["Budimir"],
+    stars: ["Ante Budimir", "Enzo Boyomo", "Sergio Herrera"],
     color: "#D91A21",
   },
   {
@@ -448,7 +541,7 @@ export const TEAMS: Team[] = [
     att: 70,
     mid: 71,
     def: 74,
-    stars: ["Mayoral"],
+    stars: ["David Soria", "Dakonam Djené", "Martín Satriano"],
     color: "#005999",
   },
   {
@@ -460,7 +553,7 @@ export const TEAMS: Team[] = [
     att: 68,
     mid: 69,
     def: 71,
-    stars: ["Kike García"],
+    stars: ["Antonio Blanco", "Toni Martínez", "Lucas Boyé"],
     color: "#0F2F8C",
   },
   {
@@ -472,7 +565,7 @@ export const TEAMS: Team[] = [
     att: 69,
     mid: 70,
     def: 70,
-    stars: ["Mourad"],
+    stars: ["Thomas Lemar", "Bigas", "Matías Dituro"],
     color: "#007FC4",
   },
   {
@@ -484,7 +577,7 @@ export const TEAMS: Team[] = [
     att: 69,
     mid: 70,
     def: 70,
-    stars: ["Joselu"],
+    stars: ["Marko Dmitrović", "Bryan Zaragoza", "Edu Expósito"],
     color: "#007FC4",
   },
   {
@@ -496,7 +589,7 @@ export const TEAMS: Team[] = [
     att: 68,
     mid: 69,
     def: 69,
-    stars: ["Brugué"],
+    stars: ["Aïssa Mandi", "Mathew Ryan", "Manu Sánchez"],
     color: "#B5142C",
   },
   {
@@ -508,7 +601,7 @@ export const TEAMS: Team[] = [
     att: 71,
     mid: 72,
     def: 72,
-    stars: ["Santi Cazorla"],
+    stars: ["Aarón Escandell", "David Costas", "Ilyas Chaira"],
     color: "#0058A3",
   },
 
@@ -522,7 +615,7 @@ export const TEAMS: Team[] = [
     att: 70,
     mid: 71,
     def: 70,
-    stars: ["Munir"],
+    stars: ["Dinko Horkaš", "Iván Jaime", "Kirian"],
     color: "#FFE000",
   },
   {
@@ -534,7 +627,7 @@ export const TEAMS: Team[] = [
     att: 66,
     mid: 67,
     def: 68,
-    stars: ["Sergi González"],
+    stars: ["Álex Sancris", "Dani Rodríguez", "Yassine Kechta"],
     color: "#0043A8",
   },
   {
@@ -546,11 +639,10 @@ export const TEAMS: Team[] = [
     att: 65,
     mid: 66,
     def: 65,
-    stars: ["Marco Camus"],
+    stars: ["Sergio Canales", "Andrés Martín", "Iván Martín"],
     color: "#008747",
   },
-  
-  
+
   {
     id: "alb",
     name: "Albacete BP",
@@ -560,7 +652,7 @@ export const TEAMS: Team[] = [
     att: 63,
     mid: 64,
     def: 63,
-    stars: ["Juanma"],
+    stars: ["Munir", "Rober", "Puertas"],
     color: "#000000",
   },
   {
@@ -572,7 +664,7 @@ export const TEAMS: Team[] = [
     att: 62,
     mid: 63,
     def: 65,
-    stars: ["Curro Sánchez"],
+    stars: ["Unai Vencedor", "José Gragera", "Alex Forés"],
     color: "#FFFFFF",
   },
   {
@@ -584,7 +676,7 @@ export const TEAMS: Team[] = [
     att: 67,
     mid: 67,
     def: 67,
-    stars: ["Ager Aketxe"],
+    stars: ["Magunagoitia", "Nolaskoain", "Elgezabal"],
     color: "#A21218",
   },
   {
@@ -596,7 +688,7 @@ export const TEAMS: Team[] = [
     att: 66,
     mid: 66,
     def: 66,
-    stars: ["Lucas Boyé"],
+    stars: ["Gumbau", "Manu Lama", "Rubén Alcaraz"],
     color: "#C8102E",
   },
   {
@@ -608,10 +700,10 @@ export const TEAMS: Team[] = [
     att: 66,
     mid: 67,
     def: 66,
-    stars: ["Gaspar"],
+    stars: ["Gelabert", "Juan Ferney Otero", "Guille Rosas"],
     color: "#FF0000",
   },
-  
+
   {
     id: "castellon",
     name: "CD Castellón",
@@ -621,7 +713,7 @@ export const TEAMS: Team[] = [
     att: 62,
     mid: 63,
     def: 63,
-    stars: ["Marc Mateu"],
+    stars: ["Alberto Jiménez", "Iñigo Córdoba", "Jérémy Mellot"],
     color: "#FFD700",
   },
   {
@@ -633,7 +725,7 @@ export const TEAMS: Team[] = [
     att: 64,
     mid: 65,
     def: 65,
-    stars: ["Yeremay"],
+    stars: ["José María Giménez", "Pierre-Emerick Aubameyang", "Angeliño"],
     color: "#FFFFFF",
   },
   {
@@ -647,7 +739,7 @@ export const TEAMS: Team[] = [
     att: 63,
     mid: 64,
     def: 64,
-    stars: ["Antonio Cordero"],
+    stars: ["Chupe", "Pablo Martínez", "Alfonso Herrero"],
     color: "#7CFC00",
   },
   {
@@ -659,7 +751,7 @@ export const TEAMS: Team[] = [
     att: 64,
     mid: 65,
     def: 64,
-    stars: ["Antonio Casas"],
+    stars: ["Carracedo", "Isma Ruiz", "Juan Gutiérrez"],
     color: "#FFFFFF",
   },
   {
@@ -671,7 +763,7 @@ export const TEAMS: Team[] = [
     att: 65,
     mid: 66,
     def: 65,
-    stars: ["Víctor Meseguer"],
+    stars: ["Julien Ponceau", "Chacón", "Miguel Rubio"],
     color: "#7B1F3E",
   },
   {
@@ -683,7 +775,7 @@ export const TEAMS: Team[] = [
     att: 65,
     mid: 66,
     def: 66,
-    stars: ["Chris Ramos"],
+    stars: ["Damián Rodríguez", "Izeta", "Javi Castro"],
     color: "#FDF200",
   },
   {
@@ -695,7 +787,7 @@ export const TEAMS: Team[] = [
     att: 66,
     mid: 66,
     def: 65,
-    stars: ["Luis Suárez"],
+    stars: ["Arribas", "Embarba", "Javi Muñoz"],
     color: "#FF0000",
   },
   {
@@ -707,7 +799,7 @@ export const TEAMS: Team[] = [
     att: 62,
     mid: 63,
     def: 63,
-    stars: ["Rodri"],
+    stars: ["Cedric Teguia", "Matos", "Anuar"],
     color: "#0000FF",
   },
   {
@@ -719,10 +811,10 @@ export const TEAMS: Team[] = [
     att: 63,
     mid: 64,
     def: 64,
-    stars: ["Martí"],
+    stars: ["Pau López", "Gael Alonso", "Jordi Cano"],
     color: "#800080",
   },
-  
+
   {
     id: "rsb",
     name: "Real Sociedad B",
@@ -732,7 +824,7 @@ export const TEAMS: Team[] = [
     att: 61,
     mid: 62,
     def: 62,
-    stars: ["Jon Ander"],
+    stars: ["Aitor Fraga", "Kazunari Kita", "Gorka Carrera"],
     color: "#0067B1",
   },
 
@@ -746,7 +838,7 @@ export const TEAMS: Team[] = [
     att: 92,
     mid: 91,
     def: 88,
-    stars: ["Haaland", "De Bruyne", "Rodri"],
+    stars: ["Erling Haaland", "Gianluigi Donnarumma", "Rúben Dias"],
     color: "#6CABDD",
   },
   {
@@ -758,7 +850,7 @@ export const TEAMS: Team[] = [
     att: 90,
     mid: 88,
     def: 86,
-    stars: ["Salah", "Van Dijk", "Szoboszlai"],
+    stars: ["Virgil van Dijk", "Alexander Isak", "Dominik Szoboszlai"],
     color: "#C8102E",
   },
   {
@@ -770,7 +862,7 @@ export const TEAMS: Team[] = [
     att: 88,
     mid: 88,
     def: 87,
-    stars: ["Saka", "Ødegaard", "Saliba"],
+    stars: ["Gabriel", "David Raya", "Declan Rice"],
     color: "#EF0107",
   },
   {
@@ -782,7 +874,7 @@ export const TEAMS: Team[] = [
     att: 85,
     mid: 84,
     def: 83,
-    stars: ["Palmer", "Caicedo"],
+    stars: ["Moisés Caicedo", "Cole Palmer", "Emiliano Martínez"],
     color: "#034694",
   },
   {
@@ -794,7 +886,7 @@ export const TEAMS: Team[] = [
     att: 84,
     mid: 82,
     def: 79,
-    stars: ["Son", "Maddison"],
+    stars: ["Sandro Tonali", "Pedro Porro", "James Maddison"],
     color: "#132257",
   },
   {
@@ -806,7 +898,7 @@ export const TEAMS: Team[] = [
     att: 83,
     mid: 82,
     def: 80,
-    stars: ["Bruno Fernandes", "Garnacho"],
+    stars: ["Bruno Fernandes", "Youri Tielemans", "Bryan Mbeumo"],
     color: "#DA291C",
   },
   {
@@ -818,7 +910,7 @@ export const TEAMS: Team[] = [
     att: 82,
     mid: 82,
     def: 83,
-    stars: ["Isak", "Bruno G."],
+    stars: ["Lewis Hall", "Fabian Schär", "Malick Thiaw"],
     color: "#241F20",
   },
   {
@@ -830,7 +922,7 @@ export const TEAMS: Team[] = [
     att: 81,
     mid: 81,
     def: 80,
-    stars: ["Watkins", "McGinn"],
+    stars: ["Boubacar Kamara", "John McGinn", "Amadou Onana"],
     color: "#670E36",
   },
   {
@@ -842,10 +934,10 @@ export const TEAMS: Team[] = [
     att: 79,
     mid: 80,
     def: 77,
-    stars: ["Mitoma", "João Pedro"],
+    stars: ["Bart Verbruggen", "Kaoru Mitoma", "Luka Vušković"],
     color: "#0057B8",
   },
-  
+
   {
     id: "cry",
     name: "Crystal Palace",
@@ -855,7 +947,7 @@ export const TEAMS: Team[] = [
     att: 76,
     mid: 76,
     def: 76,
-    stars: ["Eze", "Mateta"],
+    stars: ["Adam Wharton", "Dean Henderson", "Ismaïla Sarr"],
     color: "#1B458F",
   },
   {
@@ -867,7 +959,7 @@ export const TEAMS: Team[] = [
     att: 75,
     mid: 76,
     def: 75,
-    stars: ["Iwobi"],
+    stars: ["Alex Iwobi", "Antonee Robinson", "Bernd Leno"],
     color: "#000000",
   },
   {
@@ -879,7 +971,7 @@ export const TEAMS: Team[] = [
     att: 75,
     mid: 74,
     def: 74,
-    stars: ["Semenyo"],
+    stars: ["Alex Scott", "Adrien Truffert", "Eli Junior Kroupi"],
     color: "#DA020E",
   },
   {
@@ -891,7 +983,7 @@ export const TEAMS: Team[] = [
     att: 74,
     mid: 74,
     def: 74,
-    stars: ["Mbeumo"],
+    stars: ["Igor Thiago", "Mamadou Sangaré", "Michael Kayode"],
     color: "#E30613",
   },
   {
@@ -903,7 +995,7 @@ export const TEAMS: Team[] = [
     att: 76,
     mid: 75,
     def: 76,
-    stars: ["Wood", "Gibbs-White"],
+    stars: ["Morgan Gibbs-White", "Daniel Muñoz", "Murillo"],
     color: "#DD0000",
   },
   {
@@ -915,10 +1007,10 @@ export const TEAMS: Team[] = [
     att: 72,
     mid: 73,
     def: 76,
-    stars: ["Calvert-Lewin"],
+    stars: ["Jordan Pickford", "Jack Grealish", "James Garner"],
     color: "#003399",
   },
-  
+
   {
     id: "lee",
     name: "Leeds United",
@@ -928,10 +1020,10 @@ export const TEAMS: Team[] = [
     att: 72,
     mid: 73,
     def: 72,
-    stars: ["Piroe"],
+    stars: ["Harry Wilson", "Anton Stach", "Ethan Ampadu"],
     color: "#FFCD00",
   },
-  
+
   {
     id: "sun",
     name: "Sunderland",
@@ -941,7 +1033,7 @@ export const TEAMS: Team[] = [
     att: 70,
     mid: 71,
     def: 71,
-    stars: ["Mayenda"],
+    stars: ["Granit Xhaka", "Nordi Mukiele", "Omar Alderete"],
     color: "#EB172B",
   },
 
@@ -955,7 +1047,7 @@ export const TEAMS: Team[] = [
     att: 89,
     mid: 87,
     def: 87,
-    stars: ["Lautaro", "Thuram", "Barella"],
+    stars: ["Lautaro Martínez", "Nicolò Barella", "Alessandro Bastoni"],
     color: "#0068A8",
   },
   {
@@ -967,7 +1059,7 @@ export const TEAMS: Team[] = [
     att: 87,
     mid: 86,
     def: 84,
-    stars: ["Lukaku", "McTominay", "Kvara"],
+    stars: ["Scott McTominay", "Kevin De Bruyne", "Amir Rrahmani"],
     color: "#12A0D7",
   },
   {
@@ -979,7 +1071,7 @@ export const TEAMS: Team[] = [
     att: 85,
     mid: 84,
     def: 86,
-    stars: ["Vlahović", "Yıldız"],
+    stars: ["Bremer", "Kenan Yıldız", "Manuel Locatelli"],
     color: "#000000",
   },
   {
@@ -991,7 +1083,7 @@ export const TEAMS: Team[] = [
     att: 85,
     mid: 83,
     def: 82,
-    stars: ["Leão", "Pulisic"],
+    stars: ["Mike Maignan", "Adrien Rabiot", "Luka Modrić"],
     color: "#FB090B",
   },
   {
@@ -1003,7 +1095,7 @@ export const TEAMS: Team[] = [
     att: 82,
     mid: 82,
     def: 82,
-    stars: ["Dybala", "Pellegrini"],
+    stars: ["Mile Svilar", "Paulo Dybala", "Gianluca Mancini"],
     color: "#8E1F2F",
   },
   {
@@ -1015,7 +1107,7 @@ export const TEAMS: Team[] = [
     att: 80,
     mid: 81,
     def: 80,
-    stars: ["Castellanos", "Zaccagni"],
+    stars: ["Mattia Zaccagni", "Alessio Romagnoli", "Davide Frattesi"],
     color: "#87CEEB",
   },
   {
@@ -1027,7 +1119,7 @@ export const TEAMS: Team[] = [
     att: 84,
     mid: 82,
     def: 81,
-    stars: ["Lookman", "Retegui"],
+    stars: ["Marco Carnesecchi", "Éderson", "Charles De Ketelaere"],
     color: "#1A5DAA",
   },
   {
@@ -1039,7 +1131,7 @@ export const TEAMS: Team[] = [
     att: 78,
     mid: 78,
     def: 78,
-    stars: ["Kean"],
+    stars: ["De Gea", "Pedro Gonçalves", "Álex Jiménez"],
     color: "#4B2682",
   },
   {
@@ -1051,7 +1143,7 @@ export const TEAMS: Team[] = [
     att: 78,
     mid: 78,
     def: 79,
-    stars: ["Orsolini"],
+    stars: ["Riccardo Orsolini", "Artem Dovbyk", "Arthur Theate"],
     color: "#94262F",
   },
   {
@@ -1063,7 +1155,7 @@ export const TEAMS: Team[] = [
     att: 74,
     mid: 75,
     def: 76,
-    stars: ["Zapata"],
+    stars: ["Nikola Vlašić", "Duván Zapata", "Ché Adams"],
     color: "#8B1A1A",
   },
   {
@@ -1075,7 +1167,7 @@ export const TEAMS: Team[] = [
     att: 73,
     mid: 74,
     def: 75,
-    stars: ["Lucca"],
+    stars: ["David Alaba", "Oumar Solet", "Keinan Davis"],
     color: "#000000",
   },
   {
@@ -1087,10 +1179,10 @@ export const TEAMS: Team[] = [
     att: 72,
     mid: 73,
     def: 73,
-    stars: ["Pinamonti"],
+    stars: ["Djibril Sow", "Leo Østigård", "Morten Frendrup"],
     color: "#C8102E",
   },
-  
+
   {
     id: "cag",
     name: "Cagliari",
@@ -1100,7 +1192,7 @@ export const TEAMS: Team[] = [
     att: 71,
     mid: 71,
     def: 72,
-    stars: ["Piccoli"],
+    stars: ["Elia Caprile", "Yerry Mina", "Adam Obert"],
     color: "#B4001F",
   },
   {
@@ -1112,7 +1204,7 @@ export const TEAMS: Team[] = [
     att: 72,
     mid: 72,
     def: 72,
-    stars: ["Bonny"],
+    stars: ["Diego Carlos", "Adrián Bernabé", "Emanuele Valeri"],
     color: "#FFE600",
   },
   {
@@ -1124,7 +1216,7 @@ export const TEAMS: Team[] = [
     att: 69,
     mid: 70,
     def: 71,
-    stars: ["Krstović"],
+    stars: ["Wladimiro Falcone", "Antonino Gallo", "Ivan Ilić"],
     color: "#E30613",
   },
   {
@@ -1136,7 +1228,7 @@ export const TEAMS: Team[] = [
     att: 74,
     mid: 74,
     def: 73,
-    stars: ["Nico Paz"],
+    stars: ["Nico Paz", "Moise Kean", "Luis Milla"],
     color: "#0E2B7C",
   },
   {
@@ -1148,7 +1240,7 @@ export const TEAMS: Team[] = [
     att: 73,
     mid: 72,
     def: 71,
-    stars: ["Berardi"],
+    stars: ["Domenico Berardi", "Armand Laurienté", "Nemanja Matić"],
     color: "#00713B",
   },
 
@@ -1162,7 +1254,7 @@ export const TEAMS: Team[] = [
     att: 91,
     mid: 89,
     def: 86,
-    stars: ["Kane", "Musiala", "Olise"],
+    stars: ["Harry Kane", "Michael Olise", "Joshua Kimmich"],
     color: "#DC052D",
   },
   {
@@ -1174,7 +1266,7 @@ export const TEAMS: Team[] = [
     att: 85,
     mid: 84,
     def: 82,
-    stars: ["Adeyemi", "Guirassy"],
+    stars: ["Gregor Kobel", "Nico Schlotterbeck", "Felix Nmecha"],
     color: "#FDE100",
   },
   {
@@ -1186,7 +1278,7 @@ export const TEAMS: Team[] = [
     att: 84,
     mid: 84,
     def: 83,
-    stars: ["Openda", "Šeško"],
+    stars: ["David Raum", "Willi Orbán", "Christoph Baumgartner"],
     color: "#DD0741",
   },
   {
@@ -1198,7 +1290,7 @@ export const TEAMS: Team[] = [
     att: 87,
     mid: 86,
     def: 85,
-    stars: ["Wirtz", "Boniface"],
+    stars: ["Aleix García", "Patrik Schick", "Edmond Tapsoba"],
     color: "#E32221",
   },
   {
@@ -1210,7 +1302,7 @@ export const TEAMS: Team[] = [
     att: 81,
     mid: 81,
     def: 80,
-    stars: ["Undav", "Demirović"],
+    stars: ["Deniz Undav", "Angelo Stiller", "Maximilian Mittelstädt"],
     color: "#E32219",
   },
   {
@@ -1222,7 +1314,7 @@ export const TEAMS: Team[] = [
     att: 82,
     mid: 81,
     def: 79,
-    stars: ["Ekitiké", "Marmoush"],
+    stars: ["Jonathan Burkardt", "Ritsu Doan", "Noah Atubolu"],
     color: "#E1000F",
   },
   {
@@ -1234,10 +1326,10 @@ export const TEAMS: Team[] = [
     att: 75,
     mid: 75,
     def: 74,
-    stars: ["Kramarić"],
+    stars: ["Oliver Baumann", "Andrej Kramarić", "Vladimír Coufal"],
     color: "#1961B5",
   },
-  
+
   {
     id: "bre2",
     name: "SV Werder Bremen",
@@ -1247,7 +1339,7 @@ export const TEAMS: Team[] = [
     att: 73,
     mid: 74,
     def: 75,
-    stars: ["Ducksch"],
+    stars: ["Jens Stage", "Marco Friedl", "Mitchell Weiser"],
     color: "#1D9053",
   },
   {
@@ -1259,7 +1351,7 @@ export const TEAMS: Team[] = [
     att: 75,
     mid: 76,
     def: 77,
-    stars: ["Grifo"],
+    stars: ["Matthias Ginter", "Philipp Lienhart", "Vincenzo Grifo"],
     color: "#E2231A",
   },
   {
@@ -1271,7 +1363,7 @@ export const TEAMS: Team[] = [
     att: 74,
     mid: 75,
     def: 76,
-    stars: ["Burkardt"],
+    stars: ["Kaishū Sano", "Nadiem Amiri", "Anthony Caci"],
     color: "#C3141E",
   },
   {
@@ -1283,7 +1375,7 @@ export const TEAMS: Team[] = [
     att: 73,
     mid: 73,
     def: 73,
-    stars: ["Honorat"],
+    stars: ["Tim Kleindienst", "Moritz Nicolas", "Franck Honorat"],
     color: "#000000",
   },
   {
@@ -1295,7 +1387,7 @@ export const TEAMS: Team[] = [
     att: 72,
     mid: 73,
     def: 76,
-    stars: ["Hollerbach"],
+    stars: ["Frederik Rønnow", "Leopold Querfeld", "Rani Khedira"],
     color: "#EB1923",
   },
   {
@@ -1307,10 +1399,10 @@ export const TEAMS: Team[] = [
     att: 71,
     mid: 72,
     def: 73,
-    stars: ["Tietz"],
+    stars: ["Alexis Claude-Maurice", "Chrislain Matsima", "Anton Kade"],
     color: "#BA3733",
   },
-  
+
   {
     id: "ham",
     name: "Hamburger SV",
@@ -1320,7 +1412,7 @@ export const TEAMS: Team[] = [
     att: 72,
     mid: 72,
     def: 71,
-    stars: ["Glatzel"],
+    stars: ["Daniel Heuer Fernandes", "Fábio Vieira", "Zakaria El Ouahdi"],
     color: "#0F1F4B",
   },
   {
@@ -1332,10 +1424,9 @@ export const TEAMS: Team[] = [
     att: 71,
     mid: 71,
     def: 70,
-    stars: ["Kainz"],
+    stars: ["Marvin Schwäbe", "Saïd El Mala", "Ellyes Skhiri"],
     color: "#ED1C24",
   },
-  
 
   // ===== LIGUE 1 =====
   {
@@ -1347,7 +1438,7 @@ export const TEAMS: Team[] = [
     att: 91,
     mid: 89,
     def: 85,
-    stars: ["Dembélé", "Doué", "Kvara"],
+    stars: ["Ousmane Dembélé", "Vitinha", "Khvicha Kvaratskhelia"],
     color: "#004170",
   },
   {
@@ -1359,7 +1450,7 @@ export const TEAMS: Team[] = [
     att: 82,
     mid: 81,
     def: 80,
-    stars: ["Aubameyang", "Greenwood"],
+    stars: ["Amine Gouiri", "Nayef Aguerd", "Pierre-Emile Højbjerg"],
     color: "#2FAEE0",
   },
   {
@@ -1371,7 +1462,7 @@ export const TEAMS: Team[] = [
     att: 82,
     mid: 81,
     def: 80,
-    stars: ["Embolo", "Akliouche"],
+    stars: ["Denis Zakaria", "Folarin Balogun", "Lamine Camara"],
     color: "#E1000F",
   },
   {
@@ -1383,7 +1474,7 @@ export const TEAMS: Team[] = [
     att: 80,
     mid: 79,
     def: 78,
-    stars: ["Lacazette", "Cherki"],
+    stars: ["Corentin Tolisso", "Dominik Greif", "Moussa Niakhaté"],
     color: "#1D2A6C",
   },
   {
@@ -1395,7 +1486,7 @@ export const TEAMS: Team[] = [
     att: 80,
     mid: 79,
     def: 79,
-    stars: ["David", "Cabella"],
+    stars: ["Benjamin André", "Berke Özer", "Alexsandro"],
     color: "#E20613",
   },
   {
@@ -1407,7 +1498,7 @@ export const TEAMS: Team[] = [
     att: 77,
     mid: 78,
     def: 78,
-    stars: ["Guessand"],
+    stars: ["Jonathan Clauss", "Axel Witsel", "Elye Wahi"],
     color: "#E2001A",
   },
   {
@@ -1419,7 +1510,7 @@ export const TEAMS: Team[] = [
     att: 77,
     mid: 77,
     def: 76,
-    stars: ["Kalimuendo"],
+    stars: ["Adrien Thomasson", "Brice Samba", "Estéban Lepaul"],
     color: "#E2001A",
   },
   {
@@ -1431,7 +1522,7 @@ export const TEAMS: Team[] = [
     att: 76,
     mid: 76,
     def: 75,
-    stars: ["Emegha"],
+    stars: ["Joaquín Panichelli", "Filip Jörgensen", "Ismaël Doukouré"],
     color: "#0066B3",
   },
   {
@@ -1443,7 +1534,7 @@ export const TEAMS: Team[] = [
     att: 76,
     mid: 76,
     def: 77,
-    stars: ["Thomasson"],
+    stars: ["Florian Thauvin", "Matthieu Udol", "Robin Risser"],
     color: "#EFB810",
   },
   {
@@ -1455,10 +1546,10 @@ export const TEAMS: Team[] = [
     att: 73,
     mid: 74,
     def: 74,
-    stars: ["Magri"],
+    stars: ["Guillaume Restes", "Aron Dønnum", "Cristian Cásseres Jr"],
     color: "#582C83",
   },
-  
+
   {
     id: "bre3",
     name: "Stade Brestois 29",
@@ -1468,7 +1559,7 @@ export const TEAMS: Team[] = [
     att: 74,
     mid: 74,
     def: 74,
-    stars: ["Ajorque"],
+    stars: ["Ludovic Ajorque", "Brendan Chardonnet", "Hugo Magnetti"],
     color: "#C8102E",
   },
   {
@@ -1480,7 +1571,7 @@ export const TEAMS: Team[] = [
     att: 69,
     mid: 70,
     def: 71,
-    stars: ["Lepaul"],
+    stars: ["Jordan Lefort", "Anthony Lopes", "Haris Belkebla"],
     color: "#000000",
   },
   {
@@ -1492,7 +1583,7 @@ export const TEAMS: Team[] = [
     att: 70,
     mid: 71,
     def: 72,
-    stars: ["Soumaré"],
+    stars: ["Ayumu Seko", "Rassoul Ndiaye", "Lionel Mpasi"],
     color: "#00B0F0",
   },
   {
@@ -1504,10 +1595,10 @@ export const TEAMS: Team[] = [
     att: 71,
     mid: 71,
     def: 71,
-    stars: ["Sinayoko"],
+    stars: ["Kévin Danois", "Romain Faivre", "Sinaly Diomandé"],
     color: "#0066B3",
   },
-  
+
   {
     id: "par2",
     name: "Paris FC",
@@ -1517,7 +1608,7 @@ export const TEAMS: Team[] = [
     att: 71,
     mid: 71,
     def: 71,
-    stars: ["López"],
+    stars: ["Kevin Trapp", "Ilan Kebbal", "Lassine Sinayoko"],
     color: "#0066B3",
   },
   {
@@ -1529,7 +1620,7 @@ export const TEAMS: Team[] = [
     att: 70,
     mid: 70,
     def: 70,
-    stars: ["Bamba"],
+    stars: ["Arsène Kouassi", "Yvon Mvogo", "Arthur Avom Ebong"],
     color: "#FF7F00",
   },
 
@@ -1538,84 +1629,84 @@ export const TEAMS: Team[] = [
     id: "ce",
     name: "CD Eldense",
     short: "CDE",
-    city: "CD Eldense",
+    city: "Elda",
     league: "laliga2",
     att: 66,
     mid: 67,
     def: 64,
-    stars: ["Justin Smith", "Fidel", "Floris Smand"],
+    stars: ["Fidel", "Floris Smand", "Justin Smith"],
     color: "#1a1a2e",
   },
   {
     id: "ct",
     name: "CD Tenerife",
     short: "CDT",
-    city: "CD Tenerife",
+    city: "Santa Cruz de Tenerife",
     league: "laliga2",
     att: 66,
     mid: 66,
     def: 66,
-    stars: ["Mauro Pittón", "Enric Gallego", "Nacho Gil"],
+    stars: ["Mauro Pittón", "Gerard Valentín", "Enric Gallego"],
     color: "#16213e",
   },
   {
     id: "cf",
     name: "Celta Fortuna",
     short: "CEL",
-    city: "Celta Fortuna",
+    city: "Vigo",
     league: "laliga2",
     att: 64,
     mid: 65,
     def: 65,
-    stars: ["Hugo Burcio", "Joel López", "Coke Carrillo"],
+    stars: ["Hugo Burcio", "Coke Carrillo", "Joel López"],
     color: "#0f3460",
   },
   {
     id: "csf",
     name: "CE Sabadell FC",
     short: "CSF",
-    city: "CE Sabadell FC",
+    city: "Sabadell",
     league: "laliga2",
     att: 66,
     mid: 70,
     def: 66,
-    stars: ["Pere Pons", "Nicholas Gioacchini", "Pipa"],
+    stars: ["Pipa", "Urri", "Diego Fuoli"],
     color: "#533483",
   },
   {
     id: "cc",
     name: "Coventry City",
     short: "COV",
-    city: "Coventry City",
+    city: "Coventry",
     league: "premier",
     att: 73,
     mid: 72,
     def: 72,
-    stars: ["Carl Rushworth", "Matt Grimes", "Gustavo Hamer"],
+    stars: ["Yann Gboho", "Carl Rushworth", "Matt Grimes"],
     color: "#e94560",
   },
   {
     id: "hc",
     name: "Hull City",
     short: "HUL",
-    city: "Hull City",
+    city: "Hull",
     league: "premier",
     att: 69,
     mid: 71,
     def: 71,
-    stars: ["Konstantinos Tzolakis", "Hidemasa Morita", "Jack Butland"],
+    stars: ["Hidemasa Morita", "Tim Iroegbunam", "Brooke Norton-Cuffy"],
     color: "#2c3e50",
   },
   {
     id: "it",
     name: "Ipswich Town",
     short: "IPS",
-    city: "Ipswich Town",
+    city: "Ipswich",
     league: "premier",
     att: 71,
     mid: 74,
     def: 74,
-    stars: ["Daizen Maeda", "Saša Lukić", "Julio César Enciso"],
+    stars: ["Exequiel Palacios", "Daizen Maeda", "Julio César Enciso"],
     color: "#8e44ad",
   },
   {
@@ -1639,7 +1730,7 @@ export const TEAMS: Team[] = [
     att: 71,
     mid: 69,
     def: 69,
-    stars: ["Matteo Pessina", "Andrea Colpani", "Samuele Birindelli"],
+    stars: ["Andrea Colpani", "Exequiel Zeballos", "Matteo Pessina"],
     color: "#27ae60",
   },
   {
@@ -1651,38 +1742,38 @@ export const TEAMS: Team[] = [
     att: 72,
     mid: 70,
     def: 69,
-    stars: ["Albion Rrahmani", "Lorenzo Montipò", "Gianluca Busio"],
+    stars: ["Lorenzo Montipò", "Akor Jerome Adams", "Gianluca Busio"],
     color: "#e67e22",
   },
   {
     id: "fs0",
     name: "FC Schalke 04",
     short: "FCS",
-    city: "FC Schalke 04",
+    city: "Gelsenkirchen",
     league: "bundesliga",
     att: 69,
     mid: 69,
     def: 69,
-    stars: ["Robin Gosens", "Edin Džeko", "Loris Karius"],
+    stars: ["Edin Džeko", "Robin Gosens", "Kenan Karaman"],
     color: "#c0392b",
   },
   {
     id: "sp0",
     name: "SC Paderborn 07",
     short: "SCP",
-    city: "SC Paderborn 07",
+    city: "Paderborn",
     league: "bundesliga",
     att: 66,
     mid: 69,
     def: 67,
-    stars: ["Laurin Curda", "Raphael Obermair", "Felix Götze"],
+    stars: ["Felix Götze", "Laurin Curda", "Marvin Pieringer"],
     color: "#16a085",
   },
   {
     id: "se",
     name: "SV Elversberg",
     short: "SVE",
-    city: "SV Elversberg",
+    city: "Spiesen-Elversberg",
     league: "bundesliga",
     att: 68,
     mid: 68,
@@ -1694,7 +1785,7 @@ export const TEAMS: Team[] = [
     id: "eta",
     name: "ES Troyes AC",
     short: "ETA",
-    city: "ES Troyes AC",
+    city: "Troyes",
     league: "ligue1",
     att: 64,
     mid: 67,
@@ -1706,7 +1797,7 @@ export const TEAMS: Team[] = [
     id: "lmf",
     name: "Le Mans FC",
     short: "LMF",
-    city: "Le Mans FC",
+    city: "Le Mans",
     league: "ligue1",
     att: 69,
     mid: 65,
@@ -1734,14 +1825,42 @@ for (const team of TEAMS) {
 const EUROPEAN_EXTRA_TEAM_NAMES = new Set<string>([
   // Participantes reales 2026/27 de UCL/UEL/UECL sin liga doméstica jugable
   // en el juego: existen como invitados europeos con plantilla propia.
-  "Sabah", "Slovan Bratislava", "Torreense", "Hapoel Be'er Sheva", "Celje", "Levski Sofia", "Ararat-Armenia", "Red Star Belgrade", "CSKA Sofia", "Kairat", "Kauno Žalgiris", "Egnatia", "Iberia 1999", "Borac Banja Luka", "Riga", "KuPS", "Lincoln Red Imps", "Inter Club d'Escaldes",
+  "Sabah",
+  "Slovan Bratislava",
+  "Torreense",
+  "Hapoel Be'er Sheva",
+  "Celje",
+  "Levski Sofia",
+  "Ararat-Armenia",
+  "Red Star Belgrade",
+  "CSKA Sofia",
+  "Kairat",
+  "Kauno Žalgiris",
+  "Egnatia",
+  "Iberia 1999",
+  "Borac Banja Luka",
+  "Riga",
+  "KuPS",
+  "Lincoln Red Imps",
+  "Inter Club d'Escaldes",
 ]);
 // Clubes sudamericanos sin liga doméstica jugable (Perú/Bolivia/Venezuela):
 // existen como equipos para Libertadores/Sudamericana, sin liga fantasma en el menú.
-const CONTINENTAL_EXTRA_LEAGUE_IDS = new Set(["liga1peru", "divisionprofesionalbolivia", "ligafutve", "thailandleague", "unitedemiratesleague"]);
+const CONTINENTAL_EXTRA_LEAGUE_IDS = new Set([
+  "liga1peru",
+  "divisionprofesionalbolivia",
+  "ligafutve",
+  "thailandleague",
+  "unitedemiratesleague",
+]);
 
-function generateDynamicTeams(): Team[] {
-  const dataArray = Array.isArray(playersData) ? playersData : [];
+/**
+ * Recalcula los equipos dinámicos desde el detalle del catálogo. En
+ * runtime se sirven desde el índice ligero (fase I-B); esto queda para
+ * regenerar el índice y para el test anti-deriva.
+ */
+export function recomputeDynamicTeamsFromCatalog(records: any[] = RAW_CATALOG): Team[] {
+  const dataArray = Array.isArray(records) ? records : [];
   const staticTeamNames = new Set(TEAMS.map((t) => t.name.toLowerCase().replace(/[^a-z0-9]/g, "")));
   const staticLeagues = new Set(TEAMS.map((t) => t.league));
 
@@ -1754,7 +1873,8 @@ function generateDynamicTeams(): Team[] {
     const leagueId = leagueIdFromName(leagueName);
     const teamName = p.Team;
     if (!teamName) continue;
-    const isEuropeanExtra = EUROPEAN_EXTRA_TEAM_NAMES.has(teamName) || CONTINENTAL_EXTRA_LEAGUE_IDS.has(leagueId);
+    const isEuropeanExtra =
+      EUROPEAN_EXTRA_TEAM_NAMES.has(teamName) || CONTINENTAL_EXTRA_LEAGUE_IDS.has(leagueId);
 
     // Los equipos de las ligas principales ya definidos en TEAMS no se duplican.
     // Para los 3 clubes que solo necesitamos en Europa, sí permitimos crear la
@@ -1783,10 +1903,12 @@ function generateDynamicTeams(): Team[] {
   for (const [_, data] of validTeams) {
     leagueCounts.set(data.league, (leagueCounts.get(data.league) || 0) + 1);
   }
-  const playableTeams = validTeams.filter(([_, data]) =>
-    (leagueCounts.get(data.league) || 0) >= 2
-    || CONTINENTAL_EXTRA_LEAGUE_IDS.has(data.league)
-    || EUROPEAN_EXTRA_TEAM_NAMES.has(data.name));
+  const playableTeams = validTeams.filter(
+    ([_, data]) =>
+      (leagueCounts.get(data.league) || 0) >= 2 ||
+      CONTINENTAL_EXTRA_LEAGUE_IDS.has(data.league) ||
+      EUROPEAN_EXTRA_TEAM_NAMES.has(data.name),
+  );
 
   const usedIds = new Set<string>(TEAMS.map((t) => t.id.toLowerCase()));
   return playableTeams.map(([mapKey, data]) => {
@@ -1823,11 +1945,16 @@ function generateDynamicTeams(): Team[] {
           .filter((p: any) => ["CM", "CDM", "CAM", "LM", "RM"].includes(p.Position))
           .reduce((s: number, p: any, _: number, arr: any[]) => s + (p.OVR || 70) / arr.length, 0),
       ) || avgOvr;
-    const meta = NEW_CLUB_META[`${data.league}|${key}`] ?? NEW_CLUB_META[key] ?? NEW_CLUB_META[data.name] ?? {};
+    const meta = clubMetaFor(data.league, data.name);
     return {
       id: teamId,
       name: data.name,
-      short: meta.short || data.name.replace(/[^A-Z]/g, "").slice(0, 3) || data.name.slice(0, 3).toUpperCase(),
+      short: deriveTeamShort(
+        data.name,
+        meta.short ||
+          data.name.replace(/[^A-Z]/g, "").slice(0, 3) ||
+          data.name.slice(0, 3).toUpperCase(),
+      ),
       city: meta.city || data.name,
       league: data.league,
       att: Math.max(50, att || avgOvr),
@@ -1840,34 +1967,57 @@ function generateDynamicTeams(): Team[] {
   });
 }
 
-
 let _dynamicTeams: Team[] | null = null;
 function getDynamicTeams(): Team[] {
   if (!_dynamicTeams) {
-    try {
-      _dynamicTeams = generateDynamicTeams() || [];
-    } catch (err) {
-      console.error("Error generating dynamic teams:", err);
-      _dynamicTeams = [];
+    // Índice ligero precalculado (fase I-B): mismos equipos y orden que
+    // generaba el recorrido del dataset, sin cargar el detalle.
+    _dynamicTeams = (CATALOG_INDEX.dynamicTeams ?? []) as unknown as Team[];
+    // Fase K: overlay de metadatos verificados (newClubMeta.json) sobre el
+    // índice, para que ciudad/sigla corregidas se vean sin regenerar el
+    // índice; al regenerarlo, recomputeDynamicTeamsFromCatalog produce lo
+    // mismo. No toca id/nombre/liga/fuerza/estrellas.
+    for (const team of _dynamicTeams) {
+      const meta = clubMetaFor(String(team.league), team.name);
+      if (meta.city) team.city = meta.city;
+      team.short = deriveTeamShort(team.name, meta.short || team.short);
     }
   }
   return _dynamicTeams;
 }
 
 let _allTeamsMap: Map<string, Team> | null = null;
-export function getAllTeams(context?: TeamLeagueContext): Team[] {
-  const teams = [...TEAMS, ...getDynamicTeams()];
-  // Reconciliar colores heredados de catálogos antiguos con la identidad
-  // cromática del club. Los nombres no reconocidos mantienen su color base.
-  for (const team of teams) {
-    const brand = getClubBrandColors(team.name);
-    if (brand.known) {
-      team.color = brand.primary;
-      team.secondaryColor = brand.secondary;
+let _allTeamsBase: Team[] | null = null;
+
+/**
+ * Lista base (estáticos + dinámicos) construida una sola vez. Antes cada
+ * llamada copiaba los ~848 clubes y recalculaba su identidad cromática
+ * normalizando el nombre de cada uno (~3 ms por llamada en Node): durante
+ * un salto de calendario, con miles de llamadas, eso solo ya sumaba
+ * segundos. Los objetos Team se comparten (applyTeamRating los muta en
+ * sitio a propósito); el array devuelto es una copia para que un sort en
+ * sitio del llamante no reordene el registro global.
+ */
+function getAllTeamsBase(): Team[] {
+  if (!_allTeamsBase) {
+    _allTeamsBase = [...TEAMS, ...getDynamicTeams()];
+    // Reconciliar colores heredados de catálogos antiguos con la identidad
+    // cromática del club. Los nombres no reconocidos mantienen su color base.
+    for (const team of _allTeamsBase) {
+      const brand = getClubBrandColors(team.name);
+      if (brand.known) {
+        team.color = brand.primary;
+        team.secondaryColor = brand.secondary;
+      }
     }
   }
+  return _allTeamsBase;
+}
+
+export function getAllTeams(context?: TeamLeagueContext): Team[] {
+  const teams = getAllTeamsBase();
   const overrides = resolveTeamLeagueContext(context)?.teamLeagueOverrides;
-  if (!overrides || Object.keys(overrides).length === 0) return teams;
+  if (!overrides || Object.keys(overrides).length === 0) return teams.slice();
   return teams.map((team) => withEffectiveLeague(team, { teamLeagueOverrides: overrides }));
 }
 
@@ -1902,7 +2052,87 @@ export function leagueDisplayName(leagueId: string | undefined | null): string {
   return leagueId;
 }
 
-/** País de una liga jugable o de una división pool simulada. */
+/**
+ * Clubes invitados continentales (fase K, punto 9): 35 clubes con plantilla
+ * real cuya liga doméstica no es jugable. Dos regímenes, verificados:
+ *
+ * - `quota` (17): Perú/Bolivia/Venezuela (Libertadores/Sudamericana) y
+ *   Tailandia/EAU (AFC). Su país tiene cuota continental real cada
+ *   temporada; el orden de mérito sale de la fuerza actual de plantilla
+ *   (att/mid/def recalculados al cambiar la plantilla), así que rotan
+ *   entre los 5 clubes de su país según mercado/edad. No son fantasmas:
+ *   representan la cuota de su país.
+ * - `initial-only` (18): invitados europeos de la fase liga 2026/27 real
+ *   (Sabah, Slovan, Estrella Roja, Kairat, Lincoln...). Desde la temporada
+ *   2 la clasificación europea solo reparte plazas entre las asociaciones
+ *   con liga jugable, así que no reaparecen en Europa; siguen vivos en el
+ *   mercado con su plantilla real (no se les echa a agentes libres: tienen
+ *   club real). Integrarlos con liga doméstica propia exigiría crear 18
+ *   asociaciones/ligas nuevas (decisión de contenido, fuera de fase K).
+ */
+export const GUEST_LEAGUE_COUNTRY: Record<string, string> = {
+  liga1peru: "Perú",
+  divisionprofesionalbolivia: "Bolivia",
+  ligafutve: "Venezuela",
+  thailandleague: "Tailandia",
+  unitedemiratesleague: "EAU",
+  ligaserbia: "Serbia",
+  ligakazajistn: "Kazajistán",
+  ligaisrael: "Israel",
+  ligaazerbaiyn: "Azerbaiyán",
+  ligaeslovaquia: "Eslovaquia",
+  ligaportugal2: "Portugal",
+  ligaeslovenia: "Eslovenia",
+  ligabulgaria: "Bulgaria",
+  ligaarmenia: "Armenia",
+  ligalituania: "Lituania",
+  ligaalbania: "Albania",
+  ligageorgia: "Georgia",
+  ligabosnia: "Bosnia y Herzegovina",
+  ligaletonia: "Letonia",
+  ligafinlandia: "Finlandia",
+  ligagibraltar: "Gibraltar",
+  ligaandorra: "Andorra",
+};
+
+const GUEST_QUOTA_LEAGUES = new Set([
+  "liga1peru",
+  "divisionprofesionalbolivia",
+  "ligafutve",
+  "thailandleague",
+  "unitedemiratesleague",
+]);
+
+export type ContinentalGuestClub = {
+  id: string;
+  name: string;
+  league: string;
+  country: string;
+  mode: "quota" | "initial-only";
+};
+
+/** Los 35 invitados continentales, derivados del catálogo (sin lista manual que derive). */
+export function continentalGuestClubs(): ContinentalGuestClub[] {
+  return getAllTeams({ teamLeagueOverrides: {} })
+    .filter((team) => !LEAGUES[String(team.league)])
+    .map((team) => ({
+      id: team.id,
+      name: team.name,
+      league: String(team.league),
+      country: GUEST_LEAGUE_COUNTRY[String(team.league)] ?? "—",
+      mode: GUEST_QUOTA_LEAGUES.has(String(team.league))
+        ? ("quota" as const)
+        : ("initial-only" as const),
+    }));
+}
+
+export function isContinentalGuestLeague(leagueId: string | undefined | null): boolean {
+  return (
+    Boolean(leagueId) && !LEAGUES[String(leagueId)] && String(leagueId) in GUEST_LEAGUE_COUNTRY
+  );
+}
+
+/** País de una liga jugable, división pool o liga invitada continental. */
 export function leagueCountry(leagueId: string | undefined | null): string | undefined {
   if (!leagueId) return undefined;
   const league = LEAGUES[leagueId];
@@ -1910,7 +2140,7 @@ export function leagueCountry(leagueId: string | undefined | null): string | und
   if (leagueId.startsWith("pool-")) {
     return poolDivisionFor(leagueId.slice("pool-".length))?.country;
   }
-  return undefined;
+  return GUEST_LEAGUE_COUNTRY[leagueId];
 }
 
 function getTeamsMap(): Map<string, Team> {
@@ -1923,10 +2153,63 @@ function getTeamsMap(): Map<string, Team> {
   return _allTeamsMap;
 }
 
-/** Lookup exacto por ID; a diferencia de teamById, no usa un equipo de respaldo. */
+let _teamAliasMap: Map<string, Team> | null = null;
+
+/**
+ * Alias O(1) para IDs que circulan por guardados y registros dinámicos sin
+ * ser el id canónico:
+ * - slug pelado de un club pool (`fczbrojovkabrno` en vez de
+ *   `pool-ceskaliga-fczbrojovkabrno`): lo generaba la resolución por nombre
+ *   de jugadores dinámicos de clubes pool, y cada lookup caía en el
+ *   fallback Liverpool con un escaneo completo de clubes (~5 ms por
+ *   llamada, miles de veces en un salto).
+ * - nombre normalizado (con y sin diacríticos: `csasteauabucuresti` y el
+ *   legado `csasteauabucureti`).
+ * Un alias ambiguo (dos clubes, o choque con un id real) no se registra:
+ * mejor el fallback neutro documentado que resolver al club equivocado.
+ */
+function getTeamAliasMap(): Map<string, Team> {
+  if (_teamAliasMap) return _teamAliasMap;
+  const map = new Map<string, Team>();
+  const ambiguous = new Set<string>();
+  const ids = getTeamsMap();
+  const add = (alias: string, team: Team) => {
+    if (!alias || alias.length < 3 || ids.has(alias) || ambiguous.has(alias)) return;
+    const existing = map.get(alias);
+    if (existing && existing.id !== team.id) {
+      map.delete(alias);
+      ambiguous.add(alias);
+      return;
+    }
+    map.set(alias, team);
+  };
+  for (const team of getAllTeamsBase()) {
+    add(normalizeTeamLookup(team.name), team);
+    add(team.name.toLowerCase().replace(/[^a-z0-9]/g, ""), team);
+  }
+  for (const poolTeam of POOL_TEAMS) {
+    const team = poolTeam as unknown as Team;
+    const bareSlug = poolTeam.id.split("-").slice(2).join("-");
+    add(bareSlug, team);
+    add(normalizeTeamLookup(team.name), team);
+    add(team.name.toLowerCase().replace(/[^a-z0-9]/g, ""), team);
+  }
+  _teamAliasMap = map;
+  return map;
+}
+
+/**
+ * Lookup exacto por ID (canónico o alias inequívoco de club pool/nombre);
+ * a diferencia de teamById, no usa un equipo de respaldo: ID realmente
+ * desconocido -> null.
+ */
 export function findTeamById(id: string, context?: TeamLeagueContext): Team | null {
-  const normalized = String(id ?? "").toLowerCase().trim();
-  const team = normalized ? getTeamsMap().get(normalized) ?? null : null;
+  const normalized = String(id ?? "")
+    .toLowerCase()
+    .trim();
+  const team = normalized
+    ? (getTeamsMap().get(normalized) ?? getTeamAliasMap().get(normalized) ?? null)
+    : null;
   return team ? withEffectiveLeague(team, context) : null;
 }
 
@@ -2040,7 +2323,11 @@ export function teamKeyFromName(name: string): string {
  * Además, si se conoce la liga del jugador en el dataset, esta debe coincidir
  * con la liga del equipo del juego.
  */
-export function findTeamStrict(name: string, leagueName?: string, context?: TeamLeagueContext): Team | null {
+export function findTeamStrict(
+  name: string,
+  leagueName?: string,
+  context?: TeamLeagueContext,
+): Team | null {
   const normalized = normalizeTeamLookup(name);
   if (!normalized) return null;
 
@@ -2062,8 +2349,10 @@ export function findTeamStrict(name: string, leagueName?: string, context?: Team
     const sourceLeagueId = leagueIdFromName(leagueName);
     if (sourceLeagueId && baseTeam.league !== sourceLeagueId) {
       const sameNameInSourceLeague = getAllTeams({ teamLeagueOverrides: {} }).find(
-        (candidate) => candidate.league === sourceLeagueId
-          && (normalizeTeamLookup(candidate.name) === normalized || normalizeTeamLookup(candidate.id) === normalized),
+        (candidate) =>
+          candidate.league === sourceLeagueId &&
+          (normalizeTeamLookup(candidate.name) === normalized ||
+            normalizeTeamLookup(candidate.id) === normalized),
       );
       if (sameNameInSourceLeague) baseTeam = sameNameInSourceLeague;
     }
@@ -2073,39 +2362,80 @@ export function findTeamStrict(name: string, leagueName?: string, context?: Team
 }
 
 // 3. SÚPER RED DE SEGURIDAD: Esta función JAMÁS lanzará un "Team not found"
+const warnedUnknownTeamIds = new Set<string>();
+const neutralFallbackTeams = new Map<string, Team>();
+
+/**
+ * Club neutro para un ID realmente desconocido: conserva el ID pedido (para
+ * que diagnósticos y claves sigan apuntando al registro corrupto), fuerza
+ * modesta y liga `pool-unknown` (fuera de LEAGUES, igual que las divisiones
+ * pool). Nunca se disfraza de un club real: antes devolvía el Liverpool y
+ * un ID pool sin prefijo aparecía como Liverpool en pantallas y motores.
+ */
+function neutralFallbackTeam(id: string): Team {
+  const key = id.toLowerCase().trim() || "unknown";
+  let team = neutralFallbackTeams.get(key);
+  if (!team) {
+    team = {
+      id: key,
+      name: key === "unknown" ? "Club desconocido" : `Club ${key}`,
+      short: "UNK",
+      city: "—",
+      league: "pool-unknown",
+      att: 60,
+      mid: 60,
+      def: 60,
+      stars: [],
+      color: "#64748b",
+      secondaryColor: "#e2e8f0",
+      category: "Modesto",
+      budget: 1,
+    };
+    neutralFallbackTeams.set(key, team);
+  }
+  return team;
+}
+
+/**
+ * Resolución tolerante para UI y motores: ID canónico, alias inequívoco de
+ * club pool (slug pelado) o nombre normalizado resuelven con la identidad
+ * real del club, en O(1). Ante un ID realmente desconocido devuelve el
+ * club neutro documentado arriba y avisa una sola vez por ID — nunca
+ * Liverpool ni un escaneo de los ~848 clubes por llamada. Para lógica que
+ * debe distinguir "no existe", usar `findTeamById` (devuelve null).
+ */
 export function teamById(id: string, context?: TeamLeagueContext): Team {
   const resolvedContext = resolveTeamLeagueContext(context);
-  if (!id) {
-    const all = getAllTeams(resolvedContext);
-    const fallback = all.find((t) => t.id === "liv") || all[0];
-    if (!fallback) throw new Error("No hay equipos registrados en el juego");
-    return fallback;
+  const query = String(id ?? "")
+    .toLowerCase()
+    .trim();
+  if (query) {
+    const found = getTeamsMap().get(query) ?? getTeamAliasMap().get(query);
+    if (found) return withEffectiveLeague(found, resolvedContext);
+    // ID legacy con sufijo ("liv-2026"): solo el primer segmento, y solo
+    // si es un id real. Nada de prefijos/substrings que resuelvan al azar.
+    const legacyBase = query.split("-")[0];
+    if (legacyBase.length >= 3 && legacyBase !== query) {
+      const legacy = getTeamsMap().get(legacyBase);
+      if (legacy) return withEffectiveLeague(legacy, resolvedContext);
+    }
   }
-
-  const query = id.toLowerCase().trim();
-  const map = getTeamsMap();
-
-  // O(1) lookup by id
-  let found = map.get(query);
-  if (found) return withEffectiveLeague(found, resolvedContext);
-
-  // Fallback: search by partial match
-  const all = getAllTeams(resolvedContext);
-  found = all.find((t) => query.includes(t.id.toLowerCase()) || t.id.toLowerCase().includes(query));
-  if (found) return withEffectiveLeague(found, resolvedContext);
-
-  // Fallback: search by normalized name
-  const cleanQuery = query.replace(/[^a-z0-9]/g, "");
-  found = all.find((t) => t.name.toLowerCase().replace(/[^a-z0-9]/g, "") === cleanQuery);
-  if (found) return withEffectiveLeague(found, resolvedContext);
-
-  const fallback = all.find((t) => t.id === "liv") || all[0];
-  if (!fallback) throw new Error("No hay equipos registrados en el juego");
-  return withEffectiveLeague(fallback, resolvedContext);
+  if (!warnedUnknownTeamIds.has(query)) {
+    warnedUnknownTeamIds.add(query);
+    console.warn(
+      query
+        ? `[teamById] ID desconocido "${id}": se devuelve un club neutro (sin identidad real).`
+        : "[teamById] ID vacío: se devuelve un club neutro (sin identidad real).",
+    );
+  }
+  return withEffectiveLeague(neutralFallbackTeam(query), resolvedContext);
 }
 
 /** League assigned to a club in this career, without mutating the global Team registry. */
-export function getTeamLeagueId(teamOrId: Team | string | null | undefined, context?: TeamLeagueContext): LeagueId | null {
+export function getTeamLeagueId(
+  teamOrId: Team | string | null | undefined,
+  context?: TeamLeagueContext,
+): LeagueId | null {
   if (!teamOrId) return null;
   const resolvedContext = resolveTeamLeagueContext(context);
   const teamId = typeof teamOrId === "string" ? teamOrId : teamOrId.id;

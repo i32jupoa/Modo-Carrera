@@ -34,7 +34,17 @@ interface NotificationsState {
   items: MarketNotification[];
   /** Novedades sin leer separadas entre negociaciones, ofertas y mensajes de Chat. */
   counts: Record<MarketNotificationSection, number>;
-  add: (events: Array<{ dealId?: string; direction: "in" | "out"; kind: NotificationKind; text: string; title?: string; section?: MarketNotificationSection }>, date: string) => void;
+  add: (
+    events: Array<{
+      dealId?: string;
+      direction: "in" | "out";
+      kind: NotificationKind;
+      text: string;
+      title?: string;
+      section?: MarketNotificationSection;
+    }>,
+    date: string,
+  ) => void;
   addMailbox: (playerName: string, date: string, playerId?: string) => void;
   markMailboxRead: () => void;
   markSectionRead: (section: MarketNotificationSection) => void;
@@ -50,14 +60,19 @@ const STORAGE_PREFIX = "fcsim:market-notifications:v1";
 
 let currentSaveId: string | null = null;
 
-function dealVisual(dealId: string | undefined): { visual?: NotificationVisual; playerName?: string } {
+function dealVisual(dealId: string | undefined): {
+  visual?: NotificationVisual;
+  playerName?: string;
+} {
   if (!dealId) return {};
   try {
     const deal = getUserDeal(dealId);
     if (!deal) return {};
     const nation = getPlayer(deal.playerId)?.nation;
     const teamIds =
-      deal.direction === "out" ? [deal.userClubId, deal.otherClubId] : [deal.otherClubId, deal.userClubId];
+      deal.direction === "out"
+        ? [deal.userClubId, deal.otherClubId]
+        : [deal.otherClubId, deal.userClubId];
     return {
       playerName: deal.playerName,
       visual: {
@@ -71,7 +86,11 @@ function dealVisual(dealId: string | undefined): { visual?: NotificationVisual; 
   }
 }
 
-function titleForDeal(kind: UserDealEventKind, direction: "in" | "out", playerName?: string): string {
+function titleForDeal(
+  kind: UserDealEventKind,
+  direction: "in" | "out",
+  playerName?: string,
+): string {
   const who = playerName ? ` · ${playerName}` : "";
   if (direction === "out") {
     if (kind === "good") return `Venta cerrada${who}`;
@@ -133,13 +152,21 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => ({
         // o el motor vuelva a emitir el mismo cierre con otro texto, nunca
         // debe multiplicar el punto verde.
         const duplicate = existing.some(
-          (item) => item.dealId === event.dealId && item.kind === event.kind &&
+          (item) =>
+            item.dealId === event.dealId &&
+            item.kind === event.kind &&
             (event.kind === "good" || item.text === event.text),
         );
-        if (duplicate || fresh.some(
-          (item) => item.dealId === event.dealId && item.kind === event.kind &&
-            (event.kind === "good" || item.text === event.text),
-        )) continue;
+        if (
+          duplicate ||
+          fresh.some(
+            (item) =>
+              item.dealId === event.dealId &&
+              item.kind === event.kind &&
+              (event.kind === "good" || item.text === event.text),
+          )
+        )
+          continue;
       }
 
       const enrich = dealVisual(event.dealId);
@@ -147,7 +174,9 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => ({
         id: event.dealId
           ? `deal-${event.dealId}-${event.kind}-${event.text}`
           : `${date}-${Date.now().toString(36)}-${index}`,
-        title: event.title ?? titleForDeal(event.kind as UserDealEventKind, event.direction, enrich.playerName),
+        title:
+          event.title ??
+          titleForDeal(event.kind as UserDealEventKind, event.direction, enrich.playerName),
         visual: enrich.visual,
         dealId: event.dealId,
         section: event.section ?? (event.direction === "out" ? "offers" : "deals"),
@@ -196,14 +225,16 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => ({
 
   markMailboxRead: () => {
     const { items } = get();
-    const read = items.map((item) => sectionForNotification(item) === "mailbox" ? { ...item, read: true } : item);
+    const read = items.map((item) =>
+      sectionForNotification(item) === "mailbox" ? { ...item, read: true } : item,
+    );
     persist(read);
     set({ items: read, counts: countUnread(read) });
   },
 
   markNotificationRead: (id) => {
     const { items } = get();
-    const read = items.map((item) => item.id === id ? { ...item, read: true } : item);
+    const read = items.map((item) => (item.id === id ? { ...item, read: true } : item));
     if (read.every((item, index) => item.read === items[index]?.read)) return;
     persist(read);
     set({ items: read, counts: countUnread(read) });
@@ -256,9 +287,11 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => ({
       const raw = window.localStorage.getItem(`${STORAGE_PREFIX}:${saveId}`);
       const parsed = raw ? (JSON.parse(raw) as MarketNotification[]) : [];
       const seenGood = new Set<string>();
-      const normalized = parsed.map((item) => item.kind === "mailbox" && item.title === "Nuevo mensaje en el buzón"
-        ? { ...item, title: "Nuevo mensaje en Chat" }
-        : item);
+      const normalized = parsed.map((item) =>
+        item.kind === "mailbox" && item.title === "Nuevo mensaje en el buzón"
+          ? { ...item, title: "Nuevo mensaje en Chat" }
+          : item,
+      );
       const items = normalized.filter((item) => {
         if (item.kind !== "good" || !item.dealId) return true;
         const key = item.dealId;
@@ -266,7 +299,11 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => ({
         seenGood.add(key);
         return true;
       });
-      if (items.length !== parsed.length || normalized.some((item, index) => item.title !== parsed[index]?.title)) persist(items);
+      if (
+        items.length !== parsed.length ||
+        normalized.some((item, index) => item.title !== parsed[index]?.title)
+      )
+        persist(items);
       set({ items, counts: countUnread(items) });
     } catch {
       set({ items: [], counts: emptyCounts() });

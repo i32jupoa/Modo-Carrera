@@ -20,7 +20,13 @@ interface Props {
   showFlag?: boolean;
 }
 
-export function TypicalElevenPitch({ eleven, formation, className = "", showClubCrests = true, showFlag = true }: Props) {
+export function TypicalElevenPitch({
+  eleven,
+  formation,
+  className = "",
+  showClubCrests = true,
+  showFlag = true,
+}: Props) {
   const coords =
     FORMATION_COORDINATES[formation as FormationName] ?? FORMATION_COORDINATES[FALLBACK];
   const layout = Object.keys(coords).map((k) => coords[k]);
@@ -84,7 +90,10 @@ export function TypicalElevenPitch({ eleven, formation, className = "", showClub
                   </span>
                 )}
                 {showClubCrests && slot.player && crest && (
-                  <div className="absolute -bottom-1 -left-1 rounded-full border border-white/70 bg-background p-0.5 shadow" title={clubTitle}>
+                  <div
+                    className="absolute -bottom-1 -left-1 rounded-full border border-white/70 bg-background p-0.5 shadow"
+                    title={clubTitle}
+                  >
                     {crest}
                   </div>
                 )}

@@ -102,12 +102,23 @@ export function themeForLeagueCountry(country: string): AmbientKey {
   }
 }
 
-type FixtureLike = { competition?: string; europeanCompetition?: string; league?: string; id?: string } | null | undefined;
+type FixtureLike =
+  | {
+      competition?: string;
+      europeanCompetition?: string;
+      league?: string;
+      id?: string;
+      faseLKind?: string;
+    }
+  | null
+  | undefined;
 
 export function resolveCompetitionKey(f: FixtureLike): AmbientKey {
   if (!f) return "league";
-  if (f.league === "libertadores" || String(f.id ?? "").startsWith("libertadores-")) return "libertadores";
-  if (f.league === "sudamericana" || String(f.id ?? "").startsWith("sudamericana-")) return "sudamericana";
+  if (f.league === "libertadores" || String(f.id ?? "").startsWith("libertadores-"))
+    return "libertadores";
+  if (f.league === "sudamericana" || String(f.id ?? "").startsWith("sudamericana-"))
+    return "sudamericana";
   if (f.league === "afc" || String(f.id ?? "").startsWith("afc-")) return "afc";
   if (f.europeanCompetition === "uel") return "uel";
   if (f.europeanCompetition === "uecl") return "uecl";
@@ -125,8 +136,18 @@ export function routeCompetition(pathname: string): AmbientKey | "next" {
   if (pathname.startsWith("/sudamericana")) return "sudamericana";
   if (pathname.startsWith("/afc")) return "afc";
   if (pathname.startsWith("/cup")) return "cup";
+  if (
+    pathname.startsWith("/supercopas") ||
+    pathname.startsWith("/concacaf") ||
+    pathname.startsWith("/intercontinental")
+  )
+    return "cup";
   if (pathname.startsWith("/scorers") || pathname.startsWith("/assists")) return "rankings";
-  if (pathname.startsWith("/season") || pathname.startsWith("/match") || pathname.startsWith("/calendar"))
+  if (
+    pathname.startsWith("/season") ||
+    pathname.startsWith("/match") ||
+    pathname.startsWith("/calendar")
+  )
     return "next";
   return "league";
 }

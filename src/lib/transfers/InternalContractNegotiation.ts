@@ -7,11 +7,7 @@
  */
 
 import { addDaysToIso } from "@/lib/transferWindows";
-import {
-  CONTRACT_RULES,
-  INTERNAL_CONTRACT_NEGOTIATION,
-  WAGE_RULES,
-} from "./constants";
+import { CONTRACT_RULES, INTERNAL_CONTRACT_NEGOTIATION, WAGE_RULES } from "./constants";
 import {
   decideOnRenewal,
   minimumSquadRole,
@@ -105,15 +101,23 @@ function negotiationId(playerId: string, clubId: string, kind: InternalContractK
 
 function roleLabel(role: SquadRole): string {
   switch (role) {
-    case "star": return "Estrella";
-    case "starter": return "Titular";
-    case "rotation": return "Rotación";
-    case "prospect": return "Promesa";
-    default: return "Secundario";
+    case "star":
+      return "Estrella";
+    case "starter":
+      return "Titular";
+    case "rotation":
+      return "Rotación";
+    case "prospect":
+      return "Promesa";
+    default:
+      return "Secundario";
   }
 }
 
-function normaliseContractOffer(player: MarketPlayer, offer: InternalContractOffer): InternalContractOffer {
+function normaliseContractOffer(
+  player: MarketPlayer,
+  offer: InternalContractOffer,
+): InternalContractOffer {
   return {
     years: clamp(Math.round(offer.years), CONTRACT_RULES.minYears, CONTRACT_RULES.maxYears),
     wage: Math.max(WAGE_RULES.minimumWage, Math.round(offer.wage)),
@@ -123,7 +127,11 @@ function normaliseContractOffer(player: MarketPlayer, offer: InternalContractOff
   };
 }
 
-function defaultRole(player: MarketPlayer, context: InternalContractContext, cacheKey: string): SquadRole {
+function defaultRole(
+  player: MarketPlayer,
+  context: InternalContractContext,
+  cacheKey: string,
+): SquadRole {
   if (context.expectedRole) return context.expectedRole;
   try {
     return minimumSquadRole(player.id, player.clubId ?? "", cacheKey);
@@ -152,22 +160,21 @@ function requestedValues(
   const externalWage = renewal?.wageRequested ?? fallbackWageDemand(player);
   const wage = Math.max(
     WAGE_RULES.minimumWage,
-    Math.round((
-      externalWage * (
-        1 - INTERNAL_CONTRACT_NEGOTIATION.ownedWageFlexibility -
-        (context.homegrown ? INTERNAL_CONTRACT_NEGOTIATION.homegrownWageFlexibility : 0)
-      )
-    ) / 5_000) * 5_000,
+    Math.round(
+      (externalWage *
+        (1 -
+          INTERNAL_CONTRACT_NEGOTIATION.ownedWageFlexibility -
+          (context.homegrown ? INTERNAL_CONTRACT_NEGOTIATION.homegrownWageFlexibility : 0))) /
+        5_000,
+    ) * 5_000,
   );
   const preferredYears = renewal?.yearsRequested ?? preferredContractYears(player.id);
-  const years = clamp(
-    Math.round(preferredYears),
-    CONTRACT_RULES.minYears,
-    CONTRACT_RULES.maxYears,
-  );
-  const signingBonus = kind === "youth-renewal"
-    ? 0
-    : Math.round(Math.max(0, wage * INTERNAL_CONTRACT_NEGOTIATION.signingBonusShare) / 1_000) * 1_000;
+  const years = clamp(Math.round(preferredYears), CONTRACT_RULES.minYears, CONTRACT_RULES.maxYears);
+  const signingBonus =
+    kind === "youth-renewal"
+      ? 0
+      : Math.round(Math.max(0, wage * INTERNAL_CONTRACT_NEGOTIATION.signingBonusShare) / 1_000) *
+        1_000;
   return {
     wage: Math.max(WAGE_RULES.minimumWage, wage),
     years,
@@ -184,18 +191,19 @@ function buildCounter(
     offer.wage + (demand.wage - offer.wage) * INTERNAL_CONTRACT_NEGOTIATION.counterWageStep,
   );
   const yearsGap = demand.years - offer.years;
-  const nextYears = yearsGap > 0
-    ? Math.min(
-        demand.years,
-        offer.years + Math.max(1, Math.round(yearsGap * INTERNAL_CONTRACT_NEGOTIATION.counterYearsStep)),
-      )
-    : offer.years;
-  const role = roleRank(offer.squadRole) < roleRank(demand.role)
-    ? demand.role
-    : offer.squadRole;
-  const bonus = demand.signingBonus > 0
-    ? Math.round(Math.max(offer.signingBonus, demand.signingBonus * 0.9) / 1_000) * 1_000
-    : offer.signingBonus;
+  const nextYears =
+    yearsGap > 0
+      ? Math.min(
+          demand.years,
+          offer.years +
+            Math.max(1, Math.round(yearsGap * INTERNAL_CONTRACT_NEGOTIATION.counterYearsStep)),
+        )
+      : offer.years;
+  const role = roleRank(offer.squadRole) < roleRank(demand.role) ? demand.role : offer.squadRole;
+  const bonus =
+    demand.signingBonus > 0
+      ? Math.round(Math.max(offer.signingBonus, demand.signingBonus * 0.9) / 1_000) * 1_000
+      : offer.signingBonus;
   return {
     ...offer,
     wage: Math.max(WAGE_RULES.minimumWage, nextWage),
@@ -239,20 +247,29 @@ export function evaluateInternalOffer(input: {
   const roleGap = roleRank(demand.role) - roleRank(offer.squadRole);
   const wageRatio = offer.wage / Math.max(1, demand.wage);
   const yearsGap = demand.years - offer.years;
-  const bonusRatio = demand.signingBonus > 0
-    ? offer.signingBonus / demand.signingBonus
-    : 1;
+  const bonusRatio = demand.signingBonus > 0 ? offer.signingBonus / demand.signingBonus : 1;
 
-  const wageScore = input.kind === "youth-renewal"
-    ? 1
-    : clamp(normalize(wageRatio, INTERNAL_CONTRACT_NEGOTIATION.negotiationWageFloor, 1.08), 0, 1);
-  const roleScore = input.kind === "youth-renewal"
-    ? 1
-    : clamp(0.84 - Math.max(0, roleGap) * INTERNAL_CONTRACT_NEGOTIATION.rolePenaltyPerGap + Math.max(0, -roleGap) * 0.04, 0, 1);
-  const yearsScore = clamp(0.88 - Math.max(0, yearsGap) * INTERNAL_CONTRACT_NEGOTIATION.yearsPenaltyPerGap, 0, 1);
-  const bonusScore = input.kind === "youth-renewal"
-    ? 1
-    : clamp(normalize(bonusRatio, 0.6, 1.1), 0, 1);
+  const wageScore =
+    input.kind === "youth-renewal"
+      ? 1
+      : clamp(normalize(wageRatio, INTERNAL_CONTRACT_NEGOTIATION.negotiationWageFloor, 1.08), 0, 1);
+  const roleScore =
+    input.kind === "youth-renewal"
+      ? 1
+      : clamp(
+          0.84 -
+            Math.max(0, roleGap) * INTERNAL_CONTRACT_NEGOTIATION.rolePenaltyPerGap +
+            Math.max(0, -roleGap) * 0.04,
+          0,
+          1,
+        );
+  const yearsScore = clamp(
+    0.88 - Math.max(0, yearsGap) * INTERNAL_CONTRACT_NEGOTIATION.yearsPenaltyPerGap,
+    0,
+    1,
+  );
+  const bonusScore =
+    input.kind === "youth-renewal" ? 1 : clamp(normalize(bonusRatio, 0.6, 1.1), 0, 1);
   const morale = clamp(Number(context.morale ?? 70) / 100, 0, 1);
   const satisfaction = clamp(Number(context.satisfaction ?? context.morale ?? 70) / 100, 0, 1);
   const loyalty = clamp(player.personality.loyalty, 0, 1);
@@ -263,7 +280,12 @@ export function evaluateInternalOffer(input: {
   );
   const homegrownBonus = context.homegrown ? INTERNAL_CONTRACT_NEGOTIATION.homegrownBonus : 0;
   const satisfactionScore = clamp(
-    loyalty * 0.35 + morale * 0.25 + satisfaction * 0.20 + tenureBonus + homegrownBonus + (1 - player.personality.greed) * 0.1,
+    loyalty * 0.35 +
+      morale * 0.25 +
+      satisfaction * 0.2 +
+      tenureBonus +
+      homegrownBonus +
+      (1 - player.personality.greed) * 0.1,
     0,
     1,
   );
@@ -286,19 +308,26 @@ export function evaluateInternalOffer(input: {
   const score = clamp(rawScore, 0, 1);
   const loyaltyFlex = loyalty * 0.06;
   const threshold = clamp(
-    INTERNAL_CONTRACT_NEGOTIATION.acceptanceScoreThreshold - loyaltyFlex - tenureBonus - homegrownBonus,
+    INTERNAL_CONTRACT_NEGOTIATION.acceptanceScoreThreshold -
+      loyaltyFlex -
+      tenureBonus -
+      homegrownBonus,
     0.25,
     INTERNAL_CONTRACT_NEGOTIATION.acceptanceScoreThreshold,
   );
 
   const insulting =
-    (input.kind !== "youth-renewal" && wageRatio < INTERNAL_CONTRACT_NEGOTIATION.insultingWageRatio) ||
+    (input.kind !== "youth-renewal" &&
+      wageRatio < INTERNAL_CONTRACT_NEGOTIATION.insultingWageRatio) ||
     (yearsGap >= 3 && roleGap >= 2);
 
   const reasons: string[] = [];
   if (wageRatio >= 1) reasons.push("la ficha iguala o supera lo que esperaba");
   else if (wageRatio >= 0.9) reasons.push("la ficha está muy cerca de su petición");
-  else reasons.push(`considera que la ficha debería acercarse a ${demand.wage.toLocaleString("es-ES")} €/año`);
+  else
+    reasons.push(
+      `considera que la ficha debería acercarse a ${demand.wage.toLocaleString("es-ES")} €/año`,
+    );
 
   if (roleGap <= 0) reasons.push(`el rol de ${roleLabel(offer.squadRole)} le convence`);
   else reasons.push(`prefiere un rol de ${roleLabel(demand.role)}`);
@@ -341,12 +370,15 @@ export function evaluateInternalOffer(input: {
   } else if (verdict === "counter" && counter) {
     const parts = [`acercaría la ficha a ${counter.wage.toLocaleString("es-ES")} €/año`];
     if (counter.years !== offer.years) parts.push(`subiría el contrato a ${counter.years} años`);
-    if (counter.squadRole !== offer.squadRole) parts.push(`aceptaría con rol de ${roleLabel(counter.squadRole)}`);
+    if (counter.squadRole !== offer.squadRole)
+      parts.push(`aceptaría con rol de ${roleLabel(counter.squadRole)}`);
     message = `Quiero seguir en el club, pero ${parts.join(", ")}.`;
   } else if (insulting) {
-    message = "La propuesta está demasiado lejos de lo que considero razonable para mi situación. Me ha molestado bastante.";
+    message =
+      "La propuesta está demasiado lejos de lo que considero razonable para mi situación. Me ha molestado bastante.";
   } else {
-    message = "No encuentro un punto suficientemente bueno en estas condiciones. Prefiero dejar la negociación.";
+    message =
+      "No encuentro un punto suficientemente bueno en estas condiciones. Prefiero dejar la negociación.";
   }
 
   return {
@@ -362,7 +394,10 @@ export function evaluateInternalOffer(input: {
     insulting,
     moraleDelta,
     message,
-    coolingUntil: verdict === "rejected" ? addDaysToIso(date, INTERNAL_CONTRACT_NEGOTIATION.coolingDays) : undefined,
+    coolingUntil:
+      verdict === "rejected"
+        ? addDaysToIso(date, INTERNAL_CONTRACT_NEGOTIATION.coolingDays)
+        : undefined,
   };
 }
 
@@ -374,17 +409,21 @@ export function buildInitialInternalOffer(input: {
 }): InternalContractOffer {
   const player = getPlayer(input.playerId);
   if (!player) {
-    return { years: 2, wage: WAGE_RULES.minimumWage, releaseClause: 0, signingBonus: 0, squadRole: "rotation" };
+    return {
+      years: 2,
+      wage: WAGE_RULES.minimumWage,
+      releaseClause: 0,
+      signingBonus: 0,
+      squadRole: "rotation",
+    };
   }
   const demand = requestedValues(player, input.kind, input.context ?? {}, input.date);
   return {
     years: demand.years,
-    wage: Math.max(
-      WAGE_RULES.minimumWage,
-      Math.round(demand.wage * 0.9 / 1_000) * 1_000,
-    ),
+    wage: Math.max(WAGE_RULES.minimumWage, Math.round((demand.wage * 0.9) / 1_000) * 1_000),
     releaseClause: Math.max(0, Math.round(player.contract.releaseClause || player.value * 1.7)),
-    signingBonus: input.kind === "youth-renewal" ? 0 : Math.round(demand.signingBonus * 0.75 / 1_000) * 1_000,
+    signingBonus:
+      input.kind === "youth-renewal" ? 0 : Math.round((demand.signingBonus * 0.75) / 1_000) * 1_000,
     squadRole: input.context?.currentRole ?? demand.role,
   };
 }
@@ -419,7 +458,7 @@ export function startInternalContractNegotiation(input: {
     counterOffers: 0,
     offer,
     demand,
-    mood: Math.round(clamp((input.context?.morale ?? 70), 0, 100)),
+    mood: Math.round(clamp(input.context?.morale ?? 70, 0, 100)),
     lastMessage: "Listo para escuchar tu propuesta.",
     status: "open",
     history: [],
@@ -501,7 +540,8 @@ export function submitInternalContractOffer(input: {
       verdict = "rejected";
       state.status = "rejected";
       state.coolingUntil = addDaysToIso(input.date, INTERNAL_CONTRACT_NEGOTIATION.coolingDays);
-      state.lastMessage = "Hemos intercambiado varias propuestas y prefiero dejar la negociación por ahora.";
+      state.lastMessage =
+        "Hemos intercambiado varias propuestas y prefiero dejar la negociación por ahora.";
       state.counterOffer = undefined;
     }
   } else if (verdict === "accepted") {
@@ -517,9 +557,7 @@ export function submitInternalContractOffer(input: {
     state.counterOffer = undefined;
   }
 
-  state.lastMessage = verdict === "accepted"
-    ? evaluation.message
-    : state.lastMessage;
+  state.lastMessage = verdict === "accepted" ? evaluation.message : state.lastMessage;
   negotiations.set(state.id, state);
 
   return {
@@ -532,7 +570,10 @@ export function submitInternalContractOffer(input: {
   };
 }
 
-export function withdrawInternalContractNegotiation(negotiationIdValue: string, date: string): InternalContractNegotiationState | null {
+export function withdrawInternalContractNegotiation(
+  negotiationIdValue: string,
+  date: string,
+): InternalContractNegotiationState | null {
   const state = negotiations.get(negotiationIdValue);
   if (!state) return null;
   state.status = "withdrawn";
@@ -544,7 +585,10 @@ export function withdrawInternalContractNegotiation(negotiationIdValue: string, 
   return { ...state, history: state.history.slice() };
 }
 
-export function acceptInternalCounterOffer(negotiationIdValue: string, date: string): InternalContractNegotiationState | null {
+export function acceptInternalCounterOffer(
+  negotiationIdValue: string,
+  date: string,
+): InternalContractNegotiationState | null {
   const state = negotiations.get(negotiationIdValue);
   if (!state || state.status !== "open" || !state.counterOffer) return null;
   state.offer = state.counterOffer;
@@ -556,7 +600,11 @@ export function acceptInternalCounterOffer(negotiationIdValue: string, date: str
   return { ...state, history: state.history.slice() };
 }
 
-export function completeInternalContractNegotiation(negotiationIdValue: string, accepted: boolean, date: string): void {
+export function completeInternalContractNegotiation(
+  negotiationIdValue: string,
+  accepted: boolean,
+  date: string,
+): void {
   const state = negotiations.get(negotiationIdValue);
   if (!state) return;
   state.updatedOn = date;
@@ -572,16 +620,23 @@ export function completeInternalContractNegotiation(negotiationIdValue: string, 
   negotiations.set(state.id, state);
 }
 
-export function getInternalContractNegotiation(negotiationIdValue: string): InternalContractNegotiationState | undefined {
+export function getInternalContractNegotiation(
+  negotiationIdValue: string,
+): InternalContractNegotiationState | undefined {
   const state = negotiations.get(negotiationIdValue);
   return state ? { ...state, history: state.history.slice() } : undefined;
 }
 
 export function getInternalContractNegotiationsSnapshot(): InternalContractNegotiationState[] {
-  return Array.from(negotiations.values()).map((state) => ({ ...state, history: state.history.slice() }));
+  return Array.from(negotiations.values()).map((state) => ({
+    ...state,
+    history: state.history.slice(),
+  }));
 }
 
-export function hydrateInternalContractNegotiations(snapshot: readonly InternalContractNegotiationState[] | undefined): void {
+export function hydrateInternalContractNegotiations(
+  snapshot: readonly InternalContractNegotiationState[] | undefined,
+): void {
   negotiations.clear();
   for (const state of snapshot ?? []) {
     if (!state?.id || !state.playerId || !state.clubId) continue;

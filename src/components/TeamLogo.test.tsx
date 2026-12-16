@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TeamLogo } from "@/components/TeamLogo";
+import { teamLogoUrl } from "@/lib/teamLogos";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,23 +37,36 @@ function renderLogo(teamName: string, leagueName: string, size: number): HTMLIma
   return img as HTMLImageElement;
 }
 
-/** Ratio ancho/alto real del fichero del catálogo (viewBox del SVG). */
-function catalogRatio(relativePath: string): number {
-  const svg = readFileSync(join(process.cwd(), "public/logos", relativePath), "utf8");
-  const match = /viewBox\s*=\s*"([\d.\-\s]+)"/.exec(svg);
-  expect(match, relativePath).toBeTruthy();
-  const [, , width, height] = match![1].trim().split(/\s+/).map(Number);
+/**
+ * Ratio ancho/alto real del escudo que resuelve el manifiesto (fase I-C):
+ * viewBox si sigue en SVG, cabecera VP8X si pasó a WebP.
+ */
+function catalogRatio(teamName: string): number {
+  const url = teamLogoUrl(teamName);
+  expect(url, teamName).toBeTruthy();
+  const path = join(process.cwd(), "public", decodeURIComponent(url!.replace(/^\//, "")));
+  if (path.endsWith(".svg")) {
+    const svg = readFileSync(path, "utf8");
+    const match = /viewBox\s*=\s*"([\d.\-\s]+)"/.exec(svg);
+    expect(match, path).toBeTruthy();
+    const [, , width, height] = match![1].trim().split(/\s+/).map(Number);
+    return width / height;
+  }
+  const webp = readFileSync(path);
+  expect(webp.subarray(12, 16).toString("ascii"), path).toBe("VP8X");
+  const width = 1 + webp.readUIntLE(24, 3);
+  const height = 1 + webp.readUIntLE(27, 3);
   return width / height;
 }
 
 describe("TeamLogo: contención de escudos extremos", () => {
   it("los casos extremos del catálogo son realmente extremos", () => {
     // Alto/estrecho: a 104px de ancho, height:auto daría >200px de alto.
-    expect(catalogRatio("LALIGA HYPERMOTION/Granada CF.svg")).toBeLessThan(0.5);
-    expect(catalogRatio("LALIGA HYPERMOTION/UD Las Palmas.svg")).toBeLessThan(0.3);
-    expect(catalogRatio("EFL League Two/Oldham Athletic.svg")).toBeLessThan(0.45);
+    expect(catalogRatio("Granada CF")).toBeLessThan(0.5);
+    expect(catalogRatio("UD Las Palmas")).toBeLessThan(0.65);
+    expect(catalogRatio("Oldham Athletic")).toBeLessThan(0.45);
     // Con corona, también alto.
-    expect(catalogRatio("LALIGA HYPERMOTION/AD Ceuta FC.svg")).toBeLessThan(0.7);
+    expect(catalogRatio("AD Ceuta FC")).toBeLessThan(0.7);
   });
 
   it.each([

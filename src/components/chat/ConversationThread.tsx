@@ -6,12 +6,7 @@ import { RoleTag } from "@/components/squad/SquadList";
 import { faceUrl } from "@/lib/playerFaces";
 import type { MailboxPromise } from "@/lib/mailbox";
 import { formatShortDate } from "@/components/central/centralUtils";
-import {
-  buildTimeline,
-  dayLabel,
-  PROMISE_STATUS,
-  type ChatEntry,
-} from "./chatUtils";
+import { buildTimeline, dayLabel, PROMISE_STATUS, type ChatEntry } from "./chatUtils";
 
 export function ConversationThread({
   entry,

@@ -1,6 +1,12 @@
 import { getMatchMinuteElapsedValue } from "@/lib/matchTime";
 
-export type MomentumHistorySample = { minute: number; value: number; stoppagePeriod?: string; stoppageElapsed?: number | string; matchPeriod?: string };
+export type MomentumHistorySample = {
+  minute: number;
+  value: number;
+  stoppagePeriod?: string;
+  stoppageElapsed?: number | string;
+  matchPeriod?: string;
+};
 export type MomentumMinuteStat = {
   minute: number;
   team: "home" | "away";
@@ -25,10 +31,9 @@ export type MomentumTimelineBar = {
 
 type TeamSide = "home" | "away";
 
-const clamp = (value: number, min: number, max: number) =>
-  Math.max(min, Math.min(max, value));
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-const oppositeSide = (side: TeamSide): TeamSide => side === "home" ? "away" : "home";
+const oppositeSide = (side: TeamSide): TeamSide => (side === "home" ? "away" : "home");
 
 function getSide(item: any): TeamSide | null {
   const side = item?.teamSide ?? item?.team;
@@ -71,14 +76,23 @@ export function buildMatchMomentumTimeline({
     ...highlights.map((item) => elapsedMinute(item) ?? 0),
     ...moments.map((item) => elapsedMinute(item) ?? 0),
   );
-  const playedThrough = Math.max(0, Math.floor(Number(currentMinute) || 0), Math.floor(dataEndMinute));
+  const playedThrough = Math.max(
+    0,
+    Math.floor(Number(currentMinute) || 0),
+    Math.floor(dataEndMinute),
+  );
   const endMinute = Math.max(90, playedThrough, Math.floor(Number(scaleMinute) || 0));
 
   const momentumByMinute = new Map<number, number>();
   for (const point of momentumHistory) {
     const minute = Math.floor(elapsedMinute(point) ?? Number.NaN);
     const value = Number(point?.value);
-    if (Number.isFinite(minute) && minute >= 0 && minute <= playedThrough && Number.isFinite(value)) {
+    if (
+      Number.isFinite(minute) &&
+      minute >= 0 &&
+      minute <= playedThrough &&
+      Number.isFinite(value)
+    ) {
       // Later samples in the same minute win, which also covers resolved scenes.
       momentumByMinute.set(minute, clamp(value, 0, 100));
     }
@@ -150,7 +164,8 @@ export function buildMatchMomentumTimeline({
     const identity = `${minute}:${type}:${attackingSide}:${String(item?.playerId ?? item?.playerName ?? item?.detail ?? "")}`;
     if (seenHighlights.has(identity)) continue;
     seenHighlights.add(identity);
-    const extraSaveWeight = type === "save" && /parad[oó]n/i.test(String(item?.detail ?? item?.title ?? "")) ? 7 : 0;
+    const extraSaveWeight =
+      type === "save" && /parad[oó]n/i.test(String(item?.detail ?? item?.title ?? "")) ? 7 : 0;
     pressureAt(minute)[attackingSide] += weight + extraSaveWeight;
   }
 
@@ -160,7 +175,15 @@ export function buildMatchMomentumTimeline({
 
   for (let minute = 1; minute <= endMinute; minute++) {
     if (minute > playedThrough) {
-      bars.push({ minute, side: null, intensity: 0, active: false, homeShare: 50, homePressure: 0, awayPressure: 0 });
+      bars.push({
+        minute,
+        side: null,
+        intensity: 0,
+        active: false,
+        homeShare: 50,
+        homePressure: 0,
+        awayPressure: 0,
+      });
       continue;
     }
     if (momentumByMinute.has(minute)) lastMomentum = momentumByMinute.get(minute)!;
@@ -183,7 +206,7 @@ export function buildMatchMomentumTimeline({
 
     const peakDanger = Math.max(pressure.home, pressure.away);
     const intensity = side
-      ? clamp(0.055 + (Math.abs(signal) / 20) * 0.30 + (peakDanger / 32) * 0.58, 0.055, 0.96)
+      ? clamp(0.055 + (Math.abs(signal) / 20) * 0.3 + (peakDanger / 32) * 0.58, 0.055, 0.96)
       : 0;
     if (side) lastSide = side;
 

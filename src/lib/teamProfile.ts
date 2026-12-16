@@ -6,7 +6,12 @@ import type { Team } from "@/data/teams";
 import type { FcPlayer } from "@/store/playersStore";
 import type { DefenseLine, PlayStyle, Pressure } from "@/lib/teamTactics";
 import { ALL_FORMATIONS, FORMATION_COORDINATES, type FormationName } from "@/lib/formations";
-import { buildPositions, canPlayPosition, calculatePositionSimilarity, type PosCode } from "@/lib/positions";
+import {
+  buildPositions,
+  canPlayPosition,
+  calculatePositionSimilarity,
+  type PosCode,
+} from "@/lib/positions";
 
 /* ------------------------------------------------------- formaciones por estilo */
 
@@ -334,7 +339,13 @@ export function formationSlots(formation: string): Slot[] {
   });
 }
 
-export type ElevenSlot = { label: string; player: FcPlayer | null; natural: boolean; matchRating?: number; teamId?: string };
+export type ElevenSlot = {
+  label: string;
+  player: FcPlayer | null;
+  natural: boolean;
+  matchRating?: number;
+  teamId?: string;
+};
 
 /**
  * 11 tipo estimado: para cada hueco de la formación coge al jugador libre
@@ -385,7 +396,10 @@ export function estimatedEleven(formation: string, squad: FcPlayer[]): ElevenSlo
         const goalkeepingMismatch = (requiredPos === "GK") !== codes.includes("GK");
         const similarity = goalkeepingMismatch
           ? 0
-          : codes.reduce((best, code) => Math.max(best, calculatePositionSimilarity(code, requiredPos)), 0);
+          : codes.reduce(
+              (best, code) => Math.max(best, calculatePositionSimilarity(code, requiredPos)),
+              0,
+            );
         const exact = codes.includes(requiredPos);
         const canPlay = !goalkeepingMismatch && (exact || similarity >= 0.35);
         const penalty = exact ? (isPrimary ? 0 : 0.5) : (1 - similarity) * 15;
@@ -398,7 +412,9 @@ export function estimatedEleven(formation: string, squad: FcPlayer[]): ElevenSlo
       return { label: slot.label, player: null, natural: false };
     }
 
-    candidates.sort((a, b) => b.score - a.score || b.similarity - a.similarity || b.player.OVR - a.player.OVR);
+    candidates.sort(
+      (a, b) => b.score - a.score || b.similarity - a.similarity || b.player.OVR - a.player.OVR,
+    );
 
     const pick = candidates[0].player;
     used.add(pick.ID);
@@ -447,7 +463,9 @@ export function isAiFormationAllowed(formation: FormationName): boolean {
   const midfielders = slots.filter((slot) => slot?.role === "MID").length;
   const attackers = slots.filter((slot) => slot?.role === "ATT").length;
 
-  return goalkeeperCount === 1 && defenders >= 4 && midfielders >= 2 && attackers >= 1 && attackers <= 4;
+  return (
+    goalkeeperCount === 1 && defenders >= 4 && midfielders >= 2 && attackers >= 1 && attackers <= 4
+  );
 }
 
 /**

@@ -36,7 +36,10 @@ const settled = new Map<string, string>();
 const summerMovedThisSeason = new Map<string, number>();
 
 /** Último movimiento de cada jugador, reconstruible a partir del historial guardado. */
-const lastMovementByPlayer = new Map<string, { date: string; calendarYear: number; season: number }>();
+const lastMovementByPlayer = new Map<
+  string,
+  { date: string; calendarYear: number; season: number }
+>();
 
 /**
  * playerId -> ventana en la que se cedió (subconjunto de `settled`).
@@ -375,7 +378,8 @@ export function rebuildLocks(
   lastMovementByPlayer.clear();
   for (const record of records) {
     registerHistoricalMove(record.playerId, record.date);
-    for (const swapId of record.playerSwapIds ?? record.clauses?.playerSwapIds ?? []) registerHistoricalMove(swapId, record.date);
+    for (const swapId of record.playerSwapIds ?? record.clauses?.playerSwapIds ?? [])
+      registerHistoricalMove(swapId, record.date);
   }
   if (!activeWindowKey) return;
   for (const record of records) {

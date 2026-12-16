@@ -13,9 +13,23 @@
  */
 
 import { teamById } from "@/data/teams";
-import { CONTRACT_RULES, LOAN_RULES, MARKET_TIMING, SQUAD_LIMITS, WAGE_RULES, WINTER_MARKET, releaseClauseFor } from "./constants";
+import {
+  CONTRACT_RULES,
+  LOAN_RULES,
+  MARKET_TIMING,
+  SQUAD_LIMITS,
+  WAGE_RULES,
+  WINTER_MARKET,
+  releaseClauseFor,
+} from "./constants";
 import { getClubProfile } from "./ClubStrategy";
-import { getUserClubId, maxWageOffer, registerLoanOut, registerSale, registerSigning } from "./BudgetManager";
+import {
+  getUserClubId,
+  maxWageOffer,
+  registerLoanOut,
+  registerSale,
+  registerSigning,
+} from "./BudgetManager";
 import {
   getClubPlayers,
   getMarketIndex,
@@ -36,8 +50,10 @@ import { windowForDate } from "@/lib/transferWindows";
 import { getPlayerUsage } from "./MarketPlayerSignals";
 import type { MarketPlayer, TransferRecord, TransferType } from "./types";
 
-/** Llegadas máximas por club y ventana (compras + cesiones). */
-const MAX_ARRIVALS_PER_WINDOW = 3;
+/** Llegadas máximas por club y ventana (compras + cesiones). Fase H: 3
+ * bloqueaba la cesión entrante en cuanto un club cerraba su cupo normal
+ * de fichajes, y las cesiones caían a cero en la segunda década. */
+const MAX_ARRIVALS_PER_WINDOW = 5;
 
 /** Tipos de operación que son una cesión. */
 export type LoanType = Extract<TransferType, "loan" | "loan-option" | "loan-obligation">;
@@ -60,7 +76,9 @@ function addMonths(date: string, months: number): string {
   const day = parsed.getUTCDate();
   parsed.setUTCDate(1);
   parsed.setUTCMonth(parsed.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, 0)).getUTCDate();
+  const lastDay = new Date(
+    Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, 0),
+  ).getUTCDate();
   parsed.setUTCDate(Math.min(day, lastDay));
   return parsed.toISOString().slice(0, 10);
 }
@@ -100,19 +118,26 @@ export function wantsToLoanOut(clubId: string, playerId: string, cacheKey: strin
   // Incluso con hueco de plantilla, una cesión automática sólo afecta a una
   // promesa de desarrollo, nunca a un jugador asentado en la rotación.
   const surplus = report.surplus.includes(player.group);
-  return surplus || usage.appearances <= WINTER_MARKET.lowMinutesMaxAppearances || usage.minutesShare <= LOAN_RULES.maxMinutesShare;
+  return (
+    surplus ||
+    usage.appearances <= WINTER_MARKET.lowMinutesMaxAppearances ||
+    usage.minutesShare <= LOAN_RULES.maxMinutesShare
+  );
 }
 
 /** Jugadores que el club pondría en el mercado de cesiones hoy. */
 export function loanCandidates(clubId: string, cacheKey: string): MarketPlayer[] {
   const winter = windowForDate(cacheKey) === "winter";
   return getClubPlayers(clubId)
-    .filter((player) => !isPlayerLoanSettled(player.id) && wantsToLoanOut(clubId, player.id, cacheKey))
+    .filter(
+      (player) => !isPlayerLoanSettled(player.id) && wantsToLoanOut(clubId, player.id, cacheKey),
+    )
     .sort((a, b) => {
       if (!winter) return b.potential - a.potential;
       const aUsage = getPlayerUsage(a.id, clubId, cacheKey);
       const bUsage = getPlayerUsage(b.id, clubId, cacheKey);
-      if (aUsage.minutesShare !== bUsage.minutesShare) return aUsage.minutesShare - bUsage.minutesShare;
+      if (aUsage.minutesShare !== bUsage.minutesShare)
+        return aUsage.minutesShare - bUsage.minutesShare;
       if (aUsage.appearances !== bUsage.appearances) return aUsage.appearances - bUsage.appearances;
       return b.potential - a.potential;
     });
@@ -227,7 +252,10 @@ export function arrangeLoan(
   if (!player || player.retired || !player.clubId || player.loanClubId) return base;
   if (player.clubId === borrowerClubId) return base;
   if (windowForDate(options.date) === "winter" && movedInSummerThisSeason(playerId, options.date)) {
-    return { ...base, message: "El jugador ya cambió de club en verano y no puede volver a moverse en enero." };
+    return {
+      ...base,
+      message: "El jugador ya cambió de club en verano y no puede volver a moverse en enero.",
+    };
   }
 
   const durationMonths = loanDurationMonthsForDate(options.date);
@@ -373,7 +401,11 @@ function executeLoanObligation(
     contract: {
       yearsLeft: contractYearsForAge(player.age),
       wage,
-      releaseClause: releaseClauseFor(Math.max(player.value, fee), player.ovr, teamById(borrowerClubId).league),
+      releaseClause: releaseClauseFor(
+        Math.max(player.value, fee),
+        player.ovr,
+        teamById(borrowerClubId).league,
+      ),
       signingBonus: Math.round(wage * CONTRACT_RULES.signingBonusShare),
     },
   });
@@ -411,7 +443,10 @@ function executeLoanObligation(
  * Resuelve las cesiones cuya fecha contractual ya ha vencido.
  * Las cesiones creadas a partir de esta versión siempre tienen una fecha exacta.
  */
-export function resolveLoansDue(date: string, options: { excludePlayerIds?: ReadonlySet<string> } = {}): LoanReturn[] {
+export function resolveLoansDue(
+  date: string,
+  options: { excludePlayerIds?: ReadonlySet<string> } = {},
+): LoanReturn[] {
   const returns: LoanReturn[] = [];
   for (const player of getMarketIndex().byId.values()) {
     if (options.excludePlayerIds?.has(player.id) || player.retired) continue;
@@ -471,7 +506,10 @@ export function resolveLoansDue(date: string, options: { excludePlayerIds?: Read
  * Compatibilidad con partidas antiguas: cualquier cesión sin fecha exacta se
  * resuelve al detectar un cambio de temporada.
  */
-export function resolveLoansEndOfSeason(date: string, options: { excludePlayerIds?: ReadonlySet<string> } = {}): LoanReturn[] {
+export function resolveLoansEndOfSeason(
+  date: string,
+  options: { excludePlayerIds?: ReadonlySet<string> } = {},
+): LoanReturn[] {
   const returns = resolveLoansDue(date, options);
 
   for (const player of getMarketIndex().byId.values()) {

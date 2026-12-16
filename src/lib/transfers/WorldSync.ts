@@ -16,7 +16,13 @@
  */
 
 import { syncSquadFromRoster, usePlayersStore } from "@/store/playersStore";
-import { getClubWageBill, getMarketIndex, getPlayer, reassignPlayerClub, setClubMoveListener } from "./PlayerIndex";
+import {
+  getClubWageBill,
+  getMarketIndex,
+  getPlayer,
+  reassignPlayerClub,
+  setClubMoveListener,
+} from "./PlayerIndex";
 import { teamById } from "@/data/teams";
 
 /** Movimiento pendiente de volcar al store. */
@@ -44,7 +50,7 @@ export function syncUserLoanRoster(): void {
     if (player.loanClubId !== myTeamId || !player.loanOwnerClubId) continue;
     active.set(player.id, {
       fromClubId: player.loanOwnerClubId,
-      endDate: player.loanEndDate ?? '',
+      endDate: player.loanEndDate ?? "",
     });
   }
 
@@ -72,13 +78,16 @@ export function syncUserLoanRoster(): void {
     if (loan.fromClubId === myTeamId) nextRoster.delete(playerId);
   }
 
-  const changedRoster = currentRoster.size !== nextRoster.size || [...currentRoster].some((id) => !nextRoster.has(id));
+  const changedRoster =
+    currentRoster.size !== nextRoster.size || [...currentRoster].some((id) => !nextRoster.has(id));
   const loanKeys = Object.keys(store.loanedPlayers ?? {});
-  const changedLoans = loanKeys.length !== active.size || loanKeys.some((id) => {
-    const a = store.loanedPlayers[id];
-    const b = active.get(id);
-    return !b || a.fromClubId !== b.fromClubId || a.endDate !== b.endDate;
-  });
+  const changedLoans =
+    loanKeys.length !== active.size ||
+    loanKeys.some((id) => {
+      const a = store.loanedPlayers[id];
+      const b = active.get(id);
+      return !b || a.fromClubId !== b.fromClubId || a.endDate !== b.endDate;
+    });
 
   if (changedRoster || changedLoans) {
     const nextRosterIds = [...nextRoster];
@@ -99,7 +108,6 @@ export function syncUserLoanRoster(): void {
     usePlayersStore.getState().syncWageStateFromMarket();
   }
 }
-
 
 export function flushWorldMoves(): void {
   if (pending.size > 0) {

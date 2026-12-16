@@ -1,15 +1,33 @@
 import { teamById, getTeamLeagueId } from "@/data/teams";
-import { DYNAMIC_BY_ID, getDynamicMarketPlayers, getAcademyPromotionEvents, hydrateAcademyPromotionEvents, hydrateDynamicMarketPlayers } from "@/lib/academy/academyRuntime";
-import { getInternalContractNegotiationsSnapshot, hydrateInternalContractNegotiations } from "@/lib/transfers/InternalContractNegotiation";
+import {
+  DYNAMIC_BY_ID,
+  getDynamicMarketPlayers,
+  getAcademyPromotionEvents,
+  hydrateAcademyPromotionEvents,
+  hydrateDynamicMarketPlayers,
+} from "@/lib/academy/academyRuntime";
+import {
+  getInternalContractNegotiationsSnapshot,
+  hydrateInternalContractNegotiations,
+} from "@/lib/transfers/InternalContractNegotiation";
 import { SaveGame } from "./store";
 import {
   baseClubOfPlayer,
   fcPlayerById,
+  repairedRosterIds,
   setClubOverrides,
   usePlayersStore,
   rebuildMarketPlayerSignalsFromStore,
 } from "@/store/playersStore";
-import { getSaveItem, getSaveItemAsync, setSaveItem, removeSaveItem } from "./saveStorage";
+import { RAW_CATALOG, isCatalogLoaded } from "@/data/catalog";
+import {
+  getSaveItem,
+  getSaveItemAsync,
+  setSaveItem,
+  removeSaveItem,
+  evictInactiveSaveSlots,
+} from "./saveStorage";
+import { isSaveWriteBlocked } from "./multiTabLock";
 import { resetMarketIndex, setRetiredPlayersLedger } from "@/lib/transfers/PlayerIndex";
 import { migrateUserWageBudget } from "@/lib/transfers/SalaryBudget";
 
@@ -40,8 +58,14 @@ export function getCurrentSaveId(): string | null {
 
 export function setCurrentSaveId(id: string | null) {
   if (typeof window === "undefined") return;
+  // Multi-pestaña (fase M): cambiar la partida activa desde la pestaña en
+  // solo-lectura desviaría el siguiente guardado de la pestaña propietaria.
+  if (isSaveWriteBlocked()) return;
   if (id) localStorage.setItem(CURRENT_SAVE_ID_KEY, id);
   else localStorage.removeItem(CURRENT_SAVE_ID_KEY);
+  // Fase I-A: solo la partida activa queda espejada en RAM; las demás
+  // ranuras se recargan bajo demanda desde IndexedDB al abrirlas.
+  evictInactiveSaveSlots(id);
 }
 
 function snapshotPlayersStore() {
@@ -84,16 +108,17 @@ function saveKeyFor(id: string) {
  * así que devolvemos `true` de forma optimista (no es una operación crítica
  * para la navegación).
  */
-export function persistCurrentSave(
-  save: SaveGame,
-  options?: { immediate?: boolean },
-): boolean {
+export function persistCurrentSave(save: SaveGame, options?: { immediate?: boolean }): boolean {
   if (typeof window === "undefined") return false;
   const id = getCurrentSaveId();
   if (!id) return false;
 
   const flush = (targetId: string, targetSave: SaveGame): boolean => {
-    const payload = { ...targetSave, academyEvents: getAcademyPromotionEvents(), playersStoreState: snapshotPlayersStore() };
+    const payload = {
+      ...targetSave,
+      academyEvents: getAcademyPromotionEvents(),
+      playersStoreState: snapshotPlayersStore(),
+    };
     const ok = setSaveItem(saveKeyFor(targetId), JSON.stringify(payload));
     lastPersistAt = Date.now();
     const saves = loadAllSaves();
@@ -114,7 +139,6 @@ export function persistCurrentSave(
       }
       return flush(id, save);
     }
-
 
     pendingPersist = { id, save };
     if (!pendingPersistTimer) {
@@ -137,6 +161,34 @@ export function persistCurrentSave(
   }
 }
 
+/**
+ * Vuelca ya el guardado diferido por throttle (si lo hay). Lo usa el flush
+ * de cierre/ocultación de pestaña: sin esto, la última acción dentro de la
+ * ventana de 1,2 s se perdía al cerrar.
+ */
+export function flushPendingPersist(): boolean {
+  if (!pendingPersist) return true;
+  if (pendingPersistTimer) {
+    clearTimeout(pendingPersistTimer);
+    pendingPersistTimer = null;
+  }
+  const pending = pendingPersist;
+  pendingPersist = null;
+  try {
+    const payload = {
+      ...pending.save,
+      academyEvents: getAcademyPromotionEvents(),
+      playersStoreState: snapshotPlayersStore(),
+    };
+    const ok = setSaveItem(saveKeyFor(pending.id), JSON.stringify(payload));
+    lastPersistAt = Date.now();
+    return ok;
+  } catch (err) {
+    console.error("Error flushing pending save:", err);
+    return false;
+  }
+}
+
 export function loadAllSaves(): SavedGameMeta[] {
   if (typeof window === "undefined") return [];
   try {
@@ -151,6 +203,7 @@ export function loadAllSaves(): SavedGameMeta[] {
 
 export function saveMultipleSaves(saves: SavedGameMeta[]) {
   if (typeof window === "undefined") return;
+  if (isSaveWriteBlocked()) return;
   localStorage.setItem(STORAGE_KEY_MULTIPLE, JSON.stringify(saves));
 }
 
@@ -179,7 +232,11 @@ export function addSaveToMultiple(save: SaveGame) {
   // Activar esta partida como la actual ANTES de persistir el snapshot
   setCurrentSaveId(meta.id);
 
-  const payload = { ...save, academyEvents: getAcademyPromotionEvents(), playersStoreState: snapshotPlayersStore() };
+  const payload = {
+    ...save,
+    academyEvents: getAcademyPromotionEvents(),
+    playersStoreState: snapshotPlayersStore(),
+  };
   // Nunca `localStorage.clear()`: eso borraba las demás partidas y el mercado
   // (rumores y traspasos). `safeSetItem` libera sólo cachés reconstruibles.
   if (!setSaveItem(saveKeyFor(meta.id), JSON.stringify(payload))) {
@@ -223,6 +280,7 @@ function clearSaveScopedLocalStorage(id: string): void {
 
 export async function deleteSave(id: string): Promise<void> {
   if (typeof window === "undefined" || !id) return;
+  if (isSaveWriteBlocked()) return;
 
   // Primero eliminamos TODA la información persistente asociada al id.
   // Esperamos al borrado del mercado para que no exista una ventana en la que
@@ -246,7 +304,10 @@ export async function deleteSave(id: string): Promise<void> {
     const { clearAcademyAiRuntimeForSave } = await import("@/lib/academy/academyAiMatchdayRunner");
     await clearAcademyAiRuntimeForSave(id);
   } catch (error) {
-    console.warn("No se pudo limpiar inmediatamente las academias IA de la partida eliminada:", error);
+    console.warn(
+      "No se pudo limpiar inmediatamente las academias IA de la partida eliminada:",
+      error,
+    );
   }
 
   const saves = loadAllSaves().filter((s) => s.id !== id);
@@ -270,7 +331,8 @@ export async function deleteSave(id: string): Promise<void> {
       /* no crítico */
     }
     try {
-      const { clearInternalContractNegotiations } = await import("@/lib/transfers/InternalContractNegotiation");
+      const { clearInternalContractNegotiations } =
+        await import("@/lib/transfers/InternalContractNegotiation");
       clearInternalContractNegotiations();
     } catch {
       /* no crítico */
@@ -284,6 +346,10 @@ export async function deleteSave(id: string): Promise<void> {
   }
 }
 
+/**
+ * Lectura síncrona: solo garantiza la ranura activa o ya cargada en memoria
+ * (fase I-A). Para cualquier otra partida usa `loadSaveByIdAsync`.
+ */
 export function loadSaveById(id: string): SaveGame | null {
   if (typeof window === "undefined") return null;
   try {
@@ -332,13 +398,16 @@ export function restorePlayersStoreState(save: SaveGame & { playersStoreState?: 
 
   const retiredRecords = save.retiredPlayers ?? [];
   const retiredIds = new Set(retiredRecords.map((record) => String(record.playerId)));
-  const normalizeRetiredName = (name: unknown) => String(name ?? "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "")
-    .trim();
-  const retiredNames = new Set(retiredRecords.map((record) => normalizeRetiredName(record.playerName)).filter(Boolean));
+  const normalizeRetiredName = (name: unknown) =>
+    String(name ?? "")
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "")
+      .trim();
+  const retiredNames = new Set(
+    retiredRecords.map((record) => normalizeRetiredName(record.playerName)).filter(Boolean),
+  );
   const isRetiredIdentity = (playerId: string, candidate?: any) => {
     if (retiredIds.has(String(playerId))) return true;
     const player = candidate ?? fcPlayerById(String(playerId));
@@ -373,20 +442,29 @@ export function restorePlayersStoreState(save: SaveGame & { playersStoreState?: 
   // Así no vuelve a una plantilla si el snapshot de mercado está ausente.
   for (const playerId of retiredIds) clubOverrides[playerId] = "";
   const loanedPlayers = Object.fromEntries(
-    Object.entries(snap.loanedPlayers ?? {}).filter(([playerId]) => !isRetiredIdentity(String(playerId))),
+    Object.entries(snap.loanedPlayers ?? {}).filter(
+      ([playerId]) => !isRetiredIdentity(String(playerId)),
+    ),
   ) as Record<string, { fromClubId: string; endDate: string }>;
   const dynamicPlayers = Object.fromEntries(
-    Object.entries(snap.dynamicPlayers ?? {}).filter(([playerId, player]) => !isRetiredIdentity(String(playerId), player)),
+    Object.entries(snap.dynamicPlayers ?? {}).filter(
+      ([playerId, player]) => !isRetiredIdentity(String(playerId), player),
+    ),
   ) as Record<string, any>;
-  const dynamicMarketPlayers = (snap.dynamicMarketPlayers ?? [])
-    .filter((player: any) => !isRetiredIdentity(String(player.id ?? player.ID ?? ""), player));
+  const dynamicMarketPlayers = (snap.dynamicMarketPlayers ?? []).filter(
+    (player: any) => !isRetiredIdentity(String(player.id ?? player.ID ?? ""), player),
+  );
   const myTeamId = snap.myTeamId ?? save.myTeamId ?? null;
-  const validRosterIds = (snap.rosterIds ?? []).filter((playerId: string) => {
+  const catalogReady = isCatalogLoaded() && RAW_CATALOG.length > 0;
+  const filteredRosterIds = (snap.rosterIds ?? []).filter((playerId: string) => {
     if (isRetiredIdentity(String(playerId))) return false;
     if (!myTeamId) return true;
     if (loanedPlayers[playerId]) return true;
     const override = clubOverrides[playerId];
     if (override !== undefined) return override === myTeamId;
+    // Sin detalle del catálogo ningún id resuelve a su club base: filtrar
+    // aquí truncaba el roster entero. Se conserva y se repara al cargar.
+    if (!catalogReady) return true;
     const baseClub = baseClubOfPlayer(playerId);
     // Una partida antigua no guardaba overrides: jugadores pertenecientes a
     // otro club válido pueden ser fichajes legítimos. Los registros sin club
@@ -396,13 +474,23 @@ export function restorePlayersStoreState(save: SaveGame & { playersStoreState?: 
 
   setClubOverrides(clubOverrides);
   usePlayersStore.getState().hydrateDynamicPlayers(dynamicPlayers);
+  // Roster vacío/no resoluble/truncado (p. ej. guardado mientras el
+  // catálogo no cargaba): completar desde la plantilla real del club
+  // conservando los fichajes válidos y los cedidos.
+  const validRosterIds = myTeamId
+    ? Array.from(
+        new Set([...repairedRosterIds(myTeamId, filteredRosterIds), ...Object.keys(loanedPlayers)]),
+      )
+    : filteredRosterIds;
   hydrateDynamicMarketPlayers(dynamicMarketPlayers);
   hydrateInternalContractNegotiations(snap.internalContractNegotiations);
 
   // Restaurar usando setState (mutar el objeto devuelto por getState NO notifica
   // a los componentes ni persiste). Mantener cualquier campo no incluido.
   usePlayersStore.setState({
-    loaded: true,
+    // Sin catálogo en memoria no está «cargado»: init()/usePlayersReady
+    // deben traer el detalle y rehidratar la plantilla al llegar.
+    loaded: catalogReady,
     myTeamId,
     squad: validRosterIds.map((id: string) => fcPlayerById(id)).filter(Boolean),
     currentDate: snap.currentDate,
@@ -416,16 +504,40 @@ export function restorePlayersStoreState(save: SaveGame & { playersStoreState?: 
     // La restauración de una carrera no pasa por el merge de Zustand. Migramos
     // aquí también el campo salarial para que los guardados existentes vuelvan
     // a mostrar la distribución original (5%-30%, 20% por defecto).
-    wageBudget: migrateUserWageBudget(
-      snap.budget ?? 0,
-      snap.wageBudget,
-      snap.wageBill ?? 0,
-      0.20,
-    ),
+    wageBudget: migrateUserWageBudget(snap.budget ?? 0, snap.wageBudget, snap.wageBill ?? 0, 0.2),
     wageBill: snap.wageBill,
     dismissedMatchIds: snap.dismissedMatchIds ?? [],
   } as any);
   rebuildMarketPlayerSignalsFromStore();
+}
+
+/**
+ * Registra una partida importada como ranura NUEVA (fase H/J): nunca pisa
+ * una existente ni cambia la partida activa, así un archivo erróneo no
+ * puede romper la carrera en curso. Devuelve su meta o null si no se pudo
+ * escribir.
+ */
+export function importSavePayload(save: SaveGame): SavedGameMeta | null {
+  if (typeof window === "undefined" || !save?.myTeamId) return null;
+  const team = teamById(save.myTeamId, save);
+  if (!team || team.id.toLowerCase() !== String(save.myTeamId).toLowerCase()) return null;
+  const now = new Date().toISOString();
+  const meta: SavedGameMeta = {
+    id: crypto.randomUUID(),
+    teamId: save.myTeamId,
+    teamName: team.name,
+    teamColor: team.color,
+    league: getTeamLeagueId(team, save) ?? team.league,
+    season: save.season,
+    createdAt: now,
+    lastPlayed: now,
+  };
+  const payload = { ...save, saveId: meta.id };
+  if (!setSaveItem(saveKeyFor(meta.id), JSON.stringify(payload))) return null;
+  const saves = loadAllSaves();
+  saves.unshift(meta);
+  saveMultipleSaves(saves);
+  return meta;
 }
 
 export function clearPlayersStorePersist() {

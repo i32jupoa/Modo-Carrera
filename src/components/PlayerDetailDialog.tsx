@@ -617,14 +617,17 @@ export function PlayerDetailDialog({
         onKeyDown={onKeyDown}
         style={{
           ["--pd-club" as string]: team?.color || "var(--club, var(--primary))",
-          ["--pd-club2" as string]: team?.secondaryColor || team?.color || "var(--club-2, var(--primary))",
+          ["--pd-club2" as string]:
+            team?.secondaryColor || team?.color || "var(--club-2, var(--primary))",
         }}
       >
         {/* ---- Cabecera ---- */}
         <header className="pd-hero" data-line={line}>
           <div className="pd-hero__bar">
             <span className="pd-hero__club">
-              {team && <TeamLogo teamName={team.name} leagueName={leagueNameOf(team.league)} size={22} />}
+              {team && (
+                <TeamLogo teamName={team.name} leagueName={leagueNameOf(team.league)} size={22} />
+              )}
               <span className="truncate">{clubLabel || team?.name || "Agente libre"}</span>
             </span>
             <div className="pd-hero__nav">

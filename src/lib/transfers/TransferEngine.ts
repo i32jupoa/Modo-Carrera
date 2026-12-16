@@ -12,7 +12,12 @@
  */
 
 import { teamById } from "@/data/teams";
-import { addDaysToIso, isDeadlineWindowDay, transferWindowKey, windowForDate } from "../transferWindows";
+import {
+  addDaysToIso,
+  isDeadlineWindowDay,
+  transferWindowKey,
+  windowForDate,
+} from "../transferWindows";
 import {
   BIG_DEAL_DAILY_LIMIT,
   CONTRACT_RULES,
@@ -113,7 +118,6 @@ function priorityOf(urgency: number): "low" | "medium" | "high" {
   return "low";
 }
 
-
 /** Escala un valor a 0..1 dentro de un rango. */
 function normalize(value: number, min: number, max: number): number {
   if (max <= min) return 0;
@@ -161,9 +165,7 @@ function isCoreProtectedFromForcedSale(player: MarketPlayer, date: string): bool
   const report = getSquadReport(player.clubId, date);
   const aboveSquad = player.ovr >= report.startingRating + 1;
   const scarce = report.countByGroup[player.group] <= 2;
-  const veteranCore =
-    player.age >= 34 &&
-    player.ovr >= Math.max(75, report.startingRating - 3);
+  const veteranCore = player.age >= 34 && player.ovr >= Math.max(75, report.startingRating - 3);
   const teamStars = teamById(player.clubId).stars ?? [];
   const normalizedName = player.name
     .toLowerCase()
@@ -177,7 +179,11 @@ function isCoreProtectedFromForcedSale(player: MarketPlayer, date: string): bool
         .replace(/[\u0300-\u036f]/g, ""),
     ),
   );
-  const protectedCore = aboveSquad || (scarce && player.ovr >= report.startingRating - 1) || veteranCore || designatedStar;
+  const protectedCore =
+    aboveSquad ||
+    (scarce && player.ovr >= report.startingRating - 1) ||
+    veteranCore ||
+    designatedStar;
   // Un jugador de núcleo puede salir si él mismo fuerza la salida; lo que
   // evitamos es que la red de seguridad lo venda sólo para cumplir un cupo
   // artificial de ventas.
@@ -312,7 +318,11 @@ export function scoreCandidate(input: {
   });
   const wage = wageDemand(player.id, input.clubId);
 
-  const absolutePotential = normalize(player.potential, Math.max(76, report.startingRating - 8), 97);
+  const absolutePotential = normalize(
+    player.potential,
+    Math.max(76, report.startingRating - 8),
+    97,
+  );
   const upside = normalize(player.potential - player.ovr, 0, 12);
   const potentialAgeFactor = player.age <= 23 ? 1 : player.age <= 26 ? 0.95 : 0.84;
 
@@ -370,7 +380,8 @@ export function scoreCandidate(input: {
     (seededUnit(input.clubId, player.id, marketKey, "scout-noise") - 0.5) *
     DECISION_ACCURACY.scoutingNoise;
   const windowAffinity =
-    (seededUnit(marketKey, input.clubId, player.id, "window-affinity") - 0.5) * 2 *
+    (seededUnit(marketKey, input.clubId, player.id, "window-affinity") - 0.5) *
+    2 *
     MARKET_VARIATION.windowAffinityWeight;
 
   const withBonuses = withStarstruck + replacementBonus + scoutingNoise + windowAffinity;
@@ -518,9 +529,7 @@ function groupIsSaturatedForEliteRecruitment(
 
   const clearUpgrade = player.ovr >= best + 2 || player.ovr >= averageTop + 3;
   const eliteProject =
-    player.age <= 21 &&
-    player.potential >= 94 &&
-    player.ovr >= report.startingRating - 2;
+    player.age <= 21 && player.potential >= 94 && player.ovr >= report.startingRating - 2;
   return !clearUpgrade && !eliteProject;
 }
 
@@ -532,44 +541,38 @@ export function strategicRecruitmentNeeds(
 ): SquadNeed[] {
   const report = getSquadReport(clubId, cacheKey);
   const profile = getClubProfile(clubId);
-  const scored = POSITION_GROUPS
-    .map((group) => {
-      const shape = IDEAL_SQUAD_SHAPE[group];
-      const countGap = Math.max(0, shape.ideal - report.countByGroup[group]);
-      const qualityGap = Math.max(0, report.startingRating - report.ratingByGroup[group]);
-      const loss = recentCoreLossOvr(clubId, group);
-      const room = Math.max(0, shape.max - report.countByGroup[group]);
-      const groupPlayers = getClubPlayers(clubId)
-        .filter((p) => p.group === group)
-        .sort((a, b) => b.ovr - a.ovr);
-      const eliteDepth = groupPlayers.filter((p) => p.ovr >= report.startingRating - 1).length;
-      const hardOverbook = report.countByGroup[group] > shape.max && loss <= 0;
-      const coveredByEliteDepth = report.countByGroup[group] >= shape.ideal && eliteDepth >= 2 && loss <= 0;
-      const overbookPenalty =
-        hardOverbook
-          ? 4
-          : coveredByEliteDepth
-            ? 2.6
-            : report.countByGroup[group] >= shape.ideal + 1 && qualityGap < 1
-              ? 1.8
-              : 0;
-      const strategicScore =
-        loss * 0.12 +
-        qualityGap * 0.38 +
-        countGap * 1.2 +
-        room * 0.12 -
-        overbookPenalty;
-      return {
-        group,
-        strategicScore,
-        qualityGap,
-        loss,
-        count: report.countByGroup[group],
-        eliteDepth,
-        coveredByEliteDepth,
-      };
-    })
-    .sort((a, b) => b.strategicScore - a.strategicScore);
+  const scored = POSITION_GROUPS.map((group) => {
+    const shape = IDEAL_SQUAD_SHAPE[group];
+    const countGap = Math.max(0, shape.ideal - report.countByGroup[group]);
+    const qualityGap = Math.max(0, report.startingRating - report.ratingByGroup[group]);
+    const loss = recentCoreLossOvr(clubId, group);
+    const room = Math.max(0, shape.max - report.countByGroup[group]);
+    const groupPlayers = getClubPlayers(clubId)
+      .filter((p) => p.group === group)
+      .sort((a, b) => b.ovr - a.ovr);
+    const eliteDepth = groupPlayers.filter((p) => p.ovr >= report.startingRating - 1).length;
+    const hardOverbook = report.countByGroup[group] > shape.max && loss <= 0;
+    const coveredByEliteDepth =
+      report.countByGroup[group] >= shape.ideal && eliteDepth >= 2 && loss <= 0;
+    const overbookPenalty = hardOverbook
+      ? 4
+      : coveredByEliteDepth
+        ? 2.6
+        : report.countByGroup[group] >= shape.ideal + 1 && qualityGap < 1
+          ? 1.8
+          : 0;
+    const strategicScore =
+      loss * 0.12 + qualityGap * 0.38 + countGap * 1.2 + room * 0.12 - overbookPenalty;
+    return {
+      group,
+      strategicScore,
+      qualityGap,
+      loss,
+      count: report.countByGroup[group],
+      eliteDepth,
+      coveredByEliteDepth,
+    };
+  }).sort((a, b) => b.strategicScore - a.strategicScore);
 
   const needs: SquadNeed[] = [];
   for (const item of scored) {
@@ -608,10 +611,12 @@ export function strategicRecruitmentNeeds(
     const existing = new Set(needs.map((need) => need.group));
     const opportunity = scored.find((item) => {
       const shape = IDEAL_SQUAD_SHAPE[item.group];
-      return !existing.has(item.group) &&
+      return (
+        !existing.has(item.group) &&
         item.count < shape.max &&
         item.loss <= 0 &&
-        !item.coveredByEliteDepth;
+        !item.coveredByEliteDepth
+      );
     });
     if (opportunity) {
       needs.push({
@@ -676,7 +681,8 @@ export function buildShortlist(
 
   const winterMarket = windowForDate(options.cacheKey) === "winter";
   const recentLossOvrForNeed = recentCoreLossOvr(clubId, need.group);
-  const reactiveWinterNeed = winterMarket && (recentLossOvrForNeed > 0 || need.priority === "critical");
+  const reactiveWinterNeed =
+    winterMarket && (recentLossOvrForNeed > 0 || need.priority === "critical");
 
   const candidates = findCandidates({
     clubId,
@@ -700,13 +706,17 @@ export function buildShortlist(
     if (!isAvailable(player.id, options.cacheKey, buyerContext)) continue;
     if (isPursuitOnCooldown(clubId, player.id, options.cacheKey)) continue;
     const recentLossOvr = recentCoreLossOvr(clubId, need.group);
-    if (!playerImprovesSquad(report, player, options.lenient || recentLossOvr > 0, options.strategic)) continue;
+    if (
+      !playerImprovesSquad(report, player, options.lenient || recentLossOvr > 0, options.strategic)
+    )
+      continue;
 
     if (
       options.strategic &&
       isEliteRecruiter(profile) &&
       groupIsSaturatedForEliteRecruitment(clubId, need.group, player, report)
-    ) continue;
+    )
+      continue;
 
     // Verificar compatibilidad de posición específica para laterales
     // Un lateral izquierdo no puede cubrir un hueco de lateral derecho a menos que tenga posiciones alternativas
@@ -714,12 +724,10 @@ export function buildShortlist(
       const playerPositions = playerPosCodes(player);
       // Si el jugador es lateral izquierdo (LI) y no puede jugar de lateral derecho (LD), descartar
       const isLeftBackOnly =
-        playerPositions.some((p) => p === "LI") &&
-        !playerPositions.some((p) => p === "LD");
+        playerPositions.some((p) => p === "LI") && !playerPositions.some((p) => p === "LD");
       // Si el jugador es lateral derecho (LD) y no puede jugar de lateral izquierdo (LI), descartar
       const isRightBackOnly =
-        playerPositions.some((p) => p === "LD") &&
-        !playerPositions.some((p) => p === "LI");
+        playerPositions.some((p) => p === "LD") && !playerPositions.some((p) => p === "LI");
 
       // Si el club necesita específicamente un lateral derecho y el jugador solo juega de izquierdo, descartar
       // (y viceversa). Esta es una simplificación; en una implementación completa se necesitaría
@@ -727,12 +735,8 @@ export function buildShortlist(
       if (isLeftBackOnly || isRightBackOnly) {
         // Solo descartar si el club ya tiene el otro lateral cubierto
         const squad = getClubPlayers(clubId);
-        const hasLeftBack = squad.some((p) =>
-          playerPosCodes(p).some((pos) => pos === "LI"),
-        );
-        const hasRightBack = squad.some((p) =>
-          playerPosCodes(p).some((pos) => pos === "LD"),
-        );
+        const hasLeftBack = squad.some((p) => playerPosCodes(p).some((pos) => pos === "LI"));
+        const hasRightBack = squad.some((p) => playerPosCodes(p).some((pos) => pos === "LD"));
 
         // Si el jugador es solo lateral izquierdo y el club ya tiene laterales izquierdos, descartar
         if (isLeftBackOnly && hasLeftBack) continue;
@@ -753,20 +757,19 @@ export function buildShortlist(
     // bloqueo absoluto: si el jugador está realmente forzando una salida,
     // existe una vía de excepción posterior en la decisión del propio jugador.
     const sellerProfile = player.clubId ? getClubProfile(player.clubId) : null;
-    const reputationGap = sellerProfile
-      ? sellerProfile.reputation - profile.reputation
-      : 0;
+    const reputationGap = sellerProfile ? sellerProfile.reputation - profile.reputation : 0;
     if (sellerProfile && player.ovr >= 84 && reputationGap > 0.15) {
       const leaveDesire = desireToLeave(player.id, options.cacheKey);
       const exceptional =
         leaveDesire >= 0.78 &&
         profile.financialPower >= (player.ovr >= 92 ? 0.82 : player.ovr >= 88 ? 0.68 : 0.58) &&
-        profile.reputation >= (player.ovr >= 92 ? 0.82 : player.ovr >= 88 ? 0.70 : 0.62);
+        profile.reputation >= (player.ovr >= 92 ? 0.82 : player.ovr >= 88 ? 0.7 : 0.62);
       // Sorpresa controlada: un veterano puede aceptar el proyecto rico de
       // una liga menor (Arabia, MLS, Brasil) si el dinero es de verdad.
       const buyerLeague = teamById(clubId).league;
       const richMinorLeague =
-        (buyerLeague === "roshnsaudileague" || buyerLeague === "mls" ||
+        (buyerLeague === "roshnsaudileague" ||
+          buyerLeague === "mls" ||
           buyerLeague === "brasileirao") &&
         profile.financialPower >= 0.72 &&
         (player.age >= 29 || leaveDesire >= 0.7);
@@ -779,10 +782,8 @@ export function buildShortlist(
     if (need.group === "GK") {
       const ownGks = getClubPlayers(clubId).filter((p) => p.group === "GK");
       const bestOwn = ownGks.sort((a, b) => b.ovr - a.ovr)[0];
-      if (
-        bestOwn && bestOwn.ovr >= 84 && bestOwn.age < 34 &&
-        bestOwn.contract.yearsLeft > 1
-      ) continue;
+      if (bestOwn && bestOwn.ovr >= 84 && bestOwn.age < 34 && bestOwn.contract.yearsLeft > 1)
+        continue;
     }
     if (player.contract.wage > wageCeiling * 1.4) continue;
     const entry = scoreCandidate({
@@ -865,7 +866,7 @@ export function runClubOpportunisticCycle(
   const profile = getClubProfile(clubId);
   const strategic = isEliteRecruiter(profile) && windowForDate(options.date) === "summer";
   const need = strategic
-    ? strategicRecruitmentNeeds(clubId, options.date, 1)[0] ?? null
+    ? (strategicRecruitmentNeeds(clubId, options.date, 1)[0] ?? null)
     : weakestGroupNeed(clubId, options.date);
   if (!need || need.urgency <= 0.1) return result;
 
@@ -995,7 +996,8 @@ export function pursueTarget(
     // alineación — ver `maxCoreDeparturesPerWindow`.
     const shape = IDEAL_SQUAD_SHAPE[player.group];
     isCoreDeparture =
-      !sellerReport.transferables.includes(playerId) && !sellerReport.loanables.includes(playerId) ||
+      (!sellerReport.transferables.includes(playerId) &&
+        !sellerReport.loanables.includes(playerId)) ||
       sellerReport.countByGroup[player.group] <= shape.ideal + 1;
     if (
       isCoreDeparture &&
@@ -1256,9 +1258,7 @@ function sagaDelayDays(
   // Nunca diferir más allá del cierre de la ventana (1 sep / 31 ene).
   const month = Number(date.slice(5, 7));
   const close = month === 1 ? `${date.slice(0, 4)}-01-31` : `${date.slice(0, 4)}-09-01`;
-  const daysToClose = Math.round(
-    (Date.parse(close) - Date.parse(date)) / 86_400_000,
-  );
+  const daysToClose = Math.round((Date.parse(close) - Date.parse(date)) / 86_400_000);
   if (daysToClose <= 2) return 0;
   return Math.min(delay, daysToClose);
 }
@@ -1283,8 +1283,11 @@ export function processPendingAgreements(date: string): TransferRecord[] {
       dropInterest(offer.playerId, offer.buyerClubId);
     };
     if (
-      !player || player.retired || player.clubId !== offer.sellerClubId ||
-      offer.buyerClubId === userClubId || offer.sellerClubId === userClubId
+      !player ||
+      player.retired ||
+      player.clubId !== offer.sellerClubId ||
+      offer.buyerClubId === userClubId ||
+      offer.sellerClubId === userClubId
     ) {
       cancel();
       continue;
@@ -1294,7 +1297,10 @@ export function processPendingAgreements(date: string): TransferRecord[] {
       .sort((a, b) => b.amount - a.amount)[0];
     if (rivalBid && rivalBid.amount > offer.amount) {
       const raised = Math.round((rivalBid.amount * 1.03) / 100_000) * 100_000;
-      if (raised <= maxSpend(offer.buyerClubId) && canAfford(offer.buyerClubId, raised, offer.wageOffer)) {
+      if (
+        raised <= maxSpend(offer.buyerClubId) &&
+        canAfford(offer.buyerClubId, raised, offer.wageOffer)
+      ) {
         offer.amount = raised;
         registerInterest({
           clubId: offer.buyerClubId,
@@ -1574,12 +1580,18 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
       loanClubId: null,
       loanListed: false,
       contract: {
-        yearsLeft: Math.max(1, Math.min(6, Math.round(offer.clauses.contractYears ?? contractYearsFor(player.age)))),
+        yearsLeft: Math.max(
+          1,
+          Math.min(6, Math.round(offer.clauses.contractYears ?? contractYearsFor(player.age))),
+        ),
         wage: offer.wageOffer,
-        releaseClause: Math.max(0, Math.round(
-          offer.clauses.releaseClause ??
-          releaseClauseFor(Math.max(player.value, offer.amount), player.ovr, buyerLeague),
-        )),
+        releaseClause: Math.max(
+          0,
+          Math.round(
+            offer.clauses.releaseClause ??
+              releaseClauseFor(Math.max(player.value, offer.amount), player.ovr, buyerLeague),
+          ),
+        ),
         signingBonus: Math.round(offer.wageOffer * CONTRACT_RULES.signingBonusShare),
       },
     });
@@ -1719,8 +1731,7 @@ export function runClubTransferCycle(clubId: string, options: ClubCycleOptions):
     // Intentos acotados por necesidad y día: probar los cinco de la lista
     // corta cada jornada generaba decenas de miles de ofertas fallidas por
     // ventana. Mañana habrá otra oportunidad con la lista refrescada.
-    const maxAttempts =
-      need.priority === "critical" || options.belowMinimum ? shortlist.length : 3;
+    const maxAttempts = need.priority === "critical" || options.belowMinimum ? shortlist.length : 3;
     for (const candidate of shortlist.slice(0, maxAttempts)) {
       const attempt = pursueTarget(clubId, candidate.player.id, {
         date: options.date,
@@ -1782,17 +1793,17 @@ export function signEmergencyMarketCandidate(
   const wageCeiling = maxWageOffer(clubId);
   if (report.size >= SQUAD_LIMITS.maxSquadSize + 4 || spendCeiling <= 0) return null;
 
-  const recentGroups = POSITION_GROUPS
-    .map((group) => ({ group, loss: recentCoreLossOvr(clubId, group) }))
+  const recentGroups = POSITION_GROUPS.map((group) => ({
+    group,
+    loss: recentCoreLossOvr(clubId, group),
+  }))
     .filter((x) => x.loss > 0)
     .sort((a, b) => b.loss - a.loss);
-  const structural = POSITION_GROUPS
-    .map((group) => ({
-      group,
-      missing: Math.max(0, IDEAL_SQUAD_SHAPE[group].min - report.countByGroup[group]),
-      qualityGap: report.startingRating - report.ratingByGroup[group],
-    }))
-    .sort((a, b) => b.missing - a.missing || b.qualityGap - a.qualityGap);
+  const structural = POSITION_GROUPS.map((group) => ({
+    group,
+    missing: Math.max(0, IDEAL_SQUAD_SHAPE[group].min - report.countByGroup[group]),
+    qualityGap: report.startingRating - report.ratingByGroup[group],
+  })).sort((a, b) => b.missing - a.missing || b.qualityGap - a.qualityGap);
   const preferredGroups = Array.from(
     new Set([
       ...recentGroups.map((x) => x.group),
@@ -1808,17 +1819,25 @@ export function signEmergencyMarketCandidate(
       if (player.age >= 35 && player.ovr < report.startingRating - 4) return false;
       if (wageDemand(player.id, clubId) > wageCeiling) return false;
       if (!isAvailable(player.id, date, { clubId, spendCeiling, critical: true })) return false;
-      const valuation = valuePlayer(player.id, { cacheKey: date, competition: competitionFor(player.id, clubId), deadlineDay: isDeadlineWindowDay(date), buyerClubId: clubId });
+      const valuation = valuePlayer(player.id, {
+        cacheKey: date,
+        competition: competitionFor(player.id, clubId),
+        deadlineDay: isDeadlineWindowDay(date),
+        buyerClubId: clubId,
+      });
       if (valuation.listPrice > spendCeiling) return false;
       // La red de seguridad tampoco se salta el ritmo de fichajes grandes:
       // solo una pérdida de nivel reciente justifica comprometer hoy casi
       // todo el techo en una operación.
-      const pacingCap = spendCeiling * bigSigningSpendCapRatio(clubId, date, {
-        deadlineDay: isDeadlineWindowDay(date),
-        critical: replacingDepartures,
-      });
+      const pacingCap =
+        spendCeiling *
+        bigSigningSpendCapRatio(clubId, date, {
+          deadlineDay: isDeadlineWindowDay(date),
+          critical: replacingDepartures,
+        });
       if (valuation.listPrice > Math.max(pacingCap, spendCeiling * 0.35)) return false;
-      if (windowForDate(date) === "winter" && valuation.listPrice > WINTER_MARKET.reactiveFeeCap) return false;
+      if (windowForDate(date) === "winter" && valuation.listPrice > WINTER_MARKET.reactiveFeeCap)
+        return false;
       if (isPursuitOnCooldown(clubId, player.id, date)) return false;
       return true;
     })
@@ -1830,9 +1849,11 @@ export function signEmergencyMarketCandidate(
       if (ag !== bg) return ag - bg;
       const aLoss = recentCoreLossOvr(clubId, a.group);
       const bLoss = recentCoreLossOvr(clubId, b.group);
-      const aFit = replacingDepartures && aLoss > 0 ? Math.max(0, 20 - Math.abs(a.ovr - aLoss)) : a.ovr;
-      const bFit = replacingDepartures && bLoss > 0 ? Math.max(0, 20 - Math.abs(b.ovr - bLoss)) : b.ovr;
-      return (bFit + b.ovr * 0.35 + b.potential * 0.15) - (aFit + a.ovr * 0.35 + a.potential * 0.15);
+      const aFit =
+        replacingDepartures && aLoss > 0 ? Math.max(0, 20 - Math.abs(a.ovr - aLoss)) : a.ovr;
+      const bFit =
+        replacingDepartures && bLoss > 0 ? Math.max(0, 20 - Math.abs(b.ovr - bLoss)) : b.ovr;
+      return bFit + b.ovr * 0.35 + b.potential * 0.15 - (aFit + a.ovr * 0.35 + a.potential * 0.15);
     })
     .slice(0, 40);
 
@@ -1863,7 +1884,7 @@ export function signBestMarketCandidate(
     ? strategicRecruitmentNeeds(clubId, date, 5)
     : priorityNeeds(clubId, date, 4);
   const fallback = strategic ? null : weakestGroupNeed(clubId, date);
-  let targets: SquadNeed[] = needs.slice();
+  const targets: SquadNeed[] = needs.slice();
 
   if (fallback && !targets.some((need) => need.group === fallback.group)) {
     targets.push({ ...fallback, priority: "medium" });
@@ -1873,9 +1894,9 @@ export function signBestMarketCandidate(
   // mínimo anual: se ataca el grupo con peor media antes que forzar un agente
   // libre de nivel muy inferior. Esto afecta sobre todo a clubes de élite.
   if (targets.length === 0 && !strategic) {
-    const weakest = POSITION_GROUPS
-      .filter((group) => report.countByGroup[group] > 0)
-      .sort((a, b) => report.ratingByGroup[a] - report.ratingByGroup[b])[0];
+    const weakest = POSITION_GROUPS.filter((group) => report.countByGroup[group] > 0).sort(
+      (a, b) => report.ratingByGroup[a] - report.ratingByGroup[b],
+    )[0];
     if (weakest) {
       targets.push({
         group: weakest,
@@ -2223,7 +2244,9 @@ export function attemptEliteDeparture(clubId: string, date: string): TransferRec
       // Precio pleno (nunca rebajado): esto no es una salida de emergencia.
       // Con la prima que corresponda a este comprador (rival, Premier...).
       const askingPrice = valuePlayer(player.id, {
-        cacheKey: date, deadlineDay: false, buyerClubId: buyerId,
+        cacheKey: date,
+        deadlineDay: false,
+        buyerClubId: buyerId,
       }).idealPrice;
       const demanded = wageDemand(player.id, buyerId);
       const wageOffer = Math.min(maxWageOffer(buyerId), Math.round(demanded * 1.3));

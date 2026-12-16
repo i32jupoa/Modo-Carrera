@@ -114,9 +114,7 @@ describe("F4 Argentina: zonas, playoffs y triple campeón", () => {
     for (const [a, b] of pairs) {
       expect(
         clasicos.some(
-          (f) =>
-            (f.homeId === a && f.awayId === b) ||
-            (f.homeId === b && f.awayId === a),
+          (f) => (f.homeId === a && f.awayId === b) || (f.homeId === b && f.awayId === a),
         ),
       ).toBe(true);
     }
@@ -127,18 +125,12 @@ describe("F4 Argentina: zonas, playoffs y triple campeón", () => {
     const { format, fixtures, teamIds } = simulateSeason("lpf", 2026, "arg");
     expect(isShortSeasonComplete(format, fixtures, teamIds)).toBe(true);
     const champions = getShortTournamentChampions(format, fixtures, teamIds);
-    expect(champions.map((c) => c.tournamentId)).toEqual([
-      "apertura",
-      "clausura",
-      "anual",
-    ]);
+    expect(champions.map((c) => c.tournamentId)).toEqual(["apertura", "clausura", "anual"]);
     expect(champions.every((c) => c.championId)).toBe(true);
     for (const tournamentId of ["apertura", "clausura"] as const) {
       const playoffs = fixtures.filter((f) => f.phaseId === `${tournamentId}-playoffs`);
       expect(playoffs).toHaveLength(15);
-      expect(
-        playoffs.filter((f) => f.leaguePlayoff?.stage === "round16"),
-      ).toHaveLength(8);
+      expect(playoffs.filter((f) => f.leaguePlayoff?.stage === "round16")).toHaveLength(8);
       const zoneA = computeArgentinaZoneStandings(format, fixtures, tournamentId, "a");
       const zoneB = computeArgentinaZoneStandings(format, fixtures, tournamentId, "b");
       expect(zoneA).toHaveLength(15);
@@ -161,8 +153,16 @@ describe("F4 Argentina: zonas, playoffs y triple campeón", () => {
 
   it("descenso: último de promedios + último de anual; si coinciden, anteúltimo anual", () => {
     const row = (teamId: string, position: number) => ({
-      teamId, position, played: 32, won: 0, drawn: 0, lost: 0,
-      gf: 0, ga: 0, gd: 0, points: 0,
+      teamId,
+      position,
+      played: 32,
+      won: 0,
+      drawn: 0,
+      lost: 0,
+      gf: 0,
+      ga: 0,
+      gd: 0,
+      points: 0,
     });
     const annual = [row("a", 1), row("b", 2), row("c", 3), row("d", 4)];
     const parallel = [row("b", 1), row("a", 2), row("d", 3), row("c", 4)];
@@ -183,16 +183,18 @@ describe("F4 Colombia: cuadrangulares, punto invisible y reclasificación", () =
       expect(mine.filter((f) => f.homeId === teamId)).toHaveLength(10);
     }
     expect(fixtures.filter((f) => f.matchday === 10)).toHaveLength(10);
-    expect(
-      fixtures.filter((f) => f.matchday === 10 && f.groupId === "clasicos"),
-    ).toHaveLength(10);
+    expect(fixtures.filter((f) => f.matchday === 10 && f.groupId === "clasicos")).toHaveLength(10);
   });
 
   it("punto invisible: el cabeza gana el empate a puntos pese a peor DG", () => {
     const format = getShortLeagueFormat("ligabetplay")!;
     const mk = (
-      homeId: string, awayId: string, homeGoals: number, awayGoals: number,
-      homeSeed: number, awaySeed: number,
+      homeId: string,
+      awayId: string,
+      homeGoals: number,
+      awayGoals: number,
+      homeSeed: number,
+      awaySeed: number,
     ): PhaseFixtureLike => ({
       id: `${homeId}-${awayId}`,
       matchday: 21,
@@ -203,8 +205,12 @@ describe("F4 Colombia: cuadrangulares, punto invisible y reclasificación", () =
       countsForStandings: false,
       result: { homeGoals, awayGoals },
       leaguePlayoff: {
-        kind: "short-playoff", stage: "quarterfinal",
-        tieId: `${homeId}-${awayId}`, leg: 1, homeSeed, awaySeed,
+        kind: "short-playoff",
+        stage: "quarterfinal",
+        tieId: `${homeId}-${awayId}`,
+        leg: 1,
+        homeSeed,
+        awaySeed,
         tournamentId: "apertura",
       },
     });
@@ -235,9 +241,9 @@ describe("F4 Colombia: cuadrangulares, punto invisible y reclasificación", () =
     const reclassification = computeReclassificationStandings(format, fixtures, teamIds);
     // Un finalista suma regular (40) + cuadrangulares (12) + finales (2-4).
     expect(Math.max(...reclassification.map((row) => row.played))).toBeGreaterThanOrEqual(54);
-    expect(
-      reclassification.reduce((sum, row) => sum + row.points, 0),
-    ).toBeGreaterThan(regular.reduce((sum, row) => sum + row.points, 0));
+    expect(reclassification.reduce((sum, row) => sum + row.points, 0)).toBeGreaterThan(
+      regular.reduce((sum, row) => sum + row.points, 0),
+    );
     expect(Math.max(...fixtures.map((f) => f.matchday))).toBe(56);
   });
 });
@@ -284,9 +290,7 @@ describe("F4 Uruguay: Intermedio, anual 37 y finales", () => {
       // Apertura e Intermedio para king; Clausura para rival pero king suma
       // suficiente para liderar la anual; semifinal para king.
       if (f.phaseId === "clausura" && (f.homeId === rival || f.awayId === rival)) {
-        return f.homeId === rival
-          ? { homeGoals: 3, awayGoals: 0 }
-          : { homeGoals: 0, awayGoals: 3 };
+        return f.homeId === rival ? { homeGoals: 3, awayGoals: 0 } : { homeGoals: 0, awayGoals: 3 };
       }
       if (f.homeId === king) return { homeGoals: 3, awayGoals: 0 };
       if (f.awayId === king) return { homeGoals: 0, awayGoals: 3 };
@@ -313,9 +317,7 @@ describe("F4 promedios persistentes y rollover", () => {
       );
       // Siembra: ventana-1 entradas por club.
       for (const id of first.teamIds) {
-        expect(history.entriesByTeam[id]).toHaveLength(
-          format.parallelTable.window - 1,
-        );
+        expect(history.entriesByTeam[id]).toHaveLength(format.parallelTable.window - 1);
       }
       for (let year = 2026; year <= 2028; year += 1) {
         const season = simulateSeason(leagueId, year, `p${year}`);
@@ -326,16 +328,18 @@ describe("F4 promedios persistentes y rollover", () => {
             -(format.parallelTable.window - 1),
           );
           const currentRow = current.find((r) => r.teamId === row.teamId)!;
-          const expectedPoints =
-            entries.reduce((sum, e) => sum + e.points, 0) + currentRow.points;
-          const expectedPlayed =
-            entries.reduce((sum, e) => sum + e.played, 0) + currentRow.played;
+          const expectedPoints = entries.reduce((sum, e) => sum + e.points, 0) + currentRow.points;
+          const expectedPlayed = entries.reduce((sum, e) => sum + e.played, 0) + currentRow.played;
           expect(row.points).toBe(expectedPoints);
           expect(row.played).toBe(expectedPlayed);
           expect(row.average).toBeCloseTo(expectedPoints / expectedPlayed, 10);
         }
         history = appendSeasonToParallelHistory(
-          format, history, year, season.fixtures, season.teamIds,
+          format,
+          history,
+          year,
+          season.fixtures,
+          season.teamIds,
         );
       }
       // Tras 3 temporadas el historial ya es todo real (sin siembra).
@@ -361,11 +365,21 @@ describe("F4 promedios persistentes y rollover", () => {
       const format = getShortLeagueFormat(leagueId)!;
       const boundary = getBoundary(`${leagueId}-pool`)!;
       const leagueTeams = teamsByLeague(leagueId as never).map((t) => ({
-        id: t.id, name: t.name, leagueId, att: t.att, mid: t.mid, def: t.def,
+        id: t.id,
+        name: t.name,
+        leagueId,
+        att: t.att,
+        mid: t.mid,
+        def: t.def,
       }));
-      const poolTeams = POOL_TEAMS.filter((t) => t.league === `pool-${leagueId}`).map(
-        (t) => ({ id: t.id, name: t.name, leagueId: t.league, att: t.att, mid: t.mid, def: t.def }),
-      );
+      const poolTeams = POOL_TEAMS.filter((t) => t.league === `pool-${leagueId}`).map((t) => ({
+        id: t.id,
+        name: t.name,
+        leagueId: t.league,
+        att: t.att,
+        mid: t.mid,
+        def: t.def,
+      }));
       expect(poolTeams).toHaveLength(10);
       let teams = [...leagueTeams, ...poolTeams];
       let history: ParallelHistoryState | undefined;
@@ -402,9 +416,9 @@ describe("F4 promedios persistentes y rollover", () => {
             : parallelRelegatedTeamIds(format, parallel);
         expect(relegated).toHaveLength(boundary.directDown);
         const standings = {
-          [leagueId]: computeAccumulatedStandings(
-            format, season.fixtures, season.teamIds,
-          ).map((row) => ({ ...row })),
+          [leagueId]: computeAccumulatedStandings(format, season.fixtures, season.teamIds).map(
+            (row) => ({ ...row }),
+          ),
         };
         const result = calculatePromotionRelegation({
           seasonStartYear: year,
@@ -419,7 +433,11 @@ describe("F4 promedios persistentes y rollover", () => {
         expect(down.map((m) => m.teamId).sort()).toEqual([...relegated].sort());
         expect(up).toHaveLength(boundary.directUp);
         history = appendSeasonToParallelHistory(
-          format, history, year, season.fixtures, season.teamIds,
+          format,
+          history,
+          year,
+          season.fixtures,
+          season.teamIds,
         );
         const movementByTeam = new Map(result.movements.map((m) => [m.teamId, m.toLeague]));
         teams = teams.map((team) => ({
@@ -457,10 +475,7 @@ describe("F4 promedios persistentes y rollover", () => {
         leagueParallelTables: {},
       };
       for (let step = 0; step < 16; step += 1) {
-        save.fixtures[leagueId] = playFixtures(
-          save.fixtures[leagueId],
-          String(step),
-        ) as Fixture[];
+        save.fixtures[leagueId] = playFixtures(save.fixtures[leagueId], String(step)) as Fixture[];
         if (ensureLeaguePhaseFixtures(save as never, leagueId).length === 0) break;
       }
       const all = save.fixtures[leagueId];
@@ -478,8 +493,7 @@ describe("F4 promedios persistentes y rollover", () => {
       for (const teamDates of byTeam.values()) {
         const ordered = teamDates.sort();
         for (let i = 1; i < ordered.length; i += 1) {
-          const rest =
-            (Date.parse(ordered[i]) - Date.parse(ordered[i - 1])) / 86_400_000;
+          const rest = (Date.parse(ordered[i]) - Date.parse(ordered[i - 1])) / 86_400_000;
           expect(rest).toBeGreaterThanOrEqual(3);
         }
       }
@@ -490,8 +504,7 @@ describe("F4 promedios persistentes y rollover", () => {
     for (const leagueId of ["lpf", "ligabetplay", "uruguayprimera"]) {
       const format = getShortLeagueFormat(leagueId)!;
       const legacy = generateLeagueFixtures(leagueId as never, { seed: 7 }).map(
-        ({ phaseId, phaseLabel, groupId, groupLabel, countsForStandings, ...rest }) =>
-          rest,
+        ({ phaseId, phaseLabel, groupId, groupLabel, countsForStandings, ...rest }) => rest,
       ) as PhaseFixtureLike[];
       const teamIds = [...new Set(legacy.flatMap((f) => [f.homeId, f.awayId]))];
       expect(getNextShortPhaseFixtures(format, playFixtures(legacy), teamIds)).toEqual([]);

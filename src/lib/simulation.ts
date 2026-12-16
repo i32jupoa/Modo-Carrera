@@ -6,12 +6,19 @@ import {
   type MatchStats,
   type PlayerRating,
 } from "@/lib/matchStats";
-import { tacticsModifiers, resolveMatchTactics, tacticalMatchupMultiplier, TACTICAL_SYSTEMS, type TeamTactics } from "@/lib/teamTactics";
+import {
+  tacticsModifiers,
+  resolveMatchTactics,
+  tacticalMatchupMultiplier,
+  TACTICAL_SYSTEMS,
+  type TeamTactics,
+} from "@/lib/teamTactics";
 import { type PosCode } from "@/lib/positions";
 import { type FormationName } from "@/lib/formations";
 import { drainPerMinute, fatigueInjuryRisk, staminaPerformanceMultiplier } from "@/lib/liveMatch";
 import type { MatchPostReport } from "@/lib/matchReport";
 import { resolveMatchProfile, type LeagueMatchProfile } from "@/lib/leagueMatchProfiles";
+import type { MatchMinuteContext } from "@/lib/matchTime";
 
 export type { MatchStats, PlayerRating };
 
@@ -105,11 +112,12 @@ export function moderateLowerTierGap(diff: number): number {
   // La curva general ya es mucho más plana desde la fase C; la moderación
   // extra de las divisiones inferiores pasa de 0,48 a 0,78 para no aplanar
   // dos veces (con 0,48 el campeón de LaLiga2 caía a ~70 pts eq.38).
-  const factor = magnitude <= 10
-    ? 0.78
-    : magnitude <= 20
-      ? 0.78 + ((magnitude - 10) / 10) * 0.12
-      : 0.90 + Math.min(0.04, (magnitude - 20) * 0.002);
+  const factor =
+    magnitude <= 10
+      ? 0.78
+      : magnitude <= 20
+        ? 0.78 + ((magnitude - 10) / 10) * 0.12
+        : 0.9 + Math.min(0.04, (magnitude - 20) * 0.002);
   return Math.sign(diff) * magnitude * factor;
 }
 
@@ -141,10 +149,18 @@ export const ASSIST_PROBABILITY = 0.82;
 // Weighted scorer pick considering position and OVR for fast simulation
 function penaltyTakerScore(player: Player): number {
   const stats = getPlayerShootingStats(player.id, player.attributes);
-  const penalties = Number((player as any).penaltyRating ?? (player as any).penalties ?? stats.penalties ?? 0);
-  return (penalties * 0.45) + (stats.finishing * 0.22) +
-    (stats.shooting * 0.13) + (stats.composure * 0.10) +
-    (stats.shotPower * 0.05) + (stats.volleys * 0.03) + (stats.longShots * 0.02);
+  const penalties = Number(
+    (player as any).penaltyRating ?? (player as any).penalties ?? stats.penalties ?? 0,
+  );
+  return (
+    penalties * 0.45 +
+    stats.finishing * 0.22 +
+    stats.shooting * 0.13 +
+    stats.composure * 0.1 +
+    stats.shotPower * 0.05 +
+    stats.volleys * 0.03 +
+    stats.longShots * 0.02
+  );
 }
 
 /** Devuelve siempre al lanzador designado si sigue disponible en el campo. */
@@ -153,9 +169,15 @@ export function selectPenaltyTaker(xi: Player[], designatedId?: string | null): 
   const designated = designatedId ? xi.find((player) => player.id === designatedId) : undefined;
   if (designated) return designated;
   const outfield = xi.filter((player) => !isGoalkeeper(player.positions ?? []));
-  return outfield.slice().sort((a, b) =>
-    penaltyTakerScore(b) - penaltyTakerScore(a) || Number(b.rating ?? 0) - Number(a.rating ?? 0),
-  )[0] ?? xi[0];
+  return (
+    outfield
+      .slice()
+      .sort(
+        (a, b) =>
+          penaltyTakerScore(b) - penaltyTakerScore(a) ||
+          Number(b.rating ?? 0) - Number(a.rating ?? 0),
+      )[0] ?? xi[0]
+  );
 }
 
 /** Selecciona al especialista de faltas o córners, con alternativa si ya no está en el campo. */
@@ -171,12 +193,12 @@ export function selectDeadBallTaker(
   const score = (player: Player) => {
     const creative = getPlayerCreativeStats(player.id, player.attributes);
     return kind === "corner"
-      ? creative.crossing * 0.55 + creative.shortPassing * 0.25 + creative.longPassing * 0.20
-      : creative.shortPassing * 0.35 + creative.longPassing * 0.45 + creative.crossing * 0.20;
+      ? creative.crossing * 0.55 + creative.shortPassing * 0.25 + creative.longPassing * 0.2
+      : creative.shortPassing * 0.35 + creative.longPassing * 0.45 + creative.crossing * 0.2;
   };
-  return outfield.slice().sort((a, b) =>
-    score(b) - score(a) || Number(b.rating ?? 0) - Number(a.rating ?? 0),
-  )[0];
+  return outfield
+    .slice()
+    .sort((a, b) => score(b) - score(a) || Number(b.rating ?? 0) - Number(a.rating ?? 0))[0];
 }
 
 export function scorerGoalThreat(player: Player): number {
@@ -188,11 +210,7 @@ export function scorerGoalThreat(player: Player): number {
   const shotPower = Number(stats.shotPower) || 0;
 
   return (
-    finishing * 0.39 +
-    positioning * 0.25 +
-    shooting * 0.16 +
-    composure * 0.12 +
-    shotPower * 0.08
+    finishing * 0.39 + positioning * 0.25 + shooting * 0.16 + composure * 0.12 + shotPower * 0.08
   );
 }
 
@@ -208,10 +226,7 @@ export function scorerGoalThreat(player: Player): number {
 // polivalente conserva amenaza sin heredar el rol entero de su segunda
 // posición.
 const POSITION_ORDER_DISCOUNT = [1, 0.65, 0.45, 0.35];
-function positionFactorByOrder(
-  player: Player,
-  factorFor: (pos: PosCode) => number,
-): number {
+function positionFactorByOrder(player: Player, factorFor: (pos: PosCode) => number): number {
   const positions = player.positions ?? [];
   let best = 0;
   positions.forEach((pos, index) => {
@@ -231,15 +246,27 @@ function scorerPositionFactor(player: Player): number {
   // (verificado en la re-simulación de realismo).
   return positionFactorByOrder(player, (pos) => {
     switch (pos) {
-      case "DC": return 11.5;
-      case "ED": case "EI": return 8.4;
-      case "MCO": return 5.0;
-      case "MD": case "MI": return 4.7;
-      case "MC": return 1.6;
-      case "MCD": return 1.1;
-      case "LD": case "LI": return 0.8;
-      case "DFC": return 0.55;
-      default: return 0;
+      case "DC":
+        return 11.5;
+      case "ED":
+      case "EI":
+        return 8.4;
+      case "MCO":
+        return 5.0;
+      case "MD":
+      case "MI":
+        return 4.7;
+      case "MC":
+        return 1.6;
+      case "MCD":
+        return 1.1;
+      case "LD":
+      case "LI":
+        return 0.8;
+      case "DFC":
+        return 0.55;
+      default:
+        return 0;
     }
   });
 }
@@ -249,8 +276,8 @@ export function goalScorerWeight(player: Player): number {
 
   const goalThreat = scorerGoalThreat(player);
   const shooting = getPlayerShootingStats(player.id, player.attributes);
-  const threatFactor = 0.55 + (goalThreat / 100) * 0.80;
-  const ratingFactor = Math.max(0.50, effectivePlayerRating(player) / 84);
+  const threatFactor = 0.55 + (goalThreat / 100) * 0.8;
+  const ratingFactor = Math.max(0.5, effectivePlayerRating(player) / 84);
 
   // Los goleadores de élite deben concentrar una parte importante de los goles
   // de su equipo. La producción del equipo sigue dependiendo del xG colectivo,
@@ -266,14 +293,11 @@ export function goalScorerWeight(player: Player): number {
   // 17-22 goles/temporada (Mbappé 17,2; Haaland 21,8; Kane 19,9 en 34
   // jornadas) frente a los 26-36 reales de ese perfil. La élite concentra
   // más sin tocar el marcador: solo cambia quién firma los goles.
-  const eliteBoost = 1 + eliteRating * 0.50 + eliteFinishing * 0.42;
+  const eliteBoost = 1 + eliteRating * 0.5 + eliteFinishing * 0.42;
 
   return Math.max(
     0.05,
-    scorerPositionFactor(player) *
-      threatFactor *
-      Math.pow(ratingFactor, 1.52) *
-      eliteBoost,
+    scorerPositionFactor(player) * threatFactor * Math.pow(ratingFactor, 1.52) * eliteBoost,
   );
 }
 
@@ -282,9 +306,9 @@ export function assistCreatorWeight(player: Player): number {
   const creative = getPlayerCreativeStats(player.id, player.attributes);
   const creation =
     creative.vision * 0.34 +
-    creative.shortPassing * 0.30 +
+    creative.shortPassing * 0.3 +
     creative.crossing * 0.18 +
-    creative.dribbling * 0.10 +
+    creative.dribbling * 0.1 +
     creative.ballControl * 0.08;
   // Mismo descuento por orden de demarcación que en el gol: un lateral con
   // MD/MI secundario ya no asiste como un extremo (los defensas firmaban el
@@ -293,13 +317,25 @@ export function assistCreatorWeight(player: Player): number {
   // cuota real (1,3, y 2,6 si además es interior de banda declarado).
   const positionFactor = positionFactorByOrder(player, (pos) => {
     switch (pos) {
-      case "MCO": case "ED": case "EI": return 4.6;
-      case "MD": case "MI": return 4.0;
-      case "MC": return 2.6;
-      case "MCD": case "DC": return 1.9;
-      case "LD": case "LI": return 1.3;
-      case "DFC": return 0.5;
-      default: return 0;
+      case "MCO":
+      case "ED":
+      case "EI":
+        return 4.6;
+      case "MD":
+      case "MI":
+        return 4.0;
+      case "MC":
+        return 2.6;
+      case "MCD":
+      case "DC":
+        return 1.9;
+      case "LD":
+      case "LI":
+        return 1.3;
+      case "DFC":
+        return 0.5;
+      default:
+        return 0;
     }
   });
   const rating = effectivePlayerRating(player);
@@ -312,14 +348,17 @@ export function assistCreatorWeight(player: Player): number {
   // élite creadora concentra más (sigue sin tocar el marcador).
   const eliteCreation = Math.max(0, Math.min(1, (creation - 78) / 20));
   const eliteRating = Math.max(0, Math.min(1, (rating - 83) / 12));
-  const creatorBoost = 1 + eliteCreation * 0.95 + eliteRating * 0.50;
+  const creatorBoost = 1 + eliteCreation * 0.95 + eliteRating * 0.5;
   return Math.max(
     0.05,
-    positionFactor * (0.50 + creation / 100) * Math.pow(ratingFactor, 1.90) * creatorBoost,
+    positionFactor * (0.5 + creation / 100) * Math.pow(ratingFactor, 1.9) * creatorBoost,
   );
 }
 
-export function weightedPlayerPick(players: Player[], weightFn: (player: Player) => number): Player | undefined {
+export function weightedPlayerPick(
+  players: Player[],
+  weightFn: (player: Player) => number,
+): Player | undefined {
   const candidates = players.filter((p) => Number.isFinite(weightFn(p)) && weightFn(p) > 0);
   if (!candidates.length) return undefined;
   const weights = candidates.map(weightFn);
@@ -349,10 +388,12 @@ function fastPickScorerWeighted(xi: Player[]): Player | undefined {
 // Fast assister pick: creation quality matters more than raw OVR alone.
 function fastPickAssister(xi: Player[], scorerId: string): Player | null {
   if (rand() > ASSIST_PROBABILITY) return null;
-  return weightedPlayerPick(
-    xi.filter((p) => p.id !== scorerId && !isGoalkeeper(p.positions)),
-    assistCreatorWeight,
-  ) ?? null;
+  return (
+    weightedPlayerPick(
+      xi.filter((p) => p.id !== scorerId && !isGoalkeeper(p.positions)),
+      assistCreatorWeight,
+    ) ?? null
+  );
 }
 
 function poisson(lambda: number): number {
@@ -413,7 +454,6 @@ export function sampleScoreline(
   return { homeGoals: MAX_GOALS, awayGoals: MAX_GOALS };
 }
 
-
 // Calculate the dynamic average OVR of exactly 11 players on the pitch
 export function calculateActiveOVR(activePlayers: Player[]): number {
   if (activePlayers.length === 0) return 70; // Fallback
@@ -431,11 +471,17 @@ function calculateAttackStrength(xi: Player[]): number {
   // Attack is heavily weighted by forwards (70%), midfielders (25%), defenders (5%)
   const overallAvg = calculateActiveOVR(xi);
   const fwdAvg =
-    forwards.length > 0 ? forwards.reduce((s, p) => s + effectivePlayerRating(p), 0) / forwards.length : overallAvg;
+    forwards.length > 0
+      ? forwards.reduce((s, p) => s + effectivePlayerRating(p), 0) / forwards.length
+      : overallAvg;
   const midAvg =
-    mids.length > 0 ? mids.reduce((s, p) => s + effectivePlayerRating(p), 0) / mids.length : overallAvg;
+    mids.length > 0
+      ? mids.reduce((s, p) => s + effectivePlayerRating(p), 0) / mids.length
+      : overallAvg;
   const defAvg =
-    defenders.length > 0 ? defenders.reduce((s, p) => s + effectivePlayerRating(p), 0) / defenders.length : overallAvg;
+    defenders.length > 0
+      ? defenders.reduce((s, p) => s + effectivePlayerRating(p), 0) / defenders.length
+      : overallAvg;
 
   return fwdAvg * 0.7 + midAvg * 0.25 + defAvg * 0.05;
 }
@@ -450,11 +496,17 @@ function calculateDefenseStrength(xi: Player[]): number {
   // Defense is heavily weighted by defenders (60%), goalkeepers (25%), midfielders (15%)
   const overallAvg = calculateActiveOVR(xi);
   const gkAvg =
-    goalkeepers.length > 0 ? goalkeepers.reduce((s, p) => s + effectivePlayerRating(p), 0) / goalkeepers.length : overallAvg;
+    goalkeepers.length > 0
+      ? goalkeepers.reduce((s, p) => s + effectivePlayerRating(p), 0) / goalkeepers.length
+      : overallAvg;
   const defAvg =
-    defenders.length > 0 ? defenders.reduce((s, p) => s + effectivePlayerRating(p), 0) / defenders.length : overallAvg;
+    defenders.length > 0
+      ? defenders.reduce((s, p) => s + effectivePlayerRating(p), 0) / defenders.length
+      : overallAvg;
   const midAvg =
-    mids.length > 0 ? mids.reduce((s, p) => s + effectivePlayerRating(p), 0) / mids.length : overallAvg;
+    mids.length > 0
+      ? mids.reduce((s, p) => s + effectivePlayerRating(p), 0) / mids.length
+      : overallAvg;
 
   return defAvg * 0.6 + gkAvg * 0.25 + midAvg * 0.15;
 }
@@ -467,7 +519,11 @@ function tacticalImpactSummary(
 ) {
   const home = tacticsModifiers(homeTactics, homeXI);
   const away = tacticsModifiers(awayTactics, awayXI);
-  const impact = (tactics: SimTactics | null, own: ReturnType<typeof tacticsModifiers>, rival: ReturnType<typeof tacticsModifiers>) => {
+  const impact = (
+    tactics: SimTactics | null,
+    own: ReturnType<typeof tacticsModifiers>,
+    rival: ReturnType<typeof tacticsModifiers>,
+  ) => {
     const system = tactics?.system ?? "possession";
     return {
       system,
@@ -478,8 +534,14 @@ function tacticalImpactSummary(
       counterAttacks: Math.max(0, Math.round(1.5 + own.counterThreat * 16)),
       crosses: Math.max(0, Math.round(4 + own.crossThreat * 19)),
       setPieceThreat: Math.round(own.setPieceThreat * 100),
-      counterAttacksConceded: Math.max(0, Math.round(1 + rival.counterThreat * Math.max(0.5, own.defensiveRisk) * 15)),
-      commentary: [TACTICAL_SYSTEMS.find((item) => item.id === system)?.description ?? "El equipo mantiene su plan de partido."],
+      counterAttacksConceded: Math.max(
+        0,
+        Math.round(1 + rival.counterThreat * Math.max(0.5, own.defensiveRisk) * 15),
+      ),
+      commentary: [
+        TACTICAL_SYSTEMS.find((item) => item.id === system)?.description ??
+          "El equipo mantiene su plan de partido.",
+      ],
     };
   };
   return {
@@ -520,8 +582,10 @@ export function expectedGoals(
   // La fuerza sale del once que realmente juega. El rating fijo del club no
   // suma calidad gratuita: si un grande alinea once jugadores de media 50,
   // debe rendir como un equipo débil y no como su plantilla histórica.
-  const homeStrength = homeXIOverall * 0.80 + homeAttack * 0.12 + homeDefense * 0.08;
-  const awayStrength = awayXIOverall * 0.80 + awayAttack * 0.12 + awayDefense * 0.08;
+  // Sin dificultad configurable: la fuerza efectiva sale solo del once,
+  // sus líneas y las tácticas, igual para usuario e IA.
+  const homeStrength = homeXIOverall * 0.8 + homeAttack * 0.12 + homeDefense * 0.08;
+  const awayStrength = awayXIOverall * 0.8 + awayAttack * 0.12 + awayDefense * 0.08;
 
   // Las tácticas modifican rendimiento, posesión y creación de ocasiones sin
   // borrar la jerarquía de calidad de plantilla.
@@ -541,27 +605,43 @@ export function expectedGoals(
   // La igualdad de la liga escala cuánto pesa la diferencia de calidad:
   // en la MLS/J1 el favorito manda menos que en Portugal/Escocia.
   const parityAdjustedDiff = moderatedQualityDiff * profile.parity;
-  const competitionAdjustedDiff = applyCompetitionQualityProfile(parityAdjustedDiff, competitionProfile);
+  const competitionAdjustedDiff = applyCompetitionQualityProfile(
+    parityAdjustedDiff,
+    competitionProfile,
+  );
   const qualityDiff = Math.max(-30, Math.min(30, competitionAdjustedDiff));
   const effectiveDiff = qualityDiff + profile.homeAdvantage;
 
   // Curva fase C (antes 0,39·tanh(diff/7,5) con local fijo +2,0): con onces
   // iguales el local se queda ~57 % del xG (ratio ~1,33, antes 1,51) y una
   // brecha de 10 puntos de media ya no convierte el partido en trámite.
-  const rawShare = 0.5 + MATCH_ENGINE_PARAMS.curveAmplitude * Math.tanh(effectiveDiff / MATCH_ENGINE_PARAMS.curveScale);
-  const share = Math.max(MATCH_ENGINE_PARAMS.shareMin, Math.min(MATCH_ENGINE_PARAMS.shareMax, rawShare));
+  const rawShare =
+    0.5 +
+    MATCH_ENGINE_PARAMS.curveAmplitude * Math.tanh(effectiveDiff / MATCH_ENGINE_PARAMS.curveScale);
+  const share = Math.max(
+    MATCH_ENGINE_PARAMS.shareMin,
+    Math.min(MATCH_ENGINE_PARAMS.shareMax, rawShare),
+  );
 
   // Cuota pura calidad+localía (sin táctica), referencia de la
   // amortiguación táctica del final: la táctica desplaza desde aquí.
   const pureDiff = isLowerTierFixture(home, away)
     ? moderateLowerTierGap(homeStrength - awayStrength)
     : homeStrength - awayStrength;
-  const pureEffectiveDiff = Math.max(-30, Math.min(30,
-    applyCompetitionQualityProfile(pureDiff * profile.parity, competitionProfile),
-  )) + profile.homeAdvantage;
-  const baseShare = Math.max(MATCH_ENGINE_PARAMS.shareMin, Math.min(MATCH_ENGINE_PARAMS.shareMax,
-    0.5 + MATCH_ENGINE_PARAMS.curveAmplitude * Math.tanh(pureEffectiveDiff / MATCH_ENGINE_PARAMS.curveScale),
-  ));
+  const pureEffectiveDiff =
+    Math.max(
+      -30,
+      Math.min(30, applyCompetitionQualityProfile(pureDiff * profile.parity, competitionProfile)),
+    ) + profile.homeAdvantage;
+  const baseShare = Math.max(
+    MATCH_ENGINE_PARAMS.shareMin,
+    Math.min(
+      MATCH_ENGINE_PARAMS.shareMax,
+      0.5 +
+        MATCH_ENGINE_PARAMS.curveAmplitude *
+          Math.tanh(pureEffectiveDiff / MATCH_ENGINE_PARAMS.curveScale),
+    ),
+  );
 
   // Ritmo goleador de la liga (antes 2,95 fijos de LaLiga a la ISL).
   const totalXg = profile.goalsPerMatch;
@@ -586,10 +666,22 @@ export function expectedGoals(
 
   // El sistema también cambia QUÉ tipo de ataque se fabrica: centros, rupturas,
   // combinaciones centrales, segundas jugadas y balón parado.
-  const homeChanceProfile = 1 + hMod.crossThreat * 0.045 + hMod.throughThreat * 0.055 +
-    hMod.centralThreat * 0.045 + hMod.longBallThreat * 0.025 + hMod.setPieceThreat * 0.045 + hMod.highRecoveries * 0.035;
-  const awayChanceProfile = 1 + aMod.crossThreat * 0.045 + aMod.throughThreat * 0.055 +
-    aMod.centralThreat * 0.045 + aMod.longBallThreat * 0.025 + aMod.setPieceThreat * 0.045 + aMod.highRecoveries * 0.035;
+  const homeChanceProfile =
+    1 +
+    hMod.crossThreat * 0.045 +
+    hMod.throughThreat * 0.055 +
+    hMod.centralThreat * 0.045 +
+    hMod.longBallThreat * 0.025 +
+    hMod.setPieceThreat * 0.045 +
+    hMod.highRecoveries * 0.035;
+  const awayChanceProfile =
+    1 +
+    aMod.crossThreat * 0.045 +
+    aMod.throughThreat * 0.055 +
+    aMod.centralThreat * 0.045 +
+    aMod.longBallThreat * 0.025 +
+    aMod.setPieceThreat * 0.045 +
+    aMod.highRecoveries * 0.035;
   lh *= Math.max(0.94, Math.min(1.065, homeChanceProfile));
   la *= Math.max(0.94, Math.min(1.065, awayChanceProfile));
 
@@ -601,17 +693,23 @@ export function expectedGoals(
   // Interacciones entre los dos planes. La presión alta puede forzar pérdidas
   // ante salida corta, pero el juego directo/contraataque castiga una línea alta.
   if (homeStyle.pressure === "high" && awayStyle.passingStyle === "short") {
-    lh *= 1.045; la *= 0.965;
+    lh *= 1.045;
+    la *= 0.965;
   }
   if (awayStyle.pressure === "high" && homeStyle.passingStyle === "short") {
-    la *= 1.045; lh *= 0.965;
+    la *= 1.045;
+    lh *= 0.965;
   }
-  const awayUsesTransition = awayStyle.counterAttack === true || awayStyle.passingStyle === "direct";
-  const homeUsesTransition = homeStyle.counterAttack === true || homeStyle.passingStyle === "direct";
+  const awayUsesTransition =
+    awayStyle.counterAttack === true || awayStyle.passingStyle === "direct";
+  const homeUsesTransition =
+    homeStyle.counterAttack === true || homeStyle.passingStyle === "direct";
   if (homeStyle.defenseLine === "high" && awayUsesTransition) la *= 1.075;
   if (awayStyle.defenseLine === "high" && homeUsesTransition) lh *= 1.075;
-  if (homeStyle.counterAttack && (awayStyle.style === "offensive" || awayStyle.tempo === "high")) lh *= 1.045;
-  if (awayStyle.counterAttack && (homeStyle.style === "offensive" || homeStyle.tempo === "high")) la *= 1.045;
+  if (homeStyle.counterAttack && (awayStyle.style === "offensive" || awayStyle.tempo === "high"))
+    lh *= 1.045;
+  if (awayStyle.counterAttack && (homeStyle.style === "offensive" || homeStyle.tempo === "high"))
+    la *= 1.045;
   // El juego muy ancho genera centros y ocasiones, pero pierde algo de control;
   // el bloque estrecho protege el área a cambio de conceder espacio exterior.
   if (homeStyle.attackingWidth === "wide" && awayStyle.width === "narrow") lh *= 1.025;
@@ -621,23 +719,31 @@ export function expectedGoals(
   // el xG propio: el bloque bajo pagaba dos veces (chanceCreation baja y
   // defensiveRisk bajo) y perdía ~63 % de los puntos ante presión media
   // con onces iguales (test:tactics-balance).
-  lh *= 1 + (hMod.defensiveRisk - 1) * 0.12 + (aMod.defensiveRisk - 1) * 0.30;
-  la *= 1 + (aMod.defensiveRisk - 1) * 0.12 + (hMod.defensiveRisk - 1) * 0.30;
+  lh *= 1 + (hMod.defensiveRisk - 1) * 0.12 + (aMod.defensiveRisk - 1) * 0.3;
+  la *= 1 + (aMod.defensiveRisk - 1) * 0.12 + (hMod.defensiveRisk - 1) * 0.3;
 
   // Los sistemas redistribuyen el peligro entre equipos; el volumen total se
   // mantiene cerca del ritmo de la liga y evita tácticas dominantes.
   const tacticalTotal = Math.max(0.1, lh + la);
-  const targetTotal = totalXg * Math.max(0.97, Math.min(1.03,
-    1 + ((hMod.setPieceThreat + aMod.setPieceThreat) * 0.012) +
-    ((hMod.highRecoveries + aMod.highRecoveries) * 0.006),
-  ));
+  const targetTotal =
+    totalXg *
+    Math.max(
+      0.97,
+      Math.min(
+        1.03,
+        1 +
+          (hMod.setPieceThreat + aMod.setPieceThreat) * 0.012 +
+          (hMod.highRecoveries + aMod.highRecoveries) * 0.006,
+      ),
+    );
   lh *= targetTotal / tacticalTotal;
   la *= targetTotal / tacticalTotal;
 
   // Amortiguación táctica: la cuota final se acerca a la cuota base de
   // calidad+localía; el volumen total (ritmo de la liga) no cambia.
   const tacticalShare = lh / Math.max(0.1, lh + la);
-  const dampedShare = baseShare + (tacticalShare - baseShare) * MATCH_ENGINE_PARAMS.tacticalShareDamping;
+  const dampedShare =
+    baseShare + (tacticalShare - baseShare) * MATCH_ENGINE_PARAMS.tacticalShareDamping;
   lh = targetTotal * dampedShare;
   la = targetTotal * (1 - dampedShare);
 
@@ -653,7 +759,7 @@ export function expectedGoals(
 
   return {
     lh: Math.max(0.22, Math.min(3.65, lh)),
-    la: Math.max(0.20, Math.min(3.35, la)),
+    la: Math.max(0.2, Math.min(3.35, la)),
     drawRho: profile.drawRho,
     profile,
   };
@@ -705,7 +811,7 @@ export type HighlightEvent = {
   detail?: string;
 };
 
-export type CardEvent = {
+export type CardEvent = MatchMinuteContext & {
   minute: number;
   team: "home" | "away";
   playerId: string;
@@ -716,7 +822,9 @@ export type CardEvent = {
 };
 
 /** A second yellow is an expulsion even when an old/malformed save labels it yellow. */
-export function isExpulsionCard(card: Pick<CardEvent, "cardType" | "isSecondYellow"> | null | undefined): boolean {
+export function isExpulsionCard(
+  card: Pick<CardEvent, "cardType" | "isSecondYellow"> | null | undefined,
+): boolean {
   return card?.cardType === "red" || card?.isSecondYellow === true;
 }
 
@@ -786,18 +894,21 @@ export type SimResult = {
   awayFormation?: FormationName;
   substitutions?: SubstitutionEvent[];
   /** Resumen de impacto táctico del encuentro para paneles y crónica. */
-  tacticalImpact?: Record<"home" | "away", {
-    system: string;
-    mentality?: string;
-    gameStyle?: string;
-    fit: number;
-    highRecoveries: number;
-    counterAttacks: number;
-    crosses: number;
-    setPieceThreat: number;
-    counterAttacksConceded: number;
-    commentary: string[];
-  }>;
+  tacticalImpact?: Record<
+    "home" | "away",
+    {
+      system: string;
+      mentality?: string;
+      gameStyle?: string;
+      fit: number;
+      highRecoveries: number;
+      counterAttacks: number;
+      crosses: number;
+      setPieceThreat: number;
+      counterAttacksConceded: number;
+      commentary: string[];
+    }
+  >;
   /** Final physical energy by player id. */
   energyAtEnd?: Record<string, number>;
   /** Guard for the user-team post-match satisfaction/mailbox hook. */
@@ -887,11 +998,13 @@ export function rollInjuryDurationDays(): number {
   return 180;
 }
 
-
 const TARGET_AVERAGE_INJURIES_PER_LEAGUE_MATCHDAY = 5.5;
 
 function injuryChanceForLeague(teamCount: number): number {
-  return Math.min(0.45, Math.max(0.12, TARGET_AVERAGE_INJURIES_PER_LEAGUE_MATCHDAY / Math.max(1, teamCount)));
+  return Math.min(
+    0.45,
+    Math.max(0.12, TARGET_AVERAGE_INJURIES_PER_LEAGUE_MATCHDAY / Math.max(1, teamCount)),
+  );
 }
 
 function maybeInjury(
@@ -929,7 +1042,10 @@ function maybeInjury(
   const projectedAverageStamina = candidates.length
     ? candidates.reduce((sum, candidate) => sum + candidate.estimatedStamina, 0) / candidates.length
     : 100;
-  const tacticMods = tacticsModifiers(tactics, xi, { minute, averageStamina: projectedAverageStamina });
+  const tacticMods = tacticsModifiers(tactics, xi, {
+    minute,
+    averageStamina: projectedAverageStamina,
+  });
   const fatigueAdjustedCandidates = candidates.map((candidate) => ({
     ...candidate,
     fatigueRisk: candidate.fatigueRisk * tacticMods.injuryRisk,
@@ -939,7 +1055,10 @@ function maybeInjury(
   // Once a player is below 40% energy, the match-level risk rises sharply.
   const anyVeryTired = fatigueAdjustedCandidates.some((c) => c.estimatedStamina < 40);
   const baseChance = injuryChanceForLeague(leagueTeamCount);
-  const matchInjuryChance = Math.min(0.55, baseChance * (anyVeryTired ? 2.2 : 1) * tacticMods.injuryRisk);
+  const matchInjuryChance = Math.min(
+    0.55,
+    baseChance * (anyVeryTired ? 2.2 : 1) * tacticMods.injuryRisk,
+  );
   if (rand() > matchInjuryChance) return null;
 
   // Fatigue also makes the low-energy players more likely to be the one who
@@ -981,10 +1100,8 @@ function maybeInjury(
   const teamSubCount = teamSubs.length;
   const windowAlreadyOpen = teamSubs.some((sub) => Math.abs(sub.minute - minute) <= 3);
   const windowsUsed = countSubWindows(plannedSubs, team);
-  const canForceSub = teamSubCount < 5
-    && (windowsUsed < 3 || windowAlreadyOpen)
-    && !!replacement
-    && minute < 88;
+  const canForceSub =
+    teamSubCount < 5 && (windowsUsed < 3 || windowAlreadyOpen) && !!replacement && minute < 88;
   const reason = `${profile.diagnosis} · ${profile.area}`;
 
   return {
@@ -1032,7 +1149,13 @@ export function generateTacticalSubs(
   bench: Player[],
   team: "home" | "away",
   redCardedPlayers: Map<string, number> = new Map(),
-  context?: { teamStyle?: "defensive" | "balanced" | "offensive"; teamStrength?: number; opponentStrength?: number; isHome?: boolean; seed?: string },
+  context?: {
+    teamStyle?: "defensive" | "balanced" | "offensive";
+    teamStrength?: number;
+    opponentStrength?: number;
+    isHome?: boolean;
+    seed?: string;
+  },
 ): SubstitutionEvent[] {
   if (bench.length === 0 || xi.length === 0) return [];
 
@@ -1053,7 +1176,7 @@ export function generateTacticalSubs(
   // Determinar cuántas ventanas usaremos (máximo 3)
   const maxWindows = Math.min(3, totalSubs);
   let numWindows = 1;
-  
+
   if (totalSubs >= 4) {
     // Para 4-5 cambios, usar 2-3 ventanas
     numWindows = 2 + Math.floor(rand() * 2); // 2-3 ventanas
@@ -1065,7 +1188,7 @@ export function generateTacticalSubs(
   // Distribuir cambios entre las ventanas
   const subsPerWindow: number[] = [];
   let remainingSubs = totalSubs;
-  
+
   for (let i = 0; i < numWindows; i++) {
     if (i === numWindows - 1) {
       // Última ventana: todos los cambios restantes
@@ -1082,10 +1205,10 @@ export function generateTacticalSubs(
   // Asignar minutos a cada ventana
   const windowMinutes: number[] = [];
   const usedMinutes = new Set<number>();
-  
+
   for (let i = 0; i < numWindows; i++) {
     let minute: number;
-    
+
     if (i === 0) {
       // Primera ventana: 52-70 minutos (antes 45-70: el titular tipo salía
       // demasiado pronto y el 9 franquicia perdía los goles del tramo
@@ -1100,7 +1223,7 @@ export function generateTacticalSubs(
       const minMinute = windowMinutes[1] + 5;
       minute = Math.min(minMinute + Math.floor(rand() * 11), 88);
     }
-    
+
     windowMinutes.push(minute);
     usedMinutes.add(minute);
   }
@@ -1109,29 +1232,51 @@ export function generateTacticalSubs(
   const subs: SubstitutionEvent[] = [];
   const usedOut = new Set<string>();
   const usedIn = new Set<string>();
-  
+
   // No se repite siempre el mismo orden de cambios: la prioridad combina
   // media, perfil táctico, contexto del rival y una semilla estable por partido.
-  const seed = context?.seed ?? `${team}:${xi.map((p) => p.id).join(",")}:${bench.map((p) => p.id).join(",")}`;
+  const seed =
+    context?.seed ?? `${team}:${xi.map((p) => p.id).join(",")}:${bench.map((p) => p.id).join(",")}`;
   const style = context?.teamStyle ?? "balanced";
   const strengthDiff = (context?.teamStrength ?? 75) - (context?.opponentStrength ?? 75);
 
   const outPool = [...availableOut].sort((a, b) => {
-    const impactA = style === "offensive" && isAttacking(a.positions) ? 2 : style === "defensive" && isDefensive(a.positions) ? 1.5 : 0;
-    const impactB = style === "offensive" && isAttacking(b.positions) ? 2 : style === "defensive" && isDefensive(b.positions) ? 1.5 : 0;
-    const fatigueA = (Math.max(0, 90 - a.rating) / 10) + (seededNoise(`${seed}:out:${a.id}`) * 2);
-    const fatigueB = (Math.max(0, 90 - b.rating) / 10) + (seededNoise(`${seed}:out:${b.id}`) * 2);
-    const contextA = strengthDiff > 6 && style === "offensive" && isAttacking(a.positions) ? 0.6 : impactA;
-    const contextB = strengthDiff > 6 && style === "offensive" && isAttacking(b.positions) ? 0.6 : impactB;
-    return (a.rating - fatigueA - contextA) - (b.rating - fatigueB - contextB);
+    const impactA =
+      style === "offensive" && isAttacking(a.positions)
+        ? 2
+        : style === "defensive" && isDefensive(a.positions)
+          ? 1.5
+          : 0;
+    const impactB =
+      style === "offensive" && isAttacking(b.positions)
+        ? 2
+        : style === "defensive" && isDefensive(b.positions)
+          ? 1.5
+          : 0;
+    const fatigueA = Math.max(0, 90 - a.rating) / 10 + seededNoise(`${seed}:out:${a.id}`) * 2;
+    const fatigueB = Math.max(0, 90 - b.rating) / 10 + seededNoise(`${seed}:out:${b.id}`) * 2;
+    const contextA =
+      strengthDiff > 6 && style === "offensive" && isAttacking(a.positions) ? 0.6 : impactA;
+    const contextB =
+      strengthDiff > 6 && style === "offensive" && isAttacking(b.positions) ? 0.6 : impactB;
+    return a.rating - fatigueA - contextA - (b.rating - fatigueB - contextB);
   });
-  
+
   for (let windowIdx = 0; windowIdx < numWindows; windowIdx++) {
     const minute = windowMinutes[windowIdx];
     const numSubsInWindow = subsPerWindow[windowIdx];
-    
+
     for (let i = 0; i < numSubsInWindow; i++) {
-      if (!addSub(subs, minute, team, outPool, availableIn, usedOut, usedIn, { style, strengthDiff, seed, windowIdx, changeIndex: i })) break;
+      if (
+        !addSub(subs, minute, team, outPool, availableIn, usedOut, usedIn, {
+          style,
+          strengthDiff,
+          seed,
+          windowIdx,
+          changeIndex: i,
+        })
+      )
+        break;
     }
   }
 
@@ -1146,33 +1291,49 @@ function addSub(
   availableIn: Player[],
   usedOut: Set<string>,
   usedIn: Set<string>,
-  context?: { style: "defensive" | "balanced" | "offensive"; strengthDiff: number; seed: string; windowIdx: number; changeIndex: number },
+  context?: {
+    style: "defensive" | "balanced" | "offensive";
+    strengthDiff: number;
+    seed: string;
+    windowIdx: number;
+    changeIndex: number;
+  },
 ): boolean {
-  const playerOut = outPool.filter((p) => !usedOut.has(p.id)).sort((a, b) => {
-    const pa = seededNoise(`${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${a.id}`);
-    const pb = seededNoise(`${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${b.id}`);
-    // El crack aguanta en el campo: con rating*0,08 el ruido (0-1) dominaba
-    // y Mbappé/Haaland salían sustituidos como un titular más, perdiendo
-    // los goles del tramo final (17-22 goles/temporada en la simulación de
-    // realismo). Atacantes rotan antes que defensas, como en la realidad.
-    const stayScore = (p: Player, noise: number) =>
-      p.rating * 0.14 + noise * 0.8
-      - (isAttacking(p.positions) ? 0.5 : 0)
-      + (isDefensive(p.positions) ? 0.4 : 0);
-    return stayScore(a, pa) - stayScore(b, pb);
-  })[0];
+  const playerOut = outPool
+    .filter((p) => !usedOut.has(p.id))
+    .sort((a, b) => {
+      const pa = seededNoise(
+        `${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${a.id}`,
+      );
+      const pb = seededNoise(
+        `${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${b.id}`,
+      );
+      // El crack aguanta en el campo: con rating*0,08 el ruido (0-1) dominaba
+      // y Mbappé/Haaland salían sustituidos como un titular más, perdiendo
+      // los goles del tramo final (17-22 goles/temporada en la simulación de
+      // realismo). Atacantes rotan antes que defensas, como en la realidad.
+      const stayScore = (p: Player, noise: number) =>
+        p.rating * 0.14 +
+        noise * 0.8 -
+        (isAttacking(p.positions) ? 0.5 : 0) +
+        (isDefensive(p.positions) ? 0.4 : 0);
+      return stayScore(a, pa) - stayScore(b, pb);
+    })[0];
   if (!playerOut) return false;
-  
+
   const candidatesIn = availableIn.filter((p) => !usedIn.has(p.id));
   if (candidatesIn.length === 0) return false;
-  
+
   const samePos = candidatesIn.filter((p) =>
     p.positions.some((pos) => playerOut.positions.includes(pos)),
   );
   const pool = samePos.length > 0 ? samePos : candidatesIn;
   const playerIn = pool.slice().sort((a, b) => {
     const score = (p: Player) => {
-      const noise = seededNoise(`${context?.seed ?? ""}:inpick:${context?.windowIdx}:${context?.changeIndex}:${p.id}`) * 3;
+      const noise =
+        seededNoise(
+          `${context?.seed ?? ""}:inpick:${context?.windowIdx}:${context?.changeIndex}:${p.id}`,
+        ) * 3;
       const roleBoost =
         context?.style === "offensive" && isAttacking(p.positions)
           ? 2
@@ -1195,7 +1356,7 @@ function addSub(
     playerInId: playerIn.id,
     playerInName: playerIn.name,
   });
-  
+
   return true;
 }
 
@@ -1227,7 +1388,13 @@ export function generateExtraTimeSubs(
   team: "home" | "away",
   regularSubs: SubstitutionEvent[] = [],
   regularCards: CardEvent[] = [],
-  context?: { teamStyle?: "defensive" | "balanced" | "offensive"; teamStrength?: number; opponentStrength?: number; seed?: string; regularInjuries?: InjuryEvent[] },
+  context?: {
+    teamStyle?: "defensive" | "balanced" | "offensive";
+    teamStrength?: number;
+    opponentStrength?: number;
+    seed?: string;
+    regularInjuries?: InjuryEvent[];
+  },
 ): SubstitutionEvent[] {
   if (xi.length === 0 || bench.length === 0) return [];
 
@@ -1241,28 +1408,39 @@ export function generateExtraTimeSubs(
     if (card.team === team && isExpulsionCard(card)) redCards.set(card.playerId, card.minute);
   }
 
-  const onPitchAt90 = activePlayersAt(xi, bench, regularSubs, redCards, team, 90, context?.regularInjuries ?? []);
+  const onPitchAt90 = activePlayersAt(
+    xi,
+    bench,
+    regularSubs,
+    redCards,
+    team,
+    90,
+    context?.regularInjuries ?? [],
+  );
   const availableOut = onPitchAt90.filter((p) => !isGoalkeeper(p.positions));
   const usedIn = new Set(regularTeamSubs.map((s) => s.playerInId));
-  const availableIn = bench.filter((p) => !usedIn.has(p.id) && !redCards.has(p.id) && !isGoalkeeper(p.positions));
+  const availableIn = bench.filter(
+    (p) => !usedIn.has(p.id) && !redCards.has(p.id) && !isGoalkeeper(p.positions),
+  );
   if (availableOut.length === 0 || availableIn.length === 0) return [];
 
   // In extra time teams commonly use the additional allowance, but not all
   // remaining changes are mandatory. Prefer 1-2 changes, capped by the legal
   // remaining allowance and the available players.
   const maxPossible = Math.min(remainingSubs, availableOut.length, availableIn.length);
-  const desiredTotal = maxPossible <= 1
-    ? 1
-    : Math.random() < 0.72
-      ? 2
-      : 1;
+  const desiredTotal = maxPossible <= 1 ? 1 : Math.random() < 0.72 ? 2 : 1;
   const totalSubs = Math.min(maxPossible, desiredTotal);
   if (totalSubs <= 0) return [];
 
-  const numWindows = Math.min(remainingWindows, totalSubs, totalSubs > 1 && Math.random() < 0.65 ? 2 : 1);
-  const windowMinutes = numWindows === 1
-    ? [94 + Math.floor(Math.random() * 18)]
-    : [93 + Math.floor(Math.random() * 8), 107 + Math.floor(Math.random() * 10)];
+  const numWindows = Math.min(
+    remainingWindows,
+    totalSubs,
+    totalSubs > 1 && Math.random() < 0.65 ? 2 : 1,
+  );
+  const windowMinutes =
+    numWindows === 1
+      ? [94 + Math.floor(Math.random() * 18)]
+      : [93 + Math.floor(Math.random() * 8), 107 + Math.floor(Math.random() * 10)];
 
   const counts = Array<number>(numWindows).fill(1);
   let left = totalSubs - numWindows;
@@ -1271,7 +1449,9 @@ export function generateExtraTimeSubs(
     left -= 1;
   }
 
-  const seed = context?.seed ?? `${team}:extra:${xi.map((p) => p.id).join(",")}:${bench.map((p) => p.id).join(",")}`;
+  const seed =
+    context?.seed ??
+    `${team}:extra:${xi.map((p) => p.id).join(",")}:${bench.map((p) => p.id).join(",")}`;
   const style = context?.teamStyle ?? "balanced";
   const strengthDiff = (context?.teamStrength ?? 75) - (context?.opponentStrength ?? 75);
   const outPool = [...availableOut];
@@ -1281,13 +1461,16 @@ export function generateExtraTimeSubs(
 
   for (let w = 0; w < numWindows; w++) {
     for (let j = 0; j < counts[w]; j++) {
-      if (!addSub(subs, windowMinutes[w], team, outPool, availableIn, usedOut, usedInIds, {
-        style,
-        strengthDiff,
-        seed,
-        windowIdx: w,
-        changeIndex: j,
-      })) break;
+      if (
+        !addSub(subs, windowMinutes[w], team, outPool, availableIn, usedOut, usedInIds, {
+          style,
+          strengthDiff,
+          seed,
+          windowIdx: w,
+          changeIndex: j,
+        })
+      )
+        break;
     }
   }
 
@@ -1329,8 +1512,11 @@ function activePlayersAt(
     // An injury at the current minute is still resolved chronologically by the
     // live UI; once the minute has passed, the player is no longer eligible.
     const wasInjured = injuries.some(
-      (injury) => injury.team === team && injury.playerId === p.id &&
-        injury.minute !== undefined && injury.minute <= minute,
+      (injury) =>
+        injury.team === team &&
+        injury.playerId === p.id &&
+        injury.minute !== undefined &&
+        injury.minute <= minute,
     );
     return !wasInjured;
   });
@@ -1343,20 +1529,38 @@ function activePlayersAt(
       if (!isGoalkeeper(player.positions)) return false;
       const redMinute = redCards.get(player.id);
       const dismissed = redMinute !== undefined && redMinute <= minute;
-      const injured = injuries.some((injury) => injury.team === team && injury.playerId === player.id && injury.minute !== undefined && injury.minute <= minute);
+      const injured = injuries.some(
+        (injury) =>
+          injury.team === team &&
+          injury.playerId === player.id &&
+          injury.minute !== undefined &&
+          injury.minute <= minute,
+      );
       return dismissed || injured;
     });
     if (unavailableStartingKeeper && active.length > 0) {
       const emergency = active
         .filter((player) => !isGoalkeeper(player.positions))
         .sort((a, b) => {
-          const keeperFit = (player: Player) => (isDefensive(player.positions) ? 8 : 0) + Number(player.attributes?.DEF ?? 0) * 0.04 + Number(player.attributes?.PHY ?? 0) * 0.03 + player.rating * 0.01;
+          const keeperFit = (player: Player) =>
+            (isDefensive(player.positions) ? 8 : 0) +
+            Number(player.attributes?.DEF ?? 0) * 0.04 +
+            Number(player.attributes?.PHY ?? 0) * 0.03 +
+            player.rating * 0.01;
           return keeperFit(b) - keeperFit(a);
         })[0];
       if (emergency) {
-        return active.map((player) => player.id === emergency.id
-          ? { ...player, positions: ["GK", ...player.positions.filter((position) => position !== "GK")] as PosCode[] }
-          : player);
+        return active.map((player) =>
+          player.id === emergency.id
+            ? {
+                ...player,
+                positions: [
+                  "GK",
+                  ...player.positions.filter((position) => position !== "GK"),
+                ] as PosCode[],
+              }
+            : player,
+        );
       }
     }
   }
@@ -1369,27 +1573,51 @@ function activePlayersAt(
  * automatically makes the best emergency outfielder act as keeper.
  */
 function replaceDismissedGoalkeepers(
-  xi: Player[], bench: Player[], team: "home" | "away",
-  redCards: Map<string, number>, substitutions: SubstitutionEvent[],
+  xi: Player[],
+  bench: Player[],
+  team: "home" | "away",
+  redCards: Map<string, number>,
+  substitutions: SubstitutionEvent[],
   injuries: InjuryEvent[] = [],
 ): void {
-  const sentOffKeepers = xi.filter((player) => isGoalkeeper(player.positions) && redCards.has(player.id))
+  const sentOffKeepers = xi
+    .filter((player) => isGoalkeeper(player.positions) && redCards.has(player.id))
     .map((player) => ({ player, minute: Number(redCards.get(player.id)) }))
     .sort((a, b) => a.minute - b.minute);
-  const usedIncoming = new Set(substitutions.filter((sub) => sub.team === team).map((sub) => sub.playerInId));
+  const usedIncoming = new Set(
+    substitutions.filter((sub) => sub.team === team).map((sub) => sub.playerInId),
+  );
   for (const dismissal of sentOffKeepers) {
     const minute = dismissal.minute;
     if (!Number.isFinite(minute)) continue;
-    const stillHasKeeper = activePlayersAt(xi, bench, substitutions, redCards, team, minute, injuries)
-      .some((player) => isGoalkeeper(player.positions));
+    const stillHasKeeper = activePlayersAt(
+      xi,
+      bench,
+      substitutions,
+      redCards,
+      team,
+      minute,
+      injuries,
+    ).some((player) => isGoalkeeper(player.positions));
     if (stillHasKeeper) continue;
-    const incomingKeeper = bench.find((player) => isGoalkeeper(player.positions) && !usedIncoming.has(player.id) && !redCards.has(player.id));
+    const incomingKeeper = bench.find(
+      (player) =>
+        isGoalkeeper(player.positions) && !usedIncoming.has(player.id) && !redCards.has(player.id),
+    );
     if (!incomingKeeper) continue;
     const teamSubs = substitutions.filter((sub) => sub.team === team);
     const windows = countSubWindows(substitutions, team);
     const alreadyInWindow = teamSubs.some((sub) => Math.abs(sub.minute - minute) <= 3);
     if (teamSubs.length >= 5 || (windows >= 3 && !alreadyInWindow)) continue;
-    const activeOutfield = activePlayersAt(xi, bench, substitutions, redCards, team, minute, injuries)
+    const activeOutfield = activePlayersAt(
+      xi,
+      bench,
+      substitutions,
+      redCards,
+      team,
+      minute,
+      injuries,
+    )
       .filter((player) => !isGoalkeeper(player.positions))
       .sort((a, b) => a.rating - b.rating);
     const outgoing = activeOutfield[0];
@@ -1420,9 +1648,7 @@ export function getActivePlayersAtMinute(
   injuries: InjuryEvent[] = [],
 ): Player[] {
   const redCards = new Map<string, number>(
-    cards
-      .filter((c) => c.team === team && isExpulsionCard(c))
-      .map((c) => [c.playerId, c.minute]),
+    cards.filter((c) => c.team === team && isExpulsionCard(c)).map((c) => [c.playerId, c.minute]),
   );
   return activePlayersAt(xi, bench, substitutions, redCards, team, minute, injuries);
 }
@@ -1526,7 +1752,15 @@ export function calculateEnergyAtEnd(
   tactics?: SimTactics | null,
   matchDuration = 90,
 ): Record<string, number> {
-  const minutes = buildMinutesPlayed(xi, bench, substitutions, cards, injuries, team, matchDuration);
+  const minutes = buildMinutesPlayed(
+    xi,
+    bench,
+    substitutions,
+    cards,
+    injuries,
+    team,
+    matchDuration,
+  );
   const teamSubs = substitutions.filter((s) => s.team === team);
   const enteredAt = new Map<string, number>();
   for (const sub of teamSubs.slice().sort((a, b) => a.minute - b.minute)) {
@@ -1559,7 +1793,8 @@ export function calculateEnergyAtEnd(
     }
     const startEnergy = enteredAt.has(player.id) ? 100 : (player.energy ?? 100);
     const drain = drainPerMinute(player.positions?.[0] ?? "MC", pressure, staminaMultiplier);
-    result[player.id] = Math.round(Math.max(0, Math.min(100, startEnergy - mins * drain)) * 10) / 10;
+    result[player.id] =
+      Math.round(Math.max(0, Math.min(100, startEnergy - mins * drain)) * 10) / 10;
   }
   return result;
 }
@@ -1629,11 +1864,29 @@ function buildFastMatchMomentumHistory(
     impulses.set(minute, (impulses.get(minute) ?? 0) + (side === "home" ? weight : -weight));
   };
   for (const event of events) {
-    const weight = event.type === "penalty_goal" ? 13 : event.type === "goal" || event.type === "own_goal" || event.type === "free_kick_goal" ? 11 : 0;
+    const weight =
+      event.type === "penalty_goal"
+        ? 13
+        : event.type === "goal" || event.type === "own_goal" || event.type === "free_kick_goal"
+          ? 11
+          : 0;
     add(event.minute, event.team, weight);
   }
   for (const item of highlights) {
-    const weight = item.type === "big_chance" ? 9 : item.type === "woodwork" ? 10 : item.type === "penalty_missed" ? 10 : item.type === "var_disallowed" ? 8 : item.type === "save" ? 6 : item.type === "penalty_awarded" ? 7 : 0;
+    const weight =
+      item.type === "big_chance"
+        ? 9
+        : item.type === "woodwork"
+          ? 10
+          : item.type === "penalty_missed"
+            ? 10
+            : item.type === "var_disallowed"
+              ? 8
+              : item.type === "save"
+                ? 6
+                : item.type === "penalty_awarded"
+                  ? 7
+                  : 0;
     // Saves are recorded against the defending goalkeeper; the attacking
     // team created the pressure that caused the save.
     const side = item.type === "save" ? (item.team === "home" ? "away" : "home") : item.team;
@@ -1688,7 +1941,12 @@ const CARD_REASONS_SHARED = [
   "perder tiempo",
   "falta táctica",
 ];
-const RED_REASONS_SHARED = ["entrada muy dura", "mano en el área", "última falta", "conducta violenta"];
+const RED_REASONS_SHARED = [
+  "entrada muy dura",
+  "mano en el área",
+  "última falta",
+  "conducta violenta",
+];
 
 function simulateTeamCardsShared(
   xi: Player[],
@@ -1750,7 +2008,14 @@ function simulateTeamCardsShared(
         94,
         firstMinute + 5 + Math.floor(rand() * Math.max(1, 94 - firstMinute)),
       );
-      const activeAtSecond = activePlayersAt(xi, bench, substitutions, new Map(), team, secondMinute);
+      const activeAtSecond = activePlayersAt(
+        xi,
+        bench,
+        substitutions,
+        new Map(),
+        team,
+        secondMinute,
+      );
       if (activeAtSecond.some((p) => p.id === player.id)) {
         cards.push({
           minute: secondMinute,
@@ -1767,7 +2032,13 @@ function simulateTeamCardsShared(
   return cards;
 }
 
-const PENALTY_FOUL_REASONS = ["derriba", "hace falta sobre", "agarra a", "pisa a", "comete mano ante"];
+const PENALTY_FOUL_REASONS = [
+  "derriba",
+  "hace falta sobre",
+  "agarra a",
+  "pisa a",
+  "comete mano ante",
+];
 
 /**
  * Construye el evento de un gol ya incluido en el marcador, con la misma
@@ -1791,9 +2062,7 @@ function buildGoalEventShared(params: {
     const defenders = defendActive.filter((p) => isDefensive(p.positions));
     const keeper = defendActive.find((p) => isGoalkeeper(p.positions));
     const pool = defenders.length > 0 ? defenders : defendActive;
-    const unlucky = keeper && rand() < 0.12
-      ? keeper
-      : pool[Math.floor(rand() * pool.length)];
+    const unlucky = keeper && rand() < 0.12 ? keeper : pool[Math.floor(rand() * pool.length)];
     return { minute, team, type: "own_goal", scorerId: unlucky.id, scorerName: unlucky.name };
   }
 
@@ -1809,14 +2078,17 @@ function buildGoalEventShared(params: {
         type: "penalty_goal",
         scorerId: taker.id,
         scorerName: taker.name,
-        detail: offender ? `Penalti: ${offender.name} ${foulVerb} ${taker.name}` : "Penalti señalado",
+        detail: offender
+          ? `Penalti: ${offender.name} ${foulVerb} ${taker.name}`
+          : "Penalti señalado",
       };
     }
   }
 
   if (roll < GOAL_TYPE_SHARES.ownGoal + GOAL_TYPE_SHARES.penalty + GOAL_TYPE_SHARES.freeKick) {
-    const shooter = selectDeadBallTaker(attackActive, tactics?.freekickTakerId, "freekick")
-      ?? pickScorer(attackActive);
+    const shooter =
+      selectDeadBallTaker(attackActive, tactics?.freekickTakerId, "freekick") ??
+      pickScorer(attackActive);
     if (shooter) {
       return {
         minute,
@@ -1892,8 +2164,9 @@ function maybeVarDisallowedHighlight(params: {
   if (rand() >= 0.09) return null;
   const team = rand() < 0.5 ? "home" : "away";
   const minute = 5 + Math.floor(rand() * 88);
-  const pool = (team === "home" ? params.homeActiveAt(minute) : params.awayActiveAt(minute))
-    .filter((p) => !isGoalkeeper(p.positions));
+  const pool = (team === "home" ? params.homeActiveAt(minute) : params.awayActiveAt(minute)).filter(
+    (p) => !isGoalkeeper(p.positions),
+  );
   if (pool.length === 0) return null;
   const player = pool[Math.floor(rand() * pool.length)];
   return {
@@ -1902,7 +2175,8 @@ function maybeVarDisallowedHighlight(params: {
     type: "var_disallowed",
     playerId: player.id,
     playerName: player.name,
-    detail: rand() < 0.6 ? "Gol anulado por fuera de juego (VAR)" : "Gol anulado por falta previa (VAR)",
+    detail:
+      rand() < 0.6 ? "Gol anulado por fuera de juego (VAR)" : "Gol anulado por falta previa (VAR)",
   };
 }
 
@@ -1942,8 +2216,32 @@ export function simulateMatchFast(
       xgAway: 0,
       highlights: [],
       stats: {
-        home: { possession: 50, shots: 0, shotsOnTarget: 0, corners: 0, fouls: 0, offsides: 0, passes: 0, passesCompleted: 0, passAccuracy: 0, saves: 0, xg: 0 },
-        away: { possession: 50, shots: 0, shotsOnTarget: 0, corners: 0, fouls: 0, offsides: 0, passes: 0, passesCompleted: 0, passAccuracy: 0, saves: 0, xg: 0 },
+        home: {
+          possession: 50,
+          shots: 0,
+          shotsOnTarget: 0,
+          corners: 0,
+          fouls: 0,
+          offsides: 0,
+          passes: 0,
+          passesCompleted: 0,
+          passAccuracy: 0,
+          saves: 0,
+          xg: 0,
+        },
+        away: {
+          possession: 50,
+          shots: 0,
+          shotsOnTarget: 0,
+          corners: 0,
+          fouls: 0,
+          offsides: 0,
+          passes: 0,
+          passesCompleted: 0,
+          passAccuracy: 0,
+          saves: 0,
+          xg: 0,
+        },
         timeline: [],
       },
       ratings: [],
@@ -1966,15 +2264,15 @@ export function simulateMatchFast(
   const substitutions = [
     ...generateTacticalSubs(homeXI, homeBench, "home", new Map(), {
       teamStyle: homeTactics?.style,
-      teamStrength: (homeXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, homeXI.length)),
-      opponentStrength: (awayXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, awayXI.length)),
+      teamStrength: homeXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, homeXI.length),
+      opponentStrength: awayXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, awayXI.length),
       isHome: true,
       seed: `home:${home.name}:${away.name}:${homeXI.map((p) => p.id).join(",")}:${awayXI.map((p) => p.id).join(",")}`,
     }),
     ...generateTacticalSubs(awayXI, awayBench, "away", new Map(), {
       teamStyle: awayTactics?.style,
-      teamStrength: (awayXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, awayXI.length)),
-      opponentStrength: (homeXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, homeXI.length)),
+      teamStrength: awayXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, awayXI.length),
+      opponentStrength: homeXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, homeXI.length),
       isHome: false,
       seed: `away:${home.name}:${away.name}:${homeXI.map((p) => p.id).join(",")}:${awayXI.map((p) => p.id).join(",")}`,
     }),
@@ -2012,7 +2310,12 @@ export function simulateMatchFast(
   // the detailed simulation, so the injured player is removed from all later
   // match events.
   for (const injury of injuries) {
-    if (injury.forcedSub && injury.replacementId && injury.replacementName && injury.minute !== undefined) {
+    if (
+      injury.forcedSub &&
+      injury.replacementId &&
+      injury.replacementName &&
+      injury.minute !== undefined
+    ) {
       substitutions.push({
         minute: injury.minute,
         team: injury.team,
@@ -2029,8 +2332,22 @@ export function simulateMatchFast(
   // distribución disciplinaria juegues tú el partido o lo simule la IA.
   const matchProfile = resolveMatchProfile(home.league, away.league, opts.competitionProfile);
   const cards: CardEvent[] = [
-    ...simulateTeamCardsShared(homeXI, homeBench, "home", homeTactics, substitutions, matchProfile.yellowMultiplier),
-    ...simulateTeamCardsShared(awayXI, awayBench, "away", awayTactics, substitutions, matchProfile.yellowMultiplier),
+    ...simulateTeamCardsShared(
+      homeXI,
+      homeBench,
+      "home",
+      homeTactics,
+      substitutions,
+      matchProfile.yellowMultiplier,
+    ),
+    ...simulateTeamCardsShared(
+      awayXI,
+      awayBench,
+      "away",
+      awayTactics,
+      substitutions,
+      matchProfile.yellowMultiplier,
+    ),
   ];
   cards.sort((a, b) => a.minute - b.minute);
 
@@ -2043,8 +2360,22 @@ export function simulateMatchFast(
     if (card.team === "home") fastHomeRedCardedPlayers.set(card.playerId, card.minute);
     else fastAwayRedCardedPlayers.set(card.playerId, card.minute);
   }
-  replaceDismissedGoalkeepers(homeXI, homeBench, "home", fastHomeRedCardedPlayers, substitutions, injuries);
-  replaceDismissedGoalkeepers(awayXI, awayBench, "away", fastAwayRedCardedPlayers, substitutions, injuries);
+  replaceDismissedGoalkeepers(
+    homeXI,
+    homeBench,
+    "home",
+    fastHomeRedCardedPlayers,
+    substitutions,
+    injuries,
+  );
+  replaceDismissedGoalkeepers(
+    awayXI,
+    awayBench,
+    "away",
+    fastAwayRedCardedPlayers,
+    substitutions,
+    injuries,
+  );
 
   const fastRedCardedPlayers = {
     home: fastHomeRedCardedPlayers,
@@ -2088,10 +2419,11 @@ export function simulateMatchFast(
   substitutions.push(...validFastSubsAfterCards);
   substitutions.sort((a, b) => a.minute - b.minute);
 
-
-  const { lh: baseHomeLambda, la: baseAwayLambda, drawRho } = expectedGoals(
-    home, away, homeXI, awayXI, homeTactics, awayTactics, opts.competitionProfile,
-  );
+  const {
+    lh: baseHomeLambda,
+    la: baseAwayLambda,
+    drawRho,
+  } = expectedGoals(home, away, homeXI, awayXI, homeTactics, awayTactics, opts.competitionProfile);
 
   // A dismissal changes the probability of later scoring in fast/background
   // matches too. Weight by the fraction of the match played a man down; a late
@@ -2100,14 +2432,29 @@ export function simulateMatchFast(
     const earliestByPlayer = new Map<string, number>();
     for (const card of teamCards) {
       if (card.team !== team || !isExpulsionCard(card)) continue;
-      earliestByPlayer.set(card.playerId, Math.min(earliestByPlayer.get(card.playerId) ?? 90, card.minute));
+      earliestByPlayer.set(
+        card.playerId,
+        Math.min(earliestByPlayer.get(card.playerId) ?? 90, card.minute),
+      );
     }
-    return Math.min(1.5, [...earliestByPlayer.values()].reduce((sum, minute) => sum + Math.max(0, 90 - minute) / 90, 0));
+    return Math.min(
+      1.5,
+      [...earliestByPlayer.values()].reduce(
+        (sum, minute) => sum + Math.max(0, 90 - minute) / 90,
+        0,
+      ),
+    );
   };
   const homeRedExposure = redExposure(cards, "home");
   const awayRedExposure = redExposure(cards, "away");
-  const lh = Math.max(0.05, baseHomeLambda * Math.max(0.55, 1 - homeRedExposure * 0.24 + awayRedExposure * 0.10));
-  const la = Math.max(0.05, baseAwayLambda * Math.max(0.55, 1 - awayRedExposure * 0.24 + homeRedExposure * 0.10));
+  const lh = Math.max(
+    0.05,
+    baseHomeLambda * Math.max(0.55, 1 - homeRedExposure * 0.24 + awayRedExposure * 0.1),
+  );
+  const la = Math.max(
+    0.05,
+    baseAwayLambda * Math.max(0.55, 1 - awayRedExposure * 0.24 + homeRedExposure * 0.1),
+  );
 
   // Marcador Dixon-Coles compartido con el motor detallado; las tarjetas se
   // generan antes para que una expulsión temprana pese en el marcador.
@@ -2157,10 +2504,9 @@ export function simulateMatchFast(
     if (expectedGoals <= 0) return;
     const count = events.filter(
       (e) =>
-        e.team === team &&
-        ["goal", "own_goal", "free_kick_goal", "penalty_goal"].includes(e.type),
+        e.team === team && ["goal", "own_goal", "free_kick_goal", "penalty_goal"].includes(e.type),
     ).length;
-    let missing = expectedGoals - count;
+    const missing = expectedGoals - count;
     if (missing <= 0) return;
     const pool = (team === "home" ? homeXI : awayXI).filter((p) => !isGoalkeeper(p.positions));
     const candidates = pool.length > 0 ? pool : team === "home" ? homeXI : awayXI;
@@ -2170,7 +2516,15 @@ export function simulateMatchFast(
       const teamXI = team === "home" ? homeXI : awayXI;
       const teamBench = team === "home" ? homeBench : awayBench;
       const teamReds = team === "home" ? fastHomeRedCardedPlayers : fastAwayRedCardedPlayers;
-      const activeAtMinute = activePlayersAt(teamXI, teamBench, substitutions, teamReds, team, minute, injuries);
+      const activeAtMinute = activePlayersAt(
+        teamXI,
+        teamBench,
+        substitutions,
+        teamReds,
+        team,
+        minute,
+        injuries,
+      );
       const activeOutfield = activeAtMinute.filter((p) => !isGoalkeeper(p.positions));
       // Never assign a fallback goal to a player who was substituted, injured
       // or sent off. If no outfield player remains, use an eligible player who
@@ -2247,14 +2601,14 @@ export function simulateMatchFast(
     for (let i = 0; i < count; i++) {
       const minute = 3 + Math.floor(rand() * 92);
       const activeKeeperPool = activePlayersAt(
-      xi,
-      bench,
-      substitutions,
-      team === "home" ? fastHomeRedCardedPlayers : fastAwayRedCardedPlayers,
-      team,
-      minute,
-      injuries,
-    );
+        xi,
+        bench,
+        substitutions,
+        team === "home" ? fastHomeRedCardedPlayers : fastAwayRedCardedPlayers,
+        team,
+        minute,
+        injuries,
+      );
       const gk = activeKeeperPool.find((p) => isGoalkeeper(p.positions));
       if (!gk) continue;
       const attackingSide = team === "home" ? "away" : "home";
@@ -2294,9 +2648,7 @@ export function simulateMatchFast(
       team,
       minute,
       injuries,
-    ).filter(
-      (p) => !isGoalkeeper(p.positions),
-    );
+    ).filter((p) => !isGoalkeeper(p.positions));
     if (candidates.length === 0) return;
     const p = candidates[Math.floor(rand() * candidates.length)];
     highlights.push({
@@ -2320,7 +2672,12 @@ export function simulateMatchFast(
       playerName: injury.playerName,
       detail: injury.reason,
     });
-    if (injury.forcedSub && injury.replacementId && injury.replacementName && injury.minute !== undefined) {
+    if (
+      injury.forcedSub &&
+      injury.replacementId &&
+      injury.replacementName &&
+      injury.minute !== undefined
+    ) {
       highlights.push({
         minute: injury.minute,
         team: injury.team,
@@ -2375,8 +2732,12 @@ export function simulateMatchFast(
     awayGoals,
     homeGoalMinutes: events.filter((event) => event.team === "home").map((event) => event.minute),
     awayGoalMinutes: events.filter((event) => event.team === "away").map((event) => event.minute),
-    homeStrength: homeXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) / Math.max(1, homeXI.length),
-    awayStrength: awayXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) / Math.max(1, awayXI.length),
+    homeStrength:
+      homeXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) /
+      Math.max(1, homeXI.length),
+    awayStrength:
+      awayXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) /
+      Math.max(1, awayXI.length),
   });
 
   return {
@@ -2389,8 +2750,10 @@ export function simulateMatchFast(
     xgAway: la,
     stats,
     momentumHistory: buildFastMatchMomentumHistory(
-      homeXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) / Math.max(1, homeXI.length),
-      awayXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) / Math.max(1, awayXI.length),
+      homeXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) /
+        Math.max(1, homeXI.length),
+      awayXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) /
+        Math.max(1, awayXI.length),
       events,
       highlights,
     ),
@@ -2404,14 +2767,54 @@ export function simulateMatchFast(
     awayLineup: awayParticipants,
     homeStartingLineup: homeXI,
     awayStartingLineup: awayXI,
-    homeFinalLineup: activePlayersAt(homeXI, homeBench, substitutions, new Map(cards.filter((c) => c.team === "home" && isExpulsionCard(c)).map((c) => [c.playerId, c.minute])), "home", 90, injuries),
-    awayFinalLineup: activePlayersAt(awayXI, awayBench, substitutions, new Map(cards.filter((c) => c.team === "away" && isExpulsionCard(c)).map((c) => [c.playerId, c.minute])), "away", 90, injuries),
+    homeFinalLineup: activePlayersAt(
+      homeXI,
+      homeBench,
+      substitutions,
+      new Map(
+        cards
+          .filter((c) => c.team === "home" && isExpulsionCard(c))
+          .map((c) => [c.playerId, c.minute]),
+      ),
+      "home",
+      90,
+      injuries,
+    ),
+    awayFinalLineup: activePlayersAt(
+      awayXI,
+      awayBench,
+      substitutions,
+      new Map(
+        cards
+          .filter((c) => c.team === "away" && isExpulsionCard(c))
+          .map((c) => [c.playerId, c.minute]),
+      ),
+      "away",
+      90,
+      injuries,
+    ),
     homeFormation,
     awayFormation,
     substitutions,
     energyAtEnd: {
-      ...calculateEnergyAtEnd(homeXI, homeBench, substitutions, cards, injuries, "home", homeTactics),
-      ...calculateEnergyAtEnd(awayXI, awayBench, substitutions, cards, injuries, "away", awayTactics),
+      ...calculateEnergyAtEnd(
+        homeXI,
+        homeBench,
+        substitutions,
+        cards,
+        injuries,
+        "home",
+        homeTactics,
+      ),
+      ...calculateEnergyAtEnd(
+        awayXI,
+        awayBench,
+        substitutions,
+        cards,
+        injuries,
+        "away",
+        awayTactics,
+      ),
     },
   };
 }
@@ -2448,15 +2851,15 @@ export function simulateMatch(
   let substitutions = [
     ...generateTacticalSubs(homeXI, homeBench, "home", new Map(), {
       teamStyle: homeTactics?.style,
-      teamStrength: (homeXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, homeXI.length)),
-      opponentStrength: (awayXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, awayXI.length)),
+      teamStrength: homeXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, homeXI.length),
+      opponentStrength: awayXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, awayXI.length),
       isHome: true,
       seed: `home:${home.name}:${away.name}:${homeXI.map((p) => p.id).join(",")}:${awayXI.map((p) => p.id).join(",")}`,
     }),
     ...generateTacticalSubs(awayXI, awayBench, "away", new Map(), {
       teamStyle: awayTactics?.style,
-      teamStrength: (awayXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, awayXI.length)),
-      opponentStrength: (homeXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, homeXI.length)),
+      teamStrength: awayXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, awayXI.length),
+      opponentStrength: homeXI.reduce((s, p) => s + p.rating, 0) / Math.max(1, homeXI.length),
       isHome: false,
       seed: `away:${home.name}:${away.name}:${homeXI.map((p) => p.id).join(",")}:${awayXI.map((p) => p.id).join(",")}`,
     }),
@@ -2469,8 +2872,22 @@ export function simulateMatch(
   // -------------------------------------------------------------------------
   const matchProfile = resolveMatchProfile(home.league, away.league, opts.competitionProfile);
   const cards: CardEvent[] = [
-    ...simulateTeamCardsShared(homeXI, homeBench, "home", homeTactics, substitutions, matchProfile.yellowMultiplier),
-    ...simulateTeamCardsShared(awayXI, awayBench, "away", awayTactics, substitutions, matchProfile.yellowMultiplier),
+    ...simulateTeamCardsShared(
+      homeXI,
+      homeBench,
+      "home",
+      homeTactics,
+      substitutions,
+      matchProfile.yellowMultiplier,
+    ),
+    ...simulateTeamCardsShared(
+      awayXI,
+      awayBench,
+      "away",
+      awayTactics,
+      substitutions,
+      matchProfile.yellowMultiplier,
+    ),
   ];
   cards.sort((a, b) => a.minute - b.minute);
 
@@ -2505,7 +2922,11 @@ export function simulateMatch(
   //    penaltis ya no se suman encima del marcador (antes +0,23 goles/p
   //    solo en este motor): cada gol se clasifica con GOAL_TYPE_SHARES.
   // -------------------------------------------------------------------------
-  const { lh: baseHomeLambda, la: baseAwayLambda, drawRho } = expectedGoals(
+  const {
+    lh: baseHomeLambda,
+    la: baseAwayLambda,
+    drawRho,
+  } = expectedGoals(
     home,
     away,
     adjustedHomeXI,
@@ -2524,12 +2945,21 @@ export function simulateMatch(
       if (card.team !== team || !isExpulsionCard(card)) continue;
       unique.set(card.playerId, Math.min(unique.get(card.playerId) ?? 90, card.minute));
     }
-    return Math.min(1.5, [...unique.values()].reduce((sum, minute) => sum + (90 - minute) / 90, 0));
+    return Math.min(
+      1.5,
+      [...unique.values()].reduce((sum, minute) => sum + (90 - minute) / 90, 0),
+    );
   };
   const homeRedExposure = redExposure(cards, "home");
   const awayRedExposure = redExposure(cards, "away");
-  const homeLambda = Math.max(0.05, baseHomeLambda * Math.max(0.55, 1 - homeRedExposure * 0.24 + awayRedExposure * 0.10));
-  const awayLambda = Math.max(0.05, baseAwayLambda * Math.max(0.55, 1 - awayRedExposure * 0.24 + homeRedExposure * 0.10));
+  const homeLambda = Math.max(
+    0.05,
+    baseHomeLambda * Math.max(0.55, 1 - homeRedExposure * 0.24 + awayRedExposure * 0.1),
+  );
+  const awayLambda = Math.max(
+    0.05,
+    baseAwayLambda * Math.max(0.55, 1 - awayRedExposure * 0.24 + homeRedExposure * 0.1),
+  );
   // Keep the names consumed by the result/statistics builder, now reflecting
   // the red-card-adjusted expected-goal values.
   const lh = homeLambda;
@@ -2859,8 +3289,10 @@ export function simulateMatch(
     highlights,
     stats,
     momentumHistory: buildFastMatchMomentumHistory(
-      homeXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) / Math.max(1, homeXI.length),
-      awayXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) / Math.max(1, awayXI.length),
+      homeXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) /
+        Math.max(1, homeXI.length),
+      awayXI.reduce((sum, player) => sum + Number(player.rating || 0), 0) /
+        Math.max(1, awayXI.length),
       events,
       highlights,
     ),
@@ -2872,14 +3304,54 @@ export function simulateMatch(
     awayLineup: awayXI,
     homeStartingLineup: homeXI,
     awayStartingLineup: awayXI,
-    homeFinalLineup: activePlayersAt(homeXI, homeBench, substitutions, new Map(cards.filter((c) => c.team === "home" && isExpulsionCard(c)).map((c) => [c.playerId, c.minute])), "home", 90, injuries),
-    awayFinalLineup: activePlayersAt(awayXI, awayBench, substitutions, new Map(cards.filter((c) => c.team === "away" && isExpulsionCard(c)).map((c) => [c.playerId, c.minute])), "away", 90, injuries),
+    homeFinalLineup: activePlayersAt(
+      homeXI,
+      homeBench,
+      substitutions,
+      new Map(
+        cards
+          .filter((c) => c.team === "home" && isExpulsionCard(c))
+          .map((c) => [c.playerId, c.minute]),
+      ),
+      "home",
+      90,
+      injuries,
+    ),
+    awayFinalLineup: activePlayersAt(
+      awayXI,
+      awayBench,
+      substitutions,
+      new Map(
+        cards
+          .filter((c) => c.team === "away" && isExpulsionCard(c))
+          .map((c) => [c.playerId, c.minute]),
+      ),
+      "away",
+      90,
+      injuries,
+    ),
     homeFormation,
     awayFormation,
     substitutions,
     energyAtEnd: {
-      ...calculateEnergyAtEnd(homeXI, homeBench, substitutions, cards, injuries, "home", homeTactics),
-      ...calculateEnergyAtEnd(awayXI, awayBench, substitutions, cards, injuries, "away", awayTactics),
+      ...calculateEnergyAtEnd(
+        homeXI,
+        homeBench,
+        substitutions,
+        cards,
+        injuries,
+        "home",
+        homeTactics,
+      ),
+      ...calculateEnergyAtEnd(
+        awayXI,
+        awayBench,
+        substitutions,
+        cards,
+        injuries,
+        "away",
+        awayTactics,
+      ),
     },
   };
 }
@@ -2900,7 +3372,12 @@ export function simulateExtraTime(
     awayTactics?: SimTactics | null;
     competitionProfile?: MatchCompetitionProfile;
   } = {},
-): { homeGoals: number; awayGoals: number; events: MatchEvent[]; substitutions: SubstitutionEvent[] } {
+): {
+  homeGoals: number;
+  awayGoals: number;
+  events: MatchEvent[];
+  substitutions: SubstitutionEvent[];
+} {
   const homeBench = opts.homeBench ?? [];
   const awayBench = opts.awayBench ?? [];
   const regularSubs = opts.regularSubstitutions ?? [];
@@ -2931,8 +3408,24 @@ export function simulateExtraTime(
   const substitutions = [...homeSubs, ...awaySubs].sort((a, b) => a.minute - b.minute);
   const allSubs = [...regularSubs, ...substitutions];
 
-  const activeHome90 = activePlayersAt(homeXI, homeBench, regularSubs, homeRedCards, "home", 90, regularInjuries);
-  const activeAway90 = activePlayersAt(awayXI, awayBench, regularSubs, awayRedCards, "away", 90, regularInjuries);
+  const activeHome90 = activePlayersAt(
+    homeXI,
+    homeBench,
+    regularSubs,
+    homeRedCards,
+    "home",
+    90,
+    regularInjuries,
+  );
+  const activeAway90 = activePlayersAt(
+    awayXI,
+    awayBench,
+    regularSubs,
+    awayRedCards,
+    "away",
+    90,
+    regularInjuries,
+  );
   const etHomeAvg = activeHome90.length
     ? activeHome90.reduce((s, p) => s + p.rating, 0) / activeHome90.length
     : 60;
@@ -2940,8 +3433,18 @@ export function simulateExtraTime(
     ? activeAway90.reduce((s, p) => s + p.rating, 0) / activeAway90.length
     : 60;
 
-  const extraTimeHomeTactics = resolveMatchTactics(opts.homeTactics ?? null, activeHome90, home.id, { minute: 90 });
-  const extraTimeAwayTactics = resolveMatchTactics(opts.awayTactics ?? null, activeAway90, away.id, { minute: 90 });
+  const extraTimeHomeTactics = resolveMatchTactics(
+    opts.homeTactics ?? null,
+    activeHome90,
+    home.id,
+    { minute: 90 },
+  );
+  const extraTimeAwayTactics = resolveMatchTactics(
+    opts.awayTactics ?? null,
+    activeAway90,
+    away.id,
+    { minute: 90 },
+  );
   const { lh, la, drawRho } = expectedGoals(
     home,
     away,
@@ -2951,8 +3454,14 @@ export function simulateExtraTime(
     extraTimeAwayTactics,
     opts.competitionProfile,
   );
-  const etXGHome = Math.max(0.03, lh * (0.34 + Math.min(0.10, activeHome90.length * 0.005) + Math.max(0, etHomeAvg - 75) * 0.001));
-  const etXGAway = Math.max(0.03, la * (0.34 + Math.min(0.10, activeAway90.length * 0.005) + Math.max(0, etAwayAvg - 75) * 0.001));
+  const etXGHome = Math.max(
+    0.03,
+    lh * (0.34 + Math.min(0.1, activeHome90.length * 0.005) + Math.max(0, etHomeAvg - 75) * 0.001),
+  );
+  const etXGAway = Math.max(
+    0.03,
+    la * (0.34 + Math.min(0.1, activeAway90.length * 0.005) + Math.max(0, etAwayAvg - 75) * 0.001),
+  );
 
   // Misma distribución de marcador y clasificación de gol que en los 90'.
   const { homeGoals, awayGoals } = sampleScoreline(etXGHome, etXGAway, drawRho);
@@ -3027,7 +3536,9 @@ export function simulatePenaltyShootout(
     orderedIds: readonly string[] = [],
   ) => {
     const injuredIds = new Set(
-      matchInjuries.filter((injury) => injury.team === team && injury.playerId).map((injury) => injury.playerId),
+      matchInjuries
+        .filter((injury) => injury.team === team && injury.playerId)
+        .map((injury) => injury.playerId),
     );
     const seen = new Set<string>();
     const available = xi.filter((player: any) => {
@@ -3035,19 +3546,38 @@ export function simulatePenaltyShootout(
       seen.add(player.id);
       return true;
     });
-    const preferred = designatedId ? available.find((player) => player.id === designatedId) : undefined;
+    const preferred = designatedId
+      ? available.find((player) => player.id === designatedId)
+      : undefined;
     const ranked = available
       .filter((player) => player.id !== preferred?.id)
-      .sort((a, b) => penaltyTakerScore(b) - penaltyTakerScore(a) || Number(b.rating ?? 0) - Number(a.rating ?? 0));
+      .sort(
+        (a, b) =>
+          penaltyTakerScore(b) - penaltyTakerScore(a) ||
+          Number(b.rating ?? 0) - Number(a.rating ?? 0),
+      );
     const fallbackOrder = preferred ? [preferred, ...ranked] : ranked;
     if (!orderedIds.length) return fallbackOrder;
     const byId = new Map(fallbackOrder.map((player) => [player.id, player]));
-    const ordered = orderedIds.map((id) => byId.get(id)).filter((player): player is Player => Boolean(player));
-    for (const player of fallbackOrder) if (!ordered.some((entry) => entry.id === player.id)) ordered.push(player);
+    const ordered = orderedIds
+      .map((id) => byId.get(id))
+      .filter((player): player is Player => Boolean(player));
+    for (const player of fallbackOrder)
+      if (!ordered.some((entry) => entry.id === player.id)) ordered.push(player);
     return ordered;
   };
-  const homeTakers = eligibleTakers(homeXI, "home", options.homePenaltyTakerId, options.homePenaltyOrderIds);
-  const awayTakers = eligibleTakers(awayXI, "away", options.awayPenaltyTakerId, options.awayPenaltyOrderIds);
+  const homeTakers = eligibleTakers(
+    homeXI,
+    "home",
+    options.homePenaltyTakerId,
+    options.homePenaltyOrderIds,
+  );
+  const awayTakers = eligibleTakers(
+    awayXI,
+    "away",
+    options.awayPenaltyTakerId,
+    options.awayPenaltyOrderIds,
+  );
 
   // If one side has fewer eligible players (e.g. a dismissal), the other side
   // must reduce its taker pool to the same size before the first kick.
@@ -3168,15 +3698,36 @@ export function simulateCupMatch(
       competitionProfile: cupOpts.competitionProfile,
     });
     const totalHome = regularResult.homeGoals + extraTimeResult.homeGoals;
-    const combinedSubstitutions = [...regularSubstitutions, ...(extraTimeResult.substitutions ?? [])].sort((a, b) => a.minute - b.minute);
-    const homeRedCarded120 = new Map<string, number>(regularResult.cards.filter((c) => c.team === "home" && isExpulsionCard(c)).map((c) => [c.playerId, c.minute]));
-    const awayRedCarded120 = new Map<string, number>(regularResult.cards.filter((c) => c.team === "away" && isExpulsionCard(c)).map((c) => [c.playerId, c.minute]));
+    const combinedSubstitutions = [
+      ...regularSubstitutions,
+      ...(extraTimeResult.substitutions ?? []),
+    ].sort((a, b) => a.minute - b.minute);
+    const homeRedCarded120 = new Map<string, number>(
+      regularResult.cards
+        .filter((c) => c.team === "home" && isExpulsionCard(c))
+        .map((c) => [c.playerId, c.minute]),
+    );
+    const awayRedCarded120 = new Map<string, number>(
+      regularResult.cards
+        .filter((c) => c.team === "away" && isExpulsionCard(c))
+        .map((c) => [c.playerId, c.minute]),
+    );
     const finalHomeLineup120 = activePlayersAt(
-      homeXI, opts.homeBench ?? [], combinedSubstitutions, homeRedCarded120, "home", 120,
+      homeXI,
+      opts.homeBench ?? [],
+      combinedSubstitutions,
+      homeRedCarded120,
+      "home",
+      120,
       [...(regularResult.injuries ?? []), ...((extraTimeResult as any).injuries ?? [])],
     );
     const finalAwayLineup120 = activePlayersAt(
-      awayXI, opts.awayBench ?? [], combinedSubstitutions, awayRedCarded120, "away", 120,
+      awayXI,
+      opts.awayBench ?? [],
+      combinedSubstitutions,
+      awayRedCarded120,
+      "away",
+      120,
       [...(regularResult.injuries ?? []), ...((extraTimeResult as any).injuries ?? [])],
     );
     const totalAway = regularResult.awayGoals + extraTimeResult.awayGoals;
@@ -3208,8 +3759,26 @@ export function simulateCupMatch(
           shootout: penaltyResult.shootout,
         },
         energyAtEnd: {
-          ...calculateEnergyAtEnd(homeXI, opts.homeBench ?? [], combinedSubstitutions, regularResult.cards ?? [], regularResult.injuries ?? [], "home", opts.homeTactics, 120),
-          ...calculateEnergyAtEnd(awayXI, opts.awayBench ?? [], combinedSubstitutions, regularResult.cards ?? [], regularResult.injuries ?? [], "away", opts.awayTactics, 120),
+          ...calculateEnergyAtEnd(
+            homeXI,
+            opts.homeBench ?? [],
+            combinedSubstitutions,
+            regularResult.cards ?? [],
+            regularResult.injuries ?? [],
+            "home",
+            opts.homeTactics,
+            120,
+          ),
+          ...calculateEnergyAtEnd(
+            awayXI,
+            opts.awayBench ?? [],
+            combinedSubstitutions,
+            regularResult.cards ?? [],
+            regularResult.injuries ?? [],
+            "away",
+            opts.awayTactics,
+            120,
+          ),
         },
       };
     } else {
@@ -3227,8 +3796,26 @@ export function simulateCupMatch(
         homeFinalLineup: finalHomeLineup120,
         awayFinalLineup: finalAwayLineup120,
         energyAtEnd: {
-          ...calculateEnergyAtEnd(homeXI, opts.homeBench ?? [], combinedSubstitutions, regularResult.cards ?? [], regularResult.injuries ?? [], "home", opts.homeTactics, 120),
-          ...calculateEnergyAtEnd(awayXI, opts.awayBench ?? [], combinedSubstitutions, regularResult.cards ?? [], regularResult.injuries ?? [], "away", opts.awayTactics, 120),
+          ...calculateEnergyAtEnd(
+            homeXI,
+            opts.homeBench ?? [],
+            combinedSubstitutions,
+            regularResult.cards ?? [],
+            regularResult.injuries ?? [],
+            "home",
+            opts.homeTactics,
+            120,
+          ),
+          ...calculateEnergyAtEnd(
+            awayXI,
+            opts.awayBench ?? [],
+            combinedSubstitutions,
+            regularResult.cards ?? [],
+            regularResult.injuries ?? [],
+            "away",
+            opts.awayTactics,
+            120,
+          ),
         },
       };
     }

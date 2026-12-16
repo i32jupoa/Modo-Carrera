@@ -72,7 +72,11 @@ function makeSave(
   const standings: Record<string, Standing[]> = {};
   for (const leagueId of leagues) {
     fixtures[leagueId] = playedFixtures(leagueId);
-    standings[leagueId] = standingsFor(leagueId, options.points?.[leagueId], options.order?.[leagueId]);
+    standings[leagueId] = standingsFor(
+      leagueId,
+      options.points?.[leagueId],
+      options.order?.[leagueId],
+    );
   }
   const myLeague = options.myLeague ?? leagues[0];
   return {
@@ -104,9 +108,7 @@ function playTie(save: AnySave, tieId: string, winnerId: string): AnySave {
       const winnerIsHome = fixture.homeId === winnerId;
       return {
         ...fixture,
-        result: winnerIsHome
-          ? { homeGoals: 2, awayGoals: 0 }
-          : { homeGoals: 0, awayGoals: 2 },
+        result: winnerIsHome ? { homeGoals: 2, awayGoals: 0 } : { homeGoals: 0, awayGoals: 2 },
       } as Fixture;
     });
   }
@@ -120,7 +122,10 @@ function teamAt(save: AnySave, leagueId: string, position: number): string {
 describe("F2 formatos regulares EFL / A-League / ISL", () => {
   it("Championship, League One y League Two juegan 46 jornadas a doble vuelta", () => {
     for (const leagueId of ["championship", "leagueone", "leaguetwo"]) {
-      const fixtures = generateLeagueFixtures(leagueId as never, { seasonStartYear: 2026, seed: 3 });
+      const fixtures = generateLeagueFixtures(leagueId as never, {
+        seasonStartYear: 2026,
+        seed: 3,
+      });
       expect(Math.max(...fixtures.map((f) => f.matchday))).toBe(46);
       const played = new Map<string, number>();
       for (const fixture of fixtures) {
@@ -288,7 +293,14 @@ describe("F2 España / Italia", () => {
         betterSeedTeamId: better,
       },
     };
-    const leg1 = { ...base, id: "a", homeId: worse, awayId: better, promotionPlayoff: { ...base.promotionPlayoff, leg: 1, homeSeed: 6, awaySeed: 3 }, result: { homeGoals: 1, awayGoals: 0 } };
+    const leg1 = {
+      ...base,
+      id: "a",
+      homeId: worse,
+      awayId: better,
+      promotionPlayoff: { ...base.promotionPlayoff, leg: 1, homeSeed: 6, awaySeed: 3 },
+      result: { homeGoals: 1, awayGoals: 0 },
+    };
     const leg2Drawn = {
       ...base,
       id: "b",
@@ -322,12 +334,16 @@ describe("F2 España / Italia", () => {
       (f) => f.promotionPlayoff?.stage === "semifinal",
     );
     expect(semis).toHaveLength(4);
-    expect(semis.every((f) => f.promotionPlayoff?.tiebreak === "advantage-after-extra-time")).toBe(true);
+    expect(semis.every((f) => f.promotionPlayoff?.tiebreak === "advantage-after-extra-time")).toBe(
+      true,
+    );
     const movement = calculateSavePromotionRelegation(save as never);
     const relegated = movement.movements
       .filter((m) => m.fromLeague === "laliga2" && m.toLeague === poolLeagueId("laliga2"))
       .map((m) => m.teamId);
-    expect(relegated.sort()).toEqual([19, 20, 21, 22].map((pos) => teamAt(save, "laliga2", pos)).sort());
+    expect(relegated.sort()).toEqual(
+      [19, 20, 21, 22].map((pos) => teamAt(save, "laliga2", pos)).sort(),
+    );
   });
 
   it("Serie B: playoff solo si el 3º no supera al 4º por más de 14 puntos", () => {
@@ -364,7 +380,9 @@ describe("F2 España / Italia", () => {
     const promoted = movement.movements
       .filter((m) => m.fromLeague === "serieb" && m.toLeague === "seriea")
       .map((m) => m.teamId);
-    expect(promoted.sort()).toEqual([1, 2, 3].map((pos) => teamAt(runawaySave, "serieb", pos)).sort());
+    expect(promoted.sort()).toEqual(
+      [1, 2, 3].map((pos) => teamAt(runawaySave, "serieb", pos)).sort(),
+    );
   });
 
   it("Serie B playout 16-17 salvo diferencia mayor de 5 puntos", () => {
@@ -422,7 +440,9 @@ describe("F2 España / Italia", () => {
       makeSave(["seriea"]) as never,
     ) as unknown as AnySave;
     expect(
-      playoffFixtures(clear, "seriea-serieb").filter((f) => f.promotionPlayoff?.stage === "internal"),
+      playoffFixtures(clear, "seriea-serieb").filter(
+        (f) => f.promotionPlayoff?.stage === "internal",
+      ),
     ).toHaveLength(0);
     expect(
       Object.values(clear.cupFixtures)
@@ -541,7 +561,11 @@ describe("F2 Alemania / Francia / Eredivisie", () => {
     );
     expect(survival).toHaveLength(2);
     expect(
-      survival.some((f) => f.homeId === teamAt(save, "eredivisie", 16) || f.awayId === teamAt(save, "eredivisie", 16)),
+      survival.some(
+        (f) =>
+          f.homeId === teamAt(save, "eredivisie", 16) ||
+          f.awayId === teamAt(save, "eredivisie", 16),
+      ),
     ).toBe(true);
     const movement = calculateSavePromotionRelegation(save as never);
     const relegated = movement.movements
@@ -580,7 +604,9 @@ describe("F2 pools de segunda y rollover", () => {
     // Toda frontera con pool tiene división definida.
     for (const boundary of DIVISION_BOUNDARIES) {
       if (boundary.lowerLeague.startsWith("pool-")) {
-        expect(POOL_DIVISIONS.some((d) => poolLeagueId(d.parentLeague) === boundary.lowerLeague)).toBe(true);
+        expect(
+          POOL_DIVISIONS.some((d) => poolLeagueId(d.parentLeague) === boundary.lowerLeague),
+        ).toBe(true);
       }
     }
   });
@@ -616,7 +642,8 @@ describe("F2 pools de segunda y rollover", () => {
           .slice()
           .sort(
             (a, b) =>
-              b.att + ((b.id.charCodeAt(0) + season * 7) % 11) -
+              b.att +
+              ((b.id.charCodeAt(0) + season * 7) % 11) -
               (a.att + ((a.id.charCodeAt(0) + season * 7) % 11)),
           );
         standings[leagueId] = ranked.map((team, index) => ({
@@ -689,7 +716,9 @@ describe("F2 pools de segunda y rollover", () => {
     expect(ties.length).toBeGreaterThan(0);
     expect(ties.every((f) => !f.promotionPlayoff?.boundaryId)).toBe(true);
     const semiTeams = new Set(ties.flatMap((f) => [f.homeId, f.awayId]));
-    expect(semiTeams).toEqual(new Set([3, 4, 5, 6].map((pos) => teamAt(save, "championship", pos))));
+    expect(semiTeams).toEqual(
+      new Set([3, 4, 5, 6].map((pos) => teamAt(save, "championship", pos))),
+    );
   });
 });
 
@@ -725,7 +754,9 @@ describe("F2 A-League Finals e ISL Cup", () => {
     expect(grandFinal).toHaveLength(1);
     expect(grandFinal[0].homeId).toBe(teamAt(save, "aleague", 2));
     save = playTie(save, "aleague-finals:final", teamAt(save, "aleague", 6));
-    expect(getLeaguePlayoffWinner(save as never, "aleague-finals")).toBe(teamAt(save, "aleague", 6));
+    expect(getLeaguePlayoffWinner(save as never, "aleague-finals")).toBe(
+      teamAt(save, "aleague", 6),
+    );
 
     const archive = buildSeasonArchive({ saveId: "f2", save: save as never });
     const aleague = archive.leagues.find((league) => league.leagueId === "aleague");

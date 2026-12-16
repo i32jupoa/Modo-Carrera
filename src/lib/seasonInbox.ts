@@ -13,7 +13,9 @@ export type SeasonNotificationType =
   | "player_of_month"
   | "player_of_european_round"
   | "release_clause_paid"
-  | "financial_income";
+  | "financial_income"
+  /** Fase L: directiva, prensa, entrenamientos y vida del club. */
+  | "club_life";
 
 export interface SeasonInboxNotification {
   id: string;
@@ -31,7 +33,6 @@ export interface SeasonInboxNotification {
   read?: boolean;
 }
 
-
 export function addFinancialIncomeNotification(
   existing: SeasonInboxNotification[],
   input: {
@@ -46,17 +47,20 @@ export function addFinancialIncomeNotification(
 ): SeasonInboxNotification[] {
   const amount = Math.max(0, Math.round(Number(input.amount) || 0));
   if (!input.id || amount <= 0 || existing.some((item) => item.id === input.id)) return existing;
-  return [...existing, {
-    id: input.id,
-    type: "financial_income",
-    season: input.season,
-    date: input.date,
-    teamId: input.teamId,
-    amount,
-    category: input.category,
-    message: input.message,
-    read: false,
-  }].slice(-250);
+  return [
+    ...existing,
+    {
+      id: input.id,
+      type: "financial_income" as const,
+      season: input.season,
+      date: input.date,
+      teamId: input.teamId,
+      amount,
+      category: input.category,
+      message: input.message,
+      read: false,
+    },
+  ].slice(-250);
 }
 
 export interface RecoveryCandidate {
@@ -151,7 +155,10 @@ export function addSquadMilestoneNotifications(args: {
       const id = `${args.season}:contract_expiring_soon:${contract.playerId}:${contract.expiresAt}`;
       if (known.has(id)) continue;
       const monthsRemaining = Math.max(1, Math.ceil(daysRemaining / 30));
-      const duration = monthsRemaining === 1 ? "aproximadamente un mes" : `aproximadamente ${monthsRemaining} meses`;
+      const duration =
+        monthsRemaining === 1
+          ? "aproximadamente un mes"
+          : `aproximadamente ${monthsRemaining} meses`;
       output.push({
         id,
         type: "contract_expiring_soon",

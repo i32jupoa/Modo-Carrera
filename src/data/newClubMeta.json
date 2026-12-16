@@ -1894,5 +1894,1283 @@
   "short": "INT",
   "color": "#0033FF",
   "secondaryColor": "#000000"
+ },
+ "mls|intermiamicf": {
+  "city": "Miami"
+ },
+ "trendyolsperlig|trabzonspor": {
+  "city": "Trabzon"
+ },
+ "ligaportugal|fcporto": {
+  "city": "Oporto"
+ },
+ "roshnsaudileague|alhilal": {
+  "city": "Riad"
+ },
+ "trendyolsperlig|galatasaray": {
+  "city": "Estambul"
+ },
+ "1aproleague|clubbrugge": {
+  "city": "Brujas"
+ },
+ "roshnsaudileague|alqadsiah": {
+  "city": "Al Khobar"
+ },
+ "mls|orlandocity": {
+  "city": "Orlando"
+ },
+ "mls|chicagofirefc": {
+  "city": "Chicago"
+ },
+ "roshnsaudileague|alnassr": {
+  "city": "Riad"
+ },
+ "trendyolsperlig|fenerbahce": {
+  "city": "Estambul"
+ },
+ "roshnsaudileague|alahli": {
+  "city": "Yeda"
+ },
+ "championship|westhamutd": {
+  "city": "Londres"
+ },
+ "ligaportugal|sportingcp": {
+  "city": "Lisboa"
+ },
+ "trendyolsperlig|besiktas": {
+  "city": "Estambul"
+ },
+ "roshnsaudileague|alshabab": {
+  "city": "Riad"
+ },
+ "eredivisie|ajax": {
+  "city": "Ámsterdam"
+ },
+ "ligaportugal|slbenfica": {
+  "city": "Lisboa"
+ },
+ "ligaportugal|scbraga": {
+  "city": "Braga"
+ },
+ "lpf|rosariocentral": {
+  "city": "Rosario"
+ },
+ "roshnsaudileague|alittihad": {
+  "city": "Yeda"
+ },
+ "eredivisie|psv": {
+  "city": "Eindhoven"
+ },
+ "lpf|bocajuniors": {
+  "city": "Buenos Aires"
+ },
+ "bundesliga2|vflwolfsburgo": {
+  "city": "Wolfsburgo"
+ },
+ "mls|lafc": {
+  "city": "Los Ángeles"
+ },
+ "lpf|riverplate": {
+  "city": "Buenos Aires"
+ },
+ "unitedemiratesleague|alainfc": {
+  "city": "Al Ain"
+ },
+ "lpf|belgrano": {
+  "city": "Córdoba"
+ },
+ "mls|whitecapsfc": {
+  "city": "Vancouver"
+ },
+ "eliteserien|fkbodglimt": {
+  "city": "Bodø"
+ },
+ "1aproleague|runionstg": {
+  "city": "Bruselas"
+ },
+ "mls|fccincinnati": {
+  "city": "Cincinnati"
+ },
+ "scottish|rangers": {
+  "city": "Glasgow"
+ },
+ "3fsuperliga|fcmidtjylland": {
+  "city": "Herning"
+ },
+ "1aproleague|krcgenk": {
+  "city": "Genk"
+ },
+ "roshnsaudileague|altaawoun": {
+  "city": "Buraidá"
+ },
+ "roshnsaudileague|abhaclub": {
+  "city": "Abha"
+ },
+ "mls|sandiegofc": {
+  "city": "San Diego"
+ },
+ "eredivisie|necnimega": {
+  "city": "Nimega"
+ },
+ "roshnsaudileague|aldiriyah": {
+  "city": "Diriyah"
+ },
+ "mls|newengland": {
+  "city": "Foxborough"
+ },
+ "roshnsaudileague|neom": {
+  "city": "Tabuk"
+ },
+ "1aproleague|kaagent": {
+  "city": "Gante"
+ },
+ "eliteserien|vikingfk": {
+  "city": "Stavanger"
+ },
+ "mls|columbuscrew": {
+  "city": "Columbus"
+ },
+ "scottish|celtic": {
+  "city": "Glasgow"
+ },
+ "lpf|lanus": {
+  "city": "Lanús"
+ },
+ "championship|wolves": {
+  "city": "Wolverhampton"
+ },
+ "lpf|estudiantes": {
+  "city": "La Plata"
+ },
+ "roshnsaudileague|alfateh": {
+  "city": "Al-Ahsa"
+ },
+ "mls|nashvillesc": {
+  "city": "Nashville"
+ },
+ "lpf|clubatleticogimnasiayesgrima": {
+  "city": "La Plata"
+ },
+ "roshnsaudileague|alkhaleej": {
+  "city": "Saihat"
+ },
+ "mls|charlottefc": {
+  "city": "Charlotte"
+ },
+ "mls|lagalaxy": {
+  "city": "Los Ángeles"
+ },
+ "roshnsaudileague|alfaisaly": {
+  "city": "Harmah"
+ },
+ "eredivisie|feyenoord": {
+  "city": "Róterdam"
+ },
+ "mls|atlantaunited": {
+  "city": "Atlanta"
+ },
+ "ligaportugal|nacional": {
+  "city": "Funchal"
+ },
+ "mls|soundersfc": {
+  "city": "Seattle"
+ },
+ "championship|southampton": {
+  "city": "Southampton"
+ },
+ "mls|newyorkcityfc": {
+  "city": "Nueva York"
+ },
+ "roshnsaudileague|alriyadh": {
+  "city": "Riad"
+ },
+ "mls|minnesotaunited": {
+  "city": "Saint Paul"
+ },
+ "roshnsaudileague|alettifaq": {
+  "city": "Dammam"
+ },
+ "lpf|talleres": {
+  "city": "Córdoba"
+ },
+ "mls|fcdallas": {
+  "city": "Frisco"
+ },
+ "championship|burnley": {
+  "city": "Burnley"
+ },
+ "roshnsaudileague|alfayha": {
+  "city": "Al Majma'ah"
+ },
+ "eredivisie|az": {
+  "city": "Alkmaar"
+ },
+ "eredivisie|fctwente": {
+  "city": "Enschede"
+ },
+ "lpf|racingclub": {
+  "city": "Avellaneda"
+ },
+ "3fsuperliga|agf": {
+  "city": "Aarhus"
+ },
+ "serieb|palermo": {
+  "city": "Palermo"
+ },
+ "championship|middlesbrough": {
+  "city": "Middlesbrough"
+ },
+ "1aproleague|rscanderlecht": {
+  "city": "Bruselas"
+ },
+ "lpf|defensa": {
+  "city": "Florencio Varela"
+ },
+ "bundesliga2|hannover96": {
+  "city": "Hannover"
+ },
+ "mls|portlandtimbers": {
+  "city": "Portland"
+ },
+ "bracksuperleague|fcbasilea1893": {
+  "city": "Basilea"
+ },
+ "scottish|hearts": {
+  "city": "Edimburgo"
+ },
+ "trendyolsperlig|basaksehir": {
+  "city": "Estambul"
+ },
+ "mls|sjearthquakes": {
+  "city": "San José"
+ },
+ "championship|birminghamcity": {
+  "city": "Birmingham"
+ },
+ "1aproleague|spcharleroi": {
+  "city": "Charleroi"
+ },
+ "1aproleague|kvcwesterlo": {
+  "city": "Westerlo"
+ },
+ "lpf|velezsarsfield": {
+  "city": "Buenos Aires"
+ },
+ "ligaportugal|fcfamalicao": {
+  "city": "Vila Nova de Famalicão"
+ },
+ "mls|redbulls": {
+  "city": "Harrison"
+ },
+ "austrianbundesliga|rbsalzburgo": {
+  "city": "Salzburgo"
+ },
+ "lpf|indrivadavia": {
+  "city": "Mendoza"
+ },
+ "championship|swanseacity": {
+  "city": "Swansea"
+ },
+ "bundesliga2|heidenheim": {
+  "city": "Heidenheim"
+ },
+ "trendyolsperlig|konyaspor": {
+  "city": "Konya"
+ },
+ "mls|coloradorapids": {
+  "city": "Commerce City"
+ },
+ "lpf|union": {
+  "city": "Santa Fe"
+ },
+ "bundesliga2|karlsruhersc": {
+  "city": "Karlsruhe"
+ },
+ "serieb|hellasverona": {
+  "city": "Verona"
+ },
+ "ligaportugal|estorilpraia": {
+  "city": "Estoril"
+ },
+ "lpf|independiente": {
+  "city": "Avellaneda"
+ },
+ "mls|realsaltlake": {
+  "city": "Sandy"
+ },
+ "austrianbundesliga|sksturmgraz": {
+  "city": "Graz"
+ },
+ "3fsuperliga|fckbenhavn": {
+  "city": "Copenhague"
+ },
+ "ekstraklasa|lechpoznan": {
+  "city": "Poznań"
+ },
+ "lpf|instituto": {
+  "city": "Córdoba"
+ },
+ "mls|philadelphiau": {
+  "city": "Chester"
+ },
+ "eredivisie|fcutrecht": {
+  "city": "Utrecht"
+ },
+ "trendyolsperlig|kocaelispor": {
+  "city": "İzmit"
+ },
+ "mls|cfmontreal": {
+  "city": "Montreal"
+ },
+ "championship|millwall": {
+  "city": "Londres"
+ },
+ "mls|stlouiscitysc": {
+  "city": "San Luis"
+ },
+ "bracksuperleague|servettefc": {
+  "city": "Ginebra"
+ },
+ "lpf|argentinosjrs": {
+  "city": "Buenos Aires"
+ },
+ "ekstraklasa|gkskatowice": {
+  "city": "Katowice"
+ },
+ "serieb|cremonese": {
+  "city": "Cremona"
+ },
+ "1aproleague|standardlieja": {
+  "city": "Lieja"
+ },
+ "roshnsaudileague|alhazem": {
+  "city": "Ar Rass"
+ },
+ "trendyolsperlig|corumfutbolkulubu": {
+  "city": "Çorum"
+ },
+ "ekstraklasa|jagiellonia": {
+  "city": "Białystok"
+ },
+ "mls|houstondynamo": {
+  "city": "Houston"
+ },
+ "ligue2|assaintetienne": {
+  "city": "Saint-Étienne"
+ },
+ "serieb|padova": {
+  "city": "Padua"
+ },
+ "mls|torontofc": {
+  "city": "Toronto"
+ },
+ "championship|bolton": {
+  "city": "Bolton"
+ },
+ "3fsuperliga|fcnordsjlland": {
+  "city": "Farum"
+ },
+ "1aproleague|stvv": {
+  "city": "Sint-Truiden"
+ },
+ "bracksuperleague|bscyoungboys": {
+  "city": "Berna"
+ },
+ "bracksuperleague|fclugano": {
+  "city": "Lugano"
+ },
+ "ligaportugal|gilvicente": {
+  "city": "Barcelos"
+ },
+ "eredivisie|goaheadeagles": {
+  "city": "Deventer"
+ },
+ "serieb|sampdoria": {
+  "city": "Génova"
+ },
+ "serieb|pisa": {
+  "city": "Pisa"
+ },
+ "ekstraklasa|koronakielce": {
+  "city": "Kielce"
+ },
+ "1aproleague|fcmalinas": {
+  "city": "Malinas"
+ },
+ "ligaportugal|vitoriasc": {
+  "city": "Guimarães"
+ },
+ "ligue2|fcnantes": {
+  "city": "Nantes"
+ },
+ "ligaportugal|estrelaamadora": {
+  "city": "Amadora"
+ },
+ "bundesliga2|fcstpauli": {
+  "city": "Hamburgo"
+ },
+ "championship|watford": {
+  "city": "Watford"
+ },
+ "championship|stokecity": {
+  "city": "Stoke-on-Trent"
+ },
+ "ligaportugal|rioavefc": {
+  "city": "Vila do Conde"
+ },
+ "mls|austinfc": {
+  "city": "Austin"
+ },
+ "ekstraklasa|legiawarszawa": {
+  "city": "Varsovia"
+ },
+ "ligaportugal|arouca": {
+  "city": "Arouca"
+ },
+ "lpf|huracan": {
+  "city": "Buenos Aires"
+ },
+ "eredivisie|fortunasittard": {
+  "city": "Sittard"
+ },
+ "lpf|gimnasia": {
+  "city": "La Plata"
+ },
+ "lpf|aldosivi": {
+  "city": "Mar del Plata"
+ },
+ "lpf|depriestra": {
+  "city": "Buenos Aires"
+ },
+ "trendyolsperlig|erzurumsporfutbolkulubu": {
+  "city": "Erzurum"
+ },
+ "ekstraklasa|kswieczystakrakow": {
+  "city": "Cracovia"
+ },
+ "championship|derbycounty": {
+  "city": "Derby"
+ },
+ "lpf|platense": {
+  "city": "Buenos Aires"
+ },
+ "trendyolsperlig|gaziantep": {
+  "city": "Gaziantep"
+ },
+ "lpf|atleticotucuman": {
+  "city": "San Miguel de Tucumán"
+ },
+ "lpf|sanlorenzo": {
+  "city": "Buenos Aires"
+ },
+ "leagueone|leicestercity": {
+  "city": "Leicester"
+ },
+ "serieb|avellino": {
+  "city": "Avellino"
+ },
+ "championship|westbromwich": {
+  "city": "West Bromwich"
+ },
+ "1aproleague|royalamberesfc": {
+  "city": "Amberes"
+ },
+ "ligue2|stadedereims": {
+  "city": "Reims"
+ },
+ "1aproleague|ohleuven": {
+  "city": "Lovaina"
+ },
+ "austrianbundesliga|lask": {
+  "city": "Linz"
+ },
+ "superliga|univcraiova": {
+  "city": "Craiova"
+ },
+ "ligaportugal|casapiaac": {
+  "city": "Lisboa"
+ },
+ "ligue2|paufc": {
+  "city": "Pau"
+ },
+ "championship|sheffieldutd": {
+  "city": "Sheffield"
+ },
+ "trendyolsperlig|kasmpasa": {
+  "city": "Estambul"
+ },
+ "scottish|motherwell": {
+  "city": "Motherwell"
+ },
+ "ligue2|fcmetz": {
+  "city": "Metz"
+ },
+ "serieb|modena": {
+  "city": "Módena"
+ },
+ "championship|qpr": {
+  "city": "Londres"
+ },
+ "superliga|cfr1907cluj": {
+  "city": "Cluj-Napoca"
+ },
+ "1aproleague|circulobrujas": {
+  "city": "Brujas"
+ },
+ "championship|norwichcity": {
+  "city": "Norwich"
+ },
+ "eredivisie|scheerenveen": {
+  "city": "Heerenveen"
+ },
+ "lpf|banfield": {
+  "city": "Banfield"
+ },
+ "allsvenskan|gais": {
+  "city": "Gotemburgo"
+ },
+ "lpf|newells": {
+  "city": "Rosario"
+ },
+ "championship|portsmouth": {
+  "city": "Portsmouth"
+ },
+ "championship|wrexham": {
+  "city": "Wrexham"
+ },
+ "championship|preston": {
+  "city": "Preston"
+ },
+ "bundesliga2|vflbochum1848": {
+  "city": "Bochum"
+ },
+ "bundesliga2|1fcnurnberg": {
+  "city": "Núremberg"
+ },
+ "ekstraklasa|pogonszczecin": {
+  "city": "Szczecin"
+ },
+ "bracksuperleague|fcstgallen": {
+  "city": "San Galo"
+ },
+ "bundesliga2|magdeburg": {
+  "city": "Magdeburg"
+ },
+ "bundesliga2|kaiserslautern": {
+  "city": "Kaiserslautern"
+ },
+ "trendyolsperlig|genclerbirligi": {
+  "city": "Ankara"
+ },
+ "thailandleague|buriramunited": {
+  "city": "Buriram"
+ },
+ "ligaportugal|moreirensefc": {
+  "city": "Moreira de Cónegos"
+ },
+ "eredivisie|fcgroningen": {
+  "city": "Groninga"
+ },
+ "bundesliga2|herthabsc": {
+  "city": "Berlín"
+ },
+ "championship|blackburn": {
+  "city": "Blackburn"
+ },
+ "allsvenskan|hammarby": {
+  "city": "Estocolmo"
+ },
+ "scottish|aberdeen": {
+  "city": "Aberdeen"
+ },
+ "bracksuperleague|fcluzern": {
+  "city": "Lucerna"
+ },
+ "ligaportugal|fcalverca": {
+  "city": "Alverca"
+ },
+ "roshnsaudileague|alkholood": {
+  "city": "Ar Rass"
+ },
+ "ligaportugal|santaclara": {
+  "city": "Ponta Delgada"
+ },
+ "lpf|tigre": {
+  "city": "Tigre"
+ },
+ "mls|dcunited": {
+  "city": "Washington"
+ },
+ "ekstraklasa|widzewodz": {
+  "city": "Łódź"
+ },
+ "allsvenskan|mjallbyaif": {
+  "city": "Hällevik"
+ },
+ "trendyolsperlig|amedsportiffaaliyetler": {
+  "city": "Diyarbakır"
+ },
+ "championship|bristolcity": {
+  "city": "Bristol"
+ },
+ "ekstraklasa|motorlublin": {
+  "city": "Lublin"
+ },
+ "championship|charltonathl": {
+  "city": "Londres"
+ },
+ "ligue2|montpellier": {
+  "city": "Montpellier"
+ },
+ "serieb|cesena": {
+  "city": "Cesena"
+ },
+ "eliteserien|moldefk": {
+  "city": "Molde"
+ },
+ "serieb|sudtirol": {
+  "city": "Bolzano"
+ },
+ "mls|sportingkc": {
+  "city": "Kansas City"
+ },
+ "serieb|carraresecalcio": {
+  "city": "Carrara"
+ },
+ "3fsuperliga|randersfc": {
+  "city": "Randers"
+ },
+ "ligue2|rodezaf": {
+  "city": "Rodez"
+ },
+ "scottish|hibernian": {
+  "city": "Edimburgo"
+ },
+ "ligabbvamx|queretaro": {
+  "city": "Querétaro"
+ },
+ "ligue2|redstarfc": {
+  "city": "Saint-Ouen"
+ },
+ "ekstraklasa|gornikzabrze": {
+  "city": "Zabrze"
+ },
+ "trendyolsperlig|samsunspor": {
+  "city": "Samsun"
+ },
+ "superliga|fcdinamo1948": {
+  "city": "Bucarest"
+ },
+ "serieb|catanzaro": {
+  "city": "Catanzaro"
+ },
+ "3fsuperliga|brndbyif": {
+  "city": "Brøndby"
+ },
+ "bundesliga2|svdarmstadt98": {
+  "city": "Darmstadt"
+ },
+ "lpf|barracascentral": {
+  "city": "Buenos Aires"
+ },
+ "eliteserien|rosenborgbk": {
+  "city": "Trondheim"
+ },
+ "allsvenskan|malmoff": {
+  "city": "Malmö"
+ },
+ "serieb|mantova": {
+  "city": "Mantua"
+ },
+ "superliga|fcsb": {
+  "city": "Bucarest"
+ },
+ "bracksuperleague|fcsion": {
+  "city": "Sion"
+ },
+ "allsvenskan|aik": {
+  "city": "Estocolmo"
+ },
+ "trendyolsperlig|caykurrizespor": {
+  "city": "Rize"
+ },
+ "bundesliga2|energiecottbus": {
+  "city": "Cottbus"
+ },
+ "eliteserien|skbrann": {
+  "city": "Bergen"
+ },
+ "allsvenskan|ifkgoteborg": {
+  "city": "Gotemburgo"
+ },
+ "eredivisie|sctelstar": {
+  "city": "Velsen"
+ },
+ "allsvenskan|iksirius": {
+  "city": "Upsala"
+ },
+ "trendyolsperlig|goztepe": {
+  "city": "Esmirna"
+ },
+ "1aproleague|kvcortrique": {
+  "city": "Cortrique"
+ },
+ "superliga|utaarad": {
+  "city": "Arad"
+ },
+ "trendyolsperlig|alanyaspor": {
+  "city": "Alanya"
+ },
+ "bundesliga2|braunschweig": {
+  "city": "Brunswick"
+ },
+ "leagueone|sheffieldwednesday": {
+  "city": "Sheffield"
+ },
+ "serieb|benevento": {
+  "city": "Benevento"
+ },
+ "superliga|fcbotosani": {
+  "city": "Botoșani"
+ },
+ "austrianbundesliga|austriaviena": {
+  "city": "Viena"
+ },
+ "superliga|fcunivcluj": {
+  "city": "Cluj-Napoca"
+ },
+ "ligaportugal|academicodeviseufc": {
+  "city": "Viseu"
+ },
+ "austrianbundesliga|skrapid": {
+  "city": "Viena"
+ },
+ "leagueone|oxfordunited": {
+  "city": "Oxford"
+ },
+ "lpf|centralcordoba": {
+  "city": "Santiago del Estero"
+ },
+ "superliga|fcrapid1923": {
+  "city": "Bucarest"
+ },
+ "liga3|dusseldorf": {
+  "city": "Düsseldorf"
+ },
+ "bundesliga2|furth": {
+  "city": "Fürth"
+ },
+ "ekstraklasa|cracovia": {
+  "city": "Cracovia"
+ },
+ "1aproleague|raallalouviere": {
+  "city": "La Louvière"
+ },
+ "lpf|sarmiento": {
+  "city": "Junín"
+ },
+ "ligue2|lavalmfc": {
+  "city": "Laval"
+ },
+ "bundesliga2|holsteinkiel": {
+  "city": "Kiel"
+ },
+ "eredivisie|excelsior": {
+  "city": "Róterdam"
+ },
+ "bracksuperleague|fcthun": {
+  "city": "Thun"
+ },
+ "lpf|asociacionatleticaestudiantes": {
+  "city": "Río Cuarto"
+ },
+ "1aproleague|waaslandbeveren": {
+  "city": "Beveren"
+ },
+ "allsvenskan|djurgardensif": {
+  "city": "Estocolmo"
+ },
+ "eliteserien|valerengafotball": {
+  "city": "Oslo"
+ },
+ "eredivisie|peczwolle": {
+  "city": "Zwolle"
+ },
+ "allsvenskan|ifelfsborg": {
+  "city": "Borås"
+ },
+ "ekstraklasa|wisapock": {
+  "city": "Płock"
+ },
+ "ligue2|fcannecy": {
+  "city": "Annecy"
+ },
+ "3fsuperliga|odensebk": {
+  "city": "Odense"
+ },
+ "1aproleague|zultewaregem": {
+  "city": "Waregem"
+ },
+ "ekstraklasa|rakow": {
+  "city": "Częstochowa"
+ },
+ "allsvenskan|bkhacken": {
+  "city": "Gotemburgo"
+ },
+ "serieb|ascoli": {
+  "city": "Ascoli"
+ },
+ "bracksuperleague|fczurich": {
+  "city": "Zúrich"
+ },
+ "ligue2|enavantguingamp": {
+  "city": "Guingamp"
+ },
+ "leagueone|wycombe": {
+  "city": "High Wycombe"
+ },
+ "eredivisie|willemii": {
+  "city": "Tilburg"
+ },
+ "championship|lincolncity": {
+  "city": "Lincoln"
+ },
+ "3fsuperliga|silkeborgif": {
+  "city": "Silkeborg"
+ },
+ "bracksuperleague|lausannesport": {
+  "city": "Lausana"
+ },
+ "ekstraklasa|radomiakradom": {
+  "city": "Radom"
+ },
+ "scottish|dundeeunited": {
+  "city": "Dundee"
+ },
+ "serieb|entella": {
+  "city": "Chiavari"
+ },
+ "championship|cardiffcity": {
+  "city": "Cardiff"
+ },
+ "bundesliga2|arminiabielefeld": {
+  "city": "Bielefeld"
+ },
+ "allsvenskan|brommapojkarna": {
+  "city": "Estocolmo"
+ },
+ "leagueone|mkdons": {
+  "city": "Milton Keynes"
+ },
+ "leagueone|leytonorient": {
+  "city": "Londres"
+ },
+ "trendyolsperlig|eyupspor": {
+  "city": "Estambul"
+ },
+ "superliga|fcarges": {
+  "city": "Pitești"
+ },
+ "bundesliga2|dynamodresden": {
+  "city": "Dresde"
+ },
+ "eliteserien|tromsil": {
+  "city": "Tromsø"
+ },
+ "serieb|empoli": {
+  "city": "Empoli"
+ },
+ "eredivisie|spartarotterdam": {
+  "city": "Róterdam"
+ },
+ "austrianbundesliga|scraltach": {
+  "city": "Altach"
+ },
+ "brasileirao|saopaulo": {
+  "city": "São Paulo"
+ },
+ "bracksuperleague|gczurich": {
+  "city": "Zúrich"
+ },
+ "3fsuperliga|viborgff": {
+  "city": "Viborg"
+ },
+ "eliteserien|kfumkameratene": {
+  "city": "Oslo"
+ },
+ "serieb|arezzo": {
+  "city": "Arezzo"
+ },
+ "serieb|ssjuvestabia": {
+  "city": "Castellammare di Stabia"
+ },
+ "ekstraklasa|piastgliwice": {
+  "city": "Gliwice"
+ },
+ "bundesliga2|vflosnabruck": {
+  "city": "Osnabrück"
+ },
+ "ligue2|grenoblefoot38": {
+  "city": "Grenoble"
+ },
+ "eredivisie|sccambuur": {
+  "city": "Leeuwarden"
+ },
+ "leagueone|lutontown": {
+  "city": "Luton"
+ },
+ "leagueone|reading": {
+  "city": "Reading"
+ },
+ "liga3|alemanaachen": {
+  "city": "Aquisgrán"
+ },
+ "ligue2|asnancylorraine": {
+  "city": "Nancy"
+ },
+ "leagueone|plymouthargyle": {
+  "city": "Plymouth"
+ },
+ "ligue2|usldunkerque": {
+  "city": "Dunkerque"
+ },
+ "serieb|lrvicenza": {
+  "city": "Vicenza"
+ },
+ "1aproleague|lommelsk": {
+  "city": "Lommel"
+ },
+ "ligue2|clermontfoot63": {
+  "city": "Clermont-Ferrand"
+ },
+ "austrianbundesliga|svoberbankried": {
+  "city": "Ried im Innkreis"
+ },
+ "superliga|scotelulgalati": {
+  "city": "Galați"
+ },
+ "eliteserien|sarpsborg08": {
+  "city": "Sarpsborg"
+ },
+ "eliteserien|hamkamfotball": {
+  "city": "Hamar"
+ },
+ "liga3|wehenwiesbaden": {
+  "city": "Wiesbaden"
+ },
+ "ekstraklasa|zagebielubin": {
+  "city": "Lubin"
+ },
+ "eliteserien|fredrikstadfk": {
+  "city": "Fredrikstad"
+ },
+ "3fsuperliga|lyngbybk": {
+  "city": "Lyngby"
+ },
+ "ekstraklasa|wisakrakow": {
+  "city": "Cracovia"
+ },
+ "leagueone|stockport": {
+  "city": "Stockport"
+ },
+ "ligaportugal|maritimodamadeira": {
+  "city": "Funchal"
+ },
+ "liga3|rotweissessen": {
+  "city": "Essen"
+ },
+ "austrianbundesliga|wolfsbergerac": {
+  "city": "Wolfsberg"
+ },
+ "superliga|farulconstanta": {
+  "city": "Constanța"
+ },
+ "scottish|dundeefc": {
+  "city": "Dundee"
+ },
+ "leagueone|doncaster": {
+  "city": "Doncaster"
+ },
+ "eliteserien|lillestrmsk": {
+  "city": "Lillestrøm"
+ },
+ "ekstraklasa|swrocaw": {
+  "city": "Breslavia"
+ },
+ "leagueone|wiganathletic": {
+  "city": "Wigan"
+ },
+ "leagueone|huddersfield": {
+  "city": "Huddersfield"
+ },
+ "3fsuperliga|snderjyske": {
+  "city": "Haderslev"
+ },
+ "scottish|falkirk": {
+  "city": "Falkirk"
+ },
+ "leagueone|blackpool": {
+  "city": "Blackpool"
+ },
+ "liga3|msvduisburg": {
+  "city": "Duisburgo"
+ },
+ "scottish|stmirren": {
+  "city": "Paisley"
+ },
+ "leaguetwo|cheltenhamtown": {
+  "city": "Cheltenham"
+ },
+ "leaguetwo|tranmererovers": {
+  "city": "Birkenhead"
+ },
+ "scottish|kilmarnock": {
+  "city": "Kilmarnock"
+ },
+ "eliteserien|kristiansundbk": {
+  "city": "Kristiansund"
+ },
+ "leagueone|bradfordcity": {
+  "city": "Bradford"
+ },
+ "leagueone|nottscounty": {
+  "city": "Nottingham"
+ },
+ "leaguetwo|salfordcity": {
+  "city": "Salford"
+ },
+ "eredivisie|adodenhaag": {
+  "city": "La Haya"
+ },
+ "superliga|fcpetrolul": {
+  "city": "Ploiești"
+ },
+ "eliteserien|ikstart": {
+  "city": "Kristiansand"
+ },
+ "liga3|preuenmunster": {
+  "city": "Münster"
+ },
+ "liga3|saarbrucken": {
+  "city": "Saarbrücken"
+ },
+ "austrianbundesliga|tsvhartberg": {
+  "city": "Hartberg"
+ },
+ "ceskaliga|karvina": {
+  "city": "Karviná"
+ },
+ "leagueone|mansfieldtown": {
+  "city": "Mansfield"
+ },
+ "allsvenskan|degerforsif": {
+  "city": "Degerfors"
+ },
+ "leagueone|stevenage": {
+  "city": "Stevenage"
+ },
+ "allsvenskan|vasterassk": {
+  "city": "Västerås"
+ },
+ "austrianbundesliga|grazerak": {
+  "city": "Graz"
+ },
+ "ligue2|fcsochauxmontbeliard": {
+  "city": "Montbéliard"
+ },
+ "liga3|fcingolstadt04": {
+  "city": "Ingolstadt"
+ },
+ "leagueone|peterborough": {
+  "city": "Peterborough"
+ },
+ "leagueone|barnsley": {
+  "city": "Barnsley"
+ },
+ "superliga|sepsiosk": {
+  "city": "Sfântu Gheorghe"
+ },
+ "superliga|fccorvinul1921hunedoara": {
+  "city": "Hunedoara"
+ },
+ "liga3|fchansarostock": {
+  "city": "Rostock"
+ },
+ "ligue2|usboulogne": {
+  "city": "Boulogne-sur-Mer"
+ },
+ "eliteserien|aalesundsfk": {
+  "city": "Ålesund"
+ },
+ "liga3|sgsonnenhofgroaspach": {
+  "city": "Aspach"
+ },
+ "allsvenskan|halmstadsbk": {
+  "city": "Halmstad"
+ },
+ "leaguetwo|exetercity": {
+  "city": "Exeter"
+ },
+ "leaguetwo|chesterfield": {
+  "city": "Chesterfield"
+ },
+ "liga3|viktoriakoln": {
+  "city": "Colonia"
+ },
+ "austrianbundesliga|scaustria": {
+  "city": "Lustenau"
+ },
+ "3fsuperliga|achorsens": {
+  "city": "Horsens"
+ },
+ "eliteserien|sandefjord": {
+  "city": "Sandefjord"
+ },
+ "bracksuperleague|fcvaduz": {
+  "city": "Vaduz"
+ },
+ "liga3|tsghoffenheimii": {
+  "city": "Sinsheim"
+ },
+ "ligue2|dijonfootballcotedor": {
+  "city": "Dijon"
+ },
+ "leagueone|afcwimbledon": {
+  "city": "Londres"
+ },
+ "leaguetwo|northampton": {
+  "city": "Northampton"
+ },
+ "leagueone|bromleyfc": {
+  "city": "Londres"
+ },
+ "liga3|svwaldhof": {
+  "city": "Mannheim"
+ },
+ "superliga|fcvoluntari": {
+  "city": "Voluntari"
+ },
+ "superliga|fkcsikszereda": {
+  "city": "Miercurea Ciuc"
+ },
+ "liga3|jahnregensburg": {
+  "city": "Ratisbona"
+ },
+ "leaguetwo|portvale": {
+  "city": "Stoke-on-Trent"
+ },
+ "liga3|scverl": {
+  "city": "Verl"
+ },
+ "leaguetwo|swindontown": {
+  "city": "Swindon"
+ },
+ "liga3|vfbstuttgartii": {
+  "city": "Stuttgart"
+ },
+ "allsvenskan|kalmarff": {
+  "city": "Kalmar"
+ },
+ "leagueone|cambridgeutd": {
+  "city": "Cambridge"
+ },
+ "allsvenskan|orgryteis": {
+  "city": "Gotemburgo"
+ },
+ "austrianbundesliga|wsgtirol": {
+  "city": "Innsbruck"
+ },
+ "liga3|scfortunacolonia": {
+  "city": "Colonia"
+ },
+ "liga3|tsvhavelse": {
+  "city": "Garbsen"
+ },
+ "scottish|stjohnstone": {
+  "city": "Perth"
+ },
+ "leagueone|burtonalbion": {
+  "city": "Burton upon Trent"
+ },
+ "liga3|fcwurzburgerkickers": {
+  "city": "Würzburg"
+ },
+ "leaguetwo|grimsbytown": {
+  "city": "Grimsby"
+ },
+ "leaguetwo|rotherhamunited": {
+  "city": "Rotherham"
+ },
+ "leaguetwo|oldhamathletic": {
+  "city": "Oldham"
+ },
+ "leaguetwo|fleetwoodtown": {
+  "city": "Fleetwood"
+ },
+ "leaguetwo|crawleytown": {
+  "city": "Crawley"
+ },
+ "leaguetwo|colchesterutd": {
+  "city": "Colchester"
+ },
+ "leaguetwo|barnet": {
+  "city": "Londres"
+ },
+ "leaguetwo|crewealexandra": {
+  "city": "Crewe"
+ },
+ "liga3|svmeppen": {
+  "city": "Meppen"
+ },
+ "leaguetwo|gillingham": {
+  "city": "Gillingham"
+ },
+ "leaguetwo|walsall": {
+  "city": "Walsall"
+ },
+ "leaguetwo|yorkcity": {
+  "city": "York"
+ },
+ "leaguetwo|bristolrovers": {
+  "city": "Bristol"
+ },
+ "leaguetwo|accrington": {
+  "city": "Accrington"
+ },
+ "leaguetwo|shrewsburytown": {
+  "city": "Shrewsbury"
+ },
+ "leaguetwo|newportcounty": {
+  "city": "Newport"
+ },
+ "leaguetwo|rochdale": {
+  "city": "Rochdale"
+ },
+ "ligahrvatska|varazdin": {
+  "city": "Varaždin"
+ },
+ "ligakazajistn|kairat": {
+  "city": "Almaty"
+ },
+ "ligaisrael|hapoelbeersheva": {
+  "city": "Beerseba"
+ },
+ "ceskaliga|hradeckralove": {
+  "city": "Hradec Králové"
+ },
+ "ceskaliga|mladaboleslav": {
+  "city": "Mladá Boleslav"
+ },
+ "ceskaliga|zlin": {
+  "city": "Zlín"
+ },
+ "magyarliga|nyiregyhaza": {
+  "city": "Nyíregyháza"
+ },
+ "magyarliga|kisvarda": {
+  "city": "Kisvárda"
+ },
+ "ligaazerbaiyn|sabah": {
+  "city": "Masazır"
  }
 }

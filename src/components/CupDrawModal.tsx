@@ -102,7 +102,7 @@ export function CupDrawModal({
   const [remainingTeams, setRemainingTeams] = useState<string[]>([]);
   const [currentHome, setCurrentHome] = useState<string | null>(null);
   const [isAnimating, setIsAnimating] = useState(false);
-  const [drawInterval, setDrawInterval] = useState<NodeJS.Timeout | null>(null);
+  const [drawInterval, setDrawInterval] = useState<ReturnType<typeof setInterval> | null>(null);
 
   // Reset state when modal opens
   useEffect(() => {
@@ -345,7 +345,7 @@ export function CupDrawModal({
                   <TrophyIcon className="w-16 h-16 text-white" />
                 ) : currentHome ? (
                   <div className="text-center px-2">
-                    <div className="text-2xl font-black text-white">🏠</div>
+                    <div className="text-lg font-black text-white">LOCAL</div>
                     <div className="text-xs text-white mt-1">Local</div>
                   </div>
                 ) : (

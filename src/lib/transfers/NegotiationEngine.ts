@@ -11,7 +11,13 @@
  * motor de fichajes y la simulación diaria trabajen sobre el mismo estado.
  */
 
-import { INSULTING_OFFER_RATIO, LOAN_RULES, MARKET_TIMING, SELL_ON_RULES, WAGE_RULES } from "./constants";
+import {
+  INSULTING_OFFER_RATIO,
+  LOAN_RULES,
+  MARKET_TIMING,
+  SELL_ON_RULES,
+  WAGE_RULES,
+} from "./constants";
 import { getClubProfile } from "./ClubStrategy";
 import { minimumSquadRole, preferredContractYears } from "./PlayerDecision";
 import { needsToSell } from "./BudgetManager";
@@ -101,8 +107,14 @@ export function createTransferOffer(input: CreateOfferInput): TransferOffer {
       ...emptyClauses(),
       ...(input.clauses ?? {}),
       sellOnPercent: clamp(input.clauses?.sellOnPercent ?? 0, 0, 0.5),
-      squadRole: input.clauses?.squadRole ?? (input.date ? minimumSquadRole(input.playerId, input.buyerClubId, input.date) : "rotation"),
-      contractYears: input.clauses?.contractYears ?? (input.type === "permanent" || !input.type ? preferredContractYears(input.playerId) : undefined),
+      squadRole:
+        input.clauses?.squadRole ??
+        (input.date ? minimumSquadRole(input.playerId, input.buyerClubId, input.date) : "rotation"),
+      contractYears:
+        input.clauses?.contractYears ??
+        (input.type === "permanent" || !input.type
+          ? preferredContractYears(input.playerId)
+          : undefined),
     },
     status: "pending",
     date: input.date ?? new Date().toISOString().slice(0, 10),
@@ -146,11 +158,7 @@ export function buildLoanTerms(
   const value = player?.value ?? 0;
   const clauses = emptyClauses();
   clauses.wageShare = quantizeLoanWageShare(
-    clamp(
-      LOAN_RULES.defaultWageShare + (seededUnit(seed, "wageshare") - 0.5) * 0.3,
-      0.3,
-      1,
-    ),
+    clamp(LOAN_RULES.defaultWageShare + (seededUnit(seed, "wageshare") - 0.5) * 0.3, 0.3, 1),
   );
   if (type !== "loan") clauses.optionFee = roundFee(value * LOAN_RULES.optionFactor);
   return clauses;
@@ -190,19 +198,12 @@ export function expectedSellOnValue(
  * Valor real de una oferta para el vendedor: fijo, más una parte de las
  * cláusulas contingentes y de jugadores incluidos en el intercambio.
  */
-export function offerWorth(
-  offer: TransferOffer,
-  valuation?: MarketValuation | null,
-): number {
+export function offerWorth(offer: TransferOffer, valuation?: MarketValuation | null): number {
   const swapValue = offer.clauses.playerSwapIds.reduce((sum, id) => {
     const player = getPlayer(id);
     return sum + (player ? player.value * 0.8 : 0);
   }, 0);
-  const sellOnValue = expectedSellOnValue(
-    offer.playerId,
-    offer.clauses.sellOnPercent,
-    valuation,
-  );
+  const sellOnValue = expectedSellOnValue(offer.playerId, offer.clauses.sellOnPercent, valuation);
   return Math.max(0, offer.amount + swapValue + offer.clauses.optionFee + sellOnValue);
 }
 
@@ -231,14 +232,11 @@ export function generateCounterOffer(
   const counter = Math.min(val.maximumPrice, targetFixed);
   // En una ronda posterior el club no debe empeorar su propia demanda anterior:
   // si ya había pedido 141M, no puede responder a 140M pidiendo 142M.
-  const naturalMinimum = Math.max(
-    amount * 1.02,
-    counter,
-    sellOnPercent > 0 ? amount : 0,
-  );
-  const capped = maxCounterAmount !== undefined
-    ? Math.min(naturalMinimum, Math.max(0, maxCounterAmount))
-    : naturalMinimum;
+  const naturalMinimum = Math.max(amount * 1.02, counter, sellOnPercent > 0 ? amount : 0);
+  const capped =
+    maxCounterAmount !== undefined
+      ? Math.min(naturalMinimum, Math.max(0, maxCounterAmount))
+      : naturalMinimum;
   return roundFee(capped);
 }
 
@@ -309,10 +307,11 @@ export function processCounterOffer(
   const gap = Math.max(0, val.idealPrice - worth);
   const sellerWantsSellOn =
     gap > 0 &&
-    seededUnit(offer.id, offer.round, "seller-sellon") <
-      0.18 + (val.isStar ? 0.12 : 0.04);
+    seededUnit(offer.id, offer.round, "seller-sellon") < 0.18 + (val.isStar ? 0.12 : 0.04);
   const demandedSellOn = sellerWantsSellOn
-    ? (val.isStar ? SELL_ON_RULES.starPercent : SELL_ON_RULES.normalPercent)
+    ? val.isStar
+      ? SELL_ON_RULES.starPercent
+      : SELL_ON_RULES.normalPercent
     : offer.clauses.sellOnPercent;
 
   const counterAmount = generateCounterOffer(
@@ -334,11 +333,9 @@ export function processCounterOffer(
     counterAmount,
     demands,
     message:
-      `El club pide ${(counterAmount / 1_000_000).toFixed(1)}M €`
-      + (demandedSellOn > 0
-        ? ` y un ${Math.round(demandedSellOn * 100)}% de futura venta`
-        : "")
-      + " para cerrar el traspaso.",
+      `El club pide ${(counterAmount / 1_000_000).toFixed(1)}M €` +
+      (demandedSellOn > 0 ? ` y un ${Math.round(demandedSellOn * 100)}% de futura venta` : "") +
+      " para cerrar el traspaso.",
   };
 }
 
@@ -371,11 +368,7 @@ export function decideImprovement(
     offer.clauses.sellOnPercent,
     response.demands?.sellOnPercent ?? 0,
   );
-  const demandedFutureValue = expectedSellOnValue(
-    offer.playerId,
-    demandedSellOn,
-    valuation,
-  );
+  const demandedFutureValue = expectedSellOnValue(offer.playerId, demandedSellOn, valuation);
   const effectiveAskedCost = asked + demandedFutureValue;
   const ceiling = Math.min(budgetCeiling, valuation.maximumPrice * profile.buyingWillingness);
 
@@ -393,15 +386,11 @@ export function decideImprovement(
   // cubre con esa cláusula y no hace falta entregar todo en dinero inmediato.
   const step = clamp(0.35 + profile.aggression * 0.5 - profile.patience * 0.25, 0.2, 0.95);
   const currentEconomicCost =
-    offer.amount +
-    expectedSellOnValue(offer.playerId, offer.clauses.sellOnPercent, valuation);
+    offer.amount + expectedSellOnValue(offer.playerId, offer.clauses.sellOnPercent, valuation);
   const targetEconomicCost = Math.min(ceiling, effectiveAskedCost);
   const economicGap = Math.max(0, targetEconomicCost - currentEconomicCost);
   const amount = roundFee(
-    Math.min(
-      asked,
-      Math.max(offer.amount, offer.amount + economicGap * step),
-    ),
+    Math.min(asked, Math.max(offer.amount, offer.amount + economicGap * step)),
   );
 
   if (amount <= offer.amount && demandedSellOn <= offer.clauses.sellOnPercent) {
@@ -426,19 +415,19 @@ export function decideImprovement(
       ),
     },
     message:
-      `El club mejora su oferta hasta ${(amount / 1_000_000).toFixed(1)}M €`
-      + (Math.max(
-          offer.clauses.sellOnPercent,
-          response.demands?.sellOnPercent ?? extra.sellOnPercent,
-        ) > offer.clauses.sellOnPercent
+      `El club mejora su oferta hasta ${(amount / 1_000_000).toFixed(1)}M €` +
+      (Math.max(
+        offer.clauses.sellOnPercent,
+        response.demands?.sellOnPercent ?? extra.sellOnPercent,
+      ) > offer.clauses.sellOnPercent
         ? ` e incluye un ${Math.round(
             Math.max(
               offer.clauses.sellOnPercent,
               response.demands?.sellOnPercent ?? extra.sellOnPercent,
             ) * 100,
           )}% de futura venta`
-        : "")
-      + ".",
+        : "") +
+      ".",
   };
 }
 

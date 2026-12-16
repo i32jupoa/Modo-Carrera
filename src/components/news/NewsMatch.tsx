@@ -54,7 +54,9 @@ export function NewsMatchRow({
       } ${clickable ? "cursor-pointer hover:bg-accent/20 transition" : ""} ${className}`}
     >
       <div className="flex items-center gap-2.5 justify-end min-w-0">
-        <span className={`font-semibold truncate ${mine && fixture.homeId === myId ? "text-primary" : ""}`}>
+        <span
+          className={`font-semibold truncate ${mine && fixture.homeId === myId ? "text-primary" : ""}`}
+        >
           {home.name}
         </span>
         <TeamLogo teamName={home.name} leagueName={leagueNameOf(home.league)} size={30} />
@@ -68,7 +70,9 @@ export function NewsMatchRow({
       </div>
       <div className="flex items-center gap-2.5 min-w-0">
         <TeamLogo teamName={away.name} leagueName={leagueNameOf(away.league)} size={30} />
-        <span className={`font-semibold truncate ${mine && fixture.awayId === myId ? "text-primary" : ""}`}>
+        <span
+          className={`font-semibold truncate ${mine && fixture.awayId === myId ? "text-primary" : ""}`}
+        >
           {away.name}
         </span>
       </div>

@@ -1,5 +1,5 @@
-// @ts-nocheck
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { warnOnce } from "@/lib/fixtureFallback";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -55,7 +55,11 @@ import {
   measureCalendarJumpPhase,
 } from "@/lib/calendarJumpProfiler";
 import { setCalendarJumpActive } from "@/lib/calendarJumpState";
-import { advanceSeasonIfDue, canAdvanceToNextSeason, isSeasonRolloverDue } from "@/lib/season/seasonRollover";
+import {
+  advanceSeasonIfDue,
+  canAdvanceToNextSeason,
+  isSeasonRolloverDue,
+} from "@/lib/season/seasonRollover";
 import { getSeasonRolloverDates } from "@/lib/season/seasonRolloverCore";
 
 import { getSeasonCalendarAnchors, getSeasonStartYear } from "@/lib/season/calendarFactory";
@@ -79,6 +83,14 @@ import { CupDrawModal } from "@/components/CupDrawModal";
 
 import { UCLDrawModal } from "@/components/UCLDrawModal";
 import { EuropeanDrawModal } from "@/components/EuropeanDrawModal";
+import { DrawCeremonyModal } from "@/components/DrawCeremonyModal";
+import {
+  getDrawCeremonies,
+  isDrawCeremonyDone,
+  isDrawFixtureRevealed,
+  markDrawCeremony,
+  type DrawCeremony,
+} from "@/lib/drawCeremonies";
 
 import { uclStartForSeason, uclCalendarForSeason, UCL_SEASON1_IDS, uclDayOffset } from "@/data/ucl";
 import { getEuropeanParticipantsForSave } from "@/lib/season/europeanQualification";
@@ -102,7 +114,14 @@ import { opponentLabel, scheduleFixturesByDate, userFixtures } from "@/lib/leagu
 import { getCupFixtureDateIso, getEuropeanFixtureDateIso } from "@/lib/fixtureDates";
 
 import { LockerRoom } from "@/components/calendar/LockerRoom";
-import { DeskCalendar, DayDetailCard, type DayInfo, type DayMatch, type DayDraw } from "@/components/calendar/DeskCalendar";
+import {
+  DeskCalendar,
+  DayDetailCard,
+  type CompKey,
+  type DayInfo,
+  type DayMatch,
+  type DayDraw,
+} from "@/components/calendar/DeskCalendar";
 
 // Helper to get league name from league ID
 
@@ -123,20 +142,34 @@ function calendarResultLabel(result: Fixture["result"]): string | null {
   if (!result) return null;
   const home = Number(result.homeGoals ?? 0) + Number(result.extraTime?.homeGoals ?? 0);
   const away = Number(result.awayGoals ?? 0) + Number(result.extraTime?.awayGoals ?? 0);
-  if (result.penalties) return `${home} (${result.penalties.homeGoals})–(${result.penalties.awayGoals}) ${away}`;
+  if (result.penalties)
+    return `${home} (${result.penalties.homeGoals})–(${result.penalties.awayGoals}) ${away}`;
   return `${home}–${away}`;
 }
 
-function EuropeanCalendarChip({ fixture, label, color, title }: {
+function EuropeanCalendarChip({
+  fixture,
+  label,
+  color,
+  title,
+}: {
   fixture: Fixture;
   label: string;
   color: string;
   title: string;
 }) {
   const result = calendarResultLabel(fixture.result);
-  const detail = fixture.result?.penalties ? " · decidido por penaltis" : fixture.result?.extraTime ? " · prórroga" : "";
+  const detail = fixture.result?.penalties
+    ? " · decidido por penaltis"
+    : fixture.result?.extraTime
+      ? " · prórroga"
+      : "";
   return (
-    <div key={fixture.id} className={`flex items-center justify-center gap-1 w-full min-w-0 text-[0.5rem] leading-tight font-bold px-0.5 py-0.5 rounded ${color} text-white ring-1 ring-inset ring-primary/70`} title={`${title}${result ? ` · ${result}${detail}` : " · Pendiente"}`}>
+    <div
+      key={fixture.id}
+      className={`flex items-center justify-center gap-1 w-full min-w-0 text-[0.62rem] leading-tight font-bold px-0.5 py-0.5 rounded ${color} text-white ring-1 ring-inset ring-primary/70`}
+      title={`${title}${result ? ` · ${result}${detail}` : " · Pendiente"}`}
+    >
       <CalendarTeamLogo teamId={fixture.homeId} size={12} />
       <span className="truncate">{result ?? label}</span>
       <CalendarTeamLogo teamId={fixture.awayId} size={12} />
@@ -162,7 +195,9 @@ export const Route = createFileRoute("/calendar")({
 });
 
 function CalendarPage() {
-  const renderStartedAtRef = useRef(typeof performance !== "undefined" ? performance.now() : Date.now());
+  const renderStartedAtRef = useRef(
+    typeof performance !== "undefined" ? performance.now() : Date.now(),
+  );
   renderStartedAtRef.current = typeof performance !== "undefined" ? performance.now() : Date.now();
   // Contador y duración de render/commit: solo tienen coste apreciable si se
   // activa el profiler opt-in durante un salto.
@@ -216,8 +251,32 @@ function CalendarPage() {
   const finishPendingDraw = usePlayersStore((s) => s.finishPendingDraw);
 
   const [showUclDrawModal, setShowUclDrawModal] = useState(false);
+  const [viewingCeremony, setViewingCeremony] = useState<{
+    ceremony: DrawCeremony;
+    auto: boolean;
+  } | null>(null);
+  const [viewingEuropeanDraw, setViewingEuropeanDraw] = useState<{
+    competition: "ucl" | "uel" | "uecl";
+    type: "league" | "playoff" | "knockout";
+  } | null>(null);
+  const [viewingCupDraw, setViewingCupDraw] = useState<{
+    round: string;
+    pairings: Array<[string, string]>;
+    date: string;
+    participants: string[];
+  } | null>(null);
 
   const activePendingDraw = pendingDrawQueue[0] ?? (pendingCupDraw ? "cup" : pendingUclDraw);
+  const activeCeremonyKey =
+    typeof activePendingDraw === "string" && activePendingDraw.startsWith("ceremony:")
+      ? activePendingDraw.slice("ceremony:".length)
+      : null;
+  const activeCeremony =
+    activeCeremonyKey && save
+      ? (getDrawCeremonies(save as never, seasonStartYear).find(
+          (ceremony) => ceremony.key === activeCeremonyKey,
+        ) ?? null)
+      : null;
 
   // Open exactly one draw modal at a time. When several draws fall on the same
   // date, finishing one advances the queue to the next without advancing the day.
@@ -225,8 +284,11 @@ function CalendarPage() {
     if (activePendingDraw === "cup") {
       setShowCupDrawModal(true);
       setShowUclDrawModal(false);
-    } else if (activePendingDraw) {
+    } else if (activePendingDraw && !String(activePendingDraw).startsWith("ceremony:")) {
       setShowUclDrawModal(true);
+      setShowCupDrawModal(false);
+    } else {
+      setShowUclDrawModal(false);
       setShowCupDrawModal(false);
     }
   }, [activePendingDraw]);
@@ -247,7 +309,7 @@ function CalendarPage() {
     const s = loadSave();
 
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
 
       return;
     }
@@ -306,12 +368,18 @@ function CalendarPage() {
     if (!save || !myTeamId) return null;
     const date = String(currentDateIso ?? "").slice(0, 10);
     if (!date) return null;
-    return Object.values(save.cupFixtures ?? {})
-      .filter((list): list is Fixture[] => Array.isArray(list))
-      .flat()
-      .find((fixture) => fixture.promotionPlayoff && !fixture.result &&
-        (fixture.homeId === myTeamId || fixture.awayId === myTeamId) &&
-        getCupFixtureDateIso(fixture, seasonStartYear) === date) ?? null;
+    return (
+      Object.values(save.cupFixtures ?? {})
+        .filter((list): list is Fixture[] => Array.isArray(list))
+        .flat()
+        .find(
+          (fixture) =>
+            fixture.promotionPlayoff &&
+            !fixture.result &&
+            (fixture.homeId === myTeamId || fixture.awayId === myTeamId) &&
+            getCupFixtureDateIso(fixture, seasonStartYear) === date,
+        ) ?? null
+    );
   }, [save, myTeamId, currentDateIso, seasonStartYear]);
 
   // Check for cup draw pending after save changes
@@ -356,7 +424,7 @@ function CalendarPage() {
 
       // Filter schedule to only include rounds relevant to user's team
 
-      const relevantSchedule = cupSchedule.filter((step) => {
+      const relevantSchedule = cupSchedule.filter((step: any) => {
         if (step.round === "Preliminar") return isInPreliminary;
 
         return true; // All other rounds are relevant
@@ -374,7 +442,7 @@ function CalendarPage() {
 
       // Check if today is a cup draw day
 
-      const isDrawDay = relevantSchedule.some((s) => {
+      const isDrawDay = relevantSchedule.some((s: any) => {
         const drawDate = new Date(cupStart.getTime() + s.drawMatchday * 86400000);
 
         const drawDateOnly = toDateOnly(drawDate);
@@ -386,9 +454,10 @@ function CalendarPage() {
 
       // For draw day check: only block if the CURRENT draw day's round already has fixtures
 
-      const currentDrawRound = relevantSchedule.find((s) => {
+      const currentDrawRound = relevantSchedule.find((s: any) => {
         const drawDate = new Date(
-          new Date(`${calendarAnchors.nationalCupStart}T00:00:00Z`).getTime() + s.drawMatchday * 86400000,
+          new Date(`${calendarAnchors.nationalCupStart}T00:00:00Z`).getTime() +
+            s.drawMatchday * 86400000,
         );
 
         return toDateOnly(drawDate) === today;
@@ -406,7 +475,7 @@ function CalendarPage() {
 
       // Check if today is a cup match day
 
-      const isCupMatchDay = cupSchedule.some((s) => {
+      const isCupMatchDay = cupSchedule.some((s: any) => {
         const matchDate = new Date(cupStart.getTime() + s.matchday * 86400000);
 
         return toDateOnly(matchDate) === today;
@@ -414,7 +483,7 @@ function CalendarPage() {
 
       // Get the matchday for today if it's a cup match day
 
-      const currentCupMatchday = cupSchedule.find((s) => {
+      const currentCupMatchday = cupSchedule.find((s: any) => {
         const matchDate = new Date(cupStart.getTime() + s.matchday * 86400000);
 
         return toDateOnly(matchDate) === today;
@@ -428,9 +497,10 @@ function CalendarPage() {
       // finishes the previous global round later, the draw waits until the
       // whole worldwide round is complete. The calendar date remains the
       // planned draw date.
-      const drawReadyRound = relevantSchedule.find((s) => {
+      const drawReadyRound = relevantSchedule.find((s: any) => {
         const drawDate = new Date(
-          new Date(`${calendarAnchors.nationalCupStart}T00:00:00Z`).getTime() + s.drawMatchday * 86400000,
+          new Date(`${calendarAnchors.nationalCupStart}T00:00:00Z`).getTime() +
+            s.drawMatchday * 86400000,
         );
         const drawDue = toDateOnly(drawDate) <= today;
         if (!drawDue) return false;
@@ -440,7 +510,7 @@ function CalendarPage() {
         // dependency. The previous global round must be complete in every
         // country before this draw can appear.
         const previousStep = cupSchedule.find(
-          (candidate) => candidate.globalSlot === s.globalSlot - 1,
+          (candidate: any) => candidate.globalSlot === s.globalSlot - 1,
         );
         return previousStep
           ? isGlobalNationalCupRoundComplete(save, previousStep.globalSlot)
@@ -457,13 +527,16 @@ function CalendarPage() {
 
         // Get the round for this specific draw day
 
-        const currentRound = drawReadyRound || relevantSchedule.find((s) => {
-          const drawDate = new Date(
-            new Date(`${calendarAnchors.nationalCupStart}T00:00:00Z`).getTime() + s.drawMatchday * 86400000,
-          );
+        const currentRound =
+          drawReadyRound ||
+          relevantSchedule.find((s: any) => {
+            const drawDate = new Date(
+              new Date(`${calendarAnchors.nationalCupStart}T00:00:00Z`).getTime() +
+                s.drawMatchday * 86400000,
+            );
 
-          return toDateOnly(drawDate) === today;
-        });
+            return toDateOnly(drawDate) === today;
+          });
 
         if (currentRound) {
           const updated = loadSave();
@@ -476,7 +549,7 @@ function CalendarPage() {
 
           // The first non-preliminary round in the schedule (R32, R16, Octavos, etc.)
 
-          const firstMainRound = relevantSchedule.find((s) => s.round !== "Preliminar");
+          const firstMainRound = relevantSchedule.find((s: any) => s.round !== "Preliminar");
 
           let drawTeams: string[];
 
@@ -495,8 +568,6 @@ function CalendarPage() {
             );
 
             drawTeams = [...prelimWinners, ...mainBracketTeams];
-
-
           } else {
             // For all subsequent rounds (QF, SF, Final), use surviving teams from previous round
 
@@ -571,7 +642,6 @@ function CalendarPage() {
 
   const viewMonth = browseMonth?.month ?? defaultView.getMonth();
 
-
   const myFixtures = useMemo(
     () => (myTeamId ? userFixtures(fixtures, myTeamId) : []),
 
@@ -598,9 +668,10 @@ function CalendarPage() {
 
       const cupKey = (primaryLeague || save.myLeague) as LeagueId;
 
-      const domesticCup = save.cupFixtures[cupKey]?.filter((f) =>
-        !f.promotionPlayoff && (f.homeId === myTeamId || f.awayId === myTeamId),
-      ) || [];
+      const domesticCup =
+        save.cupFixtures[cupKey]?.filter(
+          (f) => !f.promotionPlayoff && (f.homeId === myTeamId || f.awayId === myTeamId),
+        ) || [];
       // Los playoffs se guardan bajo la liga que los disputa (p. ej. laliga2),
       // mientras que la copa nacional suele vivir bajo la primera división
       // (laliga). Reunirlos aquí evita que desaparezcan del calendario visual.
@@ -679,9 +750,9 @@ function CalendarPage() {
   // Calculate cup draw days based on July 7th schedule
 
   const cupDrawDays = useMemo(() => {
-    if (!save) return new Set<string>();
+    if (!save) return new Map<string, string[]>();
 
-    const drawDays = new Set<string>();
+    const drawDays = new Map<string, string[]>();
 
     // Cup schedule uses the current season start; draw/match days are offsets from that anchor.
 
@@ -699,7 +770,8 @@ function CalendarPage() {
 
     try {
       const cupStructure =
-        (save.cupFixtures as any)[`${cupKey}_structure`] || getCupStructureForCountry(userCountry, seasonStartYear);
+        (save.cupFixtures as any)[`${cupKey}_structure`] ||
+        getCupStructureForCountry(userCountry, seasonStartYear);
 
       const cupSchedule = cupStructure.schedule || [];
 
@@ -713,16 +785,12 @@ function CalendarPage() {
         isInPreliminary = cupData.preliminaryParticipants?.includes(myTeamId) || false;
       } catch {}
 
-      const relevantSchedule = cupSchedule.filter((step: any) => {
-        if (step.round === "Preliminar") return isInPreliminary;
-
-        return true;
-      });
-
-      for (const s of relevantSchedule) {
+      // Acceso siempre, participe o no en la preliminar.
+      void isInPreliminary;
+      for (const s of cupSchedule) {
         const drawDate = new Date(cupStart.getTime() + s.drawMatchday * 86400000);
-
-        drawDays.add(toDateOnly(drawDate));
+        const iso = toDateOnly(drawDate);
+        drawDays.set(iso, [...(drawDays.get(iso) ?? []), String(s.round)]);
       }
     } catch (err) {
       console.error("Error calculating cup draw days:", err);
@@ -734,16 +802,15 @@ function CalendarPage() {
   // UCL draw days (3 sorteos: liga, playoff, knockout)
 
   const uclDrawDays = useMemo(() => {
-    const days = new Set<string>();
-
+    const days = new Map<string, Array<"league" | "playoff" | "knockout">>();
     const start = new Date(uclStart + "T00:00:00Z");
-
-    days.add(toDateOnly(new Date(start.getTime() + uclCalendar.leagueDraw * 86400000)));
-
-    days.add(toDateOnly(new Date(start.getTime() + uclCalendar.playoffDraw * 86400000)));
-
-    days.add(toDateOnly(new Date(start.getTime() + uclCalendar.knockoutDraw * 86400000)));
-
+    const add = (offset: number, type: "league" | "playoff" | "knockout") => {
+      const iso = toDateOnly(new Date(start.getTime() + offset * 86400000));
+      days.set(iso, [...(days.get(iso) ?? []), type]);
+    };
+    add(uclCalendar.leagueDraw, "league");
+    add(uclCalendar.playoffDraw, "playoff");
+    add(uclCalendar.knockoutDraw, "knockout");
     return days;
   }, [uclStart, uclCalendar, seasonStartYear]);
 
@@ -772,12 +839,18 @@ function CalendarPage() {
   }, [uclMyFixtures, seasonStartYear]);
 
   const europeanCalendars = useMemo(() => europeanCalendar(seasonStartYear), [seasonStartYear]);
-  const uelMyFixtures = useMemo(() =>
-    (save?.uelFixtures ?? []).filter((f) => f.homeId === save!.myTeamId || f.awayId === save!.myTeamId),
+  const uelMyFixtures = useMemo(
+    () =>
+      (save?.uelFixtures ?? []).filter(
+        (f) => f.homeId === save!.myTeamId || f.awayId === save!.myTeamId,
+      ),
     [save?.uelFixtures, save?.myTeamId],
   );
-  const ueclMyFixtures = useMemo(() =>
-    (save?.ueclFixtures ?? []).filter((f) => f.homeId === save!.myTeamId || f.awayId === save!.myTeamId),
+  const ueclMyFixtures = useMemo(
+    () =>
+      (save?.ueclFixtures ?? []).filter(
+        (f) => f.homeId === save!.myTeamId || f.awayId === save!.myTeamId,
+      ),
     [save?.ueclFixtures, save?.myTeamId],
   );
   const makeEuropeanMatchDays = (list: typeof uelMyFixtures) => {
@@ -792,40 +865,148 @@ function CalendarPage() {
     }
     return map;
   };
-  const uelMatchDays = useMemo(() => makeEuropeanMatchDays(uelMyFixtures), [uelMyFixtures, seasonStartYear]);
+  const uelMatchDays = useMemo(
+    () => makeEuropeanMatchDays(uelMyFixtures),
+    [uelMyFixtures, seasonStartYear],
+  );
   const southAmericanMatchDays = useMemo(() => {
-    const map = new Map<string, { fixture: any; comp: "libertadores" | "sudamericana" | "afc"; code: string }[]>();
+    const map = new Map<
+      string,
+      {
+        fixture: any;
+        comp:
+          | "libertadores"
+          | "sudamericana"
+          | "afc"
+          | "ucl"
+          | "uel"
+          | "uecl"
+          | "supercup"
+          | "concacaf"
+          | "intercontinental";
+        code: string;
+      }[]
+    >();
     if (!save?.myTeamId) return map;
     const lists = [
-      { fixtures: (save as any).libertadoresFixtures ?? [], comp: "libertadores" as const, code: "LIB" },
-      { fixtures: (save as any).sudamericanaFixtures ?? [], comp: "sudamericana" as const, code: "SUD" },
+      {
+        fixtures: (save as any).libertadoresFixtures ?? [],
+        comp: "libertadores" as const,
+        code: "LIB",
+      },
+      {
+        fixtures: (save as any).sudamericanaFixtures ?? [],
+        comp: "sudamericana" as const,
+        code: "SUD",
+      },
       { fixtures: (save as any).afcFixtures ?? [], comp: "afc" as const, code: "AFC" },
+      { fixtures: (save as any).faseL?.fixtures ?? [], comp: "supercup" as const, code: "SUP" },
     ];
     for (const { fixtures, comp, code } of lists) {
       for (const f of fixtures) {
         if (f.homeId !== save.myTeamId && f.awayId !== save.myTeamId) continue;
         if (!f.date) continue;
+        // Anti-spoiler: el cruce precalculado no se pinta en el calendario
+        // hasta que su sorteo se celebra o se resuelve automáticamente.
+        if (
+          !isDrawFixtureRevealed(
+            save as never,
+            { ...f, league: f.league ?? comp },
+            seasonStartYear,
+            currentDateIso,
+          )
+        ) {
+          continue;
+        }
         const list = map.get(f.date) ?? [];
-        list.push({ fixture: f, comp, code });
+        const isFaseL = Boolean(f.faseLKind);
+        const fixtureComp = isFaseL
+          ? f.faseLKind === "concacaf"
+            ? ("concacaf" as const)
+            : f.faseLKind === "clubworld"
+              ? ("intercontinental" as const)
+              : f.faseLKind === "qualifying"
+                ? ((f.europeanCompetition ?? "ucl") as "ucl" | "uel" | "uecl")
+                : ("supercup" as const)
+          : comp;
+        const fixtureCode = isFaseL
+          ? f.faseLKind === "concacaf"
+            ? "CONCACAF"
+            : f.faseLKind === "clubworld"
+              ? "INTERCONT."
+              : f.faseLKind === "qualifying"
+                ? "CLASIF."
+                : "SUPERCOPA"
+          : code;
+        list.push({ fixture: f, comp: fixtureComp, code: fixtureCode });
         map.set(f.date, list);
       }
     }
     return map;
-  }, [save]);
-  const ueclMatchDays = useMemo(() => makeEuropeanMatchDays(ueclMyFixtures), [ueclMyFixtures, seasonStartYear]);
+  }, [save, currentDateIso, seasonStartYear]);
+  const ueclMatchDays = useMemo(
+    () => makeEuropeanMatchDays(ueclMyFixtures),
+    [ueclMyFixtures, seasonStartYear],
+  );
   const europeanDrawDays = useMemo(() => {
-    const days = new Map<string, string[]>();
+    const days = new Map<
+      string,
+      Array<{ comp: "uel" | "uecl"; type: "league" | "playoff" | "knockout"; label: string }>
+    >();
     const start = new Date(uclStart + "T00:00:00Z");
     for (const [comp, cfg] of Object.entries(EUROPEAN_CONFIGS)) {
       for (const key of ["leagueDraw", "playoffDraw", "knockoutDraw"] as const) {
         const iso = toDateOnly(new Date(start.getTime() + europeanCalendars[key] * 86400000));
-        const names = days.get(iso) ?? [];
-        names.push(`${cfg.shortName} · ${key === "leagueDraw" ? "Liga" : key === "playoffDraw" ? "Play-off" : "Octavos"}`);
-        days.set(iso, names);
+        const type =
+          key === "leagueDraw" ? "league" : key === "playoffDraw" ? "playoff" : "knockout";
+        const entries = days.get(iso) ?? [];
+        entries.push({
+          comp: comp as "uel" | "uecl",
+          type,
+          label: `Sorteo ${cfg.shortName} · ${type === "league" ? "Liga" : type === "playoff" ? "Play-off" : "Octavos"}`,
+        });
+        days.set(iso, entries);
       }
     }
     return days;
   }, [europeanCalendars, seasonStartYear]);
+
+  const drawCeremonies = useMemo(
+    () => (save ? getDrawCeremonies(save as never, seasonStartYear) : []),
+    [save, seasonStartYear],
+  );
+
+  // Leyenda: Liga, Copa y solo competiciones del club esta temporada.
+  const legendCompetitions = useMemo<CompKey[]>(() => {
+    const comps: CompKey[] = ["league", "cup"];
+    if (!save?.myTeamId) return comps;
+    const mine = save.myTeamId;
+    const add = (comp: CompKey) => {
+      if (!comps.includes(comp)) comps.push(comp);
+    };
+    const inEuropean = (comp: "ucl" | "uel" | "uecl") =>
+      (save as any)[comp]?.participants?.includes(mine) ||
+      (save.faseL?.competitions?.[`qualifying-${comp}`]?.participants?.includes(mine) ?? false);
+    if (inEuropean("ucl")) add("ucl");
+    if (inEuropean("uel")) add("uel");
+    if (inEuropean("uecl")) add("uecl");
+    if (save.libertadores?.participants?.includes(mine)) add("libertadores");
+    if (save.sudamericana?.participants?.includes(mine)) add("sudamericana");
+    if (save.afc?.participants?.includes(mine)) add("afc");
+    for (const comp of Object.values(save.faseL?.competitions ?? {})) {
+      if (!comp.participants?.includes(mine)) continue;
+      if (comp.kind === "supercup") add("supercup");
+      if (comp.kind === "concacaf") add("concacaf");
+      if (comp.kind === "clubworld") add("intercontinental");
+    }
+    const hasPlayoff = fixtures.some(
+      (fixture: any) =>
+        (fixture.promotionPlayoff || fixture.leaguePlayoff) &&
+        (fixture.homeId === mine || fixture.awayId === mine),
+    );
+    if (hasPlayoff) add("playoff");
+    return comps;
+  }, [save, fixtures]);
 
   const seasonSpecials = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -837,105 +1018,247 @@ function CalendarPage() {
     return map;
   }, [seasonStartYear]);
 
-  const getDay = useCallback((iso: string, day: Date): DayInfo => {
-    const matches: DayMatch[] = [];
-    if (myTeamId) {
-      for (const f of allFixturesByDate.get(iso) ?? []) {
-        const homeId = f.homeId || f.homeTeam;
-        const awayId = f.awayId || f.awayTeam;
-        if (!homeId || !awayId) continue;
-        const isCup = f.competition === "cup";
-        const isPlayoff = Boolean((f as any).promotionPlayoff || (f as any).leaguePlayoff);
-        const savedResult = (f as any).result;
-        const scheduleResult = (f as any).isPlayed && (f as any).homeScore != null && (f as any).awayScore != null
-          ? `${(f as any).homeScore}–${(f as any).awayScore}`
-          : null;
-        matches.push({
-          id: String(f.id),
-          comp: isPlayoff ? "playoff" : isCup ? "cup" : "league",
-          code: isPlayoff ? "Playoff" : isCup ? "Copa" : `J${f.matchday}`,
-          round: isPlayoff
-            ? ((f as any).phaseLabel ?? (f as any).round ?? "Playoff")
-            : isCup
-              ? (f as any).round
-              : `Jornada ${f.matchday}`,
-          homeId,
-          awayId,
-          isHome: homeId === myTeamId,
-          score: calendarResultLabel(savedResult) ?? scheduleResult,
-          note: savedResult?.penalties ? "Decidido por penaltis" : savedResult?.extraTime ? "Con prórroga" : undefined,
-        });
-      }
-      const pushEuropean = (map: Map<string, Fixture[]>, comp: "ucl" | "uel" | "uecl", code: string) => {
-        for (const f of map.get(iso) ?? []) {
+  const getDay = useCallback(
+    (iso: string, day: Date): DayInfo => {
+      const matches: DayMatch[] = [];
+      if (myTeamId) {
+        for (const f of allFixturesByDate.get(iso) ?? []) {
+          const homeId = f.homeId || f.homeTeam;
+          const awayId = f.awayId || f.awayTeam;
+          if (!homeId || !awayId) continue;
+          const isCup = f.competition === "cup";
+          const isPlayoff = Boolean((f as any).promotionPlayoff || (f as any).leaguePlayoff);
+          const savedResult = (f as any).result;
+          const scheduleResult =
+            (f as any).isPlayed && (f as any).homeScore != null && (f as any).awayScore != null
+              ? `${(f as any).homeScore}–${(f as any).awayScore}`
+              : null;
+          matches.push({
+            id: String(f.id),
+            comp: isPlayoff ? "playoff" : isCup ? "cup" : "league",
+            code: isPlayoff ? "Playoff" : isCup ? "Copa" : `J${f.matchday}`,
+            round: isPlayoff
+              ? ((f as any).phaseLabel ?? (f as any).round ?? "Playoff")
+              : isCup
+                ? (f as any).round
+                : `Jornada ${f.matchday}`,
+            homeId,
+            awayId,
+            isHome: homeId === myTeamId,
+            score: calendarResultLabel(savedResult) ?? scheduleResult,
+            note: savedResult?.penalties
+              ? "Decidido por penaltis"
+              : savedResult?.extraTime
+                ? "Con prórroga"
+                : undefined,
+          });
+        }
+        const pushEuropean = (
+          map: Map<string, Fixture[]>,
+          comp: "ucl" | "uel" | "uecl",
+          code: string,
+        ) => {
+          for (const f of map.get(iso) ?? []) {
+            matches.push({
+              id: String(f.id),
+              comp,
+              code,
+              round: (f as any).round,
+              homeId: f.homeId,
+              awayId: f.awayId,
+              isHome: f.homeId === myTeamId,
+              score: calendarResultLabel(f.result),
+              note: f.result?.penalties
+                ? "Decidido por penaltis"
+                : f.result?.extraTime
+                  ? "Con prórroga"
+                  : undefined,
+            });
+          }
+        };
+        pushEuropean(uclMatchDays, "ucl", "UCL");
+        pushEuropean(uelMatchDays, "uel", "UEL");
+        pushEuropean(ueclMatchDays, "uecl", "UECL");
+        for (const { fixture: f, comp, code } of southAmericanMatchDays.get(iso) ?? []) {
           matches.push({
             id: String(f.id),
             comp,
             code,
-            round: (f as any).round,
+            round: f.faseLName ? `${f.faseLName} · ${f.round}` : f.round,
             homeId: f.homeId,
             awayId: f.awayId,
             isHome: f.homeId === myTeamId,
             score: calendarResultLabel(f.result),
-            note: f.result?.penalties ? "Decidido por penaltis" : f.result?.extraTime ? "Con prórroga" : undefined,
+            note: f.result?.penalties ? "Decidido por penaltis" : undefined,
           });
         }
-      };
-      pushEuropean(uclMatchDays, "ucl", "UCL");
-      pushEuropean(uelMatchDays, "uel", "UEL");
-      pushEuropean(ueclMatchDays, "uecl", "UECL");
-      for (const { fixture: f, comp, code } of southAmericanMatchDays.get(iso) ?? []) {
-        matches.push({
-          id: String(f.id),
-          comp,
-          code,
-          round: f.round,
-          homeId: f.homeId,
-          awayId: f.awayId,
-          isHome: f.homeId === myTeamId,
-          score: calendarResultLabel(f.result),
-          note: f.result?.penalties ? "Decidido por penaltis" : undefined,
+      }
+
+      const draws: DayDraw[] = [];
+      for (const round of cupDrawDays.get(iso) ?? []) {
+        draws.push({ comp: "cup", label: `Sorteo de copa · ${round}`, id: `cup:${round}` });
+      }
+      for (const type of uclDrawDays.get(iso) ?? []) {
+        draws.push({
+          comp: "ucl",
+          label: `Sorteo Champions League · ${type === "league" ? "Liga" : type === "playoff" ? "Play-off" : "Octavos"}`,
+          id: `ucl:${type}`,
+          auto: !(save?.ucl?.participants?.includes(myTeamId ?? "") ?? false),
         });
       }
-    }
+      for (const entry of europeanDrawDays.get(iso) ?? []) {
+        draws.push({
+          comp: entry.comp,
+          label: entry.label,
+          id: `${entry.comp}:${entry.type}`,
+          auto: !((save as any)?.[entry.comp]?.participants?.includes(myTeamId ?? "") ?? false),
+        });
+      }
+      for (const ceremony of drawCeremonies) {
+        if (ceremony.date !== iso) continue;
+        draws.push({
+          comp: ceremony.comp,
+          label: ceremony.label,
+          id: `ceremony:${ceremony.key}`,
+          auto: !ceremony.userParticipates,
+        });
+      }
 
-    const draws: DayDraw[] = [];
-    if (cupDrawDays.has(iso)) draws.push({ comp: "cup", label: "Sorteo de copa" });
-    if (uclDrawDays.has(iso)) draws.push({ comp: "ucl", label: "Sorteo de Champions League" });
-    for (const label of europeanDrawDays.get(iso) ?? []) {
-      draws.push({ comp: label.startsWith("Europa") ? "uel" : "uecl", label: `Sorteo ${label}` });
-    }
+      const inWindow = (d: Date) => isSummerTransferWindow(d) || isWinterTransferWindow(d);
+      let market: DayInfo["market"] = null;
+      if (inWindow(day)) {
+        const prev = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1);
+        const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+        const first = !inWindow(prev);
+        const last = !inWindow(next);
+        market = first && last ? "single" : first ? "start" : last ? "end" : "open";
+      }
 
-    const inWindow = (d: Date) => isSummerTransferWindow(d) || isWinterTransferWindow(d);
-    let market: DayInfo["market"] = null;
-    if (inWindow(day)) {
-      const prev = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1);
-      const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-      const first = !inWindow(prev);
-      const last = !inWindow(next);
-      market = first && last ? "single" : first ? "start" : last ? "end" : "open";
-    }
+      return {
+        iso,
+        matches,
+        draws,
+        market,
+        specials: seasonSpecials.get(iso) ?? [],
+        isToday: iso === currentDateIso,
+        isPast: iso < currentDateIso,
+      };
+    },
+    [
+      myTeamId,
+      allFixturesByDate,
+      uclMatchDays,
+      uelMatchDays,
+      ueclMatchDays,
+      southAmericanMatchDays,
+      cupDrawDays,
+      uclDrawDays,
+      europeanDrawDays,
+      drawCeremonies,
+      save,
+      seasonSpecials,
+      currentDateIso,
+    ],
+  );
 
-    return {
-      iso,
-      matches,
-      draws,
-      market,
-      specials: seasonSpecials.get(iso) ?? [],
-      isToday: iso === currentDateIso,
-      isPast: iso < currentDateIso,
-    };
-  }, [myTeamId, allFixturesByDate, uclMatchDays, uelMatchDays, ueclMatchDays, southAmericanMatchDays, cupDrawDays, uclDrawDays, europeanDrawDays, seasonSpecials, currentDateIso]);
+  const handleSelectDay = useCallback(
+    (iso: string) => {
+      setInspectDate(iso);
+      // Durante un salto no se toca el destino: el motor lo está usando.
+      if (isAdvancing) return;
+      setSelectedJumpDate(iso > currentDateIso ? iso : null);
+      setJumpMessage(null);
+    },
+    [isAdvancing, currentDateIso],
+  );
 
-  const handleSelectDay = useCallback((iso: string) => {
-    setInspectDate(iso);
-    // Durante un salto no se toca el destino: el motor lo está usando.
-    if (isAdvancing) return;
-    setSelectedJumpDate(iso > currentDateIso ? iso : null);
-    setJumpMessage(null);
-  }, [isAdvancing, currentDateIso]);
+  const handleOpenDraw = useCallback(
+    (draw: DayDraw) => {
+      if (!save || !draw.id) return;
+      if (draw.id.startsWith("ceremony:")) {
+        const key = draw.id.slice("ceremony:".length);
+        const ceremony = getDrawCeremonies(save as never, seasonStartYear).find(
+          (item) => item.key === key,
+        );
+        if (ceremony) {
+          setViewingCeremony({
+            ceremony,
+            auto:
+              !ceremony.userParticipates ||
+              isDrawCeremonyDone(save as never, ceremony, seasonStartYear, currentDateIso),
+          });
+        }
+        return;
+      }
+      if (draw.id.startsWith("cup:")) {
+        const round = draw.id.slice("cup:".length);
+        const country = LEAGUES[save.myLeague]?.country;
+        const cupLeague = (
+          country ? getPrimaryLeagueForCountry(country) || save.myLeague : save.myLeague
+        ) as LeagueId;
+        const fixturesForRound = (save.cupFixtures?.[cupLeague] ?? []).filter(
+          (fixture: any) => fixture.round === round,
+        );
+        const seen = new Set<string>();
+        const pairings: Array<[string, string]> = [];
+        for (const fixture of fixturesForRound) {
+          const key = [fixture.homeId, fixture.awayId].sort().join(":");
+          if (seen.has(key)) continue;
+          seen.add(key);
+          pairings.push([fixture.homeId, fixture.awayId]);
+        }
+        // Anti-spoiler: antes de la fecha solo clasificados y fecha; los
+        // cruces existen únicamente si el sorteo ya se aplicó.
+        const cupStructure =
+          (save.cupFixtures as any)?.[`${cupLeague}_structure`] ||
+          (country ? getCupStructureForCountry(country, seasonStartYear) : null);
+        const step = (cupStructure?.schedule ?? []).find(
+          (candidate: any) => candidate.round === round,
+        );
+        const drawDate = step
+          ? toDateOnly(
+              new Date(
+                parseDateOnly(calendarAnchors.nationalCupStart).getTime() +
+                  Number(step.drawMatchday) * 86400000,
+              ),
+            )
+          : currentDateIso;
+        let participants = [...new Set(pairings.flat())];
+        if (participants.length === 0 && country) {
+          try {
+            const cupData = initCup(country, seasonStartYear);
+            const surviving = getSurvivingCupTeams(save, cupLeague);
+            participants =
+              round === "Preliminar"
+                ? cupData.preliminaryParticipants
+                : surviving.length > 0
+                  ? surviving
+                  : cupData.participants;
+          } catch {
+            participants = [];
+          }
+        }
+        setViewingCupDraw({
+          round,
+          pairings: currentDateIso < drawDate ? [] : pairings,
+          date: drawDate,
+          participants,
+        });
+        return;
+      }
+      const [competition, type] = draw.id.split(":") as [
+        "ucl" | "uel" | "uecl",
+        "league" | "playoff" | "knockout",
+      ];
+      setViewingEuropeanDraw({ competition, type });
+    },
+    [save, seasonStartYear, currentDateIso],
+  );
 
-  const renderCrest = useCallback((teamId: string, size: number) => <CalendarTeamLogo teamId={teamId} size={size} />, []);
+  const renderCrest = useCallback(
+    (teamId: string, size: number) => <CalendarTeamLogo teamId={teamId} size={size} />,
+    [],
+  );
 
   const teamNameOf = useCallback((teamId: string) => {
     try {
@@ -972,10 +1295,16 @@ function CalendarPage() {
     try {
       const currentSave = loadSave();
       const clockDate = usePlayersStore.getState().currentDate;
-      if (currentSave && isSeasonRolloverDue({
-        ...currentSave,
-        currentDate: clockDate > String(currentSave.currentDate ?? "") ? clockDate : String(currentSave.currentDate ?? ""),
-      })) {
+      if (
+        currentSave &&
+        isSeasonRolloverDue({
+          ...currentSave,
+          currentDate:
+            clockDate > String(currentSave.currentDate ?? "")
+              ? clockDate
+              : String(currentSave.currentDate ?? ""),
+        })
+      ) {
         const nextSave = await advanceSeasonIfDue(currentSave);
         if (nextSave) setSave(nextSave);
         return;
@@ -996,7 +1325,10 @@ function CalendarPage() {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error('[Calendar] Error al avanzar el día:', err instanceof Error ? (err.stack || err.message) : err);
+      console.error(
+        "[Calendar] Error al avanzar el día:",
+        err instanceof Error ? err.stack || err.message : err,
+      );
       setSave(loadSave());
       setJumpMessage(`No se pudo avanzar el calendario: ${message}`);
     } finally {
@@ -1007,13 +1339,14 @@ function CalendarPage() {
   // Cede el control un instante para que React/navegador puedan pintar la fecha
   // nueva, sin esperar un fotograma completo (~16 ms) por día. La simulación sigue
   // ejecutándose en orden, pero el salto largo tarda mucho menos.
-  const waitForCalendarEffects = () => new Promise<void>((resolve) => {
-    if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
-      window.setTimeout(resolve, 0);
-    } else {
-      resolve();
-    }
-  });
+  const waitForCalendarEffects = () =>
+    new Promise<void>((resolve) => {
+      if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+        window.setTimeout(resolve, 0);
+      } else {
+        resolve();
+      }
+    });
 
   function shuffledMatchups(teams: string[]): [string, string][] {
     const shuffled = [...teams];
@@ -1045,7 +1378,12 @@ function CalendarPage() {
       Array.isArray(storedPending.teams) &&
       storedPending.teams.length >= 2
     ) {
-      return applyCupDraw(workingSave, cupLeague, storedPending.round, shuffledMatchups(storedPending.teams));
+      return applyCupDraw(
+        workingSave,
+        cupLeague,
+        storedPending.round,
+        shuffledMatchups(storedPending.teams),
+      );
     }
     if (storedPending) {
       // El campo pudo quedarse obsoleto en un guardado anterior; jamás debe
@@ -1054,11 +1392,12 @@ function CalendarPage() {
     }
 
     const cupData = initCup(country, getSeasonStartYear(workingSave.season));
-    const fullSchedule =
-      ((workingSave.cupFixtures as any)?.[`${cupLeague}_structure`]?.schedule ??
-        getCupStructureForCountry(country, getSeasonStartYear(workingSave.season)).schedule) as any[];
+    const fullSchedule = ((workingSave.cupFixtures as any)?.[`${cupLeague}_structure`]?.schedule ??
+      getCupStructureForCountry(country, getSeasonStartYear(workingSave.season)).schedule) as any[];
     const isInPreliminary = !!cupData.preliminaryParticipants?.includes(workingSave.myTeamId);
-    const relevantSchedule = fullSchedule.filter((step) => step.round !== "Preliminar" || isInPreliminary);
+    const relevantSchedule = fullSchedule.filter(
+      (step) => step.round !== "Preliminar" || isInPreliminary,
+    );
     const cupFixtures = Array.isArray(workingSave.cupFixtures?.[cupLeague])
       ? workingSave.cupFixtures[cupLeague]
       : [];
@@ -1070,9 +1409,14 @@ function CalendarPage() {
     const dueStep = relevantSchedule.find((step) => {
       const drawDate = new Date(cupStart.getTime() + Number(step.drawMatchday) * 86400000);
       const drawIso = toDateOnly(drawDate);
-      if (drawIso > date || cupFixtures.some((fixture: any) => fixture.round === step.round)) return false;
-      const previousStep = fullSchedule.find((candidate) => candidate.globalSlot === step.globalSlot - 1);
-      return !previousStep || isGlobalNationalCupRoundComplete(workingSave, previousStep.globalSlot);
+      if (drawIso > date || cupFixtures.some((fixture: any) => fixture.round === step.round))
+        return false;
+      const previousStep = fullSchedule.find(
+        (candidate) => candidate.globalSlot === step.globalSlot - 1,
+      );
+      return (
+        !previousStep || isGlobalNationalCupRoundComplete(workingSave, previousStep.globalSlot)
+      );
     });
     if (!dueStep) {
       // El evento pudo quedar en cola aunque la ronda ya se hubiera sorteado o
@@ -1088,14 +1432,18 @@ function CalendarPage() {
       drawTeams = [...(cupData.preliminaryParticipants ?? [])];
     } else if (firstFullStep?.round === "Preliminar" && dueStep.round === firstMainRound?.round) {
       const preliminaryWinners = getSurvivingCupTeams(workingSave, cupLeague);
-      const mainBracketTeams = cupData.participants.filter((id) => !cupData.preliminaryParticipants?.includes(id));
+      const mainBracketTeams = cupData.participants.filter(
+        (id) => !cupData.preliminaryParticipants?.includes(id),
+      );
       drawTeams = [...preliminaryWinners, ...mainBracketTeams];
     } else {
       const survivingTeams = getSurvivingCupTeams(workingSave, cupLeague);
       drawTeams = survivingTeams.length > 0 ? survivingTeams : [...cupData.participants];
     }
     if (drawTeams.length < 2) {
-      console.warn(`[Calendar] Sorteo de copa pospuesto para ${date}: no hay suficientes equipos elegibles.`);
+      console.warn(
+        `[Calendar] Sorteo de copa pospuesto para ${date}: no hay suficientes equipos elegibles.`,
+      );
       return workingSave.cupDrawPending ? { ...workingSave, cupDrawPending: null } : workingSave;
     }
     return applyCupDraw(workingSave, cupLeague, dueStep.round, shuffledMatchups(drawTeams));
@@ -1116,19 +1464,21 @@ function CalendarPage() {
     const cupLeague = (getPrimaryLeagueForCountry(country) || currentSave.myLeague) as LeagueId;
     const seasonStartYear = getSeasonStartYear(currentSave.season);
     const cupData = initCup(country, seasonStartYear);
-    const fullSchedule = (
-      (currentSave.cupFixtures as any)?.[`${cupLeague}_structure`]?.schedule ??
-      getCupStructureForCountry(country, seasonStartYear).schedule
-    ) as any[];
+    const fullSchedule = ((currentSave.cupFixtures as any)?.[`${cupLeague}_structure`]?.schedule ??
+      getCupStructureForCountry(country, seasonStartYear).schedule) as any[];
     const relevantSchedule = fullSchedule.filter(
-      (step) => step.round !== "Preliminar" || cupData.preliminaryParticipants?.includes(currentSave.myTeamId),
+      (step) =>
+        step.round !== "Preliminar" ||
+        cupData.preliminaryParticipants?.includes(currentSave.myTeamId),
     );
     const cupFixtures = Array.isArray(currentSave.cupFixtures?.[cupLeague])
       ? currentSave.cupFixtures[cupLeague]
       : [];
     const cupStart = parseDateOnly(getSeasonCalendarAnchors(seasonStartYear).nationalCupStart);
     const hasDueUndrawnRound = relevantSchedule.some((step) => {
-      const drawDate = toDateOnly(new Date(cupStart.getTime() + Number(step.drawMatchday) * 86400000));
+      const drawDate = toDateOnly(
+        new Date(cupStart.getTime() + Number(step.drawMatchday) * 86400000),
+      );
       return drawDate <= date && !cupFixtures.some((fixture: any) => fixture.round === step.round);
     });
 
@@ -1137,7 +1487,11 @@ function CalendarPage() {
 
     const updatedSave = resolveNationalCupDraw(currentSave, date);
     if (!updatedSave) {
-      throw new Error(`No se pudo resolver automáticamente el sorteo de copa del ${date}.`);
+      warnOnce(
+        `calendar-cup-draw:${date}`,
+        `[calendario] no se pudo resolver el sorteo de copa del ${date}; se continúa y se reintentará.`,
+      );
+      return false;
     }
 
     const state = usePlayersStore.getState();
@@ -1156,7 +1510,7 @@ function CalendarPage() {
     // En modo salto los sorteos son automáticos y nunca deben dejar una cola
     // pendiente que bloquee el siguiente tick del calendario.
     const store = usePlayersStore.getState();
-    let queue = [...(store.pendingDrawQueue ?? [])];
+    const queue = [...(store.pendingDrawQueue ?? [])];
     let currentSave = loadSave();
     if (!currentSave) return false;
     if (queue.length === 0) {
@@ -1167,28 +1521,61 @@ function CalendarPage() {
 
     for (const draw of queue) {
       try {
-        if (draw === "cup") {
+        if (String(draw).startsWith("ceremony:")) {
+          const key = String(draw).slice("ceremony:".length);
+          const ceremony = getDrawCeremonies(currentSave as never, seasonStartYear).find(
+            (item) => item.key === key,
+          );
+          if (ceremony) markDrawCeremony(currentSave as never, ceremony, seasonStartYear, true);
+          saveSave(currentSave);
+          usePlayersStore.getState().finishPendingDraw();
+        } else if (draw === "cup") {
           const resolvedCupDraw = resolveNationalCupDraw(currentSave, date);
           if (!resolvedCupDraw) {
-            throw new Error(`No se pudo preparar automáticamente el sorteo de copa del ${date}.`);
+            warnOnce(
+              `calendar-cup-draw-prepare:${date}`,
+              `[calendario] no se pudo preparar el sorteo de copa del ${date}; se continúa el salto.`,
+            );
+          } else {
+            currentSave = resolvedCupDraw;
           }
-          currentSave = resolvedCupDraw;
         } else if (draw === "league") {
           if (!currentSave.ucl?.drawState?.leagueDone) {
             currentSave = applyUCLLeagueDraw(
               currentSave,
-              runSwissDraw(currentSave.ucl?.participants?.length === 36 ? currentSave.ucl.participants : UCL_SEASON1_IDS),
+              runSwissDraw(
+                currentSave.ucl?.participants?.length === 36
+                  ? currentSave.ucl.participants
+                  : UCL_SEASON1_IDS,
+              ),
             );
           }
-          currentSave = simulatePendingUCLThroughDay(currentSave, uclDayOffset(date, seasonStartYear), currentSave.myTeamId);
+          currentSave = simulatePendingUCLThroughDay(
+            currentSave,
+            uclDayOffset(date, seasonStartYear),
+            currentSave.myTeamId,
+          );
         } else if (draw === "playoff") {
-          if (currentSave.ucl && !currentSave.ucl.drawState.playoffDone) currentSave = applyUCLPlayoffDraw(currentSave);
-          currentSave = simulatePendingUCLThroughDay(currentSave, uclDayOffset(date, seasonStartYear), currentSave.myTeamId);
+          if (currentSave.ucl && !currentSave.ucl.drawState.playoffDone)
+            currentSave = applyUCLPlayoffDraw(currentSave);
+          currentSave = simulatePendingUCLThroughDay(
+            currentSave,
+            uclDayOffset(date, seasonStartYear),
+            currentSave.myTeamId,
+          );
         } else if (draw === "knockout") {
-          if (currentSave.ucl && !currentSave.ucl.drawState.knockoutDone) currentSave = applyUCLKnockoutDraw(currentSave);
-          currentSave = simulatePendingUCLThroughDay(currentSave, uclDayOffset(date, seasonStartYear), currentSave.myTeamId);
+          if (currentSave.ucl && !currentSave.ucl.drawState.knockoutDone)
+            currentSave = applyUCLKnockoutDraw(currentSave);
+          currentSave = simulatePendingUCLThroughDay(
+            currentSave,
+            uclDayOffset(date, seasonStartYear),
+            currentSave.myTeamId,
+          );
         } else {
-          const [competition, phase] = draw.split("-") as ["uel" | "uecl", "league" | "playoff" | "knockout"];
+          const [competition, phase] = draw.split("-") as [
+            "uel" | "uecl",
+            "league" | "playoff" | "knockout",
+          ];
           currentSave = initializeEuropeanCompetition(currentSave, competition);
           const europeanState = (currentSave as any)[competition];
           if (phase === "league" && !europeanState?.drawState?.leagueDone) {
@@ -1196,7 +1583,8 @@ function CalendarPage() {
               currentSave,
               competition,
               runSwissDraw(
-                Array.isArray(europeanState?.participants) && europeanState.participants.length === 36
+                Array.isArray(europeanState?.participants) &&
+                  europeanState.participants.length === 36
                   ? europeanState.participants
                   : getEuropeanParticipantsForSave(currentSave, competition),
               ),
@@ -1209,15 +1597,28 @@ function CalendarPage() {
           currentSave = simulatePendingEuropeanThroughDay(
             currentSave,
             competition,
-            Math.floor((parseDateOnly(date).getTime() - parseDateOnly(uclStart).getTime()) / 86400000),
+            Math.floor(
+              (parseDateOnly(date).getTime() - parseDateOnly(uclStart).getTime()) / 86400000,
+            ),
             currentSave.myTeamId,
           );
         }
         saveSave(currentSave);
         usePlayersStore.getState().finishPendingDraw();
       } catch (error) {
-        console.error("[Calendar] No se pudo resolver automáticamente un sorteo durante el salto:", draw, error);
-        return false;
+        // Anti-bloqueo: el sorteo fallido se registra una vez, se limpia
+        // su aviso y el salto continúa; podrá resolverse al entrar en la
+        // competición o en el siguiente auto-sorteo.
+        warnOnce(
+          `calendar-draw:${String(draw)}:${date}`,
+          `[calendario] no se pudo resolver el sorteo ${String(draw)} del ${date}; se continúa el salto.`,
+          error,
+        );
+        try {
+          usePlayersStore.getState().finishPendingDraw();
+        } catch {
+          // La limpieza de la cola se fuerza al salir de la función.
+        }
       }
     }
     // Publicar los cruces ya sorteados para que el calendario se actualice en
@@ -1230,8 +1631,15 @@ function CalendarPage() {
   function persistScheduledLeagueResults(date: string): any | null {
     // Primero filtrar el pequeño calendario en memoria. En un día normal no hay
     // resultados pendientes aquí, así que no hace falta leer/parsing del guardado.
-    const candidates = usePlayersStore.getState().fixtures
-      .filter((fixture) => fixture.date === date && fixture.isPlayed && fixture.homeScore != null && fixture.awayScore != null);
+    const candidates = usePlayersStore
+      .getState()
+      .fixtures.filter(
+        (fixture) =>
+          fixture.date === date &&
+          fixture.isPlayed &&
+          fixture.homeScore != null &&
+          fixture.awayScore != null,
+      );
     if (candidates.length === 0) return null;
 
     const currentSave = loadSave();
@@ -1282,28 +1690,40 @@ function CalendarPage() {
       usePlayersStore.getState().dismissMatch(pendingAtStart.id);
       handled = true;
     }
-    if (measureCalendarJumpPhase("simulation.drawResolution", () => resolvePendingDrawsForJump(date))) handled = true;
-    if (measureCalendarJumpPhase("simulation.dueNationalCupDraw", () => resolveDueNationalCupDrawForJump(date))) handled = true;
+    if (
+      measureCalendarJumpPhase("simulation.drawResolution", () => resolvePendingDrawsForJump(date))
+    )
+      handled = true;
+    if (
+      measureCalendarJumpPhase("simulation.dueNationalCupDraw", () =>
+        resolveDueNationalCupDrawForJump(date),
+      )
+    )
+      handled = true;
 
     // En días normales advanceTime ya resuelve los partidos de IA. Si un sorteo
     // bloqueó ese tick, aquí recuperamos también cualquier partido de liga que
     // quedara sin procesar. Primero IA y después el equipo del usuario.
-    const scheduleMatches = usePlayersStore.getState().fixtures
-      .filter((fixture) => fixture.date === date && !fixture.isPlayed)
-      .sort((a, b) => Number(involvesTeam(a, teamId)) - Number(involvesTeam(b, teamId)) || a.id.localeCompare(b.id));
+    const scheduleMatches = usePlayersStore
+      .getState()
+      .fixtures.filter((fixture) => fixture.date === date && !fixture.isPlayed)
+      .sort(
+        (a, b) =>
+          Number(involvesTeam(a, teamId)) - Number(involvesTeam(b, teamId)) ||
+          a.id.localeCompare(b.id),
+      );
     for (const fixture of scheduleMatches) {
       if (usePlayersStore.getState().simulateMatchForCalendarJump(fixture.id)) handled = true;
     }
-    const unresolvedLeagueMatches = usePlayersStore.getState().fixtures.filter(
-      (fixture) => fixture.date === date && !fixture.isPlayed,
-    );
+    const unresolvedLeagueMatches = usePlayersStore
+      .getState()
+      .fixtures.filter((fixture) => fixture.date === date && !fixture.isPlayed);
     if (unresolvedLeagueMatches.length > 0) {
-      const examples = unresolvedLeagueMatches.slice(0, 4)
+      const examples = unresolvedLeagueMatches
+        .slice(0, 4)
         .map((fixture) => `${fixture.id} (${fixture.homeTeam}–${fixture.awayTeam})`)
         .join(", ");
-      throw new Error(
-        `No se han podido completar todos los partidos de liga del ${date}: ${unresolvedLeagueMatches.length} pendiente(s). ${examples ? `Partidos: ${examples}${unresolvedLeagueMatches.length > 4 ? ", …" : ""}. ` : ""}El salto se ha detenido para no perder resultados.`,
-      );
+      warnOnce(`calendar-unresolved-league:${date}`, `[calendario] quedan partidos de liga sin completar el ${date}; se continúa el salto y se reintentarán.`);
     }
 
     const persistedSave = persistScheduledLeagueResults(date);
@@ -1319,22 +1739,38 @@ function CalendarPage() {
         handled = true;
       }
       const country = LEAGUES[currentSave.myLeague]?.country;
-      const cupLeague = (country ? getPrimaryLeagueForCountry(country) : currentSave.myLeague) as LeagueId;
+      const cupLeague = (
+        country ? getPrimaryLeagueForCountry(country) : currentSave.myLeague
+      ) as LeagueId;
       const countryCup = currentSave.cupFixtures?.[cupLeague];
       if (Array.isArray(countryCup)) {
         const cupMatchdays = new Set<number>(
           countryCup
-            .filter((fixture: any) => !fixture.promotionPlayoff && !fixture.result && (fixture.homeId === teamId || fixture.awayId === teamId))
+            .filter(
+              (fixture: any) =>
+                !fixture.promotionPlayoff &&
+                !fixture.result &&
+                (fixture.homeId === teamId || fixture.awayId === teamId),
+            )
             .filter((fixture: any) => getCupFixtureDateIso(fixture, seasonStartYear) === date)
             .map((fixture: any) => Number(fixture.matchday)),
         );
         for (const matchday of cupMatchdays) {
-          currentSave = await simulateCupMatchdayLayered(currentSave, matchday, undefined, cupLeague);
+          currentSave = await simulateCupMatchdayLayered(
+            currentSave,
+            matchday,
+            undefined,
+            cupLeague,
+          );
           saveSave(currentSave);
           handled = true;
         }
         let unresolvedCupMatches = (currentSave?.cupFixtures?.[cupLeague] ?? []).filter(
-          (fixture: any) => !fixture.promotionPlayoff && !fixture.result && (fixture.homeId === teamId || fixture.awayId === teamId) && getCupFixtureDateIso(fixture, seasonStartYear) === date,
+          (fixture: any) =>
+            !fixture.promotionPlayoff &&
+            !fixture.result &&
+            (fixture.homeId === teamId || fixture.awayId === teamId) &&
+            getCupFixtureDateIso(fixture, seasonStartYear) === date,
         );
         if (unresolvedCupMatches.length > 0) {
           // Recuperación para partidas antiguas: el planificador general de copas
@@ -1342,10 +1778,14 @@ function CalendarPage() {
           currentSave = simulateNationalCupsThroughDate(currentSave, date, true);
           saveSave(currentSave);
           unresolvedCupMatches = (currentSave?.cupFixtures?.[cupLeague] ?? []).filter(
-            (fixture: any) => !fixture.promotionPlayoff && !fixture.result && (fixture.homeId === teamId || fixture.awayId === teamId) && getCupFixtureDateIso(fixture, seasonStartYear) === date,
+            (fixture: any) =>
+              !fixture.promotionPlayoff &&
+              !fixture.result &&
+              (fixture.homeId === teamId || fixture.awayId === teamId) &&
+              getCupFixtureDateIso(fixture, seasonStartYear) === date,
           );
           if (unresolvedCupMatches.length > 0) {
-            throw new Error(`No se han podido completar todos los partidos de copa del ${date}. El salto se ha detenido para no perder resultados.`);
+            warnOnce(`calendar-unresolved-copa:${date}`, `[calendario] quedan partidos de copa sin completar el ${date}; se continúa el salto.`);
           }
           handled = true;
         }
@@ -1354,12 +1794,18 @@ function CalendarPage() {
       const uclMatchdays = new Set<number>(
         (currentSave.uclFixtures ?? [])
           .filter((fixture: any) => !fixture.result)
-          .filter((fixture: any) => getEuropeanFixtureDateIso(fixture, "ucl", seasonStartYear) === date)
+          .filter(
+            (fixture: any) => getEuropeanFixtureDateIso(fixture, "ucl", seasonStartYear) === date,
+          )
           .map((fixture: any) => Number(fixture.matchday)),
       );
       for (const matchday of uclMatchdays) {
-        const dayFixtures = (currentSave.uclFixtures ?? []).filter((fixture: any) => fixture.matchday === matchday && !fixture.result);
-        const isLeaguePhase = dayFixtures.some((fixture: any) => /^Jornada\s+\d+$/i.test(String(fixture.round ?? "")));
+        const dayFixtures = (currentSave.uclFixtures ?? []).filter(
+          (fixture: any) => fixture.matchday === matchday && !fixture.result,
+        );
+        const isLeaguePhase = dayFixtures.some((fixture: any) =>
+          /^Jornada\s+\d+$/i.test(String(fixture.round ?? "")),
+        );
         currentSave = isLeaguePhase
           ? simulateUCLMatchday(currentSave, matchday)
           : simulateUCLKnockoutMatchday(currentSave, matchday);
@@ -1368,10 +1814,13 @@ function CalendarPage() {
         handled = true;
       }
       const unresolvedUclMatches = (currentSave.uclFixtures ?? []).filter(
-        (fixture: any) => !fixture.result && (fixture.homeId === teamId || fixture.awayId === teamId) && getEuropeanFixtureDateIso(fixture, "ucl", seasonStartYear) === date,
+        (fixture: any) =>
+          !fixture.result &&
+          (fixture.homeId === teamId || fixture.awayId === teamId) &&
+          getEuropeanFixtureDateIso(fixture, "ucl", seasonStartYear) === date,
       );
       if (unresolvedUclMatches.length > 0) {
-        throw new Error(`No se han podido completar todos los partidos de Champions del ${date}. El salto se ha detenido para no perder resultados.`);
+        warnOnce(`calendar-unresolved-champions:${date}`, `[calendario] quedan partidos de Champions sin completar el ${date}; se continúa el salto.`);
       }
 
       for (const competition of ["uel", "uecl"] as const) {
@@ -1379,12 +1828,19 @@ function CalendarPage() {
         const europeanMatchdays = new Set<number>(
           (((currentSave as any)[fixtureKey] ?? []) as any[])
             .filter((fixture: any) => !fixture.result)
-            .filter((fixture: any) => getEuropeanFixtureDateIso(fixture, competition, seasonStartYear) === date)
+            .filter(
+              (fixture: any) =>
+                getEuropeanFixtureDateIso(fixture, competition, seasonStartYear) === date,
+            )
             .map((fixture: any) => Number(fixture.matchday)),
         );
         for (const matchday of europeanMatchdays) {
-          const list = (((currentSave as any)[fixtureKey] ?? []) as any[]).filter((fixture: any) => Number(fixture.matchday) === matchday && !fixture.result);
-          const isLeaguePhase = list.some((fixture: any) => /^Jornada\s+\d+$/i.test(String(fixture.round ?? "")));
+          const list = (((currentSave as any)[fixtureKey] ?? []) as any[]).filter(
+            (fixture: any) => Number(fixture.matchday) === matchday && !fixture.result,
+          );
+          const isLeaguePhase = list.some((fixture: any) =>
+            /^Jornada\s+\d+$/i.test(String(fixture.round ?? "")),
+          );
           currentSave = isLeaguePhase
             ? simulateEuropeanLeagueMatchday(currentSave, competition, matchday)
             : simulateEuropeanKnockoutMatchday(currentSave, competition, matchday);
@@ -1395,13 +1851,16 @@ function CalendarPage() {
           saveSave(currentSave);
           handled = true;
         }
-        const finalList = (((currentSave as any)[fixtureKey] ?? []) as any[]);
+        const finalList = ((currentSave as any)[fixtureKey] ?? []) as any[];
         const unresolvedEuropeanMatches = finalList.filter(
-          (fixture: any) => !fixture.result && (fixture.homeId === teamId || fixture.awayId === teamId) && getEuropeanFixtureDateIso(fixture, competition, seasonStartYear) === date,
+          (fixture: any) =>
+            !fixture.result &&
+            (fixture.homeId === teamId || fixture.awayId === teamId) &&
+            getEuropeanFixtureDateIso(fixture, competition, seasonStartYear) === date,
         );
         if (unresolvedEuropeanMatches.length > 0) {
           const label = competition === "uel" ? "Europa League" : "Conference League";
-          throw new Error(`No se han podido completar todos los partidos de ${label} del ${date}. El salto se ha detenido para no perder resultados.`);
+          warnOnce(`calendar-unresolved-europe:${competition}:${date}`, `[calendario] quedan partidos de ${label} sin completar el ${date}; se continúa el salto.`);
         }
       }
     }
@@ -1411,8 +1870,11 @@ function CalendarPage() {
     // resuelven las copas nacionales de todos los países antes de confirmar.
     if (currentSave && date === selectedJumpDate) {
       const beforeCupCount = Object.values(currentSave.cupFixtures ?? {})
-        .flatMap((list: any) => Array.isArray(list) ? list : [])
-        .filter((fixture: any) => !fixture.result && getCupFixtureDateIso(fixture, seasonStartYear) === date).length;
+        .flatMap((list: any) => (Array.isArray(list) ? list : []))
+        .filter(
+          (fixture: any) =>
+            !fixture.result && getCupFixtureDateIso(fixture, seasonStartYear) === date,
+        ).length;
       currentSave = simulateNationalCupsThroughDate(currentSave, date, true);
       if (beforeCupCount > 0) handled = true;
       saveSave(currentSave);
@@ -1444,19 +1906,29 @@ function CalendarPage() {
     // checkpoint all storage domains without racing the jump's seven-day batch.
     const saveBeforeJump = loadSave();
     if (saveBeforeJump) {
-      const effectiveDate = initialDate > String(saveBeforeJump.currentDate ?? "")
-        ? initialDate
-        : String(saveBeforeJump.currentDate ?? "");
+      const effectiveDate =
+        initialDate > String(saveBeforeJump.currentDate ?? "")
+          ? initialDate
+          : String(saveBeforeJump.currentDate ?? "");
       if (isSeasonRolloverDue({ ...saveBeforeJump, currentDate: effectiveDate })) {
         try {
           setIsAdvancing(true);
-          const rolled = await advanceSeasonIfDue({ ...saveBeforeJump, currentDate: effectiveDate });
+          const rolled = await advanceSeasonIfDue({
+            ...saveBeforeJump,
+            currentDate: effectiveDate,
+          });
           if (rolled) setSave(rolled);
           initialDate = usePlayersStore.getState().currentDate;
         } catch (rolloverError) {
-          const message = rolloverError instanceof Error ? rolloverError.message : String(rolloverError);
-          console.error("[Calendar] No se pudo reparar/cerrar la temporada antes del salto:", rolloverError);
-          setJumpMessage(`No se puede iniciar el salto hasta cerrar la temporada anterior: ${message}`);
+          const message =
+            rolloverError instanceof Error ? rolloverError.message : String(rolloverError);
+          console.error(
+            "[Calendar] No se pudo reparar/cerrar la temporada antes del salto:",
+            rolloverError,
+          );
+          setJumpMessage(
+            `No se puede iniciar el salto hasta cerrar la temporada anterior: ${message}`,
+          );
           setIsAdvancing(false);
           return;
         } finally {
@@ -1465,7 +1937,9 @@ function CalendarPage() {
       }
     }
     if (targetDate <= initialDate) {
-      setJumpMessage(`La carrera ya está en ${initialDate} después del cierre automático de temporada.`);
+      setJumpMessage(
+        `La carrera ya está en ${initialDate} después del cierre automático de temporada.`,
+      );
       return;
     }
 
@@ -1482,10 +1956,15 @@ function CalendarPage() {
         applyTransferSnapshot(lastCheckpointMarketState);
         const persisted = await persistCalendarJumpMarketState();
         if (!persisted) {
-          console.error("[Calendar] No se pudo persistir la restauración del mercado tras el rollback.");
+          console.error(
+            "[Calendar] No se pudo persistir la restauración del mercado tras el rollback.",
+          );
         }
       } catch (marketRollbackError) {
-        console.error("[Calendar] Falló la restauración del mercado durante el rollback:", marketRollbackError);
+        console.error(
+          "[Calendar] Falló la restauración del mercado durante el rollback:",
+          marketRollbackError,
+        );
       }
     };
 
@@ -1497,19 +1976,34 @@ function CalendarPage() {
           ...player,
           dynamicStats: player.dynamicStats ? { ...player.dynamicStats } : player.dynamicStats,
         })),
-        fixtures: state.fixtures.map((fixture: any) => ({ ...fixture, result: fixture.result ? { ...fixture.result } : fixture.result })),
-        stats: Object.fromEntries(Object.entries(state.stats ?? {}).map(([id, stat]: [string, any]) => [
-          id,
-          { ...stat, formHistory: Array.isArray(stat.formHistory) ? [...stat.formHistory] : stat.formHistory },
-        ])),
+        fixtures: state.fixtures.map((fixture: any) => ({
+          ...fixture,
+          result: fixture.result ? { ...fixture.result } : fixture.result,
+        })),
+        stats: Object.fromEntries(
+          Object.entries(state.stats ?? {}).map(([id, stat]: [string, any]) => [
+            id,
+            {
+              ...stat,
+              formHistory: Array.isArray(stat.formHistory)
+                ? [...stat.formHistory]
+                : stat.formHistory,
+            },
+          ]),
+        ),
         dismissedMatchIds: [...(state.dismissedMatchIds ?? [])],
         pendingDrawQueue: (state.pendingDrawQueue ?? []).map((item: any) => ({ ...item })),
         loanedPlayers: { ...(state.loanedPlayers ?? {}) },
         clubOverrides: { ...(state.clubOverrides ?? {}) },
-        dynamicPlayers: Object.fromEntries(Object.entries(state.dynamicPlayers ?? {}).map(([id, player]: [string, any]) => [
-          id,
-          { ...player, dynamicStats: player.dynamicStats ? { ...player.dynamicStats } : player.dynamicStats },
-        ])),
+        dynamicPlayers: Object.fromEntries(
+          Object.entries(state.dynamicPlayers ?? {}).map(([id, player]: [string, any]) => [
+            id,
+            {
+              ...player,
+              dynamicStats: player.dynamicStats ? { ...player.dynamicStats } : player.dynamicStats,
+            },
+          ]),
+        ),
       };
     };
 
@@ -1522,12 +2016,18 @@ function CalendarPage() {
           repairPlaceholderCalendarResults(officialBeforeJump),
         );
         if (typeof performance !== "undefined") {
-          recordCalendarJumpCounter("calendar.placeholderResultsRepaired", repaired.repairedIds.length);
+          recordCalendarJumpCounter(
+            "calendar.placeholderResultsRepaired",
+            repaired.repairedIds.length,
+          );
         }
         if (repaired.repairedIds.length > 0) {
           saveSave(repaired.save);
           const leagueResults = new Map(
-            (repaired.save.fixtures?.[repaired.save.myLeague] ?? []).map((fixture: any) => [fixture.id, fixture]),
+            (repaired.save.fixtures?.[repaired.save.myLeague] ?? []).map((fixture: any) => [
+              fixture.id,
+              fixture,
+            ]),
           );
           usePlayersStore.setState((state: any) => ({
             fixtures: state.fixtures.map((fixture: any) => {
@@ -1563,36 +2063,50 @@ function CalendarPage() {
         usePlayersStore.getState().waitForCalendarBackgroundTasks(),
       );
     } catch (backgroundError) {
-      setJumpMessage(backgroundError instanceof Error ? backgroundError.message : "No se pudieron completar las tareas previas al salto.");
+      setJumpMessage(
+        backgroundError instanceof Error
+          ? backgroundError.message
+          : "No se pudieron completar las tareas previas al salto.",
+      );
       jumpInProgressRef.current = false;
       setCalendarJumpActive(false);
       setJumpStartDate(null);
       setIsAdvancing(false);
-      if (profileEnabled) finishCalendarJumpProfile(usePlayersStore.getState().currentDate, "error");
+      if (profileEnabled)
+        finishCalendarJumpProfile(usePlayersStore.getState().currentDate, "error");
       return;
     }
 
     try {
       const marketPersisted = await persistCalendarJumpMarketState();
-      if (!marketPersisted) throw new Error("El almacenamiento del mercado no confirmó el guardado inicial.");
+      if (!marketPersisted)
+        throw new Error("El almacenamiento del mercado no confirmó el guardado inicial.");
       lastCheckpointMarketState = snapshotTransferSystem();
     } catch (marketError) {
-      setJumpMessage(marketError instanceof Error ? marketError.message : "No se pudo guardar el mercado antes del salto.");
+      setJumpMessage(
+        marketError instanceof Error
+          ? marketError.message
+          : "No se pudo guardar el mercado antes del salto.",
+      );
       jumpInProgressRef.current = false;
       setCalendarJumpActive(false);
       setJumpStartDate(null);
       setIsAdvancing(false);
-      if (profileEnabled) finishCalendarJumpProfile(usePlayersStore.getState().currentDate, "error");
+      if (profileEnabled)
+        finishCalendarJumpProfile(usePlayersStore.getState().currentDate, "error");
       return;
     }
 
     if (!beginSaveBatch({ checkpointEveryDays: 7 })) {
-      setJumpMessage("No se ha podido guardar el estado actual antes del salto. No se ha avanzado el calendario.");
+      setJumpMessage(
+        "No se ha podido guardar el estado actual antes del salto. No se ha avanzado el calendario.",
+      );
       jumpInProgressRef.current = false;
       setCalendarJumpActive(false);
       setJumpStartDate(null);
       setIsAdvancing(false);
-      if (profileEnabled) finishCalendarJumpProfile(usePlayersStore.getState().currentDate, "error");
+      if (profileEnabled)
+        finishCalendarJumpProfile(usePlayersStore.getState().currentDate, "error");
       return;
     }
     batchOpen = true;
@@ -1607,10 +2121,12 @@ function CalendarPage() {
         const storeState = usePlayersStore.getState();
         const stored = loadSave();
         if (!stored) throw new Error("No hay una partida activa para cerrar la temporada.");
-        const effectiveDate = storeState.currentDate > String(stored.currentDate ?? "")
-          ? storeState.currentDate
-          : String(stored.currentDate ?? "");
-        const effectiveSave = effectiveDate === stored.currentDate ? stored : { ...stored, currentDate: effectiveDate };
+        const effectiveDate =
+          storeState.currentDate > String(stored.currentDate ?? "")
+            ? storeState.currentDate
+            : String(stored.currentDate ?? "");
+        const effectiveSave =
+          effectiveDate === stored.currentDate ? stored : { ...stored, currentDate: effectiveDate };
         if (!isSeasonRolloverDue(effectiveSave)) return false;
         // Keep the existing checkpoint cadence, but split the storage batch at
         // the season boundary. Rollover itself writes a transaction checkpoint.
@@ -1621,11 +2137,13 @@ function CalendarPage() {
           usePlayersStore.getState().flushCalendarJumpAcademyAiChanges(),
         );
         const marketPersisted = await persistCalendarJumpMarketState();
-        if (!marketPersisted) throw new Error("No se pudo guardar el mercado antes del cierre de temporada.");
+        if (!marketPersisted)
+          throw new Error("No se pudo guardar el mercado antes del cierre de temporada.");
         lastCheckpointMarketState = snapshotTransferSystem();
         saveSave(effectiveSave);
         if (batchOpen) {
-          if (!endSaveBatch()) throw new Error("No se pudo confirmar el checkpoint del 30 de junio.");
+          if (!endSaveBatch())
+            throw new Error("No se pudo confirmar el checkpoint del 30 de junio.");
           batchOpen = false;
         }
         await usePlayersStore.getState().finishCalendarJumpAcademyAiBatch();
@@ -1638,12 +2156,17 @@ function CalendarPage() {
           setSave(effectiveSave);
           lastCheckpointState = captureRollbackState();
           lastCheckpointMarketState = snapshotTransferSystem();
-          throw new Error(readiness.reason ?? `No se puede cerrar ${effectiveSave.season}: hay competiciones pendientes.`);
+          throw new Error(
+            readiness.reason ??
+              `No se puede cerrar ${effectiveSave.season}: hay competiciones pendientes.`,
+          );
         }
 
         const closedSeason = effectiveSave.season;
         const nextSave = await measureCalendarJumpPhase("calendar.seasonRollover", () =>
-          advanceSeasonIfDue(effectiveSave, { onProgress: (progress) => setJumpMessage(progress.message) }),
+          advanceSeasonIfDue(effectiveSave, {
+            onProgress: (progress) => setJumpMessage(progress.message),
+          }),
         );
         if (!nextSave || nextSave.season === closedSeason) {
           throw new Error(`El cierre de ${closedSeason} no generó la temporada siguiente.`);
@@ -1657,7 +2180,9 @@ function CalendarPage() {
         lastCheckpointState = captureRollbackState();
         lastCheckpointMarketState = snapshotTransferSystem();
         if (!beginSaveBatch({ checkpointEveryDays: 7 })) {
-          throw new Error(`La temporada ${nextSave.season} se cerró, pero no se pudo reanudar el guardado por lotes.`);
+          throw new Error(
+            `La temporada ${nextSave.season} se cerró, pero no se pudo reanudar el guardado por lotes.`,
+          );
         }
         batchOpen = true;
         await usePlayersStore.getState().beginCalendarJumpAcademyAiBatch();
@@ -1666,24 +2191,36 @@ function CalendarPage() {
         return true;
       };
 
-      while (usePlayersStore.getState().currentDate < targetDate && iterations < 800 && !cancelJumpRequestedRef.current) {
+      while (
+        usePlayersStore.getState().currentDate < targetDate &&
+        iterations < 800 &&
+        !cancelJumpRequestedRef.current
+      ) {
         // This also handles a legacy save that entered the loop already at 30 June.
         const beforeBoundarySave = loadSave();
-        if (beforeBoundarySave && isSeasonRolloverDue({
-          ...beforeBoundarySave,
-          currentDate: usePlayersStore.getState().currentDate > String(beforeBoundarySave.currentDate ?? "")
-            ? usePlayersStore.getState().currentDate
-            : String(beforeBoundarySave.currentDate ?? ""),
-        })) {
+        if (
+          beforeBoundarySave &&
+          isSeasonRolloverDue({
+            ...beforeBoundarySave,
+            currentDate:
+              usePlayersStore.getState().currentDate > String(beforeBoundarySave.currentDate ?? "")
+                ? usePlayersStore.getState().currentDate
+                : String(beforeBoundarySave.currentDate ?? ""),
+          })
+        ) {
           const rolled = await performBoundaryRollover();
           if (rolled) continue;
-          throw new Error(`La temporada ${beforeBoundarySave.season} llegó a su fecha de cierre, pero no se pudo ejecutar la transición.`);
+          throw new Error(
+            `La temporada ${beforeBoundarySave.season} llegó a su fecha de cierre, pero no se pudo ejecutar la transición.`,
+          );
         }
 
         iterations += 1;
         recordCalendarJumpCounter("calendar.loopIterations");
         const before = usePlayersStore.getState().currentDate;
-        setJumpMessage(`Procesando ${parseDateOnly(before).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}…`);
+        setJumpMessage(
+          `Procesando ${parseDateOnly(before).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}…`,
+        );
 
         // Modo jump avanza día a día. advanceTime actualiza el reloj y sus tareas
         // base; resolveIntermediateDate cierra todos los partidos/sorteos de la
@@ -1703,7 +2240,9 @@ function CalendarPage() {
             resolveIntermediateDate(dateToResolve),
           );
           if (!handled && usePlayersStore.getState().currentDate === before) {
-            throw new Error(`El calendario no pudo avanzar desde ${before}; hay un evento pendiente que no se ha podido resolver.`);
+            throw new Error(
+              `El calendario no pudo avanzar desde ${before}; hay un evento pendiente que no se ha podido resolver.`,
+            );
           }
 
           const currentAfterResolve = usePlayersStore.getState().currentDate;
@@ -1719,10 +2258,16 @@ function CalendarPage() {
                 usePlayersStore.getState().flushCalendarJumpAcademyAiChanges(),
               );
               const marketPersisted = await persistCalendarJumpMarketState();
-              if (!marketPersisted) throw new Error(`No se pudo guardar el mercado en el checkpoint del ${currentAfterResolve}.`);
+              if (!marketPersisted)
+                throw new Error(
+                  `No se pudo guardar el mercado en el checkpoint del ${currentAfterResolve}.`,
+                );
             }
             const checkpoint = checkpointSaveBatchDay();
-            if (!checkpoint.persisted) throw new Error(`No se pudo guardar el checkpoint del ${currentAfterResolve}. El salto se ha detenido.`);
+            if (!checkpoint.persisted)
+              throw new Error(
+                `No se pudo guardar el checkpoint del ${currentAfterResolve}. El salto se ha detenido.`,
+              );
             if (checkpoint.checkpointed) {
               lastCheckpointState = captureRollbackState();
               lastCheckpointMarketState = snapshotTransferSystem();
@@ -1734,7 +2279,9 @@ function CalendarPage() {
         // Cerrar los partidos/sorteos de la fecha que acaba de abrirse,
         // incluida la fecha destino. En un salto confirmado no debe quedar un
         // partido de copa/Europa convertido en un modal manual al terminar.
-        await measureCalendarJumpPhase("calendar.resolveIntermediateDate", () => resolveIntermediateDate(after));
+        await measureCalendarJumpPhase("calendar.resolveIntermediateDate", () =>
+          resolveIntermediateDate(after),
+        );
 
         recordCalendarJumpCounter("calendar.daysAdvanced");
         await measureCalendarJumpPhase("calendar.yieldToBrowser", waitForCalendarEffects);
@@ -1747,11 +2294,15 @@ function CalendarPage() {
             usePlayersStore.getState().flushCalendarJumpAcademyAiChanges(),
           );
           const marketPersisted = await persistCalendarJumpMarketState();
-          if (!marketPersisted) throw new Error(`No se pudo guardar el mercado en el checkpoint del ${after}.`);
+          if (!marketPersisted)
+            throw new Error(`No se pudo guardar el mercado en el checkpoint del ${after}.`);
         }
 
         const checkpoint = checkpointSaveBatchDay();
-        if (!checkpoint.persisted) throw new Error(`No se pudo guardar el checkpoint del ${after}. El salto se ha detenido.`);
+        if (!checkpoint.persisted)
+          throw new Error(
+            `No se pudo guardar el checkpoint del ${after}. El salto se ha detenido.`,
+          );
         if (checkpoint.checkpointed) {
           lastCheckpointState = captureRollbackState();
           lastCheckpointMarketState = snapshotTransferSystem();
@@ -1768,14 +2319,17 @@ function CalendarPage() {
 
       const finalLoopDate = usePlayersStore.getState().currentDate;
       const targetWasRolloverDay = Boolean(
-        lastRolledFromSeason && targetDate === getSeasonRolloverDates(lastRolledFromSeason).endDate &&
+        lastRolledFromSeason &&
+        targetDate === getSeasonRolloverDates(lastRolledFromSeason).endDate &&
         finalLoopDate === addDaysToIso(targetDate, 1),
       );
       const cancelledByUser = cancelJumpRequestedRef.current;
       if (!cancelledByUser && finalLoopDate !== targetDate && !targetWasRolloverDay) {
-        throw new Error(iterations >= 800
-          ? "El salto supera el límite de seguridad de días procesables."
-          : `El calendario se detuvo en ${finalLoopDate}, antes de la fecha solicitada ${targetDate}.`);
+        throw new Error(
+          iterations >= 800
+            ? "El salto supera el límite de seguridad de días procesables."
+            : `El calendario se detuvo en ${finalLoopDate}, antes de la fecha solicitada ${targetDate}.`,
+        );
       }
 
       await measureCalendarJumpPhase("calendar.awaitBackgroundTasks", () =>
@@ -1789,7 +2343,8 @@ function CalendarPage() {
       // El mercado vive en IndexedDB separado; se persiste y confirma ANTES del
       // commit final del SaveGame para evitar declarar éxito con ese sidecar pendiente.
       const finalMarketPersisted = await persistCalendarJumpMarketState();
-      if (!finalMarketPersisted) throw new Error("No se ha podido guardar el mercado al finalizar el salto.");
+      if (!finalMarketPersisted)
+        throw new Error("No se ha podido guardar el mercado al finalizar el salto.");
 
       // Una única persistencia final, salvo checkpoints de seguridad cada 7 días.
       if (!endSaveBatch()) {
@@ -1802,7 +2357,9 @@ function CalendarPage() {
           usePlayersStore.getState().init();
         }
         if (checkpointSave) setSave(checkpointSave);
-        throw new Error("No se pudo guardar el estado final del salto. Se ha restaurado el último checkpoint válido.");
+        throw new Error(
+          "No se pudo guardar el estado final del salto. Se ha restaurado el último checkpoint válido.",
+        );
       }
       batchOpen = false;
       await usePlayersStore.getState().finishCalendarJumpAcademyAiBatch();
@@ -1810,33 +2367,52 @@ function CalendarPage() {
       const finalDate = usePlayersStore.getState().currentDate;
       setSave(loadSave());
       setSelectedJumpDate(null);
-      setJumpMessage(cancelledByUser
-        ? `Salto cancelado. La carrera se ha guardado en el ${parseDateOnly(finalDate).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}.`
-        : `Calendario avanzado hasta el ${parseDateOnly(finalDate).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}. Se han simulado los partidos y resuelto los sorteos hasta esa fecha, incluido el día destino.`);
+      setJumpMessage(
+        cancelledByUser
+          ? `Salto cancelado. La carrera se ha guardado en el ${parseDateOnly(finalDate).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}.`
+          : `Calendario avanzado hasta el ${parseDateOnly(finalDate).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}. Se han simulado los partidos y resuelto los sorteos hasta esa fecha, incluido el día destino.`,
+      );
       outcome = "ok";
     } catch (error) {
-      const errorDetails = error instanceof Error
-        ? `${error.name}: ${error.message || "(sin mensaje)"}${error.stack ? `\n${error.stack}` : ""}`
-        : typeof error === "string"
-          ? error
-          : (() => {
-              try { return JSON.stringify(error); } catch { return String(error); }
-            })();
-      console.error("[Calendar] Error al saltar hasta la fecha seleccionada:\n" + errorDetails, error);
+      const errorDetails =
+        error instanceof Error
+          ? `${error.name}: ${error.message || "(sin mensaje)"}${error.stack ? `\n${error.stack}` : ""}`
+          : typeof error === "string"
+            ? error
+            : (() => {
+                try {
+                  return JSON.stringify(error);
+                } catch {
+                  return String(error);
+                }
+              })();
+      console.error(
+        "[Calendar] Error al saltar hasta la fecha seleccionada:\n" + errorDetails,
+        error,
+      );
       try {
         await usePlayersStore.getState().waitForCalendarBackgroundTasks();
       } catch (backgroundError) {
-        console.warn("[Calendar] No se pudieron drenar todas las tareas de fondo antes del rollback:", backgroundError);
+        console.warn(
+          "[Calendar] No se pudieron drenar todas las tareas de fondo antes del rollback:",
+          backgroundError,
+        );
       }
       try {
         await usePlayersStore.getState().discardCalendarJumpAcademyAiChanges();
       } catch (academyRollbackError) {
-        console.error("[Calendar] No se pudieron descartar las academias de IA pendientes:", academyRollbackError);
+        console.error(
+          "[Calendar] No se pudieron descartar las academias de IA pendientes:",
+          academyRollbackError,
+        );
       }
       try {
         await usePlayersStore.getState().finishCalendarJumpAcademyAiBatch();
       } catch (academyBatchError) {
-        console.error("[Calendar] No se pudo cerrar el modo batch de academias IA:", academyBatchError);
+        console.error(
+          "[Calendar] No se pudo cerrar el modo batch de academias IA:",
+          academyBatchError,
+        );
       }
       clearCalendarJumpBackgroundErrors();
       if (batchOpen) {
@@ -1850,11 +2426,13 @@ function CalendarPage() {
         else setSave(loadSave());
       }
       await restoreCheckpointMarketState();
-      setJumpMessage(error instanceof Error && error.message
-        ? error.message
-        : typeof error === "string" && error
-          ? error
-          : "No se ha podido completar el salto de calendario. Consulta la consola para ver el error exacto.");
+      setJumpMessage(
+        error instanceof Error && error.message
+          ? error.message
+          : typeof error === "string" && error
+            ? error
+            : "No se ha podido completar el salto de calendario. Consulta la consola para ver el error exacto.",
+      );
     } finally {
       const finalDate = usePlayersStore.getState().currentDate;
       jumpInProgressRef.current = false;
@@ -1899,231 +2477,379 @@ function CalendarPage() {
     sessionStorage.removeItem("cupDrawNotified");
   };
 
-
-
   const onCurrentMonth = viewYear === gameDate.getFullYear() && viewMonth === gameDate.getMonth();
 
   return (
     <div className="lr-page">
       <LockerRoom />
       <div className="relative p-4 md:p-6 max-w-7xl mx-auto">
-      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-black">Calendario</h1>
-
-          <p className="text-xs text-muted-foreground mt-1 capitalize">
-            Día actual del juego · avanza el tiempo para abrir ventanas de mercado
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={!!pendingMatch || isAdvancing}
-            onClick={handleAdvanceDay}
-            className="px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-bold hover:brightness-110 transition shadow-[0_0_12px_hsl(var(--primary)/0.35)] disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isAdvancing ? "Simulando..." : "Avanzar día"}
-          </button>
-        </div>
-      </div>
-
-      <MarketStatusBanner variant="desk" className="mb-7" />
-
-      {pendingPlayoffFixture && (
-        <div className="mb-6 rounded-xl border border-primary/50 bg-primary/10 p-4 flex flex-wrap items-center justify-between gap-3" role="status">
+        <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
           <div>
-            <p className="font-black">Día de playoff: ¡tienes partido!</p>
-            <p className="text-sm text-muted-foreground">
-              {teamById(pendingPlayoffFixture.homeId)?.name ?? pendingPlayoffFixture.homeId}
-              {" vs "}
-              {teamById(pendingPlayoffFixture.awayId)?.name ?? pendingPlayoffFixture.awayId}
-              {" · "}{pendingPlayoffFixture.round || "Playoff de ascenso/permanencia"}
+            <h1 className="text-2xl font-black">Calendario</h1>
+
+            <p className="text-xs text-muted-foreground mt-1 capitalize">
+              Día actual del juego · avanza el tiempo para abrir ventanas de mercado
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate({ to: "/match", state: { matchType: "CUP", cupRound: pendingPlayoffFixture.round, fixtureId: pendingPlayoffFixture.id } as any })}
-            className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-bold hover:brightness-110"
-          >
-            Jugar partido
-          </button>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!!pendingMatch || isAdvancing}
+              onClick={handleAdvanceDay}
+              className="px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-bold hover:brightness-110 transition shadow-[0_0_12px_hsl(var(--primary)/0.35)] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isAdvancing ? "Simulando..." : "Avanzar día"}
+            </button>
+          </div>
         </div>
-      )}
 
-      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start">
-        <DeskCalendar
-          year={viewYear}
-          month={viewMonth}
-          onPrev={prevMonth}
-          onNext={nextMonth}
-          onToday={goToToday}
-          showToday={!onCurrentMonth}
-          getDay={getDay}
-          selectedIso={inspectDate ?? selectedJumpDate}
-          onSelect={handleSelectDay}
-          renderCrest={renderCrest}
-          clubCrest={myTeamId ? <CalendarTeamLogo teamId={myTeamId} size={28} /> : undefined}
-          clubName={myTeamId ? teamNameOf(myTeamId) : undefined}
-          seasonLabel={`Temporada ${seasonStartYear}/${String((seasonStartYear + 1) % 100).padStart(2, "0")}`}
-        />
+        <MarketStatusBanner variant="desk" className="mb-7" />
 
-        <aside className="flex flex-col gap-4 xl:sticky xl:top-4">
-          {(() => {
-            const iso = inspectDate ?? currentDateIso;
-            if (!iso) return null;
-            const date = parseDateOnly(iso);
-            return (
-              <DayDetailCard date={date} info={getDay(iso, date)} renderCrest={renderCrest} teamName={teamNameOf}>
-              {selectedJumpDate && selectedJumpDate > currentDateIso && (
-                <div className="mt-4 flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
-                  <div>
-                    <p className="text-sm font-bold">Saltar al {parseDateOnly(selectedJumpDate).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</p>
-                    {isAdvancing ? (
-                      <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
-                        Procesando {parseDateOnly(currentDateIso).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })} · quedan {Math.max(0, Math.round((parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(currentDateIso).getTime()) / 86400000))} días
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-xs text-muted-foreground">Se simularán los días intermedios en orden, incluidos partidos, sorteos, estadísticas, sanciones, lesiones y eventos del mercado. Los eventos del propio día seleccionado quedarán pendientes como de costumbre.</p>
-                    )}
-                    {isAdvancing && jumpStartDate && (
-                      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-label="Progreso del salto">
-                        <div
-                          className="h-full rounded-full bg-primary transition-[width] duration-100"
-                          style={{
-                            width: `${Math.max(0, Math.min(100, ((parseDateOnly(currentDateIso).getTime() - parseDateOnly(jumpStartDate).getTime()) / Math.max(1, parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(jumpStartDate).getTime())) * 100))}%`,
-                          }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 gap-2">
-                    <button
-                      type="button"
-                      disabled={false}
-                      onClick={() => {
-                        if (isAdvancing) {
-                          cancelJumpRequestedRef.current = true;
-                          setJumpMessage("Cancelando el salto al terminar el día en curso…");
-                        } else {
-                          setSelectedJumpDate(null);
-                        }
-                      }}
-                      className="rounded-lg border border-border px-3 py-2 text-xs font-bold hover:bg-muted disabled:opacity-50"
-                    >
-                      {isAdvancing ? "Detener avance" : "Cancelar"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isAdvancing || !selectedJumpDate || selectedJumpDate <= currentDateIso}
-                      onClick={handleJumpToDate}
-                      className="rounded-lg bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {isAdvancing ? `Simulando ${Math.max(0, Math.round((parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(currentDateIso).getTime()) / 86400000))} días…` : "Confirmar salto"}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              </DayDetailCard>
-            );
-          })()}
-
-          {jumpMessage && (
-            <div className="rounded-lg border border-border bg-card/70 px-4 py-3 text-xs text-muted-foreground">
-              <p>{jumpMessage}</p>
-              {/temporada|competiciones pendientes|partidos pendientes|cierre/i.test(jumpMessage) && (
-                <Link to="/season" className="mt-2 inline-flex font-bold text-primary underline underline-offset-2">
-                  Abrir gestión y cierre de temporada
-                </Link>
-              )}
+        {pendingPlayoffFixture && (
+          <div
+            className="mb-6 rounded-xl border border-primary/50 bg-primary/10 p-4 flex flex-wrap items-center justify-between gap-3"
+            role="status"
+          >
+            <div>
+              <p className="font-black">Día de playoff: ¡tienes partido!</p>
+              <p className="text-sm text-muted-foreground">
+                {teamById(pendingPlayoffFixture.homeId)?.name ?? pendingPlayoffFixture.homeId}
+                {" vs "}
+                {teamById(pendingPlayoffFixture.awayId)?.name ?? pendingPlayoffFixture.awayId}
+                {" · "}
+                {pendingPlayoffFixture.round || "Playoff de ascenso/permanencia"}
+              </p>
             </div>
-          )}
-        </aside>
-      </div>
+            <button
+              type="button"
+              onClick={() =>
+                navigate({
+                  to: "/match",
+                  state: {
+                    matchType: "CUP",
+                    cupRound: pendingPlayoffFixture.round,
+                    fixtureId: pendingPlayoffFixture.id,
+                  } as any,
+                })
+              }
+              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-bold hover:brightness-110"
+            >
+              Jugar partido
+            </button>
+          </div>
+        )}
 
-      {showUclDrawModal && activePendingDraw && activePendingDraw !== "cup" && (
-        activePendingDraw.startsWith("uel-") || activePendingDraw.startsWith("uecl-") ? (
-          <EuropeanDrawModal
-            type={activePendingDraw.split("-")[1] as "league" | "playoff" | "knockout"}
-            competition={activePendingDraw.startsWith("uel-") ? "uel" : "uecl"}
-            save={save!}
-            onClose={() => {
-              setShowUclDrawModal(false);
-              setSave(loadSave());
-            }}
-            onComplete={(updated) => {
-              const comp = activePendingDraw.startsWith("uel-") ? "uel" : "uecl";
-              const offset = uclDayOffset(usePlayersStore.getState().currentDate, seasonStartYear);
-              const synced = simulatePendingEuropeanThroughDay(updated, comp, offset, updated.myTeamId);
-              saveSave(synced);
-              setSave(loadSave());
-              ensureLeagueSchedule();
-              setShowUclDrawModal(false);
-              finishPendingDraw();
-            }}
+        <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start">
+          <DeskCalendar
+            year={viewYear}
+            month={viewMonth}
+            onPrev={prevMonth}
+            onNext={nextMonth}
+            onToday={goToToday}
+            showToday={!onCurrentMonth}
+            getDay={getDay}
+            selectedIso={inspectDate ?? selectedJumpDate}
+            onSelect={handleSelectDay}
+            renderCrest={renderCrest}
+            clubCrest={myTeamId ? <CalendarTeamLogo teamId={myTeamId} size={28} /> : undefined}
+            clubName={myTeamId ? teamNameOf(myTeamId) : undefined}
+            seasonLabel={`Temporada ${seasonStartYear}/${String((seasonStartYear + 1) % 100).padStart(2, "0")}`}
+            legendCompetitions={legendCompetitions}
           />
-        ) : (
-          <UCLDrawModal
-            type={activePendingDraw as "league" | "playoff" | "knockout"}
-            save={save!}
-            onClose={() => { setShowUclDrawModal(false); setSave(loadSave()); }}
-            onComplete={(updated) => {
-              const offset = uclDayOffset(usePlayersStore.getState().currentDate, seasonStartYear);
-              const synced = simulatePendingUCLThroughDay(updated, offset, updated.myTeamId);
-              saveSave(synced);
-              setSave(loadSave());
-              ensureLeagueSchedule();
-              setShowUclDrawModal(false);
-              finishPendingDraw();
-            }}
-          />
-        )
-      )}
 
-      {save?.cupDrawPending && (
-        <CupDrawModal
-          isOpen={showCupDrawModal}
-          onClose={() => {
-            setShowCupDrawModal(false);
-
-            clearPendingCupDraw();
-
-            const updated = loadSave();
-
-            if (updated) {
-              updated.cupDrawPending = null;
-
-              saveSave(updated);
-
-              setSave(updated);
-            }
-          }}
-          round={save.cupDrawPending.round}
-          teams={save.cupDrawPending.teams}
-          league={save.cupDrawPending.league}
-          onComplete={(matchups) => {
-            const updated = loadSave();
-
-            if (updated && save.cupDrawPending) {
-              const withDraw = applyCupDraw(
-                updated,
-                save.cupDrawPending.league,
-                save.cupDrawPending.round,
-                matchups,
+          <aside className="flex flex-col gap-4 xl:sticky xl:top-4">
+            {(() => {
+              const iso = inspectDate ?? currentDateIso;
+              if (!iso) return null;
+              const date = parseDateOnly(iso);
+              return (
+                <DayDetailCard
+                  date={date}
+                  info={getDay(iso, date)}
+                  renderCrest={renderCrest}
+                  teamName={teamNameOf}
+                  onOpenDraw={handleOpenDraw}
+                >
+                  {selectedJumpDate && selectedJumpDate > currentDateIso && (
+                    <div className="mt-4 flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+                      <div>
+                        <p className="text-sm font-bold">
+                          Saltar al{" "}
+                          {parseDateOnly(selectedJumpDate).toLocaleDateString("es-ES", {
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric",
+                          })}
+                        </p>
+                        {isAdvancing ? (
+                          <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
+                            Procesando{" "}
+                            {parseDateOnly(currentDateIso).toLocaleDateString("es-ES", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}{" "}
+                            · quedan{" "}
+                            {Math.max(
+                              0,
+                              Math.round(
+                                (parseDateOnly(selectedJumpDate).getTime() -
+                                  parseDateOnly(currentDateIso).getTime()) /
+                                  86400000,
+                              ),
+                            )}{" "}
+                            días
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Se simularán los días intermedios en orden, incluidos partidos, sorteos,
+                            estadísticas, sanciones, lesiones y eventos del mercado. Los eventos del
+                            propio día seleccionado quedarán pendientes como de costumbre.
+                          </p>
+                        )}
+                        {isAdvancing && jumpStartDate && (
+                          <div
+                            className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                            aria-label="Progreso del salto"
+                          >
+                            <div
+                              className="h-full rounded-full bg-primary transition-[width] duration-100"
+                              style={{
+                                width: `${Math.max(0, Math.min(100, ((parseDateOnly(currentDateIso).getTime() - parseDateOnly(jumpStartDate).getTime()) / Math.max(1, parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(jumpStartDate).getTime())) * 100))}%`,
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          type="button"
+                          disabled={false}
+                          onClick={() => {
+                            if (isAdvancing) {
+                              cancelJumpRequestedRef.current = true;
+                              setJumpMessage("Cancelando el salto al terminar el día en curso…");
+                            } else {
+                              setSelectedJumpDate(null);
+                            }
+                          }}
+                          className="rounded-lg border border-border px-3 py-2 text-xs font-bold hover:bg-muted disabled:opacity-50"
+                        >
+                          {isAdvancing ? "Detener avance" : "Cancelar"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            isAdvancing || !selectedJumpDate || selectedJumpDate <= currentDateIso
+                          }
+                          onClick={handleJumpToDate}
+                          className="rounded-lg bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isAdvancing
+                            ? `Simulando ${Math.max(0, Math.round((parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(currentDateIso).getTime()) / 86400000))} días…`
+                            : "Confirmar salto"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </DayDetailCard>
               );
-              withDraw.cupDrawPending = null;
+            })()}
 
-              saveSave(withDraw);
+            {jumpMessage && (
+              <div className="rounded-lg border border-border bg-card/70 px-4 py-3 text-xs text-muted-foreground">
+                <p>{jumpMessage}</p>
+                {/temporada|competiciones pendientes|partidos pendientes|cierre/i.test(
+                  jumpMessage,
+                ) && (
+                  <Link
+                    to="/season"
+                    className="mt-2 inline-flex font-bold text-primary underline underline-offset-2"
+                  >
+                    Abrir gestión y cierre de temporada
+                  </Link>
+                )}
+              </div>
+            )}
+          </aside>
+        </div>
 
-              setSave(withDraw);
-              ensureLeagueSchedule();
-              setShowCupDrawModal(false);
+        {showUclDrawModal &&
+          activePendingDraw &&
+          activePendingDraw !== "cup" &&
+          (activePendingDraw.startsWith("uel-") || activePendingDraw.startsWith("uecl-") ? (
+            <EuropeanDrawModal
+              type={activePendingDraw.split("-")[1] as "league" | "playoff" | "knockout"}
+              competition={activePendingDraw.startsWith("uel-") ? "uel" : "uecl"}
+              save={save!}
+              onClose={() => {
+                setShowUclDrawModal(false);
+                setSave(loadSave());
+              }}
+              onComplete={(updated) => {
+                const comp = activePendingDraw.startsWith("uel-") ? "uel" : "uecl";
+                const offset = uclDayOffset(
+                  usePlayersStore.getState().currentDate,
+                  seasonStartYear,
+                );
+                const synced = simulatePendingEuropeanThroughDay(
+                  updated,
+                  comp,
+                  offset,
+                  updated.myTeamId,
+                );
+                saveSave(synced);
+                setSave(loadSave());
+                ensureLeagueSchedule();
+                setShowUclDrawModal(false);
+                finishPendingDraw();
+              }}
+            />
+          ) : (
+            <UCLDrawModal
+              type={activePendingDraw as "league" | "playoff" | "knockout"}
+              save={save!}
+              onClose={() => {
+                setShowUclDrawModal(false);
+                setSave(loadSave());
+              }}
+              onComplete={(updated) => {
+                const offset = uclDayOffset(
+                  usePlayersStore.getState().currentDate,
+                  seasonStartYear,
+                );
+                const synced = simulatePendingUCLThroughDay(updated, offset, updated.myTeamId);
+                saveSave(synced);
+                setSave(loadSave());
+                ensureLeagueSchedule();
+                setShowUclDrawModal(false);
+                finishPendingDraw();
+              }}
+            />
+          ))}
+
+        {activeCeremony && save && (
+          <DrawCeremonyModal
+            ceremony={activeCeremony}
+            myTeamId={save.myTeamId}
+            currentDate={currentDateIso}
+            onClose={() => {
+              // Cerrar sin completar no pierde el sorteo: sigue en cola y
+              // el acceso del calendario/GameDayBar lo reabre.
+              setSave(loadSave());
+            }}
+            onComplete={() => {
+              const updated = loadSave();
+              if (updated) {
+                markDrawCeremony(updated as never, activeCeremony, seasonStartYear, false);
+                saveSave(updated);
+                setSave(updated);
+              }
               finishPendingDraw();
-            }
-          }}
-        />
-      )}
+            }}
+          />
+        )}
+
+        {viewingCeremony && save && (
+          <DrawCeremonyModal
+            ceremony={viewingCeremony.ceremony}
+            myTeamId={save.myTeamId}
+            auto={viewingCeremony.auto}
+            currentDate={currentDateIso}
+            onClose={() => setViewingCeremony(null)}
+            onComplete={() => setViewingCeremony(null)}
+          />
+        )}
+
+        {viewingEuropeanDraw && save && viewingEuropeanDraw.competition === "ucl" && (
+          <UCLDrawModal
+            type={viewingEuropeanDraw.type}
+            save={save}
+            readOnly
+            currentDate={currentDateIso}
+            onClose={() => setViewingEuropeanDraw(null)}
+            onComplete={() => setViewingEuropeanDraw(null)}
+          />
+        )}
+        {viewingEuropeanDraw && save && viewingEuropeanDraw.competition !== "ucl" && (
+          <EuropeanDrawModal
+            type={viewingEuropeanDraw.type}
+            competition={viewingEuropeanDraw.competition}
+            save={save}
+            readOnly
+            currentDate={currentDateIso}
+            onClose={() => setViewingEuropeanDraw(null)}
+            onComplete={() => setViewingEuropeanDraw(null)}
+          />
+        )}
+
+        {viewingCupDraw && save && (
+          <DrawCeremonyModal
+            ceremony={{
+              key: "cup",
+              comp: "cup",
+              label: `Sorteo de copa · ${viewingCupDraw.round}`,
+              date: viewingCupDraw.date,
+              participants: viewingCupDraw.participants,
+              userParticipates: viewingCupDraw.participants.includes(save.myTeamId),
+              pairings: viewingCupDraw.pairings,
+              note:
+                viewingCupDraw.pairings.length > 0
+                  ? "Cruces de esta ronda de copa."
+                  : "Esta ronda aún no se ha sorteado; el acceso queda en el calendario.",
+            }}
+            myTeamId={save.myTeamId}
+            auto
+            currentDate={currentDateIso}
+            onClose={() => setViewingCupDraw(null)}
+            onComplete={() => setViewingCupDraw(null)}
+          />
+        )}
+
+        {save?.cupDrawPending && (
+          <CupDrawModal
+            isOpen={showCupDrawModal}
+            onClose={() => {
+              setShowCupDrawModal(false);
+
+              clearPendingCupDraw();
+
+              const updated = loadSave();
+
+              if (updated) {
+                updated.cupDrawPending = null;
+
+                saveSave(updated);
+
+                setSave(updated);
+              }
+            }}
+            round={save.cupDrawPending.round}
+            teams={save.cupDrawPending.teams}
+            league={save.cupDrawPending.league}
+            onComplete={(matchups) => {
+              const updated = loadSave();
+
+              if (updated && save.cupDrawPending) {
+                const withDraw = applyCupDraw(
+                  updated,
+                  save.cupDrawPending.league,
+                  save.cupDrawPending.round,
+                  matchups,
+                );
+                withDraw.cupDrawPending = null;
+
+                saveSave(withDraw);
+
+                setSave(withDraw);
+                ensureLeagueSchedule();
+                setShowCupDrawModal(false);
+                finishPendingDraw();
+              }
+            }}
+          />
+        )}
       </div>
     </div>
   );

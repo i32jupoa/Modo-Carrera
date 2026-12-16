@@ -6,14 +6,33 @@ import { settleSeasonEconomyForCampaign } from "./seasonEconomyCore";
 import type { SaveGame } from "../store";
 import { getCupFixtureDateIso, getEuropeanFixtureDateIso } from "@/lib/fixtureDates";
 import { getSeasonCalendarAnchors, getSeasonStartYear } from "./calendarFactory";
-import { getSeasonRolloverDates, isSeasonRolloverDue, resetPlayerSeasonCounters, type RolloverProgress, type RolloverProgressStage } from "./seasonRolloverCore";
+import {
+  getSeasonRolloverDates,
+  isSeasonRolloverDue,
+  resetPlayerSeasonCounters,
+  type RolloverProgress,
+  type RolloverProgressStage,
+} from "./seasonRolloverCore";
 export { isSeasonRolloverDue };
 import { selectSeasonRetirements, type RetiredPlayerRecord } from "./retirements";
-import { beginSeasonRollover, endSeasonRollover, waitForMarketBackgroundTasks } from "./seasonRolloverLock";
-import { buildSeasonArchive, getSeasonArchive, persistSeasonArchive, type PlayerSeasonArchiveRecord, type SeasonArchive } from "./seasonHistory";
+import {
+  beginSeasonRollover,
+  endSeasonRollover,
+  waitForMarketBackgroundTasks,
+} from "./seasonRolloverLock";
+import {
+  buildSeasonArchive,
+  getSeasonArchive,
+  persistSeasonArchive,
+  type PlayerSeasonArchiveRecord,
+  type SeasonArchive,
+} from "./seasonHistory";
 import { selectSouthAmericanParticipants } from "@/lib/southAmerica";
 import { selectAfcParticipants } from "../afc";
-import { ensureAllLeaguePhaseFixtures, ensureParallelTables } from "@/lib/leagueFormats/ensurePhases";
+import {
+  ensureAllLeaguePhaseFixtures,
+  ensureParallelTables,
+} from "@/lib/leagueFormats/ensurePhases";
 import {
   appendSeasonToParallelHistory,
   computeAccumulatedStandings,
@@ -25,6 +44,46 @@ import {
   type CocienteSanction,
   type ParallelHistoryState,
 } from "@/lib/leagueFormats/shortTournaments";
+
+import { warnOnce } from "../fixtureFallback";
+
+/**
+ * Aislamiento anti-bloqueo del rollover (principio de Álvaro: pasar de
+ * temporada sin problema aunque algo no cargue). Una fase no esencial que
+ * falle se registra una vez y el cambio de temporada continúa con el
+ * fallback. Solo siguen siendo esenciales el checkpoint, el cálculo de
+ * movimientos/estado doméstico y la persistencia final: sin ellos no hay
+ * temporada nueva guardada que declarar.
+ */
+function safeRolloverStage<T>(stage: string, run: () => T, fallback: T): T {
+  try {
+    return run();
+  } catch (error) {
+    warnOnce(
+      `season-rollover:${stage}`,
+      `[season-rollover] la fase "${stage}" falló; se continúa el cambio de temporada sin ella.`,
+      error,
+    );
+    return fallback;
+  }
+}
+
+async function safeRolloverStageAsync<T>(
+  stage: string,
+  run: () => Promise<T>,
+  fallback: T,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    warnOnce(
+      `season-rollover:${stage}`,
+      `[season-rollover] la fase "${stage}" falló; se continúa el cambio de temporada sin ella.`,
+      error,
+    );
+    return fallback;
+  }
+}
 
 const BACKUP_PREFIX = "fcsim:season-transition-backup:v1:";
 const JOURNAL_PREFIX = "fcsim:season-transition-journal:v1:";
@@ -71,7 +130,9 @@ function resolveTransitionBackup(
   getSaveItem: (key: string) => string | null,
 ): TransitionBackup | null {
   if (!stored || stored.version !== JOURNAL_VERSION || !stored.saveId) return null;
-  const savePayload = stored.savePayload ?? (stored.savePayloadKey ? getSaveItem(stored.savePayloadKey) ?? undefined : undefined);
+  const savePayload =
+    stored.savePayload ??
+    (stored.savePayloadKey ? (getSaveItem(stored.savePayloadKey) ?? undefined) : undefined);
   if (!savePayload) return null;
 
   let market = stored.market;
@@ -86,16 +147,17 @@ function resolveTransitionBackup(
   if (academy === undefined && stored.academyPayloadKey) {
     const raw = getSaveItem(stored.academyPayloadKey);
     if (raw === null) return null;
-    try { academy = JSON.parse(raw); } catch { return null; }
+    try {
+      academy = JSON.parse(raw);
+    } catch {
+      return null;
+    }
   }
 
   return { ...stored, savePayload, market, academy };
 }
 
-function removeTransitionCheckpointSidecars(
-  saveId: string,
-  removeSaveItem: (key: string) => void,
-) {
+function removeTransitionCheckpointSidecars(saveId: string, removeSaveItem: (key: string) => void) {
   const keys = transitionCheckpointKeys(saveId);
   removeSaveItem(keys.savePayload);
   removeSaveItem(keys.marketPayload);
@@ -113,7 +175,11 @@ const broadcastRolloverKeys = new Set<string>();
 
 function hasResult(fixture: any): boolean {
   const result = fixture?.result;
-  return Boolean(result && Number.isFinite(Number(result.homeGoals)) && Number.isFinite(Number(result.awayGoals)));
+  return Boolean(
+    result &&
+    Number.isFinite(Number(result.homeGoals)) &&
+    Number.isFinite(Number(result.awayGoals)),
+  );
 }
 
 /**
@@ -133,14 +199,18 @@ export async function advanceSeasonIfDue(
   const liveState = usePlayersStore.getState();
   let effectiveSave = persisted;
   if (
-    _save && _save.myTeamId === persisted.myTeamId && _save.season === persisted.season &&
+    _save &&
+    _save.myTeamId === persisted.myTeamId &&
+    _save.season === persisted.season &&
     String(_save.currentDate ?? "") > String(effectiveSave.currentDate ?? "")
   ) {
     effectiveSave = { ...effectiveSave, currentDate: String(_save.currentDate) };
   }
   if (
-    liveState.myTeamId && liveState.myTeamId === persisted.myTeamId &&
-    liveState.currentDate && String(liveState.currentDate) > String(effectiveSave.currentDate ?? "")
+    liveState.myTeamId &&
+    liveState.myTeamId === persisted.myTeamId &&
+    liveState.currentDate &&
+    String(liveState.currentDate) > String(effectiveSave.currentDate ?? "")
   ) {
     effectiveSave = { ...effectiveSave, currentDate: liveState.currentDate };
   }
@@ -170,9 +240,15 @@ export async function advanceSeasonIfDue(
     const broadcastKey = `${getCurrentSaveId() ?? "career"}:${effectiveSave.myTeamId}:${effectiveSave.season}->${nextSave.season}`;
     if (!broadcastRolloverKeys.has(broadcastKey)) {
       broadcastRolloverKeys.add(broadcastKey);
-      window.dispatchEvent(new CustomEvent("fcsim:save-updated", {
-        detail: { reason: "season-rollover", fromSeason: effectiveSave.season, toSeason: nextSave.season },
-      }));
+      window.dispatchEvent(
+        new CustomEvent("fcsim:save-updated", {
+          detail: {
+            reason: "season-rollover",
+            fromSeason: effectiveSave.season,
+            toSeason: nextSave.season,
+          },
+        }),
+      );
     }
   }
   return nextSave;
@@ -196,13 +272,17 @@ export function canAdvanceToNextSeason(save: SaveGame): { ok: boolean; reason?: 
   const seasonStartYear = dates.seasonStartYear;
   const leagueStart = getSeasonCalendarAnchors(seasonStartYear).leagueKickoffSaturday;
 
-  const fixtureDate = (fixture: any, kind: "league" | "cup" | "ucl" | "uel" | "uecl"): string | null => {
+  const fixtureDate = (
+    fixture: any,
+    kind: "league" | "cup" | "ucl" | "uel" | "uecl",
+  ): string | null => {
     if (!fixture) return null;
     if (kind === "cup") return getCupFixtureDateIso(fixture, seasonStartYear);
     if (kind === "ucl" || kind === "uel" || kind === "uecl") {
       return getEuropeanFixtureDateIso(fixture, kind, seasonStartYear);
     }
-    if (typeof fixture.date === "string" && /^\d{4}-\d{2}-\d{2}/.test(fixture.date)) return fixture.date.slice(0, 10);
+    if (typeof fixture.date === "string" && /^\d{4}-\d{2}-\d{2}/.test(fixture.date))
+      return fixture.date.slice(0, 10);
     const matchday = Number(fixture.matchday);
     if (!Number.isFinite(matchday) || matchday < 1) return null;
     const date = new Date(`${leagueStart}T12:00:00Z`);
@@ -210,9 +290,13 @@ export function canAdvanceToNextSeason(save: SaveGame): { ok: boolean; reason?: 
     return date.toISOString().slice(0, 10);
   };
 
-  const domestic = Object.values(save.fixtures ?? {}).flatMap((fixtures: any) => Array.isArray(fixtures) ? fixtures : []);
+  const domestic = Object.values(save.fixtures ?? {}).flatMap((fixtures: any) =>
+    Array.isArray(fixtures) ? fixtures : [],
+  );
   // cupFixtures contains `${league}_structure` metadata beside actual arrays.
-  const cups = Object.values(save.cupFixtures ?? {}).filter(Array.isArray).flatMap((fixtures: any) => fixtures ?? []);
+  const cups = Object.values(save.cupFixtures ?? {})
+    .filter(Array.isArray)
+    .flatMap((fixtures: any) => fixtures ?? []);
   const european = [
     ...(save.uclFixtures ?? []).map((fixture: any) => ({ ...fixture, __competition: "ucl" })),
     ...(save.uelFixtures ?? []).map((fixture: any) => ({ ...fixture, __competition: "uel" })),
@@ -225,7 +309,10 @@ export function canAdvanceToNextSeason(save: SaveGame): { ok: boolean; reason?: 
   const all = [
     ...domestic.map((fixture: any) => ({ fixture, kind: "league" as const })),
     ...cups.map((fixture: any) => ({ fixture, kind: "cup" as const })),
-    ...european.map((fixture: any) => ({ fixture, kind: fixture.__competition as "ucl" | "uel" | "uecl" })),
+    ...european.map((fixture: any) => ({
+      fixture,
+      kind: fixture.__competition as "ucl" | "uel" | "uecl",
+    })),
     // Los fixtures sudamericanos llevan fecha ISO explícita: kind "league"
     // hace que fixtureDate use esa fecha.
     ...southAmerican.map((fixture: any) => ({ fixture, kind: "league" as const })),
@@ -237,13 +324,20 @@ export function canAdvanceToNextSeason(save: SaveGame): { ok: boolean; reason?: 
     const date = fixtureDate(fixture, kind);
     return date !== null && date <= dates.endDate;
   });
-  if (!seasonFixtures.length) return { ok: false, reason: "No se han encontrado partidos fechados para la temporada que se va a cerrar." };
+  if (!seasonFixtures.length)
+    return {
+      ok: false,
+      reason: "No se han encontrado partidos fechados para la temporada que se va a cerrar.",
+    };
   const pending = seasonFixtures.filter(({ fixture }) => !hasResult(fixture));
   if (pending.length) {
-    const examples = pending.slice(0, 4).map(({ fixture, kind }) => {
-      const date = fixtureDate(fixture, kind);
-      return `${fixture.homeId ?? "?"}–${fixture.awayId ?? "?"}${date ? ` (${date})` : ""}`;
-    }).join(", ");
+    const examples = pending
+      .slice(0, 4)
+      .map(({ fixture, kind }) => {
+        const date = fixtureDate(fixture, kind);
+        return `${fixture.homeId ?? "?"}–${fixture.awayId ?? "?"}${date ? ` (${date})` : ""}`;
+      })
+      .join(", ");
     return {
       ok: false,
       reason: `Quedan ${pending.length} partidos de esta temporada sin resultado${examples ? `, por ejemplo: ${examples}` : ""}. El cierre automático los tratará como pendientes de fondo.`,
@@ -253,7 +347,12 @@ export function canAdvanceToNextSeason(save: SaveGame): { ok: boolean; reason?: 
 }
 
 let lastRolloverStage = "init";
-function emitProgress(options: AdvanceSeasonOptions, stage: RolloverProgressStage, progress: number, message: string) {
+function emitProgress(
+  options: AdvanceSeasonOptions,
+  stage: RolloverProgressStage,
+  progress: number,
+  message: string,
+) {
   lastRolloverStage = stage;
   console.info(`[season-rollover] ${progress}% · ${stage} · ${message}`);
   options.onProgress?.({ stage, progress, message });
@@ -265,7 +364,11 @@ function yieldToUi(): Promise<void> {
 
 function safeJson<T>(value: string | null | undefined): T | null {
   if (!value) return null;
-  try { return JSON.parse(value) as T; } catch { return null; }
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return null;
+  }
 }
 
 async function keysFor(saveId: string) {
@@ -290,7 +393,8 @@ async function rollbackFromBackup(backup: TransitionBackup): Promise<void> {
   const { setSaveItem, removeSaveItem, flushSaveStorage } = await import("../saveStorage");
   const { saveSave } = await import("../store");
   const { restorePlayersStoreState } = await import("../savedGames");
-  const { detachWorldBridge, attachWorldBridge, hydrateWorld, flushWorldMoves } = await import("../transfers/WorldSync");
+  const { detachWorldBridge, attachWorldBridge, hydrateWorld, flushWorldMoves } =
+    await import("../transfers/WorldSync");
   const { resetMarketIndex } = await import("../transfers/PlayerIndex");
   const { applyTransferSnapshot, saveTransferSystem } = await import("../transfers/Persistence");
   const { saveAcademySave, clearAcademySave } = await import("../academy/academyPersistence");
@@ -298,7 +402,9 @@ async function rollbackFromBackup(backup: TransitionBackup): Promise<void> {
 
   detachWorldBridge();
   const parsedSave = safeJson<SaveGame & { playersStoreState?: any }>(backup.savePayload);
-  if (parsedSave) {
+  // Fase M: parsedSave solo existe si savePayload era un string JSON válido;
+  // la guarda explícita lo deja probado para el typecheck sin cambiar runtime.
+  if (parsedSave && backup.savePayload) {
     restorePlayersStoreState(parsedSave);
     const originalSave = parsedSave as SaveGame;
     setSaveItem(`fcsim:save:v2:${backup.saveId}`, backup.savePayload);
@@ -331,7 +437,8 @@ export async function recoverInterruptedSeasonTransition(): Promise<boolean> {
   if (typeof window === "undefined") return false;
   beginSeasonRollover();
   try {
-    const { initSaveStorage, getSaveItem, removeSaveItem, flushSaveStorage } = await import("../saveStorage");
+    const { initSaveStorage, getSaveItem, removeSaveItem, flushSaveStorage } =
+      await import("../saveStorage");
     const { getCurrentSaveId } = await import("../savedGames");
     await initSaveStorage();
     // Drain market work started before the recovery lock; do not restore over an in-flight write.
@@ -400,7 +507,11 @@ function awardWinnersForArchive(snapshot: any) {
   ];
   return candidates
     .filter(([, player]) => player && String(player.name ?? "").trim())
-    .map(([category, player]) => ({ category, playerId: player.id == null ? null : String(player.id), playerName: String(player.name) }));
+    .map(([category, player]) => ({
+      category,
+      playerId: player.id == null ? null : String(player.id),
+      playerName: String(player.name),
+    }));
 }
 
 function topScorersFromStore(
@@ -411,16 +522,28 @@ function topScorersFromStore(
     .map((player: any) => {
       const id = String(player.ID);
       const stats = store.stats?.[id];
-      const goals = Math.max(0, Number(stats?.goals ?? 0), Number(stats?.dynamicStats?.seasonGoals ?? 0));
+      const goals = Math.max(
+        0,
+        Number(stats?.goals ?? 0),
+        Number(stats?.dynamicStats?.seasonGoals ?? 0),
+      );
       const sim = store.getSimPlayer(id);
-      return { playerId: id, playerName: String(player.Name ?? sim?.name ?? id), clubId: sim?.teamId ?? null, goals };
+      return {
+        playerId: id,
+        playerName: String(player.Name ?? sim?.name ?? id),
+        clubId: sim?.teamId ?? null,
+        goals,
+      };
     })
     .filter((player: any) => player.goals > 0)
     .sort((a: any, b: any) => b.goals - a.goals || a.playerName.localeCompare(b.playerName))
     .slice(0, 100);
 }
 
-function playerSeasonRecordsFromStore(store: any, rawPlayers: any[] = store.getRawPlayers()): PlayerSeasonArchiveRecord[] {
+function playerSeasonRecordsFromStore(
+  store: any,
+  rawPlayers: any[] = store.getRawPlayers(),
+): PlayerSeasonArchiveRecord[] {
   const records: PlayerSeasonArchiveRecord[] = [];
   for (const player of rawPlayers) {
     const id = String(player.ID);
@@ -430,7 +553,11 @@ function playerSeasonRecordsFromStore(store: any, rawPlayers: any[] = store.getR
     const sim = store.getSimPlayer(id);
     const goals = Math.max(0, Number(stats?.goals ?? 0), Number(dynamic?.seasonGoals ?? 0));
     const assists = Math.max(0, Number(stats?.assists ?? 0), Number(dynamic?.seasonAssists ?? 0));
-    const appearances = Math.max(0, Number(stats?.appearances ?? 0), Number(dynamic?.seasonAppearances ?? 0));
+    const appearances = Math.max(
+      0,
+      Number(stats?.appearances ?? 0),
+      Number(dynamic?.seasonAppearances ?? 0),
+    );
     if (goals <= 0 && assists <= 0 && appearances <= 0) continue;
     records.push({
       playerId: id,
@@ -439,7 +566,9 @@ function playerSeasonRecordsFromStore(store: any, rawPlayers: any[] = store.getR
       goals,
       assists,
       appearances,
-      positions: Array.isArray(sim?.positions) ? sim.positions.map(String) : [String(player.Position ?? "")].filter(Boolean),
+      positions: Array.isArray(sim?.positions)
+        ? sim.positions.map(String)
+        : [String(player.Position ?? "")].filter(Boolean),
       ovr: Math.max(0, Number(sim?.rating ?? player.OVR) || 0),
       trophies: [],
     });
@@ -454,54 +583,88 @@ function notification(
   message: string,
   extra: Partial<NonNullable<SaveGame["seasonNotifications"]>[number]> = {},
 ) {
-  return { id: `${season}:${type}:${extra.playerId ?? extra.teamId ?? message.slice(0, 24)}`, type, season, date, message, read: false, ...extra };
+  return {
+    id: `${season}:${type}:${extra.playerId ?? extra.teamId ?? message.slice(0, 24)}`,
+    type,
+    season,
+    date,
+    message,
+    read: false,
+    ...extra,
+  };
 }
 
-function ensureValidAiSquads(teamIds: string[], overrides: Record<string, string>, userTeamId: string, nextDate: string) {
+function ensureValidAiSquads(
+  teamIds: string[],
+  overrides: Record<string, string>,
+  userTeamId: string,
+  nextDate: string,
+) {
   // Emergency free-agent fills are deliberately limited to clubs with a missing
   // XI or a missing core position; normal market strategy remains untouched.
-  return import("../transfers/PlayerIndex").then(({ getClubPlayers, getFreeAgents, reassignPlayerClub, updatePlayer }) => {
-    const { getTeamLeagueId, teamById } = requireTeams();
-    let free = getFreeAgents();
-    const needFor = (players: any[], group: string) => players.filter((p) => p.group === group).length;
-    for (const teamId of teamIds) {
-      if (teamId === userTeamId) continue;
-      let roster = getClubPlayers(teamId);
-      const leagueId = getTeamLeagueId(teamId, { teamLeagueOverrides: overrides }) ?? teamById(teamId).league;
-      let additions = 0;
-      const needs: string[] = [];
-      if (needFor(roster, "GK") < 1) needs.push("GK");
-      if (roster.filter((p) => p.group === "CB" || p.group === "FB").length < 3) needs.push("DEF");
-      if (roster.filter((p) => p.group === "CM" || p.group === "WING").length < 3) needs.push("MID");
-      if (needFor(roster, "ST") < 1) needs.push("ST");
-      if (roster.length < 11) while (needs.length + additions < Math.max(4, 11 - roster.length)) needs.push("ANY");
-      for (const need of needs) {
-        if (additions >= 11 || roster.length >= 18) break;
-        const eligible = free.filter((p) => {
-          if (p.retired || p.clubId || p.loanClubId) return false;
-          if (need === "GK") return p.group === "GK";
-          if (need === "DEF") return p.group === "CB" || p.group === "FB";
-          if (need === "MID") return p.group === "CM" || p.group === "WING";
-          if (need === "ST") return p.group === "ST";
-          return true;
-        });
-        if (!eligible.length) continue;
-        const target = roster.length ? roster.reduce((sum: number, p: any) => sum + p.ovr, 0) / roster.length : 65;
-        eligible.sort((a, b) => Math.abs(a.ovr - target) - Math.abs(b.ovr - target) || a.id.localeCompare(b.id));
-        const player = eligible[0];
-        reassignPlayerClub(player.id, teamId, leagueId, { force: true });
-        updatePlayer(player.id, {
-          retired: false,
-          contract: { ...player.contract, yearsLeft: Math.max(2, player.contract.yearsLeft), wage: player.contract.wage },
-          loanClubId: null, loanOwnerClubId: null, loanEndDate: null, loanListed: false,
-          transferListed: false, listReason: null, minutesShare: 0,
-        });
-        additions++;
-        roster = getClubPlayers(teamId);
-        free = free.filter((candidate) => candidate.id !== player.id);
+  return import("../transfers/PlayerIndex").then(
+    ({ getClubPlayers, getFreeAgents, reassignPlayerClub, updatePlayer }) => {
+      const { getTeamLeagueId, teamById } = requireTeams();
+      let free = getFreeAgents();
+      const needFor = (players: any[], group: string) =>
+        players.filter((p) => p.group === group).length;
+      for (const teamId of teamIds) {
+        if (teamId === userTeamId) continue;
+        let roster = getClubPlayers(teamId);
+        const leagueId =
+          getTeamLeagueId(teamId, { teamLeagueOverrides: overrides }) ?? teamById(teamId).league;
+        let additions = 0;
+        const needs: string[] = [];
+        if (needFor(roster, "GK") < 1) needs.push("GK");
+        if (roster.filter((p) => p.group === "CB" || p.group === "FB").length < 3)
+          needs.push("DEF");
+        if (roster.filter((p) => p.group === "CM" || p.group === "WING").length < 3)
+          needs.push("MID");
+        if (needFor(roster, "ST") < 1) needs.push("ST");
+        if (roster.length < 11)
+          while (needs.length + additions < Math.max(4, 11 - roster.length)) needs.push("ANY");
+        for (const need of needs) {
+          if (additions >= 11 || roster.length >= 18) break;
+          const eligible = free.filter((p) => {
+            if (p.retired || p.clubId || p.loanClubId) return false;
+            if (need === "GK") return p.group === "GK";
+            if (need === "DEF") return p.group === "CB" || p.group === "FB";
+            if (need === "MID") return p.group === "CM" || p.group === "WING";
+            if (need === "ST") return p.group === "ST";
+            return true;
+          });
+          if (!eligible.length) continue;
+          const target = roster.length
+            ? roster.reduce((sum: number, p: any) => sum + p.ovr, 0) / roster.length
+            : 65;
+          eligible.sort(
+            (a, b) =>
+              Math.abs(a.ovr - target) - Math.abs(b.ovr - target) || a.id.localeCompare(b.id),
+          );
+          const player = eligible[0];
+          reassignPlayerClub(player.id, teamId, leagueId, { force: true });
+          updatePlayer(player.id, {
+            retired: false,
+            contract: {
+              ...player.contract,
+              yearsLeft: Math.max(2, player.contract.yearsLeft),
+              wage: player.contract.wage,
+            },
+            loanClubId: null,
+            loanOwnerClubId: null,
+            loanEndDate: null,
+            loanListed: false,
+            transferListed: false,
+            listReason: null,
+            minutesShare: 0,
+          });
+          additions++;
+          roster = getClubPlayers(teamId);
+          free = free.filter((candidate) => candidate.id !== player.id);
+        }
       }
-    }
-  });
+    },
+  );
 }
 
 // Kept as a function so the module doesn't eagerly import the large team data
@@ -518,7 +681,10 @@ import * as teamHelpers from "@/data/teams";
  * is never mutated; all persistent side effects are protected by a backup and
  * an idempotence ledger.
  */
-export function advanceToNextSeason(save: SaveGame, options: AdvanceSeasonOptions = {}): Promise<SaveGame> {
+export function advanceToNextSeason(
+  save: SaveGame,
+  options: AdvanceSeasonOptions = {},
+): Promise<SaveGame> {
   const key = `${save.myTeamId}:${save.season}`;
   if (activeRollover) {
     if (activeRollover.key === key) return activeRollover.promise;
@@ -529,6 +695,7 @@ export function advanceToNextSeason(save: SaveGame, options: AdvanceSeasonOption
   // yielding to the UI, which would otherwise wake MarketClock mid-transaction.
   beginSeasonRollover();
   let promise!: Promise<SaveGame>;
+  // eslint-disable-next-line prefer-const -- el finally se referencia a sí mismo
   promise = runAdvanceToNextSeason(save, options).finally(() => {
     // Keep the clock frozen through a possible rollback, and ALWAYS release it.
     endSeasonRollover();
@@ -538,27 +705,72 @@ export function advanceToNextSeason(save: SaveGame, options: AdvanceSeasonOption
   return promise;
 }
 
-async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOptions = {}): Promise<SaveGame> {
+async function runAdvanceToNextSeason(
+  save: SaveGame,
+  options: AdvanceSeasonOptions = {},
+): Promise<SaveGame> {
   lastRolloverStage = "initialization";
-  if (typeof window === "undefined") throw new Error("El cambio de temporada solo puede ejecutarse en el navegador.");
-  const { initSaveStorage, getSaveItem, setSaveItem, removeSaveItem, flushSaveStorage } = await import("../saveStorage");
-  const { getCurrentSaveId, persistCurrentSave, restorePlayersStoreState } = await import("../savedGames");
-  const { loadSave, saveSave, simulatePromotionPlayoffsThroughDate, applySeasonEndProgressionToAllPlayers, recalculateUserSquadRoles, initializeEuropeanCompetition, initializeChampionsCompetition, grantEuropeanParticipationAtSeasonStart, initializeSouthAmericanCompetitions, grantSouthAmericanParticipation, initializeAfcCompetition, grantAfcParticipation } = await import("../store");
+  if (typeof window === "undefined")
+    throw new Error("El cambio de temporada solo puede ejecutarse en el navegador.");
+  const { initSaveStorage, getSaveItem, setSaveItem, removeSaveItem, flushSaveStorage } =
+    await import("../saveStorage");
+  const { getCurrentSaveId, persistCurrentSave, restorePlayersStoreState } =
+    await import("../savedGames");
+  const {
+    loadSave,
+    saveSave,
+    simulatePromotionPlayoffsThroughDate,
+    applySeasonEndProgressionToAllPlayers,
+    recalculateUserSquadRoles,
+    initializeEuropeanCompetition,
+    initializeChampionsCompetition,
+    grantEuropeanParticipationAtSeasonStart,
+    initializeSouthAmericanCompetitions,
+    grantSouthAmericanParticipation,
+    initializeAfcCompetition,
+    grantAfcParticipation,
+    initializeFaseLCompetitions,
+    prepareFaseLQualificationForNextSeason,
+  } = await import("../store");
   const { usePlayersStore, defaultStats } = await import("@/store/playersStore");
   const { invalidateSquadsCache } = await import("@/data/players");
-  const { getAllTeams, getTeamLeagueId, setActiveTeamLeagueOverrides, teamById } = await import("@/data/teams");
-  const { calculateSavePromotionRelegation, prepareNextSeasonDomesticState, refreshSaveStandingsOrder } = await import("./promotionRelegation");
+  const { getAllTeams, getTeamLeagueId, setActiveTeamLeagueOverrides, teamById } =
+    await import("@/data/teams");
+  const {
+    calculateSavePromotionRelegation,
+    prepareNextSeasonDomesticState,
+    refreshSaveStandingsOrder,
+  } = await import("./promotionRelegation");
   const { prepareEuropeanQualificationForNextSeason } = await import("./europeanQualification");
-  const { getClubPlayers, getMarketIndex, getFreeAgents, reassignPlayerClub, updatePlayer, snapshotAllPlayerDeltas, resetMarketIndex } = await import("../transfers/PlayerIndex");
-  const { loadTransferSave, applyTransferSnapshot, snapshotTransferSystem, saveTransferSystem } = await import("../transfers/Persistence");
-  const { attachWorldBridge, detachWorldBridge, hydrateWorld, flushWorldMoves, syncUserLoanRoster } = await import("../transfers/WorldSync");
-  const { runClubContractCycle, advanceSeason: advanceContracts } = await import("../transfers/ContractEngine");
+  const {
+    getClubPlayers,
+    getMarketIndex,
+    getFreeAgents,
+    reassignPlayerClub,
+    updatePlayer,
+    snapshotAllPlayerDeltas,
+    resetMarketIndex,
+  } = await import("../transfers/PlayerIndex");
+  const { loadTransferSave, applyTransferSnapshot, snapshotTransferSystem, saveTransferSystem } =
+    await import("../transfers/Persistence");
+  const {
+    attachWorldBridge,
+    detachWorldBridge,
+    hydrateWorld,
+    flushWorldMoves,
+    syncUserLoanRoster,
+  } = await import("../transfers/WorldSync");
+  const { runClubContractCycle, advanceSeason: advanceContracts } =
+    await import("../transfers/ContractEngine");
   const { resolveLoansEndOfSeason } = await import("../transfers/LoanEngine");
   const { reconcileAcademyLoans } = await import("../academy/academyLoanBridge");
-  const { loadAcademySave, saveAcademySave, clearAcademySave } = await import("../academy/academyPersistence");
+  const { loadAcademySave, saveAcademySave, clearAcademySave } =
+    await import("../academy/academyPersistence");
   const { useAcademyStore } = await import("../academy/academyStore");
-  const { beginAcademyAiFastForward, endAcademyAiFastForward, flushAcademyAiPendingChanges } = await import("../academy/academyAiMatchdayRunner");
-  const { runAcademyAnnualIntakeForAllClubs, runAcademyPreseasonPromotions } = await import("../academy/academyPromotionEngine");
+  const { beginAcademyAiFastForward, endAcademyAiFastForward, flushAcademyAiPendingChanges } =
+    await import("../academy/academyAiMatchdayRunner");
+  const { runAcademyAnnualIntakeForAllClubs, runAcademyPreseasonPromotions } =
+    await import("../academy/academyPromotionEngine");
   const { getAwardsSnapshot } = await import("../awards");
   const { listTransfers } = await import("../transfers/TransferHistory");
   const { getTeamLeagueId: resolveTeamLeague } = await import("@/data/teams");
@@ -568,10 +780,13 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
   await waitForMarketBackgroundTasks();
   await initSaveStorage();
   const saveId = getCurrentSaveId();
-  if (!saveId) throw new Error("No hay una partida activa; no se puede iniciar una transición de temporada.");
+  if (!saveId)
+    throw new Error("No hay una partida activa; no se puede iniciar una transición de temporada.");
   const current = loadSave();
   if (!current || current.myTeamId !== save.myTeamId || current.season !== save.season) {
-    throw new Error("La partida activa ha cambiado desde que se solicitó el cierre. Vuelve a cargar la carrera.");
+    throw new Error(
+      "La partida activa ha cambiado desde que se solicitó el cierre. Vuelve a cargar la carrera.",
+    );
   }
   const rolloverDates = getSeasonRolloverDates(current.season);
   // A committed transition always changes `season` and records the closed season
@@ -581,7 +796,8 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
   const staleLedgerEntry = (current.seasonRolloverLedger ?? []).includes(current.season);
   if (staleLedgerEntry && String(current.currentDate ?? "") < rolloverDates.endDate) return current;
   const readiness = canAdvanceToNextSeason(current);
-  if (!readiness.ok && !options.allowIncompleteCompetitions) throw new Error(readiness.reason ?? "La temporada todavía no está lista para cerrarse.");
+  if (!readiness.ok && !options.allowIncompleteCompetitions)
+    throw new Error(readiness.reason ?? "La temporada todavía no está lista para cerrarse.");
 
   const dates = getSeasonRolloverDates(current.season);
   const originalCurrentDate = String(current.currentDate ?? dates.endDate);
@@ -611,13 +827,19 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       postSeasonTransferPlayerIds = new Set(
         listTransfers()
           .filter((record) => record.date > dates.endDate && record.date <= originalCurrentDate)
-          .flatMap((record: any) => [String(record.playerId), ...(record.clauses?.playerSwapIds ?? []).map(String)]),
+          .flatMap((record: any) => [
+            String(record.playerId),
+            ...(record.clauses?.playerSwapIds ?? []).map(String),
+          ]),
       );
     }
-    attachWorldBridge(); worldAttached = true;
-    hydrateWorld(); flushWorldMoves();
+    attachWorldBridge();
+    worldAttached = true;
+    hydrateWorld();
+    flushWorldMoves();
     syncUserLoanRoster();
-    if (!persistCurrentSave(current, { immediate: true })) throw new Error("No se pudo guardar el punto de recuperación de la partida.");
+    if (!persistCurrentSave(current, { immediate: true }))
+      throw new Error("No se pudo guardar el punto de recuperación de la partida.");
     await flushSaveStorage();
     const savePayload = getSaveItem(saveKey);
     if (!savePayload) throw new Error("No se pudo leer el punto de recuperación recién guardado.");
@@ -633,7 +855,10 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     if (!setSaveItem(checkpointKeys.savePayload, savePayload)) {
       throw new Error("No se pudo guardar la copia de recuperación de la partida.");
     }
-    const marketSnapshotPayload = JSON.stringify({ ...snapshotTransferSystem(), players: snapshotAllPlayerDeltas() });
+    const marketSnapshotPayload = JSON.stringify({
+      ...snapshotTransferSystem(),
+      players: snapshotAllPlayerDeltas(),
+    });
     if (!setSaveItem(checkpointKeys.marketPayload, marketSnapshotPayload)) {
       throw new Error("No se pudo guardar la copia de recuperación del mercado.");
     }
@@ -650,31 +875,42 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       academyPayloadKey: checkpointKeys.academyPayload,
       hadArchive,
     };
-    if (!setSaveItem(backupKey, JSON.stringify(backup))) throw new Error("No se pudo guardar el índice del checkpoint de la transición.");
+    if (!setSaveItem(backupKey, JSON.stringify(backup)))
+      throw new Error("No se pudo guardar el índice del checkpoint de la transición.");
     await flushSaveStorage();
-    await persistJournal(journalKey, { version: JOURNAL_VERSION, saveId, fromSeason: current.season, toSeason: dates.toSeason, stage: "checkpoint", updatedAt: new Date().toISOString(), hadArchive });
+    await persistJournal(journalKey, {
+      version: JOURNAL_VERSION,
+      saveId,
+      fromSeason: current.season,
+      toSeason: dates.toSeason,
+      stage: "checkpoint",
+      updatedAt: new Date().toISOString(),
+      hadArchive,
+    });
     await yieldToUi();
 
     usePlayersStore.setState({ currentDate: dates.endDate } as any);
     // Ligas con split: generar la fase que falte y refrescar clasificaciones
     // bloqueadas antes de premios, plazas continentales, economía e historial.
-    ensureAllLeaguePhaseFixtures(current);
+    safeRolloverStage("league-phases", () => ensureAllLeaguePhaseFixtures(current), undefined);
     // Playoffs F2/legacy pendientes al cierre (ascenso, barrages, Finals
     // A-League, ISL Cup, playoff europeo Eredivisie, spareggio/definición):
     // se generan y simulan antes de premios, plazas, movimientos e
     // historial, para que campeón y ascensos salgan del cuadro jugado.
-    Object.assign(
-      current,
-      simulatePromotionPlayoffsThroughDate(current, dates.endDate, true),
+    safeRolloverStage(
+      "promotion-playoffs",
+      () =>
+        Object.assign(current, simulatePromotionPlayoffsThroughDate(current, dates.endDate, true)),
+      undefined,
     );
     // Desempates reales por liga (F2) y spareggio/definición: la posición
     // final que leen premios, plazas continentales, movimientos e historial.
-    refreshSaveStandingsOrder(current);
+    safeRolloverStage("standings-order", () => refreshSaveStandingsOrder(current), undefined);
     // F3: cerrar tablas paralelas (promedios Paraguay / cociente México):
     // la temporada terminada entra en el historial persistido y las multas
     // del cociente se calculan sobre la ventana completa de 6 torneos.
-    ensureParallelTables(current);
-    let nextLeagueParallelTables: Record<string, ParallelHistoryState> = {
+    safeRolloverStage("parallel-tables", () => ensureParallelTables(current), undefined);
+    const nextLeagueParallelTables: Record<string, ParallelHistoryState> = {
       ...(current.leagueParallelTables ?? {}),
     };
     let cocienteSanctions: CocienteSanction[] = [];
@@ -686,20 +922,37 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       if (!format) continue;
       const history = nextLeagueParallelTables[leagueId] ?? { entriesByTeam: {} };
       if (format.parallelTable.kind === "cociente") {
-        const accumulated = computeAccumulatedStandings(format, leagueFixtures, teamIds);
-        cocienteSanctions = getCocienteSanctions(
-          computeParallelTable(format, history, accumulated),
+        cocienteSanctions = safeRolloverStage(
+          `cociente:${leagueId}`,
+          () =>
+            getCocienteSanctions(
+              computeParallelTable(
+                format,
+                history,
+                computeAccumulatedStandings(format, leagueFixtures, teamIds),
+              ),
+            ),
+          cocienteSanctions,
         );
       }
-      nextLeagueParallelTables[leagueId] = appendSeasonToParallelHistory(
-        format,
+      nextLeagueParallelTables[leagueId] = safeRolloverStage(
+        `parallel-history:${leagueId}`,
+        () =>
+          appendSeasonToParallelHistory(
+            format,
+            history,
+            dates.seasonStartYear,
+            leagueFixtures,
+            teamIds,
+          ),
         history,
-        dates.seasonStartYear,
-        leagueFixtures,
-        teamIds,
       );
     }
-    const awardsSnapshot = getAwardsSnapshot(current);
+    const awardsSnapshot = safeRolloverStage(
+      "awards-snapshot",
+      () => getAwardsSnapshot(current),
+      null as ReturnType<typeof getAwardsSnapshot> | null,
+    );
     const awards = awardsForArchive(awardsSnapshot);
     const awardWinners = awardWinnersForArchive(awardsSnapshot);
     // One raw-player projection is enough for both archive views. Calling
@@ -719,34 +972,72 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
         fromClubId: record.fromClubId,
         toClubId: record.toClubId,
         fromLeague: record.fromClubId
-          ? (getTeamLeagueId(record.fromClubId, { teamLeagueOverrides: current.teamLeagueOverrides }) ?? teamById(record.fromClubId).league)
+          ? (getTeamLeagueId(record.fromClubId, {
+              teamLeagueOverrides: current.teamLeagueOverrides,
+            }) ?? teamById(record.fromClubId).league)
           : null,
-        toLeague: getTeamLeagueId(record.toClubId, { teamLeagueOverrides: current.teamLeagueOverrides }) ?? teamById(record.toClubId).league,
+        toLeague:
+          getTeamLeagueId(record.toClubId, { teamLeagueOverrides: current.teamLeagueOverrides }) ??
+          teamById(record.toClubId).league,
         fee: record.fee,
         type: record.type,
       }));
     const featuredTransfers = [...seasonTransfers]
-      .sort((a, b) => (Number(b.fee) || 0) - (Number(a.fee) || 0) || Number(a.type !== "permanent") - Number(b.type !== "permanent") || b.date.localeCompare(a.date))
+      .sort(
+        (a, b) =>
+          (Number(b.fee) || 0) - (Number(a.fee) || 0) ||
+          Number(a.type !== "permanent") - Number(b.type !== "permanent") ||
+          b.date.localeCompare(a.date),
+      )
       .slice(0, 12)
-      .map(({ id, date, playerId, playerName, fromClubId, toClubId, fee, type }) => ({ id, date, playerId, playerName, fromClubId, toClubId, fee, type }));
+      .map(({ id, date, playerId, playerName, fromClubId, toClubId, fee, type }) => ({
+        id,
+        date,
+        playerId,
+        playerName,
+        fromClubId,
+        toClubId,
+        fee,
+        type,
+      }));
     const movement = calculateSavePromotionRelegation(current);
     const european = prepareEuropeanQualificationForNextSeason(current);
     // Plazas sudamericanas de la próxima campaña desde tablas/copas actuales.
     const southAmericanQualification = {
       seasonStartYear: dates.nextSeasonStartYear,
       ...selectSouthAmericanParticipants(
-        { standings: current.standings, fixtures: current.fixtures, cupChampion: current.cupChampion, cupFixtures: current.cupFixtures, teamLeagueOverrides: current.teamLeagueOverrides } as never,
+        {
+          standings: current.standings,
+          fixtures: current.fixtures,
+          cupChampion: current.cupChampion,
+          cupFixtures: current.cupFixtures,
+          teamLeagueOverrides: current.teamLeagueOverrides,
+        } as never,
         dates.nextSeasonStartYear,
       ),
     };
     const afcQualification = {
       seasonStartYear: dates.nextSeasonStartYear,
       participants: selectAfcParticipants(
-        { standings: current.standings, fixtures: current.fixtures, cupChampion: current.cupChampion, cupFixtures: current.cupFixtures, teamLeagueOverrides: current.teamLeagueOverrides } as never,
+        {
+          standings: current.standings,
+          fixtures: current.fixtures,
+          cupChampion: current.cupChampion,
+          cupFixtures: current.cupFixtures,
+          teamLeagueOverrides: current.teamLeagueOverrides,
+        } as never,
         dates.nextSeasonStartYear,
       ),
     };
-    const domestic = prepareNextSeasonDomesticState(current, movement, european.europeanQualification);
+    // Fase L: supercopas/Concacaf/Mundial de la próxima campaña desde
+    // campeones y tablas de la que termina (antes de limpiar el save).
+    const faseLQualification = prepareFaseLQualificationForNextSeason(current);
+    const domestic = prepareNextSeasonDomesticState(
+      current,
+      movement,
+      european.europeanQualification,
+      faseLQualification,
+    );
 
     emitProgress(options, "archive", 12, "Archivando clasificaciones, premios y goleadores…");
     const archiveBase = buildSeasonArchive({
@@ -762,7 +1053,15 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       retirements: [],
       movement,
     });
-    await persistJournal(journalKey, { version: JOURNAL_VERSION, saveId, fromSeason: current.season, toSeason: dates.toSeason, stage: "archive", updatedAt: new Date().toISOString(), hadArchive });
+    await persistJournal(journalKey, {
+      version: JOURNAL_VERSION,
+      saveId,
+      fromSeason: current.season,
+      toSeason: dates.toSeason,
+      stage: "archive",
+      updatedAt: new Date().toISOString(),
+      hadArchive,
+    });
     await yieldToUi();
 
     emitProgress(options, "progression", 22, "Aplicando progresión deportiva de fin de temporada…");
@@ -784,13 +1083,15 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
           ...currentStats,
           dynamicStats: {
             ...currentStats.dynamicStats,
-            seasonTrophies: Math.max(0, Number(currentStats.dynamicStats.seasonTrophies) || 0) + Math.min(3, count),
+            seasonTrophies:
+              Math.max(0, Number(currentStats.dynamicStats.seasonTrophies) || 0) +
+              Math.min(3, count),
           },
         };
       }
       usePlayersStore.setState({ stats: nextStats } as any);
     }
-    applySeasonEndProgressionToAllPlayers(dates.seasonNumber);
+    safeRolloverStage("progression", () => applySeasonEndProgressionToAllPlayers(dates.seasonNumber), undefined);
     // Keep the market's OVR/potential index in sync with the progression layer
     // before AI contract decisions and retirement checks run.
     const progressedRaw = usePlayersStore.getState().getRawPlayers();
@@ -802,14 +1103,22 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       const potential = Number(raw.potential);
       const patch: Record<string, any> = {};
       if (Number.isFinite(rating) && rating > 0 && rating !== marketPlayer.ovr) patch.ovr = rating;
-      if (Number.isFinite(potential) && potential > 0 && potential !== marketPlayer.potential) patch.potential = potential;
+      if (Number.isFinite(potential) && potential > 0 && potential !== marketPlayer.potential)
+        patch.potential = potential;
       if (Object.keys(patch).length) updatePlayer(playerId, patch);
     }
     await yieldToUi();
 
     emitProgress(options, "loans", 30, "Resolviendo cesiones y opciones de compra…");
-    const loanReturns = resolveLoansEndOfSeason(dates.endDate, { excludePlayerIds: postSeasonTransferPlayerIds });
-    await reconcileAcademyLoans(dates.endDate);
+    const loanReturns = safeRolloverStage(
+      "loans",
+      () =>
+        resolveLoansEndOfSeason(dates.endDate, {
+          excludePlayerIds: postSeasonTransferPlayerIds,
+        }),
+      [] as ReturnType<typeof resolveLoansEndOfSeason>,
+    );
+    await safeRolloverStageAsync("academy-loans", () => reconcileAcademyLoans(dates.endDate), undefined);
     flushWorldMoves();
     await yieldToUi();
 
@@ -825,12 +1134,20 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       const playerId = String(raw.ID);
       const previous = nextStatsWithAge[playerId] ?? defaultStats();
       if (!raw.birthdate && previous.ageOverrideSeason !== dates.toSeason) {
-        nextStatsWithAge[playerId] = { ...previous, ageOverride: Math.max(0, Number(previous.ageOverride ?? raw.Age ?? 0) + 1), ageOverrideSeason: dates.toSeason };
+        nextStatsWithAge[playerId] = {
+          ...previous,
+          ageOverride: Math.max(0, Number(previous.ageOverride ?? raw.Age ?? 0) + 1),
+          ageOverrideSeason: dates.toSeason,
+        };
       }
     }
     usePlayersStore.setState({ stats: nextStatsWithAge, currentDate: dates.nextStartDate } as any);
     const rawAtNextUpdated = usePlayersStore.getState().getRawPlayers();
-    const ageById = new Map<string, number>(rawAtNextUpdated.map((player: any) => [String(player.ID), Number(player.Age) || 0] as [string, number]));
+    const ageById = new Map<string, number>(
+      rawAtNextUpdated.map(
+        (player: any) => [String(player.ID), Number(player.Age) || 0] as [string, number],
+      ),
+    );
     for (const player of getMarketIndex().byId.values()) {
       const age = ageById.get(player.id);
       if (age !== undefined && age > 0 && age !== player.age) updatePlayer(player.id, { age });
@@ -839,7 +1156,14 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       const stats = usePlayersStore.getState().stats?.[player.id];
       const raw = rawById.get(player.id) as any;
       const injuryDaysRemaining = stats?.injuredUntilDate
-        ? Math.max(0, Math.ceil((Date.parse(`${stats.injuredUntilDate}T00:00:00Z`) - Date.parse(`${dates.nextStartDate}T00:00:00Z`)) / 86_400_000))
+        ? Math.max(
+            0,
+            Math.ceil(
+              (Date.parse(`${stats.injuredUntilDate}T00:00:00Z`) -
+                Date.parse(`${dates.nextStartDate}T00:00:00Z`)) /
+                86_400_000,
+            ),
+          )
         : 0;
       return {
         id: player.id,
@@ -855,15 +1179,22 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       };
     });
     const retirements = selectSeasonRetirements(candidates, {
-      seed: Number(current.calendarSeed ?? 1), season: current.season, retiredAt: dates.endDate,
+      seed: Number(current.calendarSeed ?? 1),
+      season: current.season,
+      retiredAt: dates.endDate,
     });
     const { ensurePlayersRetired } = await import("../transfers/PlayerIndex");
     ensurePlayersRetired(retirements.map((retirement) => retirement.playerId));
-    flushWorldMoves(); syncUserLoanRoster();
+    flushWorldMoves();
+    syncUserLoanRoster();
     const statsAfterAge = usePlayersStore.getState().stats ?? {};
     const resetStats: Record<string, any> = {};
     for (const [playerId, previous] of Object.entries(statsAfterAge)) {
-      resetStats[playerId] = resetPlayerSeasonCounters(previous as any, defaultStats() as any, retroactiveRollover ? originalCurrentDate : dates.nextStartDate);
+      resetStats[playerId] = resetPlayerSeasonCounters(
+        previous as any,
+        defaultStats() as any,
+        retroactiveRollover ? originalCurrentDate : dates.nextStartDate,
+      );
     }
     usePlayersStore.setState({ stats: resetStats, currentDate: dates.nextStartDate } as any);
     invalidateSquadsCache();
@@ -874,85 +1205,194 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     // agentes libres ni recibe una renovación de la IA en este mismo cierre.
     emitProgress(options, "contracts", 50, "Procesando renovaciones y vencimientos de contrato…");
     const allTeams = getAllTeams({ teamLeagueOverrides: current.teamLeagueOverrides });
-    for (let i = 0; i < allTeams.length; i++) {
-      const team = allTeams[i];
-      if (team.id === current.myTeamId) continue;
-      runClubContractCycle(team.id, { date: dates.endDate, phase: "late-season", reviewList: false, excludePlayerIds: postSeasonTransferPlayerIds });
+    // Fase H: los clubes pool materializados en ligas jugables también
+    // renuevan contratos; sin esto su plantilla generada se disolvía por
+    // vencimientos a las 2-3 temporadas aunque se mantuviera en la liga.
+    const { isPoolTeamId } = await import("../leagueFormats/poolClubs");
+    const contractClubIds = [
+      ...allTeams.map((team) => team.id),
+      ...Object.entries(current.teamLeagueOverrides ?? {})
+        .filter(
+          ([teamId, leagueId]) => isPoolTeamId(teamId) && !String(leagueId).startsWith("pool-"),
+        )
+        .map(([teamId]) => teamId),
+    ];
+    for (let i = 0; i < contractClubIds.length; i++) {
+      const clubId = contractClubIds[i];
+      if (clubId === current.myTeamId) continue;
+      safeRolloverStage(
+        `contracts:${clubId}`,
+        () =>
+          runClubContractCycle(clubId, {
+            date: dates.endDate,
+            phase: "late-season",
+            reviewList: false,
+            excludePlayerIds: postSeasonTransferPlayerIds,
+          }),
+        undefined,
+      );
       if (i % 20 === 0) await yieldToUi();
     }
-    advanceContracts(dates.endDate, { excludePlayerIds: postSeasonTransferPlayerIds });
+    safeRolloverStage("contracts:advance", () => advanceContracts(dates.endDate, { excludePlayerIds: postSeasonTransferPlayerIds }), undefined);
     const userExpiries: Array<{ playerId: string; playerName: string; fromClubId: string }> = [];
     for (const player of getClubPlayers(current.myTeamId)) {
       if (postSeasonTransferPlayerIds.has(player.id) || player.retired) continue;
       const contract = player.contract;
       if (contract.yearsLeft <= 1) {
-        userExpiries.push({ playerId: player.id, playerName: player.name, fromClubId: current.myTeamId });
+        userExpiries.push({
+          playerId: player.id,
+          playerName: player.name,
+          fromClubId: current.myTeamId,
+        });
         reassignPlayerClub(player.id, null, "free", { force: true });
-        updatePlayer(player.id, { contract: { ...contract, yearsLeft: 0 }, minutesShare: 0, transferListed: false, listReason: null });
+        updatePlayer(player.id, {
+          contract: { ...contract, yearsLeft: 0 },
+          minutesShare: 0,
+          transferListed: false,
+          listReason: null,
+        });
       } else {
         updatePlayer(player.id, { contract: { ...contract, yearsLeft: contract.yearsLeft - 1 } });
       }
     }
-    flushWorldMoves(); syncUserLoanRoster();
+    flushWorldMoves();
+    syncUserLoanRoster();
     await yieldToUi();
 
     emitProgress(options, "academy", 63, "Generando y promoviendo nuevos talentos…");
     const academySeason = dates.nextSeasonStartYear;
     const academyDate = dates.nextStartDate;
-    const startedAcademyBatch = await beginAcademyAiFastForward(saveId, academyDate, current.myTeamId);
+    const startedAcademyBatch = await beginAcademyAiFastForward(
+      saveId,
+      academyDate,
+      current.myTeamId,
+    );
     try {
       runAcademyAnnualIntakeForAllClubs(academyDate);
       runAcademyPreseasonPromotions(academyDate);
-      const academyFlushOk = await flushAcademyAiPendingChanges(saveId);
-      if (!academyFlushOk) throw new Error("No se pudieron guardar los cambios de la cantera durante la pretemporada.");
+      const academyFlushOk = await safeRolloverStageAsync(
+        "academy:flush",
+        () => flushAcademyAiPendingChanges(saveId),
+        false,
+      );
+      if (!academyFlushOk)
+        warnOnce(
+          "season-rollover:academy-flush",
+          "[season-rollover] no se pudieron guardar los cambios de cantera; se continúa el cambio de temporada.",
+        );
     } finally {
       if (startedAcademyBatch) endAcademyAiFastForward(saveId);
     }
     const academyStore = useAcademyStore.getState();
-    await academyStore.ensureClub(current.myTeamId, academySeason, academyDate, { fastForward: true, playLeagueMatch: false });
-    await academyStore.addAnnualIntake(current.myTeamId, academySeason);
-    await reconcileAcademyLoans(academyDate);
+    await safeRolloverStageAsync(
+      "academy:ensure-user-club",
+      () =>
+        academyStore.ensureClub(current.myTeamId, academySeason, academyDate, {
+          fastForward: true,
+          playLeagueMatch: false,
+        }),
+      undefined,
+    );
+    await safeRolloverStageAsync(
+      "academy:user-intake",
+      () => academyStore.addAnnualIntake(current.myTeamId, academySeason),
+      undefined,
+    );
+    await safeRolloverStageAsync("academy-loans:preseason", () => reconcileAcademyLoans(academyDate), undefined);
     const academyAfter = await loadAcademySave(saveId);
     if (academyAfter) await saveAcademySave(academyAfter, saveId);
     await yieldToUi();
 
-    emitProgress(options, "competitions", 76, "Preparando las ligas y competiciones de la nueva temporada…");
+    emitProgress(
+      options,
+      "competitions",
+      76,
+      "Preparando las ligas y competiciones de la nueva temporada…",
+    );
     const { getFinances: getCurrentFinances } = await import("../transfers/BudgetManager");
     const currentFinancialsBeforeLeagueChanges = new Map(
       allTeams.map((team) => [team.id, { ...getCurrentFinances(team.id) }] as const),
     );
     setActiveTeamLeagueOverrides(domestic.teamLeagueOverrides);
+    // Fase H: todo club pool que la próxima temporada juega en una liga
+    // jugable (ascendido o que se mantiene) entra con plantilla profesional
+    // creíble y presupuesto de ascendido; si el usuario desciende a la
+    // división pool, sus rivales de la «segunda simulada» también. Sin
+    // esto el ascendido jugaba con juveniles de emergencia de media 48-52
+    // y descendía matemáticamente.
+    try {
+      const { ensurePoolSquadsForSave } = await import("../poolSquads");
+      ensurePoolSquadsForSave({
+        teamLeagueOverrides: domestic.teamLeagueOverrides,
+        myTeamId: current.myTeamId,
+        season: dates.toSeason,
+        calendarSeed: current.calendarSeed,
+      });
+      flushWorldMoves();
+    } catch (poolError) {
+      console.error(
+        "[season-rollover] No se pudieron materializar los clubes pool ascendidos:",
+        poolError,
+      );
+    }
     // Realismo de descenso: los clubes de IA que bajan de categoría suelen
     // perder alguna pieza importante por ambición, cláusulas y necesidad de
     // ajustar salarios. No se liberan jugadores automáticamente: se ponen en
     // venta 1-2 titulares de nivel alto para que el mercado pueda negociar su
     // salida durante la ventana, dejando intactos los clubes del usuario.
     const relegatedAiTeams = movement.movements
-      .filter((entry) => String(entry.reason).includes("relegation") && entry.teamId !== current.myTeamId)
+      .filter(
+        (entry) => String(entry.reason).includes("relegation") && entry.teamId !== current.myTeamId,
+      )
       .map((entry) => entry.teamId);
     for (const clubId of relegatedAiTeams) {
       const squad = getClubPlayers(clubId)
-        .filter((player) => !player.retired && player.age <= 30 && player.contract.yearsLeft > 1 && !player.transferListed)
-        .sort((a, b) => (b.ovr - a.ovr) || (b.value - a.value));
+        .filter(
+          (player) =>
+            !player.retired &&
+            player.age <= 30 &&
+            player.contract.yearsLeft > 1 &&
+            !player.transferListed,
+        )
+        .sort((a, b) => b.ovr - a.ovr || b.value - a.value);
       if (squad.length < 1) continue;
       const clubStrength = squad.reduce((sum, player) => sum + player.ovr, 0) / squad.length;
-      const candidates = squad.filter((player) => player.ovr >= Math.max(76, clubStrength + 2)).slice(0, squad.length >= 20 ? 2 : 1);
-      for (const player of candidates) updatePlayer(player.id, { transferListed: true, listReason: "needs-cash" });
+      const candidates = squad
+        .filter((player) => player.ovr >= Math.max(76, clubStrength + 2))
+        .slice(0, squad.length >= 20 ? 2 : 1);
+      for (const player of candidates)
+        updatePlayer(player.id, { transferListed: true, listReason: "needs-cash" });
     }
     for (const player of getMarketIndex().byId.values()) {
       if (!player.clubId || player.retired) continue;
-      const leagueId = resolveTeamLeague(player.clubId, { teamLeagueOverrides: domestic.teamLeagueOverrides });
-      if (leagueId && player.leagueId !== leagueId) reassignPlayerClub(player.id, player.clubId, leagueId, { force: true });
+      const leagueId = resolveTeamLeague(player.clubId, {
+        teamLeagueOverrides: domestic.teamLeagueOverrides,
+      });
+      if (leagueId && player.leagueId !== leagueId)
+        reassignPlayerClub(player.id, player.clubId, leagueId, { force: true });
     }
-    await ensureValidAiSquads(allTeams.map((team) => team.id), domestic.teamLeagueOverrides, current.myTeamId, dates.nextStartDate);
-    flushWorldMoves(); syncUserLoanRoster();
+    await safeRolloverStageAsync(
+      "valid-ai-squads",
+      () =>
+        ensureValidAiSquads(
+          allTeams.map((team) => team.id),
+          domestic.teamLeagueOverrides,
+          current.myTeamId,
+          dates.nextStartDate,
+        ),
+      undefined,
+    );
+    flushWorldMoves();
+    syncUserLoanRoster();
 
-    emitProgress(options, "economy", 87, "Liquidando ingresos, premios y presupuestos de la nueva temporada…");
-    const {
-      getFinances,
-      setFinances,
-      setUserClubBridge,
-    } = await import("../transfers/BudgetManager");
+    emitProgress(
+      options,
+      "economy",
+      87,
+      "Liquidando ingresos, premios y presupuestos de la nueva temporada…",
+    );
+    const { getFinances, setFinances, setUserClubBridge } =
+      await import("../transfers/BudgetManager");
     // Ensure the economy adapter always targets this career's user budget,
     // even when the market clock component is temporarily unmounted.
     const userFinanceBeforeEconomy = {
@@ -966,29 +1406,50 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
         getBudget: () => usePlayersStore.getState().budget,
         setBudget: (value) => usePlayersStore.setState({ budget: Math.max(0, Math.round(value)) }),
         getWageBudget: () => usePlayersStore.getState().wageBudget,
-        setWageBudget: (value) => usePlayersStore.setState({ wageBudget: Math.max(0, Math.round(value)) }),
+        setWageBudget: (value) =>
+          usePlayersStore.setState({ wageBudget: Math.max(0, Math.round(value)) }),
       });
 
       const rankedByLeague = new Map<string, Array<{ teamId: string }>>();
       for (const [leagueId, rows] of Object.entries(current.standings ?? {})) {
-        const ranked = [...(rows ?? [])].sort((a: any, b: any) =>
-          (a.position != null && b.position != null ? Number(a.position) - Number(b.position) : 0) ||
-          Number(b.points ?? 0) - Number(a.points ?? 0) ||
-          Number(b.gd ?? 0) - Number(a.gd ?? 0) ||
-          Number(b.gf ?? 0) - Number(a.gf ?? 0) ||
-          Number(b.won ?? 0) - Number(a.won ?? 0) ||
-          String(a.teamId).localeCompare(String(b.teamId)),
+        const ranked = [...(rows ?? [])].sort(
+          (a: any, b: any) =>
+            (a.position != null && b.position != null
+              ? Number(a.position) - Number(b.position)
+              : 0) ||
+            Number(b.points ?? 0) - Number(a.points ?? 0) ||
+            Number(b.gd ?? 0) - Number(a.gd ?? 0) ||
+            Number(b.gf ?? 0) - Number(a.gf ?? 0) ||
+            Number(b.won ?? 0) - Number(a.won ?? 0) ||
+            String(a.teamId).localeCompare(String(b.teamId)),
         );
-        rankedByLeague.set(leagueId, ranked.map((row: any) => ({ teamId: String(row.teamId) })));
+        rankedByLeague.set(
+          leagueId,
+          ranked.map((row: any) => ({ teamId: String(row.teamId) })),
+        );
       }
-      const positionByTeam = new Map<string, { leagueId: string; position: number; size: number }>();
+      const positionByTeam = new Map<
+        string,
+        { leagueId: string; position: number; size: number }
+      >();
       for (const [leagueId, rows] of rankedByLeague) {
-        rows.forEach((row, index) => positionByTeam.set(row.teamId, { leagueId, position: index + 1, size: rows.length }));
+        rows.forEach((row, index) =>
+          positionByTeam.set(row.teamId, { leagueId, position: index + 1, size: rows.length }),
+        );
       }
       const teamIdsByCompetition = {
-        ucl: new Set<string>([...(current.ucl?.participants ?? []), ...(current.europeanQualification?.ucl ?? [])]),
-        uel: new Set<string>([...(current.uel?.participants ?? []), ...(current.europeanQualification?.uel ?? [])]),
-        uecl: new Set<string>([...(current.uecl?.participants ?? []), ...(current.europeanQualification?.uecl ?? [])]),
+        ucl: new Set<string>([
+          ...(current.ucl?.participants ?? []),
+          ...(current.europeanQualification?.ucl ?? []),
+        ]),
+        uel: new Set<string>([
+          ...(current.uel?.participants ?? []),
+          ...(current.europeanQualification?.uel ?? []),
+        ]),
+        uecl: new Set<string>([
+          ...(current.uecl?.participants ?? []),
+          ...(current.europeanQualification?.uecl ?? []),
+        ]),
       };
       const nextTeamIdsByCompetition = {
         ucl: new Set<string>(european.europeanQualification?.ucl ?? []),
@@ -996,51 +1457,88 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
         uecl: new Set<string>(european.europeanQualification?.uecl ?? []),
       };
       const currentEuropeanFor = (teamId: string): "ucl" | "uel" | "uecl" | null =>
-        teamIdsByCompetition.ucl.has(teamId) ? "ucl"
-          : teamIdsByCompetition.uel.has(teamId) ? "uel"
-            : teamIdsByCompetition.uecl.has(teamId) ? "uecl" : null;
+        teamIdsByCompetition.ucl.has(teamId)
+          ? "ucl"
+          : teamIdsByCompetition.uel.has(teamId)
+            ? "uel"
+            : teamIdsByCompetition.uecl.has(teamId)
+              ? "uecl"
+              : null;
       const nextEuropeanFor = (teamId: string): "ucl" | "uel" | "uecl" | null =>
-        nextTeamIdsByCompetition.ucl.has(teamId) ? "ucl"
-          : nextTeamIdsByCompetition.uel.has(teamId) ? "uel"
-            : nextTeamIdsByCompetition.uecl.has(teamId) ? "uecl" : null;
-      const currentCupWinners = new Set(Object.values(current.cupChampion ?? {}).filter((id): id is string => typeof id === "string" && id.length > 0));
+        nextTeamIdsByCompetition.ucl.has(teamId)
+          ? "ucl"
+          : nextTeamIdsByCompetition.uel.has(teamId)
+            ? "uel"
+            : nextTeamIdsByCompetition.uecl.has(teamId)
+              ? "uecl"
+              : null;
+      const currentCupWinners = new Set(
+        Object.values(current.cupChampion ?? {}).filter(
+          (id): id is string => typeof id === "string" && id.length > 0,
+        ),
+      );
       // Premios continentales LIB/SUD/AFC en la liquidación: la IA cobra lo
       // mismo que el usuario cobra en vivo (participación + victoria + título).
-      const continentalByTeam = new Map<string, { competition: "libertadores" | "sudamericana" | "afc"; wins: number }>();
+      const continentalByTeam = new Map<
+        string,
+        { competition: "libertadores" | "sudamericana" | "afc"; wins: number }
+      >();
       for (const [competition, state, fixtures] of [
         ["libertadores", current.libertadores, current.libertadoresFixtures],
         ["sudamericana", current.sudamericana, current.sudamericanaFixtures],
         ["afc", current.afc, current.afcFixtures],
       ] as const) {
         for (const teamId of state?.participants ?? []) {
-          if (!continentalByTeam.has(teamId)) continentalByTeam.set(teamId, { competition, wins: 0 });
+          if (!continentalByTeam.has(teamId))
+            continentalByTeam.set(teamId, { competition, wins: 0 });
         }
         for (const fixture of fixtures ?? []) {
           if (!fixture.result) continue;
-          const winner = fixture.result.homeGoals > fixture.result.awayGoals ? fixture.homeId
-            : fixture.result.awayGoals > fixture.result.homeGoals ? fixture.awayId : null;
+          const winner =
+            fixture.result.homeGoals > fixture.result.awayGoals
+              ? fixture.homeId
+              : fixture.result.awayGoals > fixture.result.homeGoals
+                ? fixture.awayId
+                : null;
           const entry = winner ? continentalByTeam.get(winner) : undefined;
           if (entry && entry.competition === competition) entry.wins += 1;
         }
       }
       const continentalChampionFor = (teamId: string) =>
-        current.libertadoresChampion === teamId || current.libertadores?.champion === teamId ? "libertadores" as const
-          : current.sudamericanaChampion === teamId || current.sudamericana?.champion === teamId ? "sudamericana" as const
-            : current.afcChampion === teamId || current.afc?.champion === teamId ? "afc" as const : null;
-      const movementsByTeam = new Map(movement.movements.map((entry) => [entry.teamId, entry] as const));
+        current.libertadoresChampion === teamId || current.libertadores?.champion === teamId
+          ? ("libertadores" as const)
+          : current.sudamericanaChampion === teamId || current.sudamericana?.champion === teamId
+            ? ("sudamericana" as const)
+            : current.afcChampion === teamId || current.afc?.champion === teamId
+              ? ("afc" as const)
+              : null;
+      const movementsByTeam = new Map(
+        movement.movements.map((entry) => [entry.teamId, entry] as const),
+      );
       const financeInputs = allTeams.map((team) => {
         const finance = currentFinancialsBeforeLeagueChanges.get(team.id) ?? getFinances(team.id);
         const liveFinance = getFinances(team.id);
-        const previousLeagueId = String(getTeamLeagueId(team.id, { teamLeagueOverrides: current.teamLeagueOverrides }) ?? team.league);
-        const nextLeagueId = String(resolveTeamLeague(team.id, { teamLeagueOverrides: domestic.teamLeagueOverrides }) ?? team.league);
+        const previousLeagueId = String(
+          getTeamLeagueId(team.id, { teamLeagueOverrides: current.teamLeagueOverrides }) ??
+            team.league,
+        );
+        const nextLeagueId = String(
+          resolveTeamLeague(team.id, { teamLeagueOverrides: domestic.teamLeagueOverrides }) ??
+            team.league,
+        );
         const finalPosition = positionByTeam.get(team.id);
         const movementForTeam = movementsByTeam.get(team.id);
-        const euroChampion: "ucl" | "uel" | "uecl" | null = current.uclChampion === team.id ? "ucl"
-          : current.uelChampion === team.id ? "uel"
-            : current.ueclChampion === team.id ? "uecl" : null;
+        const euroChampion: "ucl" | "uel" | "uecl" | null =
+          current.uclChampion === team.id
+            ? "ucl"
+            : current.uelChampion === team.id
+              ? "uel"
+              : current.ueclChampion === team.id
+                ? "uecl"
+                : null;
         return {
           clubId: team.id,
-          mode: team.id === current.myTeamId ? "user" as const : "ai" as const,
+          mode: team.id === current.myTeamId ? ("user" as const) : ("ai" as const),
           currentBudget: finance.budget,
           initialBudget: finance.initialBudget,
           wageBudget: finance.wageBudget,
@@ -1051,8 +1549,12 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
           nextLeagueId,
           finalPosition: finalPosition?.position ?? null,
           leagueSize: finalPosition?.size ?? 20,
-          promoted: Boolean(movementForTeam && String(movementForTeam.reason).includes("promotion")),
-          relegated: Boolean(movementForTeam && String(movementForTeam.reason).includes("relegation")),
+          promoted: Boolean(
+            movementForTeam && String(movementForTeam.reason).includes("promotion"),
+          ),
+          relegated: Boolean(
+            movementForTeam && String(movementForTeam.reason).includes("relegation"),
+          ),
           wonDomesticCup: currentCupWinners.has(team.id),
           currentEuropeanCompetition: currentEuropeanFor(team.id),
           nextEuropeanCompetition: nextEuropeanFor(team.id),
@@ -1082,24 +1584,48 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
             } as any);
             userFinanceSummary = {
               teamId: update.clubId,
-              fromLeague: String(getTeamLeagueId(update.clubId, { teamLeagueOverrides: current.teamLeagueOverrides }) ?? ""),
-              toLeague: String(getTeamLeagueId(update.clubId, { teamLeagueOverrides: domestic.teamLeagueOverrides }) ?? ""),
+              fromLeague: String(
+                getTeamLeagueId(update.clubId, {
+                  teamLeagueOverrides: current.teamLeagueOverrides,
+                }) ?? "",
+              ),
+              toLeague: String(
+                getTeamLeagueId(update.clubId, {
+                  teamLeagueOverrides: domestic.teamLeagueOverrides,
+                }) ?? "",
+              ),
               previousBudget: update.previousBudget,
               nextBudget: update.budget,
               annualRevenue: update.appliedRevenue,
-              promoted: Boolean(movementsByTeam.get(update.clubId) && String(movementsByTeam.get(update.clubId)?.reason).includes("promotion")),
-              relegated: Boolean(movementsByTeam.get(update.clubId) && String(movementsByTeam.get(update.clubId)?.reason).includes("relegation")),
+              promoted: Boolean(
+                movementsByTeam.get(update.clubId) &&
+                String(movementsByTeam.get(update.clubId)?.reason).includes("promotion"),
+              ),
+              relegated: Boolean(
+                movementsByTeam.get(update.clubId) &&
+                String(movementsByTeam.get(update.clubId)?.reason).includes("relegation"),
+              ),
             };
             if (update.appliedRevenue > 0) {
               const sources = [
                 update.breakdown.broadcastRevenue > 0 ? "derechos televisivos" : null,
-                update.breakdown.leaguePositionPrize > 0 ? "premio por clasificación liguera" : null,
+                update.breakdown.leaguePositionPrize > 0
+                  ? "premio por clasificación liguera"
+                  : null,
                 update.breakdown.domesticCupPrize > 0 ? "premio por ganar la copa nacional" : null,
-                update.breakdown.europeanParticipationRevenue > 0 ? "participación en competiciones europeas" : null,
-                update.breakdown.europeanChampionPrize > 0 ? "premio por conquistar una competición europea" : null,
-                update.breakdown.nextSeasonCommercialRevenue > 0 ? "ingresos comerciales por clasificación europea" : null,
+                update.breakdown.europeanParticipationRevenue > 0
+                  ? "participación en competiciones europeas"
+                  : null,
+                update.breakdown.europeanChampionPrize > 0
+                  ? "premio por conquistar una competición europea"
+                  : null,
+                update.breakdown.nextSeasonCommercialRevenue > 0
+                  ? "ingresos comerciales por clasificación europea"
+                  : null,
               ].filter(Boolean);
-              const sourceText = sources.length ? ` Conceptos incluidos: ${sources.join(", ")}.` : "";
+              const sourceText = sources.length
+                ? ` Conceptos incluidos: ${sources.join(", ")}.`
+                : "";
               userFinanceIncomeNotice = {
                 amount: update.appliedRevenue,
                 message: `El club ha recibido ingresos por la liquidación económica de la temporada.${sourceText}`,
@@ -1122,7 +1648,10 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       // Annual income is non-critical to committing a playable new season. If a
       // migrated/corrupt club record breaks settlement, restore the exact
       // pre-economy budgets, leave the ledger unpaid, report it, and continue.
-      console.error("[season-rollover] La liquidación económica falló; se conservan los presupuestos previos y continúa el cambio de temporada.", economyError);
+      console.error(
+        "[season-rollover] La liquidación económica falló; se conservan los presupuestos previos y continúa el cambio de temporada.",
+        economyError,
+      );
       for (const finance of currentFinancialsBeforeLeagueChanges.values()) {
         setFinances({ ...finance });
       }
@@ -1134,7 +1663,8 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       try {
         const { toast } = await import("sonner");
         toast.warning("La liquidación económica no se ha aplicado", {
-          description: "Se han conservado los presupuestos anteriores para no bloquear el inicio de la nueva temporada.",
+          description:
+            "Se han conservado los presupuestos anteriores para no bloquear el inicio de la nueva temporada.",
         });
       } catch {
         // A missing toast host must never prevent the season transition.
@@ -1171,7 +1701,10 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
           }
         }
       } catch (fineError) {
-        console.error("[season-rollover] No se pudieron aplicar las multas del cociente.", fineError);
+        console.error(
+          "[season-rollover] No se pudieron aplicar las multas del cociente.",
+          fineError,
+        );
       }
     }
 
@@ -1180,49 +1713,104 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     lastRolloverStage = "next-save:assemble";
     const notifications: NonNullable<SaveGame["seasonNotifications"]> = [];
     if (userFinanceIncomeNotice && userFinanceIncomeNotice.amount > 0) {
-      notifications.push(notification(
-        "financial_income",
-        dates.toSeason,
-        dates.nextStartDate,
-        userFinanceIncomeNotice.message,
-        {
-          id: `${dates.toSeason}:financial_income:season-economy:${current.myTeamId}`,
-          teamId: current.myTeamId,
-          amount: userFinanceIncomeNotice.amount,
-          category: "Liquidación económica anual",
-        },
-      ));
+      notifications.push(
+        notification(
+          "financial_income",
+          dates.toSeason,
+          dates.nextStartDate,
+          userFinanceIncomeNotice.message,
+          {
+            id: `${dates.toSeason}:financial_income:season-economy:${current.myTeamId}`,
+            teamId: current.myTeamId,
+            amount: userFinanceIncomeNotice.amount,
+            category: "Liquidación económica anual",
+          },
+        ),
+      );
     }
     if (cocienteFineNotice) {
-      notifications.push(notification(
-        "financial_income",
-        dates.toSeason,
-        dates.nextStartDate,
-        cocienteFineNotice.message,
-        {
-          id: `${dates.toSeason}:cociente-fine:${current.myTeamId}`,
-          teamId: current.myTeamId,
-          amount: cocienteFineNotice.amount,
-          category: "Multa del cociente",
-        },
-      ));
+      notifications.push(
+        notification(
+          "financial_income",
+          dates.toSeason,
+          dates.nextStartDate,
+          cocienteFineNotice.message,
+          {
+            id: `${dates.toSeason}:cociente-fine:${current.myTeamId}`,
+            teamId: current.myTeamId,
+            amount: cocienteFineNotice.amount,
+            category: "Multa del cociente",
+          },
+        ),
+      );
     }
-    for (const expiry of userExpiries) notifications.push(notification("contract_expired", dates.toSeason, dates.nextStartDate, `${expiry.playerName} ha terminado contrato y queda libre.`, { playerId: expiry.playerId, playerName: expiry.playerName, teamId: expiry.fromClubId }));
+    for (const expiry of userExpiries)
+      notifications.push(
+        notification(
+          "contract_expired",
+          dates.toSeason,
+          dates.nextStartDate,
+          `${expiry.playerName} ha terminado contrato y queda libre.`,
+          { playerId: expiry.playerId, playerName: expiry.playerName, teamId: expiry.fromClubId },
+        ),
+      );
     for (const retirement of retirements.filter((entry) => entry.lastClubId === current.myTeamId)) {
-      notifications.push(notification("player_retired", dates.toSeason, dates.nextStartDate, `${retirement.playerName} se retira a los ${retirement.age} años.`, { playerId: retirement.playerId, playerName: retirement.playerName, teamId: current.myTeamId }));
+      notifications.push(
+        notification(
+          "player_retired",
+          dates.toSeason,
+          dates.nextStartDate,
+          `${retirement.playerName} se retira a los ${retirement.age} años.`,
+          {
+            playerId: retirement.playerId,
+            playerName: retirement.playerName,
+            teamId: current.myTeamId,
+          },
+        ),
+      );
     }
     const myMovement = movement.movements.find((entry) => entry.teamId === current.myTeamId);
     if (myMovement && String(myMovement.reason).includes("promotion")) {
-      notifications.push(notification("promoted", dates.toSeason, dates.nextStartDate, `¡Ascendéis! ${teamById(current.myTeamId).name} jugará en ${domestic.myLeague} la próxima temporada.`, { teamId: current.myTeamId }));
+      notifications.push(
+        notification(
+          "promoted",
+          dates.toSeason,
+          dates.nextStartDate,
+          `¡Ascendéis! ${teamById(current.myTeamId).name} jugará en ${domestic.myLeague} la próxima temporada.`,
+          { teamId: current.myTeamId },
+        ),
+      );
     } else if (myMovement && String(myMovement.reason).includes("relegation")) {
-      notifications.push(notification("relegated", dates.toSeason, dates.nextStartDate, `${teamById(current.myTeamId).name} desciende y competirá en ${domestic.myLeague} la próxima temporada.`, { teamId: current.myTeamId }));
+      notifications.push(
+        notification(
+          "relegated",
+          dates.toSeason,
+          dates.nextStartDate,
+          `${teamById(current.myTeamId).name} desciende y competirá en ${domestic.myLeague} la próxima temporada.`,
+          { teamId: current.myTeamId },
+        ),
+      );
     }
-    notifications.push(notification("season_started", dates.toSeason, dates.nextStartDate, `Comienza la temporada ${dates.toSeason}. Se han actualizado las plantillas, los calendarios y las plazas europeas.`, { teamId: current.myTeamId }));
+    notifications.push(
+      notification(
+        "season_started",
+        dates.toSeason,
+        dates.nextStartDate,
+        `Comienza la temporada ${dates.toSeason}. Se han actualizado las plantillas, los calendarios y las plazas europeas.`,
+        { teamId: current.myTeamId },
+      ),
+    );
 
-    const updatedRaw = usePlayersStore.getState().getRawPlayers();
     const pendingRenewals = getClubPlayers(current.myTeamId)
       .filter((player) => player.contract.yearsLeft <= 1 && !player.retired)
-      .map((player) => ({ playerId: player.id, playerName: player.name, yearsLeft: player.contract.yearsLeft, wage: player.contract.wage, expiresAt: `${dates.nextSeasonStartYear + 1}-06-30`, season: dates.toSeason }));
+      .map((player) => ({
+        playerId: player.id,
+        playerName: player.name,
+        yearsLeft: player.contract.yearsLeft,
+        wage: player.contract.wage,
+        expiresAt: `${dates.nextSeasonStartYear + 1}-06-30`,
+        season: dates.toSeason,
+      }));
 
     // Assemble compact line-ups from current ownership, never retaining retired,
     // transferred or loaned-out IDs from the previous campaign.
@@ -1233,13 +1821,18 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       const squad = clubPlayersNow(team.id).filter((player: any) => !player.retired);
       const sorted = [...squad].sort((a: any, b: any) => b.ovr - a.ovr || a.id.localeCompare(b.id));
       const previousXI = current.lineups?.[team.id] ?? [];
-      const xi = previousXI.filter((id) => sorted.some((player: any) => player.id === id)).slice(0, 11);
+      const xi = previousXI
+        .filter((id) => sorted.some((player: any) => player.id === id))
+        .slice(0, 11);
       for (const player of sorted) {
         if (xi.length >= 11) break;
         if (!xi.includes(player.id)) xi.push(player.id);
       }
       nextLineups[team.id] = xi;
-      nextSubstitutes[team.id] = sorted.map((player: any) => player.id).filter((id) => !xi.includes(id)).slice(0, 12);
+      nextSubstitutes[team.id] = sorted
+        .map((player: any) => player.id)
+        .filter((id) => !xi.includes(id))
+        .slice(0, 12);
     }
 
     const movementNotifications = notifications;
@@ -1262,18 +1855,35 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
       ucl: null,
       uel: null,
       uecl: null,
-      uclFixtures: [], uelFixtures: [], ueclFixtures: [],
-      uclChampion: null, uelChampion: null, ueclChampion: null,
-      uclPrizesAwarded: [], uelPrizesAwarded: [], ueclPrizesAwarded: [],
-      libertadores: null, sudamericana: null,
-      libertadoresFixtures: [], sudamericanaFixtures: [],
-      libertadoresChampion: null, sudamericanaChampion: null,
-      libertadoresPrizesAwarded: [], sudamericanaPrizesAwarded: [],
+      uclFixtures: [],
+      uelFixtures: [],
+      ueclFixtures: [],
+      uclChampion: null,
+      uelChampion: null,
+      ueclChampion: null,
+      uclPrizesAwarded: [],
+      uelPrizesAwarded: [],
+      ueclPrizesAwarded: [],
+      libertadores: null,
+      sudamericana: null,
+      libertadoresFixtures: [],
+      sudamericanaFixtures: [],
+      libertadoresChampion: null,
+      sudamericanaChampion: null,
+      libertadoresPrizesAwarded: [],
+      sudamericanaPrizesAwarded: [],
       southAmericanQualification,
-      afc: null, afcFixtures: [], afcChampion: null, afcPrizesAwarded: [],
+      afc: null,
+      afcFixtures: [],
+      afcChampion: null,
+      afcPrizesAwarded: [],
       afcQualification,
+      faseL: null,
+      faseLQualification,
       cupDrawPending: null,
-      seasonRolloverLedger: [...new Set([...(current.seasonRolloverLedger ?? []), current.season])].slice(-80),
+      seasonRolloverLedger: [
+        ...new Set([...(current.seasonRolloverLedger ?? []), current.season]),
+      ].slice(-80),
       seasonEconomyVersion: 1,
       seasonEconomyLedger: economySettlementFailed
         ? nextSeasonEconomyLedger.slice(-80)
@@ -1281,32 +1891,56 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
           ? nextSeasonEconomyLedger
           : [...nextSeasonEconomyLedger, current.season].slice(-80),
       retiredPlayers: [...(current.retiredPlayers ?? []), ...retirements].slice(-5000),
-      seasonNotifications: [...(current.seasonNotifications ?? []), ...movementNotifications].slice(-250),
+      seasonNotifications: [...(current.seasonNotifications ?? []), ...movementNotifications].slice(
+        -250,
+      ),
       pendingUserContractRenewals: pendingRenewals,
       leagueParallelTables: nextLeagueParallelTables,
       squadRoleRecalculationKey: undefined,
       academyEvents: current.academyEvents ?? [],
     };
     lastRolloverStage = "competitions:initialize-next-season";
-    nextSave = initializeChampionsCompetition(nextSave);
-    nextSave = initializeEuropeanCompetition(nextSave, "uel");
-    nextSave = initializeEuropeanCompetition(nextSave, "uecl");
+    nextSave = safeRolloverStage("init:ucl", () => initializeChampionsCompetition(nextSave), nextSave);
+    nextSave = safeRolloverStage("init:uel", () => initializeEuropeanCompetition(nextSave, "uel"), nextSave);
+    nextSave = safeRolloverStage("init:uecl", () => initializeEuropeanCompetition(nextSave, "uecl"), nextSave);
     // El premio de participación se acredita con fecha 1 de julio de la nueva
     // campaña, justo al preparar las plazas, no al disputar la primera jornada.
-    nextSave = grantEuropeanParticipationAtSeasonStart(nextSave);
-    nextSave = grantAfcParticipation(initializeAfcCompetition(grantSouthAmericanParticipation(initializeSouthAmericanCompetitions(nextSave))));
-    nextSave = recalculateUserSquadRoles(nextSave, true, true);
-    const archive = { ...archiveBase, retirements, ...(userFinanceSummary ? { financeSummary: userFinanceSummary } : {}) };
+    nextSave = safeRolloverStage("init:european-grant", () => grantEuropeanParticipationAtSeasonStart(nextSave), nextSave);
+    nextSave = safeRolloverStage(
+      "init:south-america",
+      () => grantSouthAmericanParticipation(initializeSouthAmericanCompetitions(nextSave)),
+      nextSave,
+    );
+    nextSave = safeRolloverStage(
+      "init:afc",
+      () => grantAfcParticipation(initializeAfcCompetition(nextSave)),
+      nextSave,
+    );
+    nextSave = safeRolloverStage("init:fase-l", () => initializeFaseLCompetitions(nextSave), nextSave);
+    nextSave = safeRolloverStage(
+      "squad-roles",
+      () => recalculateUserSquadRoles(nextSave, true, true),
+      nextSave,
+    );
+    const archive = {
+      ...archiveBase,
+      retirements,
+      ...(userFinanceSummary ? { financeSummary: userFinanceSummary } : {}),
+    };
     lastRolloverStage = "archive:persist-final";
     try {
       await persistSeasonArchive(archive);
       archiveSaved = true;
     } catch (archiveError) {
-      console.error("[season-rollover] No se pudo guardar el historial de la temporada; se continúa sin el archivo histórico.", archiveError);
+      console.error(
+        "[season-rollover] No se pudo guardar el historial de la temporada; se continúa sin el archivo histórico.",
+        archiveError,
+      );
       try {
         const { toast } = await import("sonner");
         toast.warning("La temporada se cerrará sin guardar el resumen histórico", {
-          description: "El archivo de temporada no se ha podido persistir, pero no se bloqueará el inicio de la siguiente campaña.",
+          description:
+            "El archivo de temporada no se ha podido persistir, pero no se bloqueará el inicio de la siguiente campaña.",
         });
       } catch {
         // Optional UI feedback must not block the transition.
@@ -1317,7 +1951,11 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     // spike on top of the rollover checkpoint and the active save.
     const { getSeasonArchiveIndex } = await import("./seasonHistory");
     const archiveIndex = getSeasonArchiveIndex(saveId);
-    nextSave.seasonHistoryIndex = { count: archiveIndex.count, latestSeason: archiveIndex.latestSeason ?? current.season, updatedAt: new Date().toISOString() };
+    nextSave.seasonHistoryIndex = {
+      count: archiveIndex.count,
+      latestSeason: archiveIndex.latestSeason ?? current.season,
+      updatedAt: new Date().toISOString(),
+    };
 
     // Publish the new SaveGame into the authoritative cache first, then rebuild
     // Zustand's user-facing league schedule from the new season. The official
@@ -1335,13 +1973,22 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     usePlayersStore.getState().generateLeagueSchedule(nextSave.myTeamId, nextSave.myLeague);
     const scheduledUserFixtures = usePlayersStore.getState().fixtures ?? [];
     if (scheduledUserFixtures.length > 0) {
-      const scheduledById = new Map(scheduledUserFixtures.map((fixture: any) => [fixture.id, fixture] as const));
-      const officialLeagueFixtures = (nextSave.fixtures?.[nextSave.myLeague] ?? []).map((fixture: any) => {
-        const scheduled: any = scheduledById.get(fixture.id);
-        return scheduled
-          ? { ...fixture, date: scheduled.date, matchday: scheduled.matchday, round: scheduled.round ?? fixture.round }
-          : fixture;
-      });
+      const scheduledById = new Map(
+        scheduledUserFixtures.map((fixture: any) => [fixture.id, fixture] as const),
+      );
+      const officialLeagueFixtures = (nextSave.fixtures?.[nextSave.myLeague] ?? []).map(
+        (fixture: any) => {
+          const scheduled: any = scheduledById.get(fixture.id);
+          return scheduled
+            ? {
+                ...fixture,
+                date: scheduled.date,
+                matchday: scheduled.matchday,
+                round: scheduled.round ?? fixture.round,
+              }
+            : fixture;
+        },
+      );
       nextSave = {
         ...nextSave,
         fixtures: { ...nextSave.fixtures, [nextSave.myLeague]: officialLeagueFixtures },
@@ -1352,20 +1999,33 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     // This prevents duplicate advanceSeason / end-of-season loans / preseason academy.
     lastRolloverStage = "market:mark-season-committed";
     const { markSeasonRolloverComplete } = await import("../transfers/MarketSimulation");
-    markSeasonRolloverComplete(nextSave.currentDate);
+    // Fase M: currentDate es opcional en SaveGame; en este punto siempre se
+    // fijó arriba (originalCurrentDate/nextStartDate). Fallback seguro al
+    // inicio de la nueva temporada en vez de pasar undefined.
+    markSeasonRolloverComplete(nextSave.currentDate ?? dates.nextStartDate);
     const ps = usePlayersStore.getState();
     ps.syncWageStateFromMarket?.();
     invalidateSquadsCache();
     emitProgress(options, "commit", 92, "Guardando el mercado y preparando la confirmación final…");
     lastRolloverStage = "commit:save-market";
-    if (!(await saveTransferSystem())) throw new Error("No se pudo guardar el estado del mercado de fichajes.");
+    if (!(await saveTransferSystem()))
+      throw new Error("No se pudo guardar el estado del mercado de fichajes.");
     lastRolloverStage = "commit:publish-save";
     saveSave(nextSave);
-    if (!persistCurrentSave(nextSave, { immediate: true })) throw new Error("No se pudo persistir el guardado de la nueva temporada.");
+    if (!persistCurrentSave(nextSave, { immediate: true }))
+      throw new Error("No se pudo persistir el guardado de la nueva temporada.");
     lastRolloverStage = "commit:flush-save";
     await flushSaveStorage();
     emitProgress(options, "commit", 96, "Confirmando el guardado de la nueva temporada…");
-    await persistJournal(journalKey, { version: JOURNAL_VERSION, saveId, fromSeason: current.season, toSeason: dates.toSeason, stage: "committed", updatedAt: new Date().toISOString(), hadArchive });
+    await persistJournal(journalKey, {
+      version: JOURNAL_VERSION,
+      saveId,
+      fromSeason: current.season,
+      toSeason: dates.toSeason,
+      stage: "committed",
+      updatedAt: new Date().toISOString(),
+      hadArchive,
+    });
     removeSaveItem(backupKey);
     removeSaveItem(journalKey);
     removeTransitionCheckpointSidecars(saveId, removeSaveItem);
@@ -1373,15 +2033,20 @@ async function runAdvanceToNextSeason(save: SaveGame, options: AdvanceSeasonOpti
     emitProgress(options, "commit", 100, `Temporada ${dates.toSeason} preparada.`);
     return nextSave;
   } catch (error) {
-    const errorDetails = error instanceof Error
-      ? `${error.name}: ${error.message}${error.stack ? `\n${error.stack}` : ""}`
-      : String(error);
-    console.error(`[season-rollover] FALLÓ en la fase "${lastRolloverStage}". Se revierte al punto de recuperación.\n${errorDetails}`, error);
+    const errorDetails =
+      error instanceof Error
+        ? `${error.name}: ${error.message}${error.stack ? `\n${error.stack}` : ""}`
+        : String(error);
+    console.error(
+      `[season-rollover] FALLÓ en la fase "${lastRolloverStage}". Se revierte al punto de recuperación.\n${errorDetails}`,
+      error,
+    );
     try {
       if (backup) {
         // Resolve large payloads only on rollback, never during the normal close.
         const rollbackBackup = resolveTransitionBackup(backup, getSaveItem);
-        if (!rollbackBackup) throw new Error("No se pudo leer el checkpoint de recuperación de la temporada.");
+        if (!rollbackBackup)
+          throw new Error("No se pudo leer el checkpoint de recuperación de la temporada.");
         await rollbackFromBackup(rollbackBackup);
       } else {
         removeSaveItem(backupKey);

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getAcademyTeamsScheduledForDate, shiftAcademyFixtureDateToSeason } from "./academyAiMatchdayRunner";
+import {
+  getAcademyTeamsScheduledForDate,
+  shiftAcademyFixtureDateToSeason,
+} from "./academyAiMatchdayRunner";
 
 describe("calendario juvenil de clubes IA", () => {
   it("mueve las fechas del calendario a la temporada correspondiente", () => {
@@ -13,7 +16,11 @@ describe("calendario juvenil de clubes IA", () => {
       ["2026-09-12", new Set(["rma", "bar", "mci", "ars"])],
       ["2026-09-13", new Set(["bayern", "psg"])],
     ]);
-    expect(getAcademyTeamsScheduledForDate(calendar, "2026-09-12", "rma")).toEqual(["ars", "bar", "mci"]);
+    expect(getAcademyTeamsScheduledForDate(calendar, "2026-09-12", "rma")).toEqual([
+      "ars",
+      "bar",
+      "mci",
+    ]);
     expect(getAcademyTeamsScheduledForDate(calendar, "2026-09-14", "rma")).toEqual([]);
   });
 });

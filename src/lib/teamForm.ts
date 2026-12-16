@@ -3,7 +3,10 @@ import type { SaveGame } from "@/lib/store";
 
 export type TeamFormResult = "W" | "D" | "L";
 
-type SaveWithFixtures = Pick<SaveGame, "fixtures" | "cupFixtures" | "uclFixtures" | "uelFixtures" | "ueclFixtures">;
+type SaveWithFixtures = Pick<
+  SaveGame,
+  "fixtures" | "cupFixtures" | "uclFixtures" | "uelFixtures" | "ueclFixtures"
+>;
 
 /** Collect played fixtures from every competition, deduplicated by fixture id. */
 export function getAllPlayedFixtures(save: SaveWithFixtures | null | undefined): Fixture[] {
@@ -98,7 +101,8 @@ export function getTeamFormsForCompetition(
     const european = fixture.europeanCompetition;
     if (competition === "league") return fixture.competition === "league" && !european;
     if (competition === "cup") return fixture.competition === "cup" && !european;
-    if (competition === "ucl") return european === "ucl" || (fixture.competition === "ucl" && !european);
+    if (competition === "ucl")
+      return european === "ucl" || (fixture.competition === "ucl" && !european);
     return european === competition;
   });
   const limit = Math.max(0, Math.floor(n));

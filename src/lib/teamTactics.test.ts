@@ -25,25 +25,28 @@ function makeXI(profile: "lento" | "rapido" | "tecnico"): Player[] {
     rapido: { PAC: 91, SHO: 76, PAS: 72, DRI: 81, DEF: 79, PHY: 90 },
     tecnico: { PAC: 65, SHO: 68, PAS: 91, DRI: 90, DEF: 58, PHY: 62 },
   }[profile];
-  return positions.map((position, index) => ({
-    id: `${profile}-${index}`,
-    name: `${profile}-${index}`,
-    positions: [position] as any,
-    rating: 70,
-    potential: 75,
-    age: 25,
-    teamId: `test-${profile}`,
-    marketValue: 1,
-    isReal: false,
-    goals: 0,
-    assists: 0,
-    appearances: 0,
-    injuredUntil: 0,
-    morale: 70,
-    formHistory: [],
-    energy: 92,
-    attributes: { ...stats },
-  } as Player));
+  return positions.map(
+    (position, index) =>
+      ({
+        id: `${profile}-${index}`,
+        name: `${profile}-${index}`,
+        positions: [position] as any,
+        rating: 70,
+        potential: 75,
+        age: 25,
+        teamId: `test-${profile}`,
+        marketValue: 1,
+        isReal: false,
+        goals: 0,
+        assists: 0,
+        appearances: 0,
+        injuredUntil: 0,
+        morale: 70,
+        formHistory: [],
+        energy: 92,
+        attributes: { ...stats },
+      }) as Player,
+  );
 }
 
 describe("sistemas tácticos", () => {
@@ -60,26 +63,40 @@ describe("sistemas tácticos", () => {
       expect(system.vulnerableTo.length).toBeGreaterThan(0);
       for (const rivalId of system.goodAgainst) {
         const rival = TACTICAL_SYSTEMS_FOR_UI.find((item) => item.id === rivalId)!;
-        expect(rival.vulnerableTo, `${system.id} debe contrarrestar ${rivalId}`).toContain(system.id);
+        expect(rival.vulnerableTo, `${system.id} debe contrarrestar ${rivalId}`).toContain(
+          system.id,
+        );
       }
       for (const rivalId of system.vulnerableTo) {
-        const rival = TACTICAL_SYSTEMS_FOR_UI.find((item) => item.id === rivalId) ?? TACTICAL_SYSTEMS.find((item) => item.id === rivalId)!;
+        const rival =
+          TACTICAL_SYSTEMS_FOR_UI.find((item) => item.id === rivalId) ??
+          TACTICAL_SYSTEMS.find((item) => item.id === rivalId)!;
         expect(rival.goodAgainst, `${rivalId} debe castigar a ${system.id}`).toContain(system.id);
       }
     }
   });
 
   it("presenta tres tácticas por mentalidad y cinco estilos de juego independientes", () => {
-    expect(TACTICAL_MENTALITIES.map((item) => item.id)).toEqual(["defensive", "balanced", "offensive"]);
+    expect(TACTICAL_MENTALITIES.map((item) => item.id)).toEqual([
+      "defensive",
+      "balanced",
+      "offensive",
+    ]);
     expect(TACTICAL_SYSTEMS_FOR_UI).toHaveLength(9);
     expect(TACTICAL_OPTIONS_BY_MENTALITY.defensive.map((item) => item.id)).toEqual([
-      "low_block_counter", "close_out", "vertical_transition",
+      "low_block_counter",
+      "close_out",
+      "vertical_transition",
     ]);
     expect(TACTICAL_OPTIONS_BY_MENTALITY.balanced.map((item) => item.id)).toEqual([
-      "possession", "mid_block_press", "build_up",
+      "possession",
+      "mid_block_press",
+      "build_up",
     ]);
     expect(TACTICAL_OPTIONS_BY_MENTALITY.offensive.map((item) => item.id)).toEqual([
-      "gegenpress", "wing_play", "inside_overload",
+      "gegenpress",
+      "wing_play",
+      "inside_overload",
     ]);
     expect(TACTICAL_GAME_STYLES).toHaveLength(5);
     for (const mentality of TACTICAL_MENTALITIES) {
@@ -97,7 +114,9 @@ describe("sistemas tácticos", () => {
     expect(DEFAULT_TACTICS.system).toBe("possession");
     expect(DEFAULT_TACTICS.mentality).toBe("balanced");
     expect(DEFAULT_TACTICS.gameStyle).toBe("balanced");
-    expect(TACTICAL_OPTIONS_BY_MENTALITY.balanced.some((item) => item.id === DEFAULT_TACTICS.system)).toBe(true);
+    expect(
+      TACTICAL_OPTIONS_BY_MENTALITY.balanced.some((item) => item.id === DEFAULT_TACTICS.system),
+    ).toBe(true);
     const initialPlan = createTacticPlan({ id: "plan-a", name: "Plan equilibrado" });
     expect(initialPlan.tactics.system).toBe("possession");
     expect(initialPlan.tactics.gameStyle).toBe("balanced");
@@ -110,7 +129,10 @@ describe("sistemas tácticos", () => {
     expect(counterStyle.mentality).toBe("defensive");
     expect(counterStyle.gameStyle).toBe("counter");
     expect(counterStyle.style).toBe(tactic.style);
-    const withPlayerRoles = setTacticalGameStyle({ ...tactic, captainId: "captain-2", penaltyTakerId: "penalty-2" }, "wide");
+    const withPlayerRoles = setTacticalGameStyle(
+      { ...tactic, captainId: "captain-2", penaltyTakerId: "penalty-2" },
+      "wide",
+    );
     expect(withPlayerRoles.system).toBe("low_block_counter");
     expect(withPlayerRoles.gameStyle).toBe("wide");
     expect(withPlayerRoles.captainId).toBe("captain-2");
@@ -134,7 +156,9 @@ describe("sistemas tácticos", () => {
     expect(migrated.system).toBe("low_block_counter");
     expect(migrated.secondaryInstructions).toEqual([]);
     expect(migrated.captainId).toBe("captain-1");
-    expect(normalizeTactics({ system: "not-a-system" as TacticalSystem }).system).toBe("possession");
+    expect(normalizeTactics({ system: "not-a-system" as TacticalSystem }).system).toBe(
+      "possession",
+    );
   });
 
   it("un once lento y sin fondo rinde peor en presión que uno rápido", () => {
@@ -148,7 +172,10 @@ describe("sistemas tácticos", () => {
     expect(fitTecnico).toBeGreaterThan(fitLento);
 
     const badPress = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "gegenpress"), lento);
-    const neutralPossession = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "possession"), lento);
+    const neutralPossession = tacticsModifiers(
+      setTacticalSystem(DEFAULT_TACTICS, "possession"),
+      lento,
+    );
     expect(badPress.attack).toBeLessThan(neutralPossession.attack);
     expect(badPress.injuryRisk).toBeGreaterThan(neutralPossession.injuryRisk);
   });
@@ -168,8 +195,14 @@ describe("sistemas tácticos", () => {
     const possession = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "possession"), xi);
     const wings = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "wing_play"), xi);
     const direct = tacticsModifiers(setTacticalGameStyle(DEFAULT_TACTICS, "direct"), xi);
-    const counterStyle = tacticsModifiers(setTacticalGameStyle(setTacticalSystem(DEFAULT_TACTICS, "low_block_counter"), "counter"), xi);
-    const possessionStyle = tacticsModifiers(setTacticalGameStyle(setTacticalSystem(DEFAULT_TACTICS, "low_block_counter"), "possession"), xi);
+    const counterStyle = tacticsModifiers(
+      setTacticalGameStyle(setTacticalSystem(DEFAULT_TACTICS, "low_block_counter"), "counter"),
+      xi,
+    );
+    const possessionStyle = tacticsModifiers(
+      setTacticalGameStyle(setTacticalSystem(DEFAULT_TACTICS, "low_block_counter"), "possession"),
+      xi,
+    );
 
     expect(gegenpress.highRecoveries).toBeGreaterThan(possession.highRecoveries);
     expect(possession.possession).toBeGreaterThan(gegenpress.possession);
@@ -198,7 +231,10 @@ describe("sistemas tácticos", () => {
     const xi = makeXI("tecnico");
     const base = tacticsModifiers(DEFAULT_TACTICS, xi);
     const lowBlock = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "low_block_counter"), xi);
-    const vertical = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "vertical_transition"), xi);
+    const vertical = tacticsModifiers(
+      setTacticalSystem(DEFAULT_TACTICS, "vertical_transition"),
+      xi,
+    );
     const midBlock = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "mid_block_press"), xi);
     const buildUp = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "build_up"), xi);
     const press = tacticsModifiers(setTacticalSystem(DEFAULT_TACTICS, "gegenpress"), xi);
@@ -229,7 +265,13 @@ describe("sistemas tácticos", () => {
     expect(inside.centralThreat).toBeGreaterThan(base.centralThreat);
     expect(inside.crossThreat).toBeLessThan(base.crossThreat);
 
-    const visibleText = TACTICAL_SYSTEMS_FOR_UI.flatMap((item) => [item.identity, ...item.advantages, ...item.risks]).join(" ").toLowerCase();
+    const visibleText = TACTICAL_SYSTEMS_FOR_UI.flatMap((item) => [
+      item.identity,
+      ...item.advantages,
+      ...item.risks,
+    ])
+      .join(" ")
+      .toLowerCase();
     expect(visibleText).not.toContain("pases filtrados");
     expect(visibleText).not.toContain("pase filtrado");
   });

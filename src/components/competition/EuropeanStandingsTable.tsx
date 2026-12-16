@@ -21,14 +21,17 @@ function getLeagueName(leagueId: string): string {
 }
 
 function PositionCut({ label, tone }: { label: string; tone: "playoff" | "eliminated" }) {
-  const styles = tone === "playoff"
-    ? { line: "bg-amber-500/40", text: "text-amber-300", surface: "bg-amber-500/[0.06]" }
-    : { line: "bg-rose-500/40", text: "text-rose-300", surface: "bg-rose-500/[0.06]" };
+  const styles =
+    tone === "playoff"
+      ? { line: "bg-amber-500/40", text: "text-amber-300", surface: "bg-amber-500/[0.06]" }
+      : { line: "bg-rose-500/40", text: "text-rose-300", surface: "bg-rose-500/[0.06]" };
 
   return (
     <div className={`flex items-center gap-2 px-2 py-1.5 ${styles.surface}`}>
       <span className={`h-px flex-1 ${styles.line}`} />
-      <span className={`whitespace-nowrap text-[0.58rem] font-black uppercase tracking-wider ${styles.text}`}>
+      <span
+        className={`whitespace-nowrap text-[0.58rem] font-black uppercase tracking-wider ${styles.text}`}
+      >
         {label}
       </span>
       <span className={`h-px flex-1 ${styles.line}`} />
@@ -53,8 +56,12 @@ export function EuropeanStandingsTable({
   return (
     <section className="overflow-hidden rounded-xl border border-border/80 bg-gradient-to-b from-card/90 to-background shadow-lg">
       <header className="flex items-center justify-between border-b border-border/60 bg-muted/20 px-4 py-3">
-        <h2 className="text-sm font-black uppercase tracking-wider text-foreground">Clasificación</h2>
-        <span className="text-[0.65rem] uppercase tracking-widest text-muted-foreground">Fase de Liga</span>
+        <h2 className="text-sm font-black uppercase tracking-wider text-foreground">
+          Clasificación
+        </h2>
+        <span className="text-[0.65rem] uppercase tracking-widest text-muted-foreground">
+          Fase de Liga
+        </span>
       </header>
 
       <div className="overflow-x-auto p-4">
@@ -91,7 +98,9 @@ export function EuropeanStandingsTable({
                 : "bg-rose-500/15 text-rose-300";
             let team: ReturnType<typeof teamById> | null = null;
             try {
-              team = teamById(entry.teamId, { teamLeagueOverrides: save.teamLeagueOverrides ?? {} });
+              team = teamById(entry.teamId, {
+                teamLeagueOverrides: save.teamLeagueOverrides ?? {},
+              });
             } catch {
               team = null;
             }
@@ -105,15 +114,27 @@ export function EuropeanStandingsTable({
                   <PositionCut label="Eliminados · posiciones 25–36" tone="eliminated" />
                 )}
                 <div
-                  title={direct ? "Acceso directo a octavos" : playoff ? "Acceso a play-offs" : "Eliminado"}
+                  title={
+                    direct
+                      ? "Acceso directo a octavos"
+                      : playoff
+                        ? "Acceso a play-offs"
+                        : "Eliminado"
+                  }
                   className={`grid grid-cols-[24px_1fr_24px_24px_24px_24px_28px_28px_28px_32px_76px] items-center gap-2 border-b border-border/30 border-l-2 py-1.5 pl-2 last:border-0 ${zoneBorder} ${isUser ? "bg-primary/10 font-bold text-primary" : index % 2 === 1 ? "bg-secondary/[0.045]" : ""}`}
                 >
-                  <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded px-0.5 tabular-nums ${positionTone}`}>
+                  <span
+                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded px-0.5 tabular-nums ${positionTone}`}
+                  >
                     {position}
                   </span>
                   <span className="flex min-w-0 items-center gap-1.5">
                     {team ? (
-                      <TeamLogo teamName={team.name} leagueName={getLeagueName(team.league)} size={18} />
+                      <TeamLogo
+                        teamName={team.name}
+                        leagueName={getLeagueName(team.league)}
+                        size={18}
+                      />
                     ) : (
                       <TeamBadge teamId={entry.teamId} size={18} />
                     )}
@@ -121,15 +142,22 @@ export function EuropeanStandingsTable({
                       {team?.name ?? entry.teamId}
                     </span>
                   </span>
-                  <span className="scoreline text-center text-muted-foreground">{entry.played}</span>
+                  <span className="scoreline text-center text-muted-foreground">
+                    {entry.played}
+                  </span>
                   <span className="scoreline text-center text-primary">{entry.won}</span>
                   <span className="scoreline text-center text-muted-foreground">{entry.drawn}</span>
                   <span className="scoreline text-center text-destructive">{entry.lost}</span>
                   <span className="scoreline text-center">{entry.gf}</span>
                   <span className="scoreline text-center">{entry.ga}</span>
-                  <span className="scoreline text-center">{entry.gd > 0 ? `+${entry.gd}` : entry.gd}</span>
+                  <span className="scoreline text-center">
+                    {entry.gd > 0 ? `+${entry.gd}` : entry.gd}
+                  </span>
                   <span className="scoreline text-center font-bold">{entry.points}</span>
-                  <TeamForm results={formsByTeam.get(entry.teamId) ?? []} className="translate-y-0" />
+                  <TeamForm
+                    results={formsByTeam.get(entry.teamId) ?? []}
+                    className="translate-y-0"
+                  />
                 </div>
               </Fragment>
             );
@@ -139,16 +167,20 @@ export function EuropeanStandingsTable({
 
       <footer className="flex flex-wrap gap-x-4 gap-y-2 border-t border-border/40 px-4 py-2.5 text-[0.6rem] uppercase tracking-wider text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-emerald-500/80" />Octavos directos · 1–8
+          <span className="h-2 w-2 rounded-sm bg-emerald-500/80" />
+          Octavos directos · 1–8
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-amber-500/80" />Play-offs · 9–24
+          <span className="h-2 w-2 rounded-sm bg-amber-500/80" />
+          Play-offs · 9–24
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-rose-500/80" />Eliminados · 25–36
+          <span className="h-2 w-2 rounded-sm bg-rose-500/80" />
+          Eliminados · 25–36
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-primary" />Tu equipo
+          <span className="h-2 w-2 rounded-sm bg-primary" />
+          Tu equipo
         </span>
       </footer>
     </section>

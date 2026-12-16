@@ -29,7 +29,12 @@ export function HalftimeOverlay({
 }) {
   const breakLabel = isExtraTime ? "Descanso de la prórroga" : "DESCANSO";
   const nextLabel = "Continuar";
-  const momentumText = momentum >= 62 ? `${homeName} llega mejor al descanso` : momentum <= 38 ? `${awayName} llega mejor al descanso` : "El partido llega igualado al descanso";
+  const momentumText =
+    momentum >= 62
+      ? `${homeName} llega mejor al descanso`
+      : momentum <= 38
+        ? `${awayName} llega mejor al descanso`
+        : "El partido llega igualado al descanso";
 
   return (
     <motion.div
@@ -44,30 +49,55 @@ export function HalftimeOverlay({
         className="match-halftime-card w-full max-w-2xl overflow-hidden rounded-3xl border border-primary/30 bg-card shadow-2xl"
       >
         <div className="match-halftime-header border-b border-border/60 bg-primary/5 p-5 text-center sm:p-7">
-          <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-[0.68rem] font-black uppercase tracking-[0.24em] text-primary">{breakLabel}</div>
+          <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-[0.68rem] font-black uppercase tracking-[0.24em] text-primary">
+            {breakLabel}
+          </div>
           <div className="match-halftime-scoreline mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-5">
             <div className="min-w-0 text-center">
               <div className="match-halftime-team-logo mx-auto flex h-14 w-14 items-center justify-center">
-                <TeamLogo teamName={homeName} leagueName={homeLeagueName || ""} size={42} className="block max-h-full max-w-full" />
+                <TeamLogo
+                  teamName={homeName}
+                  leagueName={homeLeagueName || ""}
+                  size={42}
+                  className="block max-h-full max-w-full"
+                />
               </div>
               <div className="mt-2 truncate text-xs font-extrabold sm:text-sm">{homeName}</div>
-              <div className="mt-1 text-[0.58rem] font-black uppercase tracking-[0.15em] text-muted-foreground">LOCAL</div>
+              <div className="mt-1 text-[0.58rem] font-black uppercase tracking-[0.15em] text-muted-foreground">
+                LOCAL
+              </div>
             </div>
-            <span className="match-halftime-digits scoreline text-4xl font-black tabular-nums sm:text-5xl">{homeScore} <span className="text-muted-foreground/45">—</span> {awayScore}</span>
+            <span className="match-halftime-digits scoreline text-4xl font-black tabular-nums sm:text-5xl">
+              {homeScore} <span className="text-muted-foreground/45">—</span> {awayScore}
+            </span>
             <div className="min-w-0 text-center">
               <div className="match-halftime-team-logo mx-auto flex h-14 w-14 items-center justify-center">
-                <TeamLogo teamName={awayName} leagueName={awayLeagueName || ""} size={42} className="block max-h-full max-w-full" />
+                <TeamLogo
+                  teamName={awayName}
+                  leagueName={awayLeagueName || ""}
+                  size={42}
+                  className="block max-h-full max-w-full"
+                />
               </div>
               <div className="mt-2 truncate text-xs font-extrabold sm:text-sm">{awayName}</div>
-              <div className="mt-1 text-[0.58rem] font-black uppercase tracking-[0.15em] text-muted-foreground">VISITANTE</div>
+              <div className="mt-1 text-[0.58rem] font-black uppercase tracking-[0.15em] text-muted-foreground">
+                VISITANTE
+              </div>
             </div>
           </div>
           <div className="match-halftime-momentum mt-5 text-left">
             <div className="mb-1.5 flex items-center justify-between text-[0.58rem] font-black uppercase tracking-[0.16em] text-muted-foreground">
-              <span>Control del partido</span><span>{Math.round(Math.max(0, Math.min(100, momentum)))}% / {Math.round(100 - Math.max(0, Math.min(100, momentum)))}%</span>
+              <span>Control del partido</span>
+              <span>
+                {Math.round(Math.max(0, Math.min(100, momentum)))}% /{" "}
+                {Math.round(100 - Math.max(0, Math.min(100, momentum)))}%
+              </span>
             </div>
             <div className="flex h-2 overflow-hidden rounded-full bg-muted/70">
-              <div className="h-full rounded-l-full bg-primary transition-all" style={{ width: `${Math.max(0, Math.min(100, momentum))}%` }} />
+              <div
+                className="h-full rounded-l-full bg-primary transition-all"
+                style={{ width: `${Math.max(0, Math.min(100, momentum))}%` }}
+              />
               <div className="h-full flex-1 bg-sky-400/80" />
             </div>
           </div>
@@ -108,7 +138,8 @@ export function HalftimeOverlay({
               <div>
                 <div className="font-black">{nextLabel}</div>
                 <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Volverás al partido, pero el reloj seguirá pausado hasta que pulses «Comenzar 2ª parte».
+                  Volverás al partido, pero el reloj seguirá pausado hasta que pulses «Comenzar 2ª
+                  parte».
                 </div>
               </div>
             </div>
@@ -116,8 +147,13 @@ export function HalftimeOverlay({
         </div>
 
         <div className="border-t border-border/50 bg-background/25 px-6 py-4 text-center">
-          <div className="text-xs font-black uppercase tracking-[0.18em] text-foreground">Descanso · partido pausado</div>
-          <div className="mt-1 text-[0.68rem] text-muted-foreground">Puedes ajustar la alineación o cerrar esta pantalla. La segunda parte no empezará hasta que la inicies.</div>
+          <div className="text-xs font-black uppercase tracking-[0.18em] text-foreground">
+            Descanso · partido pausado
+          </div>
+          <div className="mt-1 text-[0.68rem] text-muted-foreground">
+            Puedes ajustar la alineación o cerrar esta pantalla. La segunda parte no empezará hasta
+            que la inicies.
+          </div>
         </div>
       </motion.div>
     </motion.div>

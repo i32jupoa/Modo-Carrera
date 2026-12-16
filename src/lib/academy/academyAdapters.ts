@@ -7,22 +7,38 @@ import type { PosCode } from "@/lib/positions";
 
 function positionToEa(position: PosCode): string {
   switch (position) {
-    case "GK": return "GK";
-    case "DFC": return "CB";
-    case "LD": return "RB";
-    case "LI": return "LB";
-    case "MCD": return "CDM";
-    case "MC": return "CM";
-    case "MCO": return "CAM";
-    case "MD": return "RM";
-    case "MI": return "LM";
-    case "ED": return "RW";
-    case "EI": return "LW";
-    case "DC": return "ST";
+    case "GK":
+      return "GK";
+    case "DFC":
+      return "CB";
+    case "LD":
+      return "RB";
+    case "LI":
+      return "LB";
+    case "MCD":
+      return "CDM";
+    case "MC":
+      return "CM";
+    case "MCO":
+      return "CAM";
+    case "MD":
+      return "RM";
+    case "MI":
+      return "LM";
+    case "ED":
+      return "RW";
+    case "EI":
+      return "LW";
+    case "DC":
+      return "ST";
   }
 }
 
-export function academyPlayerToFcPlayer(player: AcademyPlayer, teamName: string, leagueName: string): FcPlayer {
+export function academyPlayerToFcPlayer(
+  player: AcademyPlayer,
+  teamName: string,
+  leagueName: string,
+): FcPlayer {
   const primary = positionToEa(player.positions[0] ?? "MC");
   const alternatives = player.positions.slice(1).map(positionToEa).join(",");
   const visibleOvr = Math.round(Number(player.internalOvr ?? player.ovr));
@@ -51,18 +67,66 @@ export function academyPlayerToFcPlayer(player: AcademyPlayer, teamName: string,
 export function academyPlayerToStats(player: AcademyPlayer): PlayerStats {
   const now = Math.round(Number(player.internalOvr ?? player.ovr));
   return {
-    goals: 0, assists: 0, appearances: 0,
-    cupGoals: 0, cupAssists: 0, cupAppearances: 0,
-    uclGoals: 0, uclAssists: 0, uclAppearances: 0, uclCleanSheets: 0, uclMotm: 0,
-    uelGoals: 0, uelAssists: 0, uelAppearances: 0, uelCleanSheets: 0, uelMotm: 0,
-    ueclGoals: 0, ueclAssists: 0, ueclAppearances: 0, ueclCleanSheets: 0, ueclMotm: 0,
-    uclYellowCards: 0, uclRedCards: 0, uelYellowCards: 0, uelRedCards: 0, ueclYellowCards: 0, ueclRedCards: 0,
-    libertadoresGoals: 0, libertadoresAssists: 0, libertadoresAppearances: 0, libertadoresCleanSheets: 0, libertadoresMotm: 0, libertadoresYellowCards: 0, libertadoresRedCards: 0,
-    sudamericanaGoals: 0, sudamericanaAssists: 0, sudamericanaAppearances: 0, sudamericanaCleanSheets: 0, sudamericanaMotm: 0, sudamericanaYellowCards: 0, sudamericanaRedCards: 0,
-    afcGoals: 0, afcAssists: 0, afcAppearances: 0, afcCleanSheets: 0, afcMotm: 0, afcYellowCards: 0, afcRedCards: 0,
-    cleanSheets: 0, cupCleanSheets: 0, motm: 0, cupMotm: 0,
-    injuredUntil: 0, morale: 70, formHistory: [], yellowCards: 0, redCards: 0, accumulatedYellowCards: 0,
-    energy: 100, energyLastUpdatedDate: new Date().toISOString().slice(0, 10),
+    goals: 0,
+    assists: 0,
+    appearances: 0,
+    cupGoals: 0,
+    cupAssists: 0,
+    cupAppearances: 0,
+    uclGoals: 0,
+    uclAssists: 0,
+    uclAppearances: 0,
+    uclCleanSheets: 0,
+    uclMotm: 0,
+    uelGoals: 0,
+    uelAssists: 0,
+    uelAppearances: 0,
+    uelCleanSheets: 0,
+    uelMotm: 0,
+    ueclGoals: 0,
+    ueclAssists: 0,
+    ueclAppearances: 0,
+    ueclCleanSheets: 0,
+    ueclMotm: 0,
+    uclYellowCards: 0,
+    uclRedCards: 0,
+    uelYellowCards: 0,
+    uelRedCards: 0,
+    ueclYellowCards: 0,
+    ueclRedCards: 0,
+    libertadoresGoals: 0,
+    libertadoresAssists: 0,
+    libertadoresAppearances: 0,
+    libertadoresCleanSheets: 0,
+    libertadoresMotm: 0,
+    libertadoresYellowCards: 0,
+    libertadoresRedCards: 0,
+    sudamericanaGoals: 0,
+    sudamericanaAssists: 0,
+    sudamericanaAppearances: 0,
+    sudamericanaCleanSheets: 0,
+    sudamericanaMotm: 0,
+    sudamericanaYellowCards: 0,
+    sudamericanaRedCards: 0,
+    afcGoals: 0,
+    afcAssists: 0,
+    afcAppearances: 0,
+    afcCleanSheets: 0,
+    afcMotm: 0,
+    afcYellowCards: 0,
+    afcRedCards: 0,
+    cleanSheets: 0,
+    cupCleanSheets: 0,
+    motm: 0,
+    cupMotm: 0,
+    injuredUntil: 0,
+    morale: 70,
+    formHistory: [],
+    yellowCards: 0,
+    redCards: 0,
+    accumulatedYellowCards: 0,
+    energy: 100,
+    energyLastUpdatedDate: new Date().toISOString().slice(0, 10),
     dynamicStats: {
       seasonGoals: 0,
       seasonAssists: 0,
@@ -127,7 +191,10 @@ export function academyContract(player: AcademyPlayer): {
   signingBonus: number;
 } {
   const value = academyMarketValue(player);
-  const wage = Math.max(40_000, estimateAnnualWage(value, player.age, Math.round(player.ovr)) * 0.65);
+  const wage = Math.max(
+    40_000,
+    estimateAnnualWage(value, player.age, Math.round(player.ovr)) * 0.65,
+  );
   return {
     yearsLeft: Math.max(1, Math.round(player.contractYearsLeft || 2)),
     wage: Math.max(0, Math.round(Number(player.contractWage ?? wage) / 1000) * 1000),

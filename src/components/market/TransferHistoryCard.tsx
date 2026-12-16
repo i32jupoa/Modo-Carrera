@@ -52,7 +52,11 @@ export function TransferHistoryCard({
           showRing={false}
         />
         <span className="mk-move__dir" aria-label={direction === "in" ? "Entrada" : "Salida"}>
-          {direction === "in" ? <ArrowDownLeft aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
+          {direction === "in" ? (
+            <ArrowDownLeft aria-hidden="true" />
+          ) : (
+            <ArrowUpRight aria-hidden="true" />
+          )}
         </span>
       </span>
 
@@ -82,7 +86,9 @@ export function TransferHistoryCard({
 
       <span className="mk-move__money">
         <b>{record.fee > 0 ? formatMoney(record.fee) : "—"}</b>
-        <small>{formatMoney(record.wage)}/año{isLoan ? " · ficha" : ""}</small>
+        <small>
+          {formatMoney(record.wage)}/año{isLoan ? " · ficha" : ""}
+        </small>
       </span>
 
       {onDetails ? (

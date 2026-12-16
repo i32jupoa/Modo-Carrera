@@ -17,11 +17,17 @@ function player(id: string, rating: number, potential: number, age = 24, positio
 describe("squad roles", () => {
   it("gives a small squad a local star and roughly follows the expected distribution", () => {
     const squad = Array.from({ length: 25 }, (_, index) => player(`p${index}`, 70 + index));
-    const roles = assignSquadRoles(squad, new Set(["p24", "p23", "p22", "p21", "p20", "p19", "p18", "p17", "p16", "p15", "p14"]));
-    const counts = Object.values(roles).reduce<Record<SquadRole, number>>((acc, role) => {
-      acc[role] += 1;
-      return acc;
-    }, { star: 0, starter: 0, rotation: 0, secondary: 0, prospect: 0 });
+    const roles = assignSquadRoles(
+      squad,
+      new Set(["p24", "p23", "p22", "p21", "p20", "p19", "p18", "p17", "p16", "p15", "p14"]),
+    );
+    const counts = Object.values(roles).reduce<Record<SquadRole, number>>(
+      (acc, role) => {
+        acc[role] += 1;
+        return acc;
+      },
+      { star: 0, starter: 0, rotation: 0, secondary: 0, prospect: 0 },
+    );
 
     expect(counts.star).toBeGreaterThanOrEqual(1);
     expect(counts.star).toBeLessThanOrEqual(3);
@@ -32,7 +38,11 @@ describe("squad roles", () => {
   it("always preserves a negotiated role", () => {
     const squad = [player("a", 88, 90), player("b", 82, 85), player("c", 75, 90)];
     expect(computeSquadRole(squad[0], squad, { negotiatedRole: "rotation" })).toBe("rotation");
-    const roles = assignSquadRoles(squad, new Set(["a"]), new Map([["a", "prospect" as SquadRole]]));
+    const roles = assignSquadRoles(
+      squad,
+      new Set(["a"]),
+      new Map([["a", "prospect" as SquadRole]]),
+    );
     expect(roles.a).toBe("prospect");
   });
 
@@ -41,10 +51,13 @@ describe("squad roles", () => {
       player(`p${index}`, 80 - Math.floor(index / 3), 83 - Math.floor(index / 4), 24),
     );
     const roles = assignSquadRoles(squad, new Set(squad.slice(0, 11).map((p) => p.id)));
-    const counts = Object.values(roles).reduce<Record<SquadRole, number>>((acc, role) => {
-      acc[role] += 1;
-      return acc;
-    }, { star: 0, starter: 0, rotation: 0, secondary: 0, prospect: 0 });
+    const counts = Object.values(roles).reduce<Record<SquadRole, number>>(
+      (acc, role) => {
+        acc[role] += 1;
+        return acc;
+      },
+      { star: 0, starter: 0, rotation: 0, secondary: 0, prospect: 0 },
+    );
 
     expect(counts.star).toBeGreaterThanOrEqual(1);
     expect(counts.starter).toBeGreaterThanOrEqual(8);
@@ -61,21 +74,28 @@ describe("squad roles", () => {
     ];
     const typicalXI = new Set(["g0", "d0", "d1", "d2", "d3", "m0", "m1", "m2", "m3", "a0", "a1"]);
     const roles = assignSquadRoles(squad, typicalXI);
-    const attackingCore = squad.filter((p) => ["star", "starter"].includes(roles[p.id]) && p.positions?.some((pos) => pos === "DC"));
-    const midfieldCore = squad.filter((p) => ["star", "starter"].includes(roles[p.id]) && p.positions?.some((pos) => pos === "MC"));
+    const attackingCore = squad.filter(
+      (p) => ["star", "starter"].includes(roles[p.id]) && p.positions?.some((pos) => pos === "DC"),
+    );
+    const midfieldCore = squad.filter(
+      (p) => ["star", "starter"].includes(roles[p.id]) && p.positions?.some((pos) => pos === "MC"),
+    );
 
     expect(attackingCore).toHaveLength(2);
     expect(midfieldCore).toHaveLength(4);
   });
 
-
   it("keeps a reserve striker in rotation instead of promoting him to starter", () => {
     const squad = [
       player("gk1", 88, 88, 29, "GK"),
       player("gk2", 79, 80, 27, "GK"),
-      ...Array.from({ length: 4 }, (_, index) => player(`def${index + 1}`, 84 - index, 85, 25, "DFC")),
+      ...Array.from({ length: 4 }, (_, index) =>
+        player(`def${index + 1}`, 84 - index, 85, 25, "DFC"),
+      ),
       player("def5", 78, 80, 24, "DFC"),
-      ...Array.from({ length: 3 }, (_, index) => player(`mid${index + 1}`, 86 - index, 88, 25, "MC")),
+      ...Array.from({ length: 3 }, (_, index) =>
+        player(`mid${index + 1}`, 86 - index, 88, 25, "MC"),
+      ),
       player("mid4", 78, 82, 23, "MC"),
       player("wing1", 88, 90, 25, "LW"),
       player("wing2", 80, 84, 24, "RW"),
@@ -85,7 +105,17 @@ describe("squad roles", () => {
       player("carlos-espi", 77, 86, 20, "DC"),
     ];
     const typicalXI = new Set([
-      "gk1", "def1", "def2", "def3", "def4", "mid1", "mid2", "mid3", "wing1", "wing2", "st1",
+      "gk1",
+      "def1",
+      "def2",
+      "def3",
+      "def4",
+      "mid1",
+      "mid2",
+      "mid3",
+      "wing1",
+      "wing2",
+      "st1",
     ]);
     const roles = assignSquadRoles(squad, typicalXI);
 
@@ -134,6 +164,8 @@ describe("squad roles", () => {
       player("older2", 68, 70, 30),
       player("older3", 66, 67, 31),
     ];
-    expect(computeSquadRole(squad[2], squad, { typicalXIIds: new Set(["star", "starter"]) })).toBe("prospect");
+    expect(computeSquadRole(squad[2], squad, { typicalXIIds: new Set(["star", "starter"]) })).toBe(
+      "prospect",
+    );
   });
 });

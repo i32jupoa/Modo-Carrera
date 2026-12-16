@@ -8,10 +8,43 @@ import {
 } from "../src/lib/season/europeanQualificationCore.ts";
 
 const associationIds = [
-  "eng", "esp", "ita", "ger", "fra", "por", "ned", "tur", "bel", "pol", "sui", "den", "swe", "nor", "aut", "sco", "rou", "gre", "cze", "ukr", "cro", "cyp", "hun", "irl",
+  "eng",
+  "esp",
+  "ita",
+  "ger",
+  "fra",
+  "por",
+  "ned",
+  "tur",
+  "bel",
+  "pol",
+  "sui",
+  "den",
+  "swe",
+  "nor",
+  "aut",
+  "sco",
+  "rou",
+  "gre",
+  "cze",
+  "ukr",
+  "cro",
+  "cyp",
+  "hun",
+  "irl",
 ];
-const primaryLeagueIds = { eng: 'premier', esp: 'laliga', ita: 'seriea', ger: 'bundesliga', fra: 'ligue1' };
-const associations = associationIds.map((id, index) => ({ id, name: id.toUpperCase(), topLeagueId: primaryLeagueIds[id] ?? `league-${id}` }));
+const primaryLeagueIds = {
+  eng: "premier",
+  esp: "laliga",
+  ita: "seriea",
+  ger: "bundesliga",
+  fra: "ligue1",
+};
+const associations = associationIds.map((id, index) => ({
+  id,
+  name: id.toUpperCase(),
+  topLeagueId: primaryLeagueIds[id] ?? `league-${id}`,
+}));
 const clubs = [];
 const standings = {};
 for (let associationIndex = 0; associationIndex < associations.length; associationIndex += 1) {
@@ -63,24 +96,59 @@ const input = {
   },
 };
 
-const storedQualificationSource = await readFile(new URL("../src/lib/season/europeanQualification.ts", import.meta.url), "utf8");
+const storedQualificationSource = await readFile(
+  new URL("../src/lib/season/europeanQualification.ts", import.meta.url),
+  "utf8",
+);
 const storeSource = await readFile(new URL("../src/lib/store.ts", import.meta.url), "utf8");
-assert.match(storedQualificationSource, /repairStoredCupPriority/, "los guardados antiguos deben reparar las plazas del campeón de copa");
-assert.match(storedQualificationSource, /getSeasonArchive\(save\.saveId, previousSeason\)/, "la migración debe recuperar al campeón de copa del archivo de la temporada previa");
-assert.match(storedQualificationSource, /const seen = new Set<string>\(\)/, "el snapshot reparado debe impedir que un club juegue dos competiciones europeas");
-assert.match(storeSource, /new Set\(currentParticipants\)\.size === currentParticipants\.length/, "las listas antiguas con duplicados deben volver a inicializarse antes de jugarse partidos");
-assert.match(storeSource, /if \(activeId\) \(parsed as any\)\.saveId = activeId/, "la carrera cargada debe identificar su historial de temporadas para migraciones");
+assert.match(
+  storedQualificationSource,
+  /repairStoredCupPriority/,
+  "los guardados antiguos deben reparar las plazas del campeón de copa",
+);
+assert.match(
+  storedQualificationSource,
+  /getSeasonArchive\(save\.saveId, previousSeason\)/,
+  "la migración debe recuperar al campeón de copa del archivo de la temporada previa",
+);
+assert.match(
+  storedQualificationSource,
+  /const seen = new Set<string>\(\)/,
+  "el snapshot reparado debe impedir que un club juegue dos competiciones europeas",
+);
+assert.match(
+  storeSource,
+  /new Set\(currentParticipants\)\.size === currentParticipants\.length/,
+  "las listas antiguas con duplicados deben volver a inicializarse antes de jugarse partidos",
+);
+assert.match(
+  storeSource,
+  /if \(activeId\) \(parsed as any\)\.saveId = activeId/,
+  "la carrera cargada debe identificar su historial de temporadas para migraciones",
+);
 
 const qualification = calculateEuropeanQualification(input);
 const again = calculateEuropeanQualification(input);
 assert.deepEqual(qualification, again, "La clasificación debe ser determinista");
 for (const competition of ["ucl", "uel", "uecl"]) {
-  assert.equal(qualification[competition].length, 36, `${competition}: debe haber 36 participantes`);
-  assert.equal(new Set(qualification[competition]).size, 36, `${competition}: no puede haber duplicados internos`);
+  assert.equal(
+    qualification[competition].length,
+    36,
+    `${competition}: debe haber 36 participantes`,
+  );
+  assert.equal(
+    new Set(qualification[competition]).size,
+    36,
+    `${competition}: no puede haber duplicados internos`,
+  );
 }
 const combined = [...qualification.ucl, ...qualification.uel, ...qualification.uecl];
 assert.equal(combined.length, 108);
-assert.equal(new Set(combined).size, 108, "No puede haber equipos en dos competiciones en la misma temporada");
+assert.equal(
+  new Set(combined).size,
+  108,
+  "No puede haber equipos en dos competiciones en la misma temporada",
+);
 // Clasificatorios tipo UEFA: 14+24+24 entrantes en playoff, perdedores caen.
 assert.equal(qualification.qualifying.length, 31, "7+12+12 eliminatorias clasificatorias");
 assert.equal(qualification.qualifying.filter((t) => t.competition === "ucl").length, 7);
@@ -94,23 +162,61 @@ for (const tie of qualification.qualifying.filter((t) => t.competition === "uel"
   assert.ok(qualification.uecl.includes(loser), "Perdedor playoff UEL cae a Conference");
 }
 assert.equal(qualification.entrants.length, 120, "120 entrantes según lista de acceso");
-assert.equal(qualification.ucl.includes("eng-club-01"), true, "Debe entrar el campeón de Champions");
-assert.equal(qualification.ucl.includes("esp-club-01"), true, "Debe entrar el campeón de Europa League");
-assert.equal(qualification.uel.includes("ita-club-19"), true, "El campeón de Conference debe entrar en Europa League");
-assert.equal(qualification.uel.includes("eng-club-10"), true, "El campeón de copa de una gran liga debe entrar en Europa League aunque su puesto liguero fuera de Conference");
-assert.equal(qualification.uecl.includes("eng-club-10"), false, "Un campeón de copa elegible para Europa League no debe quedarse en Conference");
+assert.equal(
+  qualification.ucl.includes("eng-club-01"),
+  true,
+  "Debe entrar el campeón de Champions",
+);
+assert.equal(
+  qualification.ucl.includes("esp-club-01"),
+  true,
+  "Debe entrar el campeón de Europa League",
+);
+assert.equal(
+  qualification.uel.includes("ita-club-19"),
+  true,
+  "El campeón de Conference debe entrar en Europa League",
+);
+assert.equal(
+  qualification.uel.includes("eng-club-10"),
+  true,
+  "El campeón de copa de una gran liga debe entrar en Europa League aunque su puesto liguero fuera de Conference",
+);
+assert.equal(
+  qualification.uecl.includes("eng-club-10"),
+  false,
+  "Un campeón de copa elegible para Europa League no debe quedarse en Conference",
+);
 const cupWinnerAlreadyInChampions = calculateEuropeanQualification({
   ...input,
   cupWinnersByAssociation: { ...input.cupWinnersByAssociation, eng: "eng-club-01" },
 });
-assert.equal(cupWinnerAlreadyInChampions.ucl.includes("eng-club-01"), true, "La clasificación a Champions tiene prioridad sobre la plaza de copa");
-assert.equal(cupWinnerAlreadyInChampions.uel.includes("eng-club-01"), false, "El mismo equipo no puede jugar dos competiciones europeas");
-assert.equal(cupWinnerAlreadyInChampions.uecl.includes("eng-club-01"), false, "Un clasificado a Champions tampoco puede aparecer en Conference");
+assert.equal(
+  cupWinnerAlreadyInChampions.ucl.includes("eng-club-01"),
+  true,
+  "La clasificación a Champions tiene prioridad sobre la plaza de copa",
+);
+assert.equal(
+  cupWinnerAlreadyInChampions.uel.includes("eng-club-01"),
+  false,
+  "El mismo equipo no puede jugar dos competiciones europeas",
+);
+assert.equal(
+  cupWinnerAlreadyInChampions.uecl.includes("eng-club-01"),
+  false,
+  "Un clasificado a Champions tampoco puede aparecer en Conference",
+);
 
 const coefficient = calculateEuropeanAssociationCoefficient(input);
 assert.equal(coefficient.completedMatches, 4);
-assert.ok(coefficient.pointsByAssociation.eng > coefficient.pointsByAssociation.ger, "Las victorias deben sumar más puntos que las derrotas");
-assert.ok(coefficient.pointsByAssociation.ita > 0, "Los empates deben sumar un punto por club participante");
+assert.ok(
+  coefficient.pointsByAssociation.eng > coefficient.pointsByAssociation.ger,
+  "Las victorias deben sumar más puntos que las derrotas",
+);
+assert.ok(
+  coefficient.pointsByAssociation.ita > 0,
+  "Los empates deben sumar un punto por club participante",
+);
 
 const history = appendEuropeanCoefficientSeason([], {
   seasonStartYear: 2028,
@@ -138,6 +244,11 @@ const compacted = appendEuropeanCoefficientSeason(fiveYearHistory, {
   pointsByAssociation: Object.fromEntries(associationIds.map((id) => [id, 12])),
 });
 assert.equal(compacted.length, 5, "El historial debe conservar solo cinco temporadas");
-assert.deepEqual(compacted.map((item) => item.seasonStartYear), [2023, 2024, 2025, 2026, 2027]);
+assert.deepEqual(
+  compacted.map((item) => item.seasonStartYear),
+  [2023, 2024, 2025, 2026, 2027],
+);
 
-console.log("OK: clasificación europea, 108 plazas únicas, coeficientes reproducibles y ventana histórica de cinco temporadas.");
+console.log(
+  "OK: clasificación europea, 108 plazas únicas, coeficientes reproducibles y ventana histórica de cinco temporadas.",
+);

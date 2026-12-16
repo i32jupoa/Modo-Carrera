@@ -16,7 +16,9 @@ export function GameDayBar() {
   const pendingMatch = usePlayersStore((s) => s.pendingUserMatch);
   const pendingCupDraw = usePlayersStore((s) => s.pendingCupDraw);
   const pendingUclDraw = usePlayersStore((s) => s.pendingUclDraw);
-  const pendingDrawQueue = usePlayersStore((s) => (s.pendingDrawQueue ?? EMPTY_PENDING_DRAW_QUEUE) as string[]);
+  const pendingDrawQueue = usePlayersStore(
+    (s) => (s.pendingDrawQueue ?? EMPTY_PENDING_DRAW_QUEUE) as string[],
+  );
   const [hasSave, setHasSave] = useState(false);
   const [rolloverBusy, setRolloverBusy] = useState(false);
   const rolloverPromiseRef = useRef<Promise<boolean> | null>(null);
@@ -27,9 +29,8 @@ export function GameDayBar() {
       const save = loadSave();
       if (!save) return false;
       const liveDate = usePlayersStore.getState().currentDate;
-      const effectiveSave = liveDate > String(save.currentDate ?? "")
-        ? { ...save, currentDate: liveDate }
-        : save;
+      const effectiveSave =
+        liveDate > String(save.currentDate ?? "") ? { ...save, currentDate: liveDate } : save;
       if (!isSeasonRolloverDue(effectiveSave)) return false;
 
       setRolloverBusy(true);
@@ -46,7 +47,8 @@ export function GameDayBar() {
       } catch (error) {
         console.error("[GameDayBar] No se pudo cerrar automáticamente la temporada:", error);
         toast.error("No se ha podido cerrar la temporada", {
-          description: error instanceof Error ? error.message : "Consulta la consola para ver el error.",
+          description:
+            error instanceof Error ? error.message : "Consulta la consola para ver el error.",
         });
         return false;
       } finally {
@@ -68,7 +70,8 @@ export function GameDayBar() {
     if (useCalendarJumpState.getState().active) return;
     const save = loadSave();
     if (!save || pendingMatch) return;
-    const effectiveDate = currentDate > String(save.currentDate ?? "") ? currentDate : String(save.currentDate ?? "");
+    const effectiveDate =
+      currentDate > String(save.currentDate ?? "") ? currentDate : String(save.currentDate ?? "");
     if (!isSeasonRolloverDue({ ...save, currentDate: effectiveDate })) return;
     const cutoff = getSeasonRolloverDates(save.season).endDate;
     const hasQueuedDraw = pendingCupDraw || pendingUclDraw || pendingDrawQueue.length > 0;
@@ -77,7 +80,14 @@ export function GameDayBar() {
     // flags survived from the previous season.
     if (hasQueuedDraw && effectiveDate <= cutoff) return;
     void ensureSeasonRollover();
-  }, [currentDate, pendingMatch, pendingCupDraw, pendingUclDraw, pendingDrawQueue, ensureSeasonRollover]);
+  }, [
+    currentDate,
+    pendingMatch,
+    pendingCupDraw,
+    pendingUclDraw,
+    pendingDrawQueue,
+    ensureSeasonRollover,
+  ]);
 
   if (!hasSave) return null;
 
@@ -85,6 +95,7 @@ export function GameDayBar() {
   const isUel = typeof activeDraw === "string" && activeDraw.startsWith("uel-");
   const isUecl = typeof activeDraw === "string" && activeDraw.startsWith("uecl-");
   const isCup = activeDraw === "cup";
+  const isCeremony = typeof activeDraw === "string" && activeDraw.startsWith("ceremony:");
 
   return (
     <div className="ml-auto flex items-center gap-3">
@@ -102,13 +113,16 @@ export function GameDayBar() {
           }`}
         >
           <Trophy className="h-3.5 w-3.5 shrink-0" />
-          {isCup
-            ? "Sorteo de copa"
-            : isUel
-              ? "Sorteo Europa League"
-              : isUecl
-                ? "Sorteo Conference League"
-                : "Sorteo UCL"} · Ir al Calendario
+          {isCeremony
+            ? "Sorteo continental"
+            : isCup
+              ? "Sorteo de copa"
+              : isUel
+                ? "Sorteo Europa League"
+                : isUecl
+                  ? "Sorteo Conference League"
+                  : "Sorteo UCL"}{" "}
+          · Ir al Calendario
         </Link>
       )}
       <span className="hidden sm:inline text-xs text-muted-foreground capitalize truncate max-w-[12rem]">
@@ -121,7 +135,10 @@ export function GameDayBar() {
           if (useCalendarJumpState.getState().active) return;
           const save = loadSave();
           const liveDate = usePlayersStore.getState().currentDate;
-          const effectiveDate = save && liveDate > String(save.currentDate ?? "") ? liveDate : String(save?.currentDate ?? liveDate);
+          const effectiveDate =
+            save && liveDate > String(save.currentDate ?? "")
+              ? liveDate
+              : String(save?.currentDate ?? liveDate);
           if (save && isSeasonRolloverDue({ ...save, currentDate: effectiveDate })) {
             await ensureSeasonRollover();
             return;

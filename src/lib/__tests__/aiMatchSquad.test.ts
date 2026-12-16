@@ -46,7 +46,9 @@ describe("buildAiMatchSquad", () => {
   it("rejects a complete but positionally incoherent XI", () => {
     const mismatched = [...xi];
     mismatched[9] = player("defender-up-front", ["DFC"], 99);
-    expect(buildAiMatchSquad("test-team", mismatched, new Set(), mismatched, "Táctica 4-3-3")).toEqual([]);
+    expect(
+      buildAiMatchSquad("test-team", mismatched, new Set(), mismatched, "Táctica 4-3-3"),
+    ).toEqual([]);
   });
 
   it("does not mutate persistent player energy while validating an XI", () => {

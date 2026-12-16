@@ -1,8 +1,17 @@
-import { teamById, teamsByLeague, LEAGUES, type LeagueId, type TeamLeagueContext } from "@/data/teams";
+import {
+  teamById,
+  teamsByLeague,
+  LEAGUES,
+  type LeagueId,
+  type TeamLeagueContext,
+} from "@/data/teams";
 import { getCupStructureForCountry } from "@/lib/cups";
 import { LIBERTADORES_QUOTAS, SUDAMERICANA_QUOTAS, southAmericanDates } from "@/lib/southAmerica";
 import { AFC_QUOTAS, afcDates } from "@/lib/afc";
 import { nationalCupDateForSeason } from "@/lib/calendarRules";
+import { uclCalendarForSeason, uclStartForSeason } from "@/data/ucl";
+import { europeanCalendar } from "@/data/europeanCompetitions";
+import { addDaysToIso } from "@/lib/transferWindows";
 import { generateLeagueFixtures } from "@/lib/season";
 import { getPlannedLeagueTotalRounds } from "@/lib/leagueFormats/shortTournaments";
 import {
@@ -131,15 +140,138 @@ export function getLeagueContinentalProtectedDates(
   return protectedDates;
 }
 
-/** Cup + continental reservations for generating a fresh league calendar. */
+/**
+ * Reserve every UEFA date (incl. rondas clasificatorias de agosto y
+ * eliminatorias) for the European participant pool of this league.
+ * Sin esto, un jueves de Europa/Conference quedaba a 1 día libre del
+ * sábado de liga; con la reserva el scheduler mueve ese partido al
+ * domingo (2 días libres) o al viernes según la semana.
+ */
+const europeanDatesCache = new Map<
+  number,
+  Record<"ucl" | "uel" | "uecl", Set<string>>
+>();
+
+function europeanDatesByCompetition(
+  seasonStartYear: number,
+): Record<"ucl" | "uel" | "uecl", Set<string>> {
+  const cached = europeanDatesCache.get(seasonStartYear);
+  if (cached) return cached;
+  const start = uclStartForSeason(seasonStartYear);
+  const champions = uclCalendarForSeason(seasonStartYear);
+  const europe = europeanCalendar(seasonStartYear);
+  const championsOffsets = [
+    ...champions.leagueDay,
+    champions.playoffLeg1,
+    champions.playoffLeg2,
+    champions.r16Leg1,
+    champions.r16Leg2,
+    champions.qfLeg1,
+    champions.qfLeg2,
+    champions.sfLeg1,
+    champions.sfLeg2,
+    champions.final,
+  ];
+  const europeOffsets = [
+    ...europe.leagueDay,
+    europe.playoffLeg1,
+    europe.playoffLeg2,
+    europe.r16Leg1,
+    europe.r16Leg2,
+    europe.qfLeg1,
+    europe.qfLeg2,
+    europe.sfLeg1,
+    europe.sfLeg2,
+    europe.final,
+  ];
+  const qualifying = (days: number[]) =>
+    days.map((day) => `${seasonStartYear}-08-${String(day).padStart(2, "0")}`);
+  const dates: Record<"ucl" | "uel" | "uecl", Set<string>> = {
+    ucl: new Set([
+      ...championsOffsets.map((offset) => addDaysToIso(start, offset)),
+      ...qualifying([4, 11]),
+    ]),
+    uel: new Set([
+      ...europeOffsets.map((offset) => addDaysToIso(start, offset)),
+      ...qualifying([6, 13]),
+    ]),
+    uecl: new Set([
+      ...europeOffsets.map((offset) => addDaysToIso(start, offset)),
+      ...qualifying([6, 13]),
+    ]),
+  };
+  europeanDatesCache.set(seasonStartYear, dates);
+  return dates;
+}
+
+/** Canonical UEFA dates per club for the given participant pools (all leagues). */
+export function europeanProtectedDatesForPools(
+  seasonStartYear: number,
+  pools: Partial<Record<"ucl" | "uel" | "uecl", readonly string[]>>,
+): Map<string, Set<string>> {
+  const datesByCompetition = europeanDatesByCompetition(seasonStartYear);
+  const result = new Map<string, Set<string>>();
+  for (const competition of ["ucl", "uel", "uecl"] as const) {
+    for (const teamId of pools[competition] ?? []) {
+      const existing = result.get(teamId) ?? new Set<string>();
+      for (const date of datesByCompetition[competition]) existing.add(date);
+      result.set(teamId, existing);
+    }
+  }
+  return result;
+}
+
+export type EuropeanTeamPools =
+  readonly string[] | Partial<Record<"ucl" | "uel" | "uecl", readonly string[]>>;
+
+export function getLeagueEuropeanProtectedDates(
+  league: LeagueId,
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+  europeanTeams?: EuropeanTeamPools,
+  teamContext?: TeamLeagueContext,
+): Map<string, Set<string>> {
+  const protectedDates = new Map<string, Set<string>>();
+  if (!europeanTeams) return protectedDates;
+  const datesByCompetition = europeanDatesByCompetition(seasonStartYear);
+  const leagueTeamIds = new Set(teamsByLeague(league, teamContext).map((team) => team.id));
+  const addDates = (teamId: string, dates: Set<string>) => {
+    if (!leagueTeamIds.has(teamId)) return;
+    const existing = protectedDates.get(teamId) ?? new Set<string>();
+    for (const date of dates) existing.add(date);
+    protectedDates.set(teamId, existing);
+  };
+  if (Array.isArray(europeanTeams)) {
+    const all = new Set<string>([
+      ...datesByCompetition.ucl,
+      ...datesByCompetition.uel,
+      ...datesByCompetition.uecl,
+    ]);
+    for (const teamId of europeanTeams) addDates(teamId, all);
+  } else {
+    for (const competition of ["ucl", "uel", "uecl"] as const) {
+      for (const teamId of (
+        europeanTeams as Partial<Record<"ucl" | "uel" | "uecl", readonly string[]>>
+      )[competition] ?? []) {
+        addDates(teamId, datesByCompetition[competition]);
+      }
+    }
+  }
+  return protectedDates;
+}
+
+/** Cup + continental + European reservations for a fresh league calendar. */
 export function getLeagueProtectedDates(
   league: LeagueId,
   seasonStartYear = INITIAL_SEASON_START_YEAR,
   teamContext?: TeamLeagueContext,
+  europeanTeamIds?: EuropeanTeamPools,
 ): Map<string, Set<string>> {
   return mergeProtectedDates(
-    getLeagueCupProtectedDates(league, seasonStartYear, teamContext),
-    getLeagueContinentalProtectedDates(league, seasonStartYear, teamContext),
+    mergeProtectedDates(
+      getLeagueCupProtectedDates(league, seasonStartYear, teamContext),
+      getLeagueContinentalProtectedDates(league, seasonStartYear, teamContext),
+    ),
+    getLeagueEuropeanProtectedDates(league, seasonStartYear, europeanTeamIds, teamContext),
   );
 }
 
@@ -165,16 +297,24 @@ export function buildFullLeagueSchedule(
   options: SeasonCalendarOptions = {},
 ): ScheduleFixture[] {
   const raw = generateLeagueFixtures(league, options);
-  const reservedDates = getLeagueProtectedDates(league, options.seasonStartYear ?? INITIAL_SEASON_START_YEAR,
-    options.teamLeagueOverrides ? { teamLeagueOverrides: options.teamLeagueOverrides } : undefined);
+  const reservedDates = getLeagueProtectedDates(
+    league,
+    options.seasonStartYear ?? INITIAL_SEASON_START_YEAR,
+    options.teamLeagueOverrides ? { teamLeagueOverrides: options.teamLeagueOverrides } : undefined,
+    options.europeanTeamIdsByCompetition ?? options.europeanTeamIds,
+  );
   const plannedTotalRounds = getPlannedLeagueTotalRounds(
     league,
     raw.length ? new Set(raw.flatMap((f) => [f.homeId, f.awayId])).size : undefined,
   );
-  const dates = assignFixtureDates(raw, mergeProtectedDates(protectedDates ?? new Map(), reservedDates), {
-    ...options,
-    plannedTotalRounds: options.plannedTotalRounds ?? plannedTotalRounds,
-  });
+  const dates = assignFixtureDates(
+    raw,
+    mergeProtectedDates(protectedDates ?? new Map(), reservedDates),
+    {
+      ...options,
+      plannedTotalRounds: options.plannedTotalRounds ?? plannedTotalRounds,
+    },
+  );
   return rawToSchedule(raw, dates, options);
 }
 
@@ -196,7 +336,7 @@ export function mergeScheduleWithPlayed(
   league: LeagueId,
 ): ScheduleFixture[] {
   const played = new Map(existing.filter((f) => f.isPlayed).map((f) => [f.id, f]));
-  let merged = full.map((f) => {
+  const merged = full.map((f) => {
     const prev = played.get(f.id);
     if (!prev) return f;
     return {

@@ -120,7 +120,11 @@ export function MatchDayModal() {
           if (f.result) continue;
           if (f.homeId !== myTeamId && f.awayId !== myTeamId) continue;
 
-          const uclMatchDateIso = getEuropeanFixtureDateIso(f, "ucl", getSeasonStartYear(save.season));
+          const uclMatchDateIso = getEuropeanFixtureDateIso(
+            f,
+            "ucl",
+            getSeasonStartYear(save.season),
+          );
 
           if (uclMatchDateIso === currentDate && !dismissedMatchIds.includes(f.id)) {
             usePlayersStore.setState({
@@ -142,6 +146,48 @@ export function MatchDayModal() {
         }
       }
 
+      // Continental en vivo (Libertadores/Sudamericana/AFC) y fase L
+      // (supercopas, Concacaf, Intercontinental, rondas clasificatorias europeas):
+      // fecha propia en el fixture; se juegan minuto a minuto en /match.
+      const continentalLists = [
+        save.libertadoresFixtures ?? [],
+        save.sudamericanaFixtures ?? [],
+        save.afcFixtures ?? [],
+        save.faseL?.fixtures ?? [],
+      ];
+      for (const list of continentalLists) {
+        for (const f of list) {
+          if (f.result || !f.date) continue;
+          if (f.homeId !== myTeamId && f.awayId !== myTeamId) continue;
+          if (f.date === currentDate && !dismissedMatchIds.includes(f.id)) {
+            usePlayersStore.setState({
+              pendingUserMatch: {
+                id: f.id,
+                date: currentDate,
+                homeTeam: f.homeId,
+                awayTeam: f.awayId,
+                isPlayed: false,
+                homeScore: null,
+                awayScore: null,
+                competition: "ucl" as const,
+                matchday: f.matchday,
+                round: f.round,
+                label:
+                  (f as any).faseLName ??
+                  (String(f.league) === "libertadores"
+                    ? "Copa Libertadores"
+                    : String(f.league) === "sudamericana"
+                      ? "Copa Sudamericana"
+                      : String(f.league) === "afc"
+                        ? "AFC Champions League Elite"
+                        : undefined),
+              } as any,
+              lastUserMatchResult: null,
+            });
+            return;
+          }
+        }
+      }
 
       // Check Europa League / Conference League fixtures
       const europeanCompetitions = [
@@ -152,7 +198,11 @@ export function MatchDayModal() {
         for (const f of europeanFixtures) {
           if (f.result) continue;
           if (f.homeId !== myTeamId && f.awayId !== myTeamId) continue;
-          const matchDate = getEuropeanFixtureDateIso(f, competition, getSeasonStartYear(save.season));
+          const matchDate = getEuropeanFixtureDateIso(
+            f,
+            competition,
+            getSeasonStartYear(save.season),
+          );
           if (matchDate === currentDate && !dismissedMatchIds.includes(f.id)) {
             usePlayersStore.setState({
               pendingUserMatch: {
@@ -184,7 +234,7 @@ export function MatchDayModal() {
   if (jumpActive || !pending || !myTeamId || !live) return null;
 
   const theme = themeForScheduleFixture(live);
-  const competitionLabel = theme.label;
+  const competitionLabel = (live as any).label ?? theme.label;
   const home = teamById(live.homeTeam);
   const away = teamById(live.awayTeam);
   const isHome = live.homeTeam === myTeamId;
@@ -241,8 +291,15 @@ export function MatchDayModal() {
         <div className="relative p-6">
           <div className={`pointer-events-none absolute inset-x-0 top-0 h-40 ${theme.bgOverlay}`} />
           <DialogHeader className="relative text-center space-y-2 mb-6">
-            <span className={`mx-auto inline-flex items-center rounded-full border px-3 py-1 text-[0.65rem] font-black uppercase tracking-[0.16em] ${theme.badge}`}>
-              {competitionLabel} · {live.promotionPlayoff ? (live.round || "Playoff de ascenso/permanencia") : live.matchday > 0 ? `Jornada ${live.matchday}` : "Partido"}
+            <span
+              className={`mx-auto inline-flex items-center rounded-full border px-3 py-1 text-[0.65rem] font-black uppercase tracking-[0.16em] ${theme.badge}`}
+            >
+              {competitionLabel} ·{" "}
+              {live.promotionPlayoff
+                ? live.round || "Playoff de ascenso/permanencia"
+                : live.matchday > 0
+                  ? `Jornada ${live.matchday}`
+                  : "Partido"}
             </span>
             <DialogTitle className={`text-2xl font-black tracking-tight ${theme.accent}`}>
               {played ? "Resultado final" : "Día de partido"}
@@ -254,7 +311,9 @@ export function MatchDayModal() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className={`relative rounded-xl border ${theme.cardBorder} bg-background/70 p-6 mb-4 overflow-hidden ring-1 ${theme.ring}`}>
+          <div
+            className={`relative rounded-xl border ${theme.cardBorder} bg-background/70 p-6 mb-4 overflow-hidden ring-1 ${theme.ring}`}
+          >
             <div className={`absolute inset-0 pointer-events-none ${theme.bgOverlay}`} />
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 relative">
               <div className="flex flex-col items-center gap-2 text-center">

@@ -112,7 +112,9 @@ assert.equal(
 // Ningún agente libre de OVR alto nuevo: los de OVR >= 70 son solo los
 // verificados sin club (Vecino, Hutsuliak, Pedersen, Ferrareis, Mata,
 // Sibo) y los 4 dudosos documentados en la auditoría Fase AB.
-const VERIFIED_FREE_HIGH_OVR = [178088, 219985, 226210, 232381, 235414, 237131, 243481, 245378, 251841, 253114];
+const VERIFIED_FREE_HIGH_OVR = [
+  178088, 219985, 226210, 232381, 235414, 237131, 243481, 245378, 251841, 253114,
+];
 const freeHigh = freeAgents
   .filter((p) => p.OVR >= 70)
   .map((p) => p.ID)

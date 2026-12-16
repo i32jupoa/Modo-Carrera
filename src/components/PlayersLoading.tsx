@@ -1,17 +1,29 @@
 import { useEffect } from "react";
-import { PLAYERS_DB_SIZE, usePlayersStore } from "@/store/playersStore";
+import { usePlayersStore } from "@/store/playersStore";
+import { RAW_CATALOG, isCatalogLoaded } from "@/data/catalog";
 
+/**
+ * Fase I-B: el detalle del catálogo se carga bajo demanda al entrar a
+ * jugar. `init()` dispara esa carga y solo marca `loaded` cuando los
+ * chunks ya están en memoria; hasta entonces `loading` es true y las
+ * pantallas muestran su estado de carga. El menú principal no depende de
+ * esto: equipos y ligas salen del índice ligero síncrono.
+ */
 export function usePlayersReady() {
   const loaded = usePlayersStore((s) => s.loaded);
   const init = usePlayersStore((s) => s.init);
 
-  useEffect(() => {
-    if (!loaded) init();
-  }, [loaded, init]);
+  // Listo solo con registros reales en memoria: ni el tamaño del índice
+  // ligero ni un `loaded` restaurado de un snapshot valen si el detalle
+  // del catálogo aún no ha llegado (o llegó vacío).
+  const ready = loaded && isCatalogLoaded() && RAW_CATALOG.length > 0;
 
+  useEffect(() => {
+    if (!ready) init();
+  }, [ready, init]);
   return {
-    ready: loaded && PLAYERS_DB_SIZE > 0,
-    loading: !loaded || PLAYERS_DB_SIZE === 0,
+    ready,
+    loading: !ready,
   };
 }
 

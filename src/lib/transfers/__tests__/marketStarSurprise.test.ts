@@ -22,9 +22,13 @@ function setupUserClub() {
   setUserClubBridge({
     clubId: "rma",
     getBudget: () => budget,
-    setBudget: (v) => { budget = v; },
+    setBudget: (v) => {
+      budget = v;
+    },
     getWageBudget: () => wageBudget,
-    setWageBudget: (v) => { wageBudget = v; },
+    setWageBudget: (v) => {
+      wageBudget = v;
+    },
   });
 }
 
@@ -147,9 +151,15 @@ describe("operación relevante para rumores", () => {
   it("cubre fichaje grande, estrella, clausulazo y cesión de promesa", () => {
     expect(isRelevantTransfer({ fee: 80_250_000, type: "permanent", ovr: 84 })).toBe(true);
     expect(isRelevantTransfer({ fee: 5_000_000, type: "permanent", ovr: 82 })).toBe(true);
-    expect(isRelevantTransfer({ fee: 12_000_000, type: "permanent", ovr: 76, isReleaseClause: true })).toBe(true);
-    expect(isRelevantTransfer({ fee: 0, type: "loan", ovr: 74, age: 19, potential: 84 })).toBe(true);
-    expect(isRelevantTransfer({ fee: 0, type: "loan", ovr: 68, age: 28, potential: 70 })).toBe(false);
+    expect(
+      isRelevantTransfer({ fee: 12_000_000, type: "permanent", ovr: 76, isReleaseClause: true }),
+    ).toBe(true);
+    expect(isRelevantTransfer({ fee: 0, type: "loan", ovr: 74, age: 19, potential: 84 })).toBe(
+      true,
+    );
+    expect(isRelevantTransfer({ fee: 0, type: "loan", ovr: 68, age: 28, potential: 70 })).toBe(
+      false,
+    );
     expect(isRelevantTransfer({ fee: 2_000_000, type: "permanent", ovr: 74 })).toBe(false);
   });
 });

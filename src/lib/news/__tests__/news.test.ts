@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+// Fase M: sin este import vitest no registraba ninguna suite en el fichero
+// ("No test suite found"); las aserciones siguen siendo node:assert.
+import { test } from "vitest";
 import { renderNewsEvent } from "../newsText.ts";
 import { detectFixtureFacts, detectStandingsFacts } from "../NewsDetectorCore.ts";
 
@@ -91,22 +94,24 @@ test("sin hecho real no se emite ninguna noticia", () => {
   assert.deepEqual(facts, []);
 });
 
-function test(name: string, fn: () => void): void {
-  fn();
-  console.log(`✓ ${name}`);
-}
-
+// Fase M: aquí había un shim local `function test()` que ejecutaba cada
+// caso al importar y sombreaba el `test` de vitest, por lo que vitest no
+// registraba ninguna suite en este fichero.
 
 test("un cambio de líder se construye sólo con la tabla anterior y la nueva", () => {
   const [event] = detectStandingsFacts(
-    { laliga: [
-      { teamId: "bar", played: 0, points: 50, gd: 20 },
-      { teamId: "rma", played: 0, points: 48, gd: 18 },
-    ] },
-    { laliga: [
-      { teamId: "rma", played: 10, points: 51, gd: 22 },
-      { teamId: "bar", played: 10, points: 50, gd: 20 },
-    ] },
+    {
+      laliga: [
+        { teamId: "bar", played: 0, points: 50, gd: 20 },
+        { teamId: "rma", played: 0, points: 48, gd: 18 },
+      ],
+    },
+    {
+      laliga: [
+        { teamId: "rma", played: 10, points: 51, gd: 22 },
+        { teamId: "bar", played: 10, points: 50, gd: 20 },
+      ],
+    },
     "2026-10-07",
     "rma",
   );

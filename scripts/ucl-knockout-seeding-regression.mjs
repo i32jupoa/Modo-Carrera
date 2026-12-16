@@ -62,6 +62,10 @@ assert.ok(storeSource.includes("next.ucl.knockoutSeedRanks = buildKnockoutSeedRa
 assert.ok(storeSource.includes("inheritKnockoutSeedRank(seedRanks, winnerId, loserId)"));
 assert.ok(storeSource.includes('orientFutureTie("qf", i, firstPathWinner, secondPathWinner)'));
 assert.ok(storeSource.includes('orientFutureTie("sf", i, firstPathWinner, secondPathWinner)'));
-assert.ok(storeSource.includes("knockoutSeedRanks: state.knockoutSeedRanks ? { ...state.knockoutSeedRanks }"));
+assert.ok(
+  /knockoutSeedRanks: state\.knockoutSeedRanks\s*\? \{ \.\.\.state\.knockoutSeedRanks \}/.test(
+    storeSource,
+  ),
+);
 
 console.log("ucl-knockout-seeding-regression: OK");

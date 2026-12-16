@@ -53,7 +53,11 @@ export function MarketBudgetCard({
   const sliderValue = Math.min(range.max, Math.max(range.min, wageBudget));
 
   return (
-    <section className="ct-card mk-budget-card ct-reveal" style={{ ["--i" as string]: 1 }} aria-labelledby="mk-budget-title">
+    <section
+      className="ct-card mk-budget-card ct-reveal"
+      style={{ ["--i" as string]: 1 }}
+      aria-labelledby="mk-budget-title"
+    >
       <div className="ct-card__head">
         <div className="ct-card__title-wrap">
           <span className="ct-card__icon" aria-hidden="true">
@@ -75,7 +79,11 @@ export function MarketBudgetCard({
       </div>
 
       <div className="ct-card__body">
-        <div className="mk-split" role="img" aria-label={`Salarios comprometidos ${formatMoney(committed)}, margen salarial ${formatMoney(room)}, fichajes ${formatMoney(transferBudget)}`}>
+        <div
+          className="mk-split"
+          role="img"
+          aria-label={`Salarios comprometidos ${formatMoney(committed)}, margen salarial ${formatMoney(room)}, fichajes ${formatMoney(transferBudget)}`}
+        >
           <span data-seg="committed" style={{ flexBasis: pct(committed) }} />
           <span data-seg="room" style={{ flexBasis: pct(room) }} />
           <span data-seg="transfer" style={{ flexBasis: pct(transferBudget) }} />
@@ -99,10 +107,19 @@ export function MarketBudgetCard({
         </ul>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={toggle} aria-expanded={open} aria-controls="mk-budget-adjust">
+          <button
+            type="button"
+            className="ct-btn ct-btn--ghost ct-btn--sm"
+            onClick={toggle}
+            aria-expanded={open}
+            aria-controls="mk-budget-adjust"
+          >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             Ajustar reparto
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
           </button>
           <span className="ct-label" style={{ letterSpacing: "0.06em" }}>
             {wagePct.toLocaleString("es-ES", { maximumFractionDigits: 1 })}% del total para salarios

@@ -244,8 +244,12 @@ export function isKeyPlayer(playerId: string, cacheKey = "static"): boolean {
   const eliteGoalkeeper =
     player.group === "GK" && player.ovr >= 84 && player.ovr >= report.startingRating - 1;
   const establishedStar = player.ovr >= 86 && player.ovr >= report.startingRating - 1;
-  return aboveSquad || eliteGoalkeeper || establishedStar ||
-    (scarce && player.ovr >= report.startingRating - 1);
+  return (
+    aboveSquad ||
+    eliteGoalkeeper ||
+    establishedStar ||
+    (scarce && player.ovr >= report.startingRating - 1)
+  );
 }
 
 /**
@@ -311,6 +315,8 @@ export function valuePlayer(
     }
     buyerPremium = clamp(buyerPremium, 1, 1.35);
   }
+  // Sin dificultad de mercado configurable: usuario e IA pagan con la
+  // misma valoración; solo mandan dureza del vendedor y prima del comprador.
   const hardCeiling = GLOBAL_MAX_VALUE_M * 1_000_000;
   const scale = (n: number) =>
     Math.min(
@@ -420,8 +426,7 @@ export function isAvailable(
     buyer.leagueId === seller.leagueId && buyer.reputation >= 0.72 && seller.reputation >= 0.72;
   const canPayStarPrice = buyerContext.spendCeiling >= player.value * 1.2;
   const canPayClause =
-    player.contract.releaseClause > 0 &&
-    buyerContext.spendCeiling >= player.contract.releaseClause;
+    player.contract.releaseClause > 0 && buyerContext.spendCeiling >= player.contract.releaseClause;
   if (!canPayStarPrice && !canPayClause) return false;
   if (directRival && !canPayClause) return false;
   let chance = buyerContext.critical
@@ -431,7 +436,5 @@ export function isAvailable(
       : 0.05;
   if (player.group === "GK" && player.ovr >= 84) chance *= 0.35;
   if (directRival) chance *= 0.4;
-  return (
-    seededUnit(buyerContext.clubId, playerId, cacheKey, "key-player-approach") < chance
-  );
+  return seededUnit(buyerContext.clubId, playerId, cacheKey, "key-player-approach") < chance;
 }

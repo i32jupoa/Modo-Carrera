@@ -30,9 +30,7 @@ export type PlayoffFixtureLike = {
  * null si aún falta la prórroga o los penaltis que la regla exige; con
  * ventaja deportiva sin prórroga el empate global clasifica al mejor.
  */
-export function resolvePlayoffTieWinner(
-  fixtures: readonly PlayoffFixtureLike[],
-): string | null {
+export function resolvePlayoffTieWinner(fixtures: readonly PlayoffFixtureLike[]): string | null {
   if (fixtures.length === 0 || fixtures.some((fixture) => !fixture.result)) return null;
   const meta = fixtures[0].promotionPlayoff;
   const tiebreak = meta?.tiebreak ?? "penalties";

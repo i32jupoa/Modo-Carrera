@@ -115,7 +115,7 @@ function AcademyPage() {
   }, [view]);
 
   useEffect(() => {
-    if (!loadSave()) navigate({ to: "/" });
+    // Sin partida no se redirige en silencio: la raíz muestra NoSaveState (fase J).
   }, [navigate]);
 
   useEffect(() => {

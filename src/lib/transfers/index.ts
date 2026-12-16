@@ -17,7 +17,10 @@ import { resetRumors } from "./RumorEngine";
 import { resetMarketLocks } from "./MarketLocks";
 import { resetUserDeals } from "./UserNegotiation";
 import { resetReleaseClauseState } from "./ReleaseClauseEngine";
-import { isSeasonRolloverInProgress, trackMarketBackgroundTask } from "../season/seasonRolloverLock";
+import {
+  isSeasonRolloverInProgress,
+  trackMarketBackgroundTask,
+} from "../season/seasonRolloverLock";
 import {
   getSimulationState,
   initializeSimulation,

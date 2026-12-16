@@ -45,6 +45,11 @@ export function roundLabel(fixture: Fixture): string {
 
 /** Nombre de la competición tal y como se enseña en el cartel. */
 export function competitionTitle(fixture: Fixture, save: SaveGame): string {
+  if (fixture.faseLName) return fixture.faseLName;
+  const league = String(fixture.league ?? "");
+  if (league === "libertadores") return "Copa Libertadores";
+  if (league === "sudamericana") return "Copa Sudamericana";
+  if (league === "afc") return "AFC Champions League Elite";
   const comp = compOf(fixture);
   if (comp === "league") return LEAGUES[save.myLeague]?.name ?? "Liga";
   if (comp === "cup") return "Copa nacional";
@@ -53,6 +58,13 @@ export function competitionTitle(fixture: Fixture, save: SaveGame): string {
 
 /** Fecha ISO (AAAA-MM-DD) de un partido, sea de liga, copa o Europa. */
 export function fixtureDateIso(save: SaveGame, fixture: Fixture, fallback: string): string {
+  // Continental y fase L llevan fecha propia en el fixture.
+  if (
+    fixture.faseLCompetition ||
+    ["libertadores", "sudamericana", "afc"].includes(String(fixture.league ?? ""))
+  ) {
+    return (fixture.date ?? "").slice(0, 10) || fallback;
+  }
   const seasonStartYear = getSeasonStartYear(save.season);
   const comp = compOf(fixture);
   if (comp === "league") return (fixture.date ?? "").slice(0, 10) || fallback;

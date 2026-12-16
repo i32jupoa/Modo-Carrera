@@ -20,12 +20,7 @@ export function calculateTeamBudget(overall: number): number {
  * Elite Mundial · Gigante · Aspirante · Media tabla · Modesto · Humilde
  */
 export type TeamCategory =
-  | "Elite Mundial"
-  | "Gigante"
-  | "Aspirante"
-  | "Media tabla"
-  | "Modesto"
-  | "Humilde";
+  "Elite Mundial" | "Gigante" | "Aspirante" | "Media tabla" | "Modesto" | "Humilde";
 
 export function getTeamCategory(team: Team): TeamCategory {
   const overall = Math.round((team.att + team.mid + team.def) / 3);
@@ -42,12 +37,7 @@ export function getTeamCategory(team: Team): TeamCategory {
  * 5 niveles: Muy Fácil · Fácil · Media · Difícil · Muy Difícil · Extrema
  */
 export type TeamDifficulty =
-  | "Muy Fácil"
-  | "Fácil"
-  | "Media"
-  | "Difícil"
-  | "Muy Difícil"
-  | "Extrema";
+  "Muy Fácil" | "Fácil" | "Media" | "Difícil" | "Muy Difícil" | "Extrema";
 
 export function getTeamDifficulty(overall: number): TeamDifficulty {
   if (overall >= 86) return "Muy Fácil";

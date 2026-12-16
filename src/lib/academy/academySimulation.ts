@@ -1,8 +1,6 @@
 import { clamp, seededInt, seededPick, seededRange, seededUnit } from "@/lib/transfers/random";
 import type { PosCode } from "@/lib/positions";
-import {
-  ACADEMY_SIMULATION,
-} from "./academyConstants";
+import { ACADEMY_SIMULATION } from "./academyConstants";
 import { createEmptyAcademySeasonStats } from "./academyTypes";
 import type { AcademyMonthlyStats, AcademyPlayer, AcademySeasonStats } from "./academyTypes";
 
@@ -93,7 +91,14 @@ function selectionScore(player: AcademyPlayer, date: string): number {
   const minutes = stats?.minutes ?? 0;
   const form = currentForm(player);
   const rotation = seededRange(-0.8, 0.8, date, player.id, "rotation");
-  return Number(player.internalOvr ?? player.ovr) * 0.72 + form * 2.25 + player.potential * 0.05 - appearances * 0.72 - minutes * 0.012 + rotation;
+  return (
+    Number(player.internalOvr ?? player.ovr) * 0.72 +
+    form * 2.25 +
+    player.potential * 0.05 -
+    appearances * 0.72 -
+    minutes * 0.012 +
+    rotation
+  );
 }
 
 function sortedCandidates(
@@ -106,7 +111,10 @@ function sortedCandidates(
   return players
     .filter((player) => groupForPlayer(player) === group)
     .slice()
-    .sort((a, b) => (scoreById.get(b.id) ?? 0) - (scoreById.get(a.id) ?? 0) || b.ovr - a.ovr || a.id - b.id);
+    .sort(
+      (a, b) =>
+        (scoreById.get(b.id) ?? 0) - (scoreById.get(a.id) ?? 0) || b.ovr - a.ovr || a.id - b.id,
+    );
 }
 
 function selectParticipants(players: AcademyPlayer[], date: string): Participant[] {
@@ -117,7 +125,9 @@ function selectParticipants(players: AcademyPlayer[], date: string): Participant
 
   const selected: AcademyPlayer[] = [];
   const targets = ACADEMY_SIMULATION.lineup;
-  for (const [group, target] of Object.entries(targets) as Array<["GK" | "DEF" | "MID" | "FWD", number]>) {
+  for (const [group, target] of Object.entries(targets) as Array<
+    ["GK" | "DEF" | "MID" | "FWD", number]
+  >) {
     const candidates = sortedCandidates(players, group, scoreById);
     for (const player of candidates.slice(0, target)) selected.push(player);
   }
@@ -125,11 +135,13 @@ function selectParticipants(players: AcademyPlayer[], date: string): Participant
   // Si la cantera tiene una composición atípica por una partida antigua,
   // completamos el once con los mejores jugadores aún no seleccionados.
   if (selected.length < 11) {
-    selected.push(...players
-      .filter((player) => !selected.includes(player))
-      .slice()
-      .sort((a, b) => (scoreById.get(b.id) ?? 0) - (scoreById.get(a.id) ?? 0) || b.ovr - a.ovr)
-      .slice(0, 11 - selected.length));
+    selected.push(
+      ...players
+        .filter((player) => !selected.includes(player))
+        .slice()
+        .sort((a, b) => (scoreById.get(b.id) ?? 0) - (scoreById.get(a.id) ?? 0) || b.ovr - a.ovr)
+        .slice(0, 11 - selected.length),
+    );
   }
 
   const selectedIds = new Set(selected.map((player) => player.id));
@@ -158,24 +170,26 @@ function selectParticipants(players: AcademyPlayer[], date: string): Participant
   }));
 
   const substitutes = benchCandidates.slice(0, ACADEMY_SIMULATION.substitutionsPerMatch);
-  participants.push(...substitutes.map((player, index) => ({
-    player,
-    minutes: seededInt(
-      ACADEMY_SIMULATION.substituteMinMinutes,
-      ACADEMY_SIMULATION.substituteMaxMinutes,
-      date,
-      player.id,
-      "sub-minutes",
-      index,
-    ),
-    isStarter: false,
-    goals: 0,
-    assists: 0,
-    yellowCards: 0,
-    redCards: 0,
-    cleanSheet: false,
-    rating: 0,
-  })));
+  participants.push(
+    ...substitutes.map((player, index) => ({
+      player,
+      minutes: seededInt(
+        ACADEMY_SIMULATION.substituteMinMinutes,
+        ACADEMY_SIMULATION.substituteMaxMinutes,
+        date,
+        player.id,
+        "sub-minutes",
+        index,
+      ),
+      isStarter: false,
+      goals: 0,
+      assists: 0,
+      yellowCards: 0,
+      redCards: 0,
+      cleanSheet: false,
+      rating: 0,
+    })),
+  );
   return participants;
 }
 
@@ -191,12 +205,21 @@ function poisson(lambda: number, seedParts: Array<string | number>): number {
   return Math.max(0, k - 1);
 }
 
-function weightedPickParticipant(participants: Participant[], date: string, event: string, weights: Record<PosCode, number>): Participant | null {
+function weightedPickParticipant(
+  participants: Participant[],
+  date: string,
+  event: string,
+  weights: Record<PosCode, number>,
+): Participant | null {
   const eligible = participants.filter((participant) => participant.minutes > 0);
   if (!eligible.length) return null;
   const weighted = eligible.map((participant) => ({
     participant,
-    weight: Math.max(0.01, participant.minutes / ACADEMY_SIMULATION.starterMaxMinutes * weights[primaryPosition(participant.player)]),
+    weight: Math.max(
+      0.01,
+      (participant.minutes / ACADEMY_SIMULATION.starterMaxMinutes) *
+        weights[primaryPosition(participant.player)],
+    ),
   }));
   const total = weighted.reduce((sum, item) => sum + item.weight, 0);
   let cursor = seededUnit(date, event, "pick") * total;
@@ -207,7 +230,11 @@ function weightedPickParticipant(participants: Participant[], date: string, even
   return weighted[weighted.length - 1]?.participant ?? null;
 }
 
-function updateMonthlyStats(stats: AcademySeasonStats, date: string, patch: Partial<AcademyMonthlyStats>): AcademySeasonStats {
+function updateMonthlyStats(
+  stats: AcademySeasonStats,
+  date: string,
+  patch: Partial<AcademyMonthlyStats>,
+): AcademySeasonStats {
   const month = Number(date.slice(5, 7));
   const year = Number(date.slice(0, 4));
   const monthlyStats = [...(stats.monthlyStats ?? [])];
@@ -243,22 +270,56 @@ function updateMonthlyStats(stats: AcademySeasonStats, date: string, patch: Part
   return { ...stats, monthlyStats };
 }
 
-function simulateParticipant(participant: Participant, teamAverage: number, opponentAverage: number, teamGoals: number, opponentGoals: number, date: string): Participant {
+function simulateParticipant(
+  participant: Participant,
+  teamAverage: number,
+  opponentAverage: number,
+  teamGoals: number,
+  opponentGoals: number,
+  date: string,
+): Participant {
   const form = currentForm(participant.player);
   const group = groupForPlayer(participant.player);
   const resultBonus = teamGoals > opponentGoals ? 0.28 : teamGoals === opponentGoals ? 0.05 : -0.2;
-  const teamStrengthBonus = clamp((teamAverage - opponentAverage) * 0.025, -ACADEMY_SIMULATION.ratingTeamStrengthCap, ACADEMY_SIMULATION.ratingTeamStrengthCap);
-  const individualQualityBonus = clamp((Number(participant.player.internalOvr ?? participant.player.ovr) - teamAverage) * ACADEMY_SIMULATION.ratingIndividualWeight, -0.2, 0.2);
+  const teamStrengthBonus = clamp(
+    (teamAverage - opponentAverage) * 0.025,
+    -ACADEMY_SIMULATION.ratingTeamStrengthCap,
+    ACADEMY_SIMULATION.ratingTeamStrengthCap,
+  );
+  const individualQualityBonus = clamp(
+    (Number(participant.player.internalOvr ?? participant.player.ovr) - teamAverage) *
+      ACADEMY_SIMULATION.ratingIndividualWeight,
+    -0.2,
+    0.2,
+  );
   const formBonus = clamp((form - 6.8) * 0.18, -0.25, 0.3);
   const startBonus = participant.isStarter ? 0.05 : -0.04;
-  const eventNoise = seededRange(ACADEMY_SIMULATION.ratingNoiseMin, ACADEMY_SIMULATION.ratingNoiseMax, date, participant.player.id, "rating-noise");
-  let rating = 6.35 + resultBonus + teamStrengthBonus + individualQualityBonus + formBonus + startBonus + eventNoise;
+  const eventNoise = seededRange(
+    ACADEMY_SIMULATION.ratingNoiseMin,
+    ACADEMY_SIMULATION.ratingNoiseMax,
+    date,
+    participant.player.id,
+    "rating-noise",
+  );
+  let rating =
+    6.35 +
+    resultBonus +
+    teamStrengthBonus +
+    individualQualityBonus +
+    formBonus +
+    startBonus +
+    eventNoise;
   rating += participant.goals * (group === "FWD" ? 0.62 : group === "MID" ? 0.55 : 0.42);
   rating += participant.assists * 0.3;
   rating += participant.cleanSheet ? 0.13 : 0;
   rating -= participant.yellowCards * 0.14;
   rating -= participant.redCards * 1.0;
-  return { ...participant, rating: Number(clamp(rating, ACADEMY_SIMULATION.ratingMin, ACADEMY_SIMULATION.ratingMax).toFixed(2)) };
+  return {
+    ...participant,
+    rating: Number(
+      clamp(rating, ACADEMY_SIMULATION.ratingMin, ACADEMY_SIMULATION.ratingMax).toFixed(2),
+    ),
+  };
 }
 
 export function simulateAcademyMatch(
@@ -266,7 +327,9 @@ export function simulateAcademyMatch(
   date: string,
   saveId: string,
 ): { players: AcademyPlayer[]; opponent: string; teamGoals: number; opponentGoals: number } {
-  const activePlayers = players.filter((player) => player.status === "academy" || player.status === "listed");
+  const activePlayers = players.filter(
+    (player) => player.status === "academy" || player.status === "listed",
+  );
   if (activePlayers.length < 11) {
     return { players: players.slice(), opponent: "Sin partido", teamGoals: 0, opponentGoals: 0 };
   }
@@ -274,20 +337,33 @@ export function simulateAcademyMatch(
   const season = Number(date.slice(0, 4));
   const opponent = seededPick(OPPONENT_NAMES, saveId, date, "opponent") ?? OPPONENT_NAMES[0];
   const participants = selectParticipants(activePlayers, date);
-  const teamAverage = activePlayers.reduce((sum, player) => sum + Number(player.internalOvr ?? player.ovr), 0) / activePlayers.length;
+  const teamAverage =
+    activePlayers.reduce((sum, player) => sum + Number(player.internalOvr ?? player.ovr), 0) /
+    activePlayers.length;
   const opponentAverage = clamp(
-    teamAverage + seededRange(-ACADEMY_SIMULATION.opponentVariance, ACADEMY_SIMULATION.opponentVariance, saveId, date, "opponent-strength"),
+    teamAverage +
+      seededRange(
+        -ACADEMY_SIMULATION.opponentVariance,
+        ACADEMY_SIMULATION.opponentVariance,
+        saveId,
+        date,
+        "opponent-strength",
+      ),
     ACADEMY_SIMULATION.opponentMinOvr,
     ACADEMY_SIMULATION.opponentMaxOvr,
   );
   const strengthGap = clamp((teamAverage - opponentAverage) / 10, -2, 2);
   const teamExpectedGoals = clamp(
-    ACADEMY_SIMULATION.teamExpectedGoalsBase + strengthGap * ACADEMY_SIMULATION.teamExpectedGoalsStrengthFactor + seededRange(-0.16, 0.16, saveId, date, "team-xg-noise"),
+    ACADEMY_SIMULATION.teamExpectedGoalsBase +
+      strengthGap * ACADEMY_SIMULATION.teamExpectedGoalsStrengthFactor +
+      seededRange(-0.16, 0.16, saveId, date, "team-xg-noise"),
     ACADEMY_SIMULATION.teamExpectedGoalsMin,
     ACADEMY_SIMULATION.teamExpectedGoalsMax,
   );
   const opponentExpectedGoals = clamp(
-    ACADEMY_SIMULATION.opponentExpectedGoalsBase - strengthGap * ACADEMY_SIMULATION.opponentExpectedGoalsStrengthFactor + seededRange(-0.16, 0.16, saveId, date, "opponent-xg-noise"),
+    ACADEMY_SIMULATION.opponentExpectedGoalsBase -
+      strengthGap * ACADEMY_SIMULATION.opponentExpectedGoalsStrengthFactor +
+      seededRange(-0.16, 0.16, saveId, date, "opponent-xg-noise"),
     ACADEMY_SIMULATION.opponentExpectedGoalsMin,
     ACADEMY_SIMULATION.opponentExpectedGoalsMax,
   );
@@ -296,16 +372,33 @@ export function simulateAcademyMatch(
 
   const participantsWithEvents = participants.map((participant) => {
     const minutesShare = participant.minutes / 90;
-    const yellow = seededUnit(saveId, date, participant.player.id, "yellow") < ACADEMY_SIMULATION.yellowCardChance * minutesShare ? 1 : 0;
-    const red = yellow === 1 && seededUnit(saveId, date, participant.player.id, "red") < ACADEMY_SIMULATION.redCardChance * minutesShare ? 1 : 0;
+    const yellow =
+      seededUnit(saveId, date, participant.player.id, "yellow") <
+      ACADEMY_SIMULATION.yellowCardChance * minutesShare
+        ? 1
+        : 0;
+    const red =
+      yellow === 1 &&
+      seededUnit(saveId, date, participant.player.id, "red") <
+        ACADEMY_SIMULATION.redCardChance * minutesShare
+        ? 1
+        : 0;
     return { ...participant, yellowCards: yellow, redCards: red };
   });
 
   for (let goalIndex = 0; goalIndex < teamGoals; goalIndex += 1) {
-    const scorer = weightedPickParticipant(participantsWithEvents, date, `goal-${goalIndex}`, GOAL_WEIGHTS);
+    const scorer = weightedPickParticipant(
+      participantsWithEvents,
+      date,
+      `goal-${goalIndex}`,
+      GOAL_WEIGHTS,
+    );
     if (!scorer) continue;
     scorer.goals += 1;
-    if (seededUnit(saveId, date, scorer.player.id, "assist", goalIndex) < ACADEMY_SIMULATION.goalAssistChance) {
+    if (
+      seededUnit(saveId, date, scorer.player.id, "assist", goalIndex) <
+      ACADEMY_SIMULATION.goalAssistChance
+    ) {
       const assister = weightedPickParticipant(
         participantsWithEvents.filter((participant) => participant.player.id !== scorer.player.id),
         date,
@@ -319,9 +412,9 @@ export function simulateAcademyMatch(
   const withCleanSheets = participantsWithEvents.map((participant) => ({
     ...participant,
     cleanSheet:
-      opponentGoals === 0
-      && participant.minutes >= ACADEMY_SIMULATION.cleanSheetMinMinutes
-      && ["GK", "DEF"].includes(groupForPlayer(participant.player)),
+      opponentGoals === 0 &&
+      participant.minutes >= ACADEMY_SIMULATION.cleanSheetMinMinutes &&
+      ["GK", "DEF"].includes(groupForPlayer(participant.player)),
   }));
 
   const rated = withCleanSheets.map((participant) =>
@@ -347,8 +440,11 @@ export function simulateAcademyMatch(
       redCards: currentStats.redCards + participant.redCards,
       ratingTotal: currentStats.ratingTotal + participant.rating,
       ratingCount: currentStats.ratingCount + 1,
-      averageRating: (currentStats.ratingTotal + participant.rating) / (currentStats.ratingCount + 1),
-      formHistory: [...(currentStats.formHistory ?? []), participant.rating].slice(-ACADEMY_SIMULATION.maxFormHistory),
+      averageRating:
+        (currentStats.ratingTotal + participant.rating) / (currentStats.ratingCount + 1),
+      formHistory: [...(currentStats.formHistory ?? []), participant.rating].slice(
+        -ACADEMY_SIMULATION.maxFormHistory,
+      ),
       lastMatchDate: date,
       lastOpponent: opponent,
       monthlyStats: currentStats.monthlyStats ?? [],

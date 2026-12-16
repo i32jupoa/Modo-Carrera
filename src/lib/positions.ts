@@ -9,18 +9,7 @@
  */
 
 export type PosCode =
-  | "GK"
-  | "DFC"
-  | "LD"
-  | "LI"
-  | "MCD"
-  | "MC"
-  | "MCO"
-  | "MD"
-  | "MI"
-  | "ED"
-  | "EI"
-  | "DC";
+  "GK" | "DFC" | "LD" | "LI" | "MCD" | "MC" | "MCO" | "MD" | "MI" | "ED" | "EI" | "DC";
 
 export const ALL_POS_CODES: PosCode[] = [
   "GK",
@@ -206,7 +195,7 @@ export function canPlayPosition(codes: PosCode[], slot: PosCode): boolean {
  */
 const POSITION_SIMILARITY: Record<PosCode, Partial<Record<PosCode, number>>> = {
   GK: { GK: 1.0 },
-  DFC: { DFC: 1.0, LD: 0.72, LI: 0.72, MCD: 0.48, MC: 0.20 },
+  DFC: { DFC: 1.0, LD: 0.72, LI: 0.72, MCD: 0.48, MC: 0.2 },
   LD: { LD: 1.0, DFC: 0.72, LI: 0.35, MCD: 0.32, MC: 0.28, MD: 0.48 },
   LI: { LI: 1.0, DFC: 0.72, LD: 0.35, MCD: 0.32, MC: 0.28, MI: 0.48 },
   MCD: { MCD: 1.0, MC: 0.88, DFC: 0.48, LD: 0.32, LI: 0.32 },
@@ -291,7 +280,9 @@ export function sortByPositionGroupAndOvr<T>(
   getOvr: (item: T) => number,
 ): T[] {
   return items.slice().sort((a, b) => {
-    const groupDiff = POSITION_GROUP_ORDER[positionGroupFromCode(getPosition(a))] - POSITION_GROUP_ORDER[positionGroupFromCode(getPosition(b))];
+    const groupDiff =
+      POSITION_GROUP_ORDER[positionGroupFromCode(getPosition(a))] -
+      POSITION_GROUP_ORDER[positionGroupFromCode(getPosition(b))];
     if (groupDiff !== 0) return groupDiff;
     const ovrDiff = Number(getOvr(b)) - Number(getOvr(a));
     if (ovrDiff !== 0) return ovrDiff;

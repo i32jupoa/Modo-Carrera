@@ -1,12 +1,22 @@
 import { useMemo, useState } from "react";
 import { Trophy } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { TeamBadge } from "@/components/TeamBadge";
 import { TeamLogo } from "@/components/TeamLogo";
 import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
 import type { UCLBracketSlot } from "@/data/ucl";
 import type { Fixture } from "@/lib/season";
-import { orderPlayoffByR16, orderTieBySecondLegHome, splitUclBracketSides } from "@/lib/uclBracketLayout";
+import {
+  orderPlayoffByR16,
+  orderTieBySecondLegHome,
+  splitUclBracketSides,
+} from "@/lib/uclBracketLayout";
 
 type CompetitionKey = "uel" | "uecl";
 type BracketRound = "playoff" | "r16" | "qf" | "sf" | "final";
@@ -53,7 +63,8 @@ function leagueName(leagueId: string): string {
 }
 
 function safeTeamName(teamId: string | null): string {
-  if (!teamId || teamId.startsWith("winner-") || teamId.startsWith("PO-WINNER-")) return "Por definir";
+  if (!teamId || teamId.startsWith("winner-") || teamId.startsWith("PO-WINNER-"))
+    return "Por definir";
   return teamName(teamId);
 }
 
@@ -62,7 +73,11 @@ function numericId(id: string): number {
   return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
-function toMatchup(slot: Partial<UCLBracketSlot> | undefined, id: string, round: BracketRound): BracketMatchup {
+function toMatchup(
+  slot: Partial<UCLBracketSlot> | undefined,
+  id: string,
+  round: BracketRound,
+): BracketMatchup {
   return {
     id: typeof slot?.id === "string" && slot.id ? slot.id : id,
     round,
@@ -99,22 +114,31 @@ function buildBracketState(slots: UCLBracketSlot[]): BracketState {
 function isFixture(value: unknown): value is Fixture {
   if (!value || typeof value !== "object") return false;
   const fixture = value as Partial<Fixture>;
-  return typeof fixture.homeId === "string" && typeof fixture.awayId === "string" && typeof fixture.round === "string";
+  return (
+    typeof fixture.homeId === "string" &&
+    typeof fixture.awayId === "string" &&
+    typeof fixture.round === "string"
+  );
 }
 
 function getTieFixtures(matchup: BracketMatchup, fixtures: Fixture[]): TieFixtures {
   const safeFixtures = Array.isArray(fixtures) ? fixtures.filter(isFixture) : [];
   if (matchup.round === "final") {
-    return { single: safeFixtures.find((fixture) => fixture.round === "Final") ?? null, leg1: null, leg2: null };
+    return {
+      single: safeFixtures.find((fixture) => fixture.round === "Final") ?? null,
+      leg1: null,
+      leg2: null,
+    };
   }
   if (!matchup.homeTeam || !matchup.awayTeam) return { single: null, leg1: null, leg2: null };
 
   const prefix = ROUND_PREFIX[matchup.round];
   const teams = [matchup.homeTeam, matchup.awayTeam].sort().join("|");
-  const matches = safeFixtures.filter((fixture) =>
-    fixture.round?.startsWith(prefix)
-    && (fixture.matchday == null || fixture.matchday > 0)
-    && [fixture.homeId, fixture.awayId].sort().join("|") === teams,
+  const matches = safeFixtures.filter(
+    (fixture) =>
+      fixture.round?.startsWith(prefix) &&
+      (fixture.matchday == null || fixture.matchday > 0) &&
+      [fixture.homeId, fixture.awayId].sort().join("|") === teams,
   );
   return {
     single: null,
@@ -139,39 +163,63 @@ function getTieResult(matchup: BracketMatchup, fixtures: Fixture[]): TieResult |
     const homeGoals = goalsForTeam(final, final.homeId);
     const awayGoals = goalsForTeam(final, final.awayId);
     const winner = final.result.penalties
-      ? final.result.penalties.homeGoals > final.result.penalties.awayGoals ? final.homeId : final.awayId
-      : homeGoals > awayGoals ? final.homeId : awayGoals > homeGoals ? final.awayId : null;
+      ? final.result.penalties.homeGoals > final.result.penalties.awayGoals
+        ? final.homeId
+        : final.awayId
+      : homeGoals > awayGoals
+        ? final.homeId
+        : awayGoals > homeGoals
+          ? final.awayId
+          : null;
     return { homeGoals, awayGoals, winner, complete: Boolean(winner), lastLeg: final };
   }
 
   const tie = getTieFixtures(matchup, safeFixtures);
   const { leg1, leg2 } = tie;
-  const displayHome = leg2?.homeId ?? (matchup.round === "qf" || matchup.round === "sf" ? matchup.awayTeam : matchup.homeTeam);
-  const displayAway = leg2?.awayId ?? (matchup.round === "qf" || matchup.round === "sf" ? matchup.homeTeam : matchup.awayTeam);
+  const displayHome =
+    leg2?.homeId ??
+    (matchup.round === "qf" || matchup.round === "sf" ? matchup.awayTeam : matchup.homeTeam);
+  const displayAway =
+    leg2?.awayId ??
+    (matchup.round === "qf" || matchup.round === "sf" ? matchup.homeTeam : matchup.awayTeam);
   if (!displayHome || !displayAway || (!leg1?.result && !leg2?.result)) return null;
 
   // While only the first leg is played, show that score under the eventual
   // second-leg home/away order. Once both legs are played, show aggregate goals.
-  const homeGoals = leg1?.result && leg2?.result
-    ? goalsForTeam(leg1, displayHome) + goalsForTeam(leg2, displayHome)
-    : leg1?.result
-      ? goalsForTeam(leg1, displayHome)
-      : goalsForTeam(leg2, displayHome);
-  const awayGoals = leg1?.result && leg2?.result
-    ? goalsForTeam(leg1, displayAway) + goalsForTeam(leg2, displayAway)
-    : leg1?.result
-      ? goalsForTeam(leg1, displayAway)
-      : goalsForTeam(leg2, displayAway);
+  const homeGoals =
+    leg1?.result && leg2?.result
+      ? goalsForTeam(leg1, displayHome) + goalsForTeam(leg2, displayHome)
+      : leg1?.result
+        ? goalsForTeam(leg1, displayHome)
+        : goalsForTeam(leg2, displayHome);
+  const awayGoals =
+    leg1?.result && leg2?.result
+      ? goalsForTeam(leg1, displayAway) + goalsForTeam(leg2, displayAway)
+      : leg1?.result
+        ? goalsForTeam(leg1, displayAway)
+        : goalsForTeam(leg2, displayAway);
 
   const penalties = leg2?.result?.penalties;
   const complete = Boolean(leg1?.result && leg2?.result && (homeGoals !== awayGoals || penalties));
   const winner = !complete
     ? null
     : penalties
-      ? penalties.homeGoals > penalties.awayGoals ? leg2!.homeId : leg2!.awayId
-      : homeGoals > awayGoals ? displayHome : awayGoals > homeGoals ? displayAway : null;
+      ? penalties.homeGoals > penalties.awayGoals
+        ? leg2!.homeId
+        : leg2!.awayId
+      : homeGoals > awayGoals
+        ? displayHome
+        : awayGoals > homeGoals
+          ? displayAway
+          : null;
 
-  return { homeGoals, awayGoals, winner, complete, lastLeg: leg2?.result ? leg2 : leg1?.result ? leg1 : null };
+  return {
+    homeGoals,
+    awayGoals,
+    winner,
+    complete,
+    lastLeg: leg2?.result ? leg2 : leg1?.result ? leg1 : null,
+  };
 }
 
 function teamCrest(teamId: string, size: number) {
@@ -227,23 +275,32 @@ function MatchCard({
   // A two-legged tie can always open its leg selector once both clubs are
   // known. The individual leg buttons inside the dialog enforce played-only
   // navigation. A single-match final remains disabled until it has a result.
-  const canOpen = matchup.round === "final"
-    ? Boolean(tie.single?.result)
-    : Boolean(matchup.homeTeam && matchup.awayTeam);
+  const canOpen =
+    matchup.round === "final"
+      ? Boolean(tie.single?.result)
+      : Boolean(matchup.homeTeam && matchup.awayTeam);
   const topWinner = Boolean(result?.complete && result.winner === teams.top);
   const bottomWinner = Boolean(result?.complete && result.winner === teams.bottom);
 
   const renderTeam = (teamId: string | null, isWinner: boolean, score: number | null) => (
     <div className={`europe-bracket-team ${isWinner ? "is-winner" : ""}`}>
       <span className="europe-bracket-logo">
-        {teamId && !teamId.startsWith("winner-") && !teamId.startsWith("PO-WINNER-")
-          ? teamCrest(teamId, 18)
-          : <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border/70 bg-muted/50 text-[9px] font-bold text-muted-foreground">?</span>}
+        {teamId && !teamId.startsWith("winner-") && !teamId.startsWith("PO-WINNER-") ? (
+          teamCrest(teamId, 18)
+        ) : (
+          <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border/70 bg-muted/50 text-[9px] font-bold text-muted-foreground">
+            ?
+          </span>
+        )}
       </span>
-      <span className={`min-w-0 flex-1 truncate text-[11px] ${isWinner ? "font-extrabold" : "font-semibold"}`}>
+      <span
+        className={`min-w-0 flex-1 truncate text-[11px] ${isWinner ? "font-extrabold" : "font-semibold"}`}
+      >
         {safeTeamName(teamId)}
       </span>
-      <span className={`europe-bracket-score ${isWinner ? "text-[var(--comp-accent)]" : "text-muted-foreground"}`}>
+      <span
+        className={`europe-bracket-score ${isWinner ? "text-[var(--comp-accent)]" : "text-muted-foreground"}`}
+      >
         {score === null ? "·" : score}
       </span>
     </div>
@@ -285,14 +342,22 @@ export function EuropeanKnockoutBracket({
   } | null>(null);
 
   const bracketState = useMemo(() => buildBracketState(bracket), [bracket]);
-  const orderedPlayoff = orderPlayoffByR16(bracketState.playoff, bracketState.r16).map((matchup, index) => matchup ?? ({
-    id: `PO-TBD-${index + 1}`,
-    round: "playoff" as const,
-    homeTeam: null,
-    awayTeam: null,
-    winner: null,
-  }));
-  const sides = splitUclBracketSides(orderedPlayoff, bracketState.r16, bracketState.qf, bracketState.sf);
+  const orderedPlayoff = orderPlayoffByR16(bracketState.playoff, bracketState.r16).map(
+    (matchup, index) =>
+      matchup ?? {
+        id: `PO-TBD-${index + 1}`,
+        round: "playoff" as const,
+        homeTeam: null,
+        awayTeam: null,
+        winner: null,
+      },
+  );
+  const sides = splitUclBracketSides(
+    orderedPlayoff,
+    bracketState.r16,
+    bracketState.qf,
+    bracketState.sf,
+  );
   const fixturesSafe = Array.isArray(fixtures) ? fixtures.filter(isFixture) : [];
   const title = competition === "uel" ? "Europa League" : "Conference League";
 
@@ -328,7 +393,11 @@ export function EuropeanKnockoutBracket({
   ];
 
   const renderCell = (matchup: BracketMatchup, column: number, row: string, className = "") => (
-    <div key={matchup.id} className={`europe-bracket-cell ${className}`} style={{ gridColumn: column, gridRow: row }}>
+    <div
+      key={matchup.id}
+      className={`europe-bracket-cell ${className}`}
+      style={{ gridColumn: column, gridRow: row }}
+    >
       <MatchCard matchup={matchup} fixtures={fixturesSafe} onOpen={openMatchup} />
     </div>
   );
@@ -352,7 +421,9 @@ export function EuropeanKnockoutBracket({
           </div>
           <div>
             <h3 className="text-sm font-black tracking-wide text-foreground">Camino a la final</h3>
-            <p className="text-xs text-muted-foreground">{title} · Dos caminos simétricos hasta la final central</p>
+            <p className="text-xs text-muted-foreground">
+              {title} · Dos caminos simétricos hasta la final central
+            </p>
           </div>
         </div>
         <div className="rounded-full border border-border/70 bg-background/50 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
@@ -364,35 +435,88 @@ export function EuropeanKnockoutBracket({
         <div className="europe-bracket-content">
           <div className="europe-bracket-headings">
             {columns.map((column, index) => (
-              <div key={`${column.title}-${index}`} className={`flex min-w-0 items-center gap-2 px-1 ${index === 4 ? "justify-center text-center" : ""}`}>
-                <span className="text-[10px] font-black tabular-nums text-[var(--comp-accent)]">{String(index + 1).padStart(2, "0")}</span>
+              <div
+                key={`${column.title}-${index}`}
+                className={`flex min-w-0 items-center gap-2 px-1 ${index === 4 ? "justify-center text-center" : ""}`}
+              >
+                <span className="text-[10px] font-black tabular-nums text-[var(--comp-accent)]">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
                 <div className="min-w-0">
-                  <div className="truncate text-xs font-extrabold uppercase tracking-wider text-foreground">{column.title}</div>
-                  <div className="truncate text-[10px] text-muted-foreground">{column.subtitle}</div>
+                  <div className="truncate text-xs font-extrabold uppercase tracking-wider text-foreground">
+                    {column.title}
+                  </div>
+                  <div className="truncate text-[10px] text-muted-foreground">
+                    {column.subtitle}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="europe-bracket-board" aria-label={`Cuadro de eliminatorias de ${title} con la final en el centro`}>
-            {sides.left.playoff.map((matchup, index) => renderCell(matchup, 1, `${index * 4 + 1} / span 4`, "europe-bracket-advance-right"))}
-            {sides.left.r16.map((matchup, index) => renderCell(matchup, 2, `${index * 4 + 1} / span 4`, "europe-bracket-advance-right"))}
-            {sides.left.qf.map((matchup, index) => renderCell(matchup, 3, `${index * 8 + 1} / span 8`, "europe-bracket-merge-left europe-bracket-advance-right"))}
-            {sides.left.sf && renderCell(sides.left.sf, 4, "1 / span 16", "europe-bracket-merge-left europe-bracket-advance-right")}
+          <div
+            className="europe-bracket-board"
+            aria-label={`Cuadro de eliminatorias de ${title} con la final en el centro`}
+          >
+            {sides.left.playoff.map((matchup, index) =>
+              renderCell(matchup, 1, `${index * 4 + 1} / span 4`, "europe-bracket-advance-right"),
+            )}
+            {sides.left.r16.map((matchup, index) =>
+              renderCell(matchup, 2, `${index * 4 + 1} / span 4`, "europe-bracket-advance-right"),
+            )}
+            {sides.left.qf.map((matchup, index) =>
+              renderCell(
+                matchup,
+                3,
+                `${index * 8 + 1} / span 8`,
+                "europe-bracket-merge-left europe-bracket-advance-right",
+              ),
+            )}
+            {sides.left.sf &&
+              renderCell(
+                sides.left.sf,
+                4,
+                "1 / span 16",
+                "europe-bracket-merge-left europe-bracket-advance-right",
+              )}
 
-            <div className="europe-bracket-cell europe-bracket-final" style={{ gridColumn: 5, gridRow: "1 / span 16" }}>
+            <div
+              className="europe-bracket-cell europe-bracket-final"
+              style={{ gridColumn: 5, gridRow: "1 / span 16" }}
+            >
               <div className="w-full rounded-2xl border border-amber-400/30 bg-gradient-to-b from-amber-400/10 via-card/80 to-card/50 p-3 shadow-xl shadow-amber-950/10">
                 <div className="mb-3 flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-amber-500">
                   <Trophy className="h-4 w-4" /> Final
                 </div>
-                <MatchCard matchup={bracketState.final} fixtures={fixturesSafe} onOpen={openMatchup} />
+                <MatchCard
+                  matchup={bracketState.final}
+                  fixtures={fixturesSafe}
+                  onOpen={openMatchup}
+                />
               </div>
             </div>
 
-            {sides.right.sf && renderCell(sides.right.sf, 6, "1 / span 16", "europe-bracket-merge-right europe-bracket-advance-left")}
-            {sides.right.qf.map((matchup, index) => renderCell(matchup, 7, `${index * 8 + 1} / span 8`, "europe-bracket-merge-right europe-bracket-advance-left"))}
-            {sides.right.r16.map((matchup, index) => renderCell(matchup, 8, `${index * 4 + 1} / span 4`, "europe-bracket-advance-left"))}
-            {sides.right.playoff.map((matchup, index) => renderCell(matchup, 9, `${index * 4 + 1} / span 4`, "europe-bracket-advance-left"))}
+            {sides.right.sf &&
+              renderCell(
+                sides.right.sf,
+                6,
+                "1 / span 16",
+                "europe-bracket-merge-right europe-bracket-advance-left",
+              )}
+            {sides.right.qf.map((matchup, index) =>
+              renderCell(
+                matchup,
+                7,
+                `${index * 8 + 1} / span 8`,
+                "europe-bracket-merge-right europe-bracket-advance-left",
+              ),
+            )}
+            {sides.right.r16.map((matchup, index) =>
+              renderCell(matchup, 8, `${index * 4 + 1} / span 4`, "europe-bracket-advance-left"),
+            )}
+            {sides.right.playoff.map((matchup, index) =>
+              renderCell(matchup, 9, `${index * 4 + 1} / span 4`, "europe-bracket-advance-left"),
+            )}
           </div>
         </div>
       </div>
@@ -401,49 +525,77 @@ export function EuropeanKnockoutBracket({
         <DialogContent className="max-w-2xl border-border/70 bg-background/95 backdrop-blur-xl">
           <DialogHeader>
             <DialogTitle className="text-lg font-black">
-              {selectedTeams ? `${safeTeamName(selectedTeams.top)} vs ${safeTeamName(selectedTeams.bottom)}` : "Eliminatoria"}
+              {selectedTeams
+                ? `${safeTeamName(selectedTeams.top)} vs ${safeTeamName(selectedTeams.bottom)}`
+                : "Eliminatoria"}
             </DialogTitle>
-            <DialogDescription>Selecciona la ida o la vuelta para consultar ese partido y su resultado.</DialogDescription>
+            <DialogDescription>
+              Selecciona la ida o la vuelta para consultar ese partido y su resultado.
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
-            {([
-              { label: "IDA", fixture: selectedTie?.leg1 },
-              { label: "VUELTA", fixture: selectedTie?.leg2 },
-            ] as const).map(({ label, fixture }) => fixture ? (
-              <button
-                key={label}
-                type="button"
-                disabled={!fixture.result}
-                aria-disabled={!fixture.result}
-                onClick={() => selectLeg(fixture)}
-                className={`rounded-xl border border-border/70 bg-card/70 p-3 text-left transition ${fixture.result ? "hover:border-[var(--comp-accent)]/60 hover:bg-card" : "cursor-not-allowed opacity-55"}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-black tracking-[0.14em] text-[var(--comp-accent)]">{label}</span>
-                  <span className="text-[10px] font-semibold text-muted-foreground">{fixture.result ? "Disputado" : "Pendiente"}</span>
+            {(
+              [
+                { label: "IDA", fixture: selectedTie?.leg1 },
+                { label: "VUELTA", fixture: selectedTie?.leg2 },
+              ] as const
+            ).map(({ label, fixture }) =>
+              fixture ? (
+                <button
+                  key={label}
+                  type="button"
+                  disabled={!fixture.result}
+                  aria-disabled={!fixture.result}
+                  onClick={() => selectLeg(fixture)}
+                  className={`rounded-xl border border-border/70 bg-card/70 p-3 text-left transition ${fixture.result ? "hover:border-[var(--comp-accent)]/60 hover:bg-card" : "cursor-not-allowed opacity-55"}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black tracking-[0.14em] text-[var(--comp-accent)]">
+                      {label}
+                    </span>
+                    <span className="text-[10px] font-semibold text-muted-foreground">
+                      {fixture.result ? "Disputado" : "Pendiente"}
+                    </span>
+                  </div>
+                  <div className="mt-2 space-y-2">
+                    {[fixture.homeId, fixture.awayId].map((teamId, index) => {
+                      const score =
+                        index === 0 ? fixture.result?.homeGoals : fixture.result?.awayGoals;
+                      return (
+                        <div
+                          key={`${label}-${teamId}-${index}`}
+                          className="flex min-w-0 items-center gap-2 rounded-lg bg-background/55 px-2 py-1.5"
+                        >
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center">
+                            {teamCrest(teamId, 27)}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                            {safeTeamName(teamId)}
+                          </span>
+                          <span className="min-w-5 text-right font-mono text-base font-black tabular-nums">
+                            {score ?? "–"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                    {formatFixtureDate(fixture.date)} ·{" "}
+                    {fixture.result
+                      ? "Ver ficha del partido"
+                      : "Pendiente · no disponible hasta jugarse"}
+                  </div>
+                </button>
+              ) : (
+                <div
+                  key={label}
+                  className="rounded-xl border border-dashed border-border/70 bg-background/40 p-4 text-sm text-muted-foreground"
+                >
+                  <div className="text-xs font-black tracking-[0.14em]">{label}</div>
+                  <p className="mt-3">Partido aún no generado.</p>
                 </div>
-                <div className="mt-2 space-y-2">
-                  {[fixture.homeId, fixture.awayId].map((teamId, index) => {
-                    const score = index === 0 ? fixture.result?.homeGoals : fixture.result?.awayGoals;
-                    return (
-                      <div key={`${label}-${teamId}-${index}`} className="flex min-w-0 items-center gap-2 rounded-lg bg-background/55 px-2 py-1.5">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center">{teamCrest(teamId, 27)}</span>
-                        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{safeTeamName(teamId)}</span>
-                        <span className="min-w-5 text-right font-mono text-base font-black tabular-nums">{score ?? "–"}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
-                  {formatFixtureDate(fixture.date)} · {fixture.result ? "Ver ficha del partido" : "Pendiente · no disponible hasta jugarse"}
-                </div>
-              </button>
-            ) : (
-              <div key={label} className="rounded-xl border border-dashed border-border/70 bg-background/40 p-4 text-sm text-muted-foreground">
-                <div className="text-xs font-black tracking-[0.14em]">{label}</div>
-                <p className="mt-3">Partido aún no generado.</p>
-              </div>
-            ))}
+              ),
+            )}
           </div>
         </DialogContent>
       </Dialog>

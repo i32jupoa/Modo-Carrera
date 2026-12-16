@@ -60,7 +60,6 @@ describe("createTransferOffer", () => {
   });
 });
 
-
 describe("valor de futura venta", () => {
   const valuation = {
     playerId: "p1",
@@ -90,12 +89,10 @@ describe("valor de futura venta", () => {
       sellerClubId: "club-vendedor",
       amount: 55_000_000,
       wageOffer: 1_000_000,
-      clauses: { sellOnPercent: 0.30 },
+      clauses: { sellOnPercent: 0.3 },
     });
 
-    expect(offerWorth(withSellOn, valuation)).toBeGreaterThan(
-      offerWorth(noSellOn, valuation),
-    );
+    expect(offerWorth(withSellOn, valuation)).toBeGreaterThan(offerWorth(noSellOn, valuation));
   });
 
   it("no inventa valor cuando el porcentaje es 0%", () => {
@@ -113,7 +110,6 @@ describe("valor de futura venta", () => {
   });
 });
 
-
 describe("contraofertas del vendedor", () => {
   const valuation = {
     playerId: "p1",
@@ -128,24 +124,13 @@ describe("contraofertas del vendedor", () => {
   };
 
   it("no sube por encima de la demanda previa del club", () => {
-    const counter = generateCounterOffer(
-      140_000_000,
-      valuation,
-      2,
-      0,
-      141_000_000,
-    );
+    const counter = generateCounterOffer(140_000_000, valuation, 2, 0, 141_000_000);
 
     expect(counter).toBeLessThanOrEqual(141_000_000);
   });
 
   it("sin una demanda previa mantiene el comportamiento normal", () => {
-    const counter = generateCounterOffer(
-      40_000_000,
-      valuation,
-      1,
-      0,
-    );
+    const counter = generateCounterOffer(40_000_000, valuation, 1, 0);
 
     expect(counter).toBeGreaterThanOrEqual(40_000_000);
   });

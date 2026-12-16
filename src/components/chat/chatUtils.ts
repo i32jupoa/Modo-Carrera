@@ -170,9 +170,9 @@ export function playerQuietUntil(
   conversation: MailboxConversation,
   today: string,
 ): string | undefined {
-  const last = [...conversation.messages].reverse().find(
-    (message) => message.sender === "player" && message.requiresResponse !== false,
-  );
+  const last = [...conversation.messages]
+    .reverse()
+    .find((message) => message.sender === "player" && message.requiresResponse !== false);
   if (!last) return undefined;
   const until = addDays(last.date, MAILBOX_CONFIG.playerCooldownDays);
   return until > today.slice(0, 10) ? until : undefined;

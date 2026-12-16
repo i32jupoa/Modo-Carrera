@@ -148,12 +148,12 @@ export function PlayerNode({
         )}
       </span>
       <span className="lu-node__name">
-        {showFlags && player.nation !== undefined && <CountryFlag country={player.nation} size="xs" />}
+        {showFlags && player.nation !== undefined && (
+          <CountryFlag country={player.nation} size="xs" />
+        )}
         <span className="truncate">{shortName}</span>
       </span>
-      <span className="lu-node__slot">
-        {player.slotLabel && slotText(player.slotLabel)}
-      </span>
+      <span className="lu-node__slot">{player.slotLabel && slotText(player.slotLabel)}</span>
       <span className="lu-node__energy" data-level={energyLevel(energy)}>
         <span className="lu-node__bar" aria-hidden="true">
           <span style={{ width: `${Math.max(4, Math.min(100, energy))}%` }} />

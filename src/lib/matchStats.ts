@@ -336,7 +336,9 @@ export function computePlayerRatings(input: RatingInput): {
       const yellow = input.cards.filter(
         (c) => c.playerId === p.id && (c.cardType === "yellow" || c.isSecondYellow),
       ).length;
-      const red = input.cards.some((c) => c.playerId === p.id && (c.cardType === "red" || c.isSecondYellow));
+      const red = input.cards.some(
+        (c) => c.playerId === p.id && (c.cardType === "red" || c.isSecondYellow),
+      );
       const saves = isGoalkeeper(p.positions) ? teamSaves : 0;
       const missedPen = (input.penaltiesMissed ?? []).filter((x) => x.playerId === p.id).length;
 

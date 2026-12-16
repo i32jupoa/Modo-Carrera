@@ -20,8 +20,14 @@ function stateKey(save: SaveGame): string {
   const lastRenewal = listRenewals(1)[0]?.id ?? "";
   const lastRumor = listRumors(1)[0]?.id ?? "";
   const latestRetirement = [...(save.retiredPlayers ?? [])].at(-1);
-  const playedLeagues = Object.values(save.fixtures ?? {}).reduce((sum, fixtures) => sum + countPlayed(fixtures), 0);
-  const playedCups = Object.values(save.cupFixtures ?? {}).reduce((sum, fixtures) => sum + countPlayed(Array.isArray(fixtures) ? fixtures : []), 0);
+  const playedLeagues = Object.values(save.fixtures ?? {}).reduce(
+    (sum, fixtures) => sum + countPlayed(fixtures),
+    0,
+  );
+  const playedCups = Object.values(save.cupFixtures ?? {}).reduce(
+    (sum, fixtures) => sum + countPlayed(Array.isArray(fixtures) ? fixtures : []),
+    0,
+  );
   return [
     save.myTeamId,
     save.season,

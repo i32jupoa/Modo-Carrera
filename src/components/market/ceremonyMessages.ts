@@ -58,7 +58,13 @@ export type CeremonyContext = {
   apps: number;
 };
 
-export type CeremonyText = { kicker: string; title: string; lead: string; closing: string; situation: CeremonySituation };
+export type CeremonyText = {
+  kicker: string;
+  title: string;
+  lead: string;
+  closing: string;
+  situation: CeremonySituation;
+};
 
 /** Elige la situación que mejor describe la operación. */
 export function classifyCeremony(c: CeremonyContext): CeremonySituation {
@@ -91,7 +97,8 @@ export function classifyCeremony(c: CeremonyContext): CeremonySituation {
   if (c.fee >= 40_000_000) return "out_big_fee";
   if (c.wantedOut) return "out_wanted_out";
   if (c.age >= 31) return "out_veteran";
-  if (c.role === "secondary" || c.role === "prospect" || (c.apps <= 3 && gap < 0)) return "out_fringe";
+  if (c.role === "secondary" || c.role === "prospect" || (c.apps <= 3 && gap < 0))
+    return "out_fringe";
   return "out_sale";
 }
 
@@ -99,7 +106,12 @@ type Pool = { kickers: string[]; titles: string[]; leads: string[] };
 
 const POOLS: Record<CeremonySituation, Pool> = {
   in_star: {
-    kickers: ["Fichaje estrella", "Golpe de mercado", "Fichaje de primer nivel", "Oficial · fichaje estrella"],
+    kickers: [
+      "Fichaje estrella",
+      "Golpe de mercado",
+      "Fichaje de primer nivel",
+      "Oficial · fichaje estrella",
+    ],
     titles: [
       "{nombre} ya es del {club}",
       "Bienvenido, {nombre}",
@@ -250,7 +262,12 @@ const POOLS: Record<CeremonySituation, Pool> = {
     ],
   },
   in_clause: {
-    kickers: ["Clausulazo", "Cláusula pagada", "Oficial · cláusula de rescisión", "Fichaje oficial"],
+    kickers: [
+      "Clausulazo",
+      "Cláusula pagada",
+      "Oficial · cláusula de rescisión",
+      "Fichaje oficial",
+    ],
     titles: [
       "Clausulazo: {nombre}",
       "{nombre}, cláusula pagada",

@@ -84,7 +84,8 @@ export function finishCalendarJumpProfile(finalDate: string, outcome: "ok" | "er
   const elapsedDays = Math.max(
     0,
     Math.round(
-      (Date.parse(`${finalDate}T00:00:00Z`) - Date.parse(`${profile.fromDate}T00:00:00Z`)) / 86_400_000,
+      (Date.parse(`${finalDate}T00:00:00Z`) - Date.parse(`${profile.fromDate}T00:00:00Z`)) /
+        86_400_000,
     ),
   );
   const phases = Object.entries(profile.phasesMs)

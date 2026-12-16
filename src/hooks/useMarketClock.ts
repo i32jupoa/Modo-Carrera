@@ -34,10 +34,12 @@ import {
  * Refleja en el estado jugable una liquidación que el mercado ha ejecutado
  * automáticamente al avanzar el calendario.
  */
-function applyAutomaticSettlement(events: Array<{
-  settlement?: { fee: number; wage: number; type: string; wageShare?: number };
-  direction: "in" | "out";
-}>): void {
+function applyAutomaticSettlement(
+  events: Array<{
+    settlement?: { fee: number; wage: number; type: string; wageShare?: number };
+    direction: "in" | "out";
+  }>,
+): void {
   const settlementEvents = events.filter((event) => event.settlement);
   if (settlementEvents.length === 0) return;
 
@@ -115,7 +117,8 @@ export function useMarketClock(): void {
       getBudget: () => usePlayersStore.getState().budget,
       setBudget: (value) => usePlayersStore.setState({ budget: Math.max(0, Math.round(value)) }),
       getWageBudget: () => usePlayersStore.getState().wageBudget,
-      setWageBudget: (value) => usePlayersStore.setState({ wageBudget: Math.max(0, Math.round(value)) }),
+      setWageBudget: (value) =>
+        usePlayersStore.setState({ wageBudget: Math.max(0, Math.round(value)) }),
     });
     return () => setUserClubBridge(null);
   }, [myTeamId]);
@@ -149,61 +152,65 @@ export function useMarketClock(): void {
       bootedForSave.current = saveId;
       bootedFor.current = currentDate;
 
-      void trackMarketBackgroundTask((async () => {
-        // La IA decide promociones de forma síncrona durante el avance del
-        // mercado. Hidrata primero sus academias persistidas para que una
-        // recarga directa de /season no regenere estados vacíos antes de que
-        // el runner de jornadas llegue a ejecutarse.
-        if (saveId && myTeamId) {
-          try {
-            const { hydrateAcademyAiRuntimeForSave } = await import("@/lib/academy/academyAiMatchdayRunner");
-            await hydrateAcademyAiRuntimeForSave(saveId, currentDate, myTeamId);
-          } catch (error) {
-            console.warn("[MarketClock] No se pudieron restaurar las academias IA:", error);
+      void trackMarketBackgroundTask(
+        (async () => {
+          // La IA decide promociones de forma síncrona durante el avance del
+          // mercado. Hidrata primero sus academias persistidas para que una
+          // recarga directa de /season no regenere estados vacíos antes de que
+          // el runner de jornadas llegue a ejecutarse.
+          if (saveId && myTeamId) {
+            try {
+              const { hydrateAcademyAiRuntimeForSave } =
+                await import("@/lib/academy/academyAiMatchdayRunner");
+              await hydrateAcademyAiRuntimeForSave(saveId, currentDate, myTeamId);
+            } catch (error) {
+              console.warn("[MarketClock] No se pudieron restaurar las academias IA:", error);
+            }
           }
-        }
-        await loadOrInitTransferSystem(currentDate);
-        // Una vez cargadas las negociaciones de esta partida, podemos resolver
-        // correctamente a qué sección pertenece cada aviso ya guardado.
-        useNotificationsStore.getState().refreshCounts();
-        // El mercado arranca desde el mundo real de la partida, no desde el JSON.
-        attachWorldBridge();
-        hydrateWorld();
-        // El ledger del SaveGame permite reconstruir retiradas incluso cuando
-        // el snapshot del mercado no existe o todavía usa una versión antigua.
-        const activeSave = loadSave();
-        ensurePlayersRetired((activeSave?.retiredPlayers ?? []).map((player) => player.playerId));
-        flushWorldMoves();
-        // Tras restaurar los contratos del mercado, la masa salarial de la partida
-        // debe reflejar exactamente esas fichas.
-        usePlayersStore.getState().syncWageStateFromMarket();
+          await loadOrInitTransferSystem(currentDate);
+          // Una vez cargadas las negociaciones de esta partida, podemos resolver
+          // correctamente a qué sección pertenece cada aviso ya guardado.
+          useNotificationsStore.getState().refreshCounts();
+          // El mercado arranca desde el mundo real de la partida, no desde el JSON.
+          attachWorldBridge();
+          hydrateWorld();
+          // El ledger del SaveGame permite reconstruir retiradas incluso cuando
+          // el snapshot del mercado no existe o todavía usa una versión antigua.
+          const activeSave = loadSave();
+          ensurePlayersRetired((activeSave?.retiredPlayers ?? []).map((player) => player.playerId));
+          flushWorldMoves();
+          // Tras restaurar los contratos del mercado, la masa salarial de la partida
+          // debe reflejar exactamente esas fichas.
+          usePlayersStore.getState().syncWageStateFromMarket();
 
-        // El reloj oficial también resuelve las negociaciones del usuario.
-        // Esto evita que una cesión/fichaje quede desconectado del calendario
-        // cuando MarketNotifier aún no se ha montado o pierde un tick durante
-        // la inicialización.
-        try {
-          const events = advanceUserDeals(myTeamId!, currentDate);
-          const removedFinished = clearFinishedUserDeals(currentDate);
-          applyAutomaticSettlement(events);
-          const add = useNotificationsStore.getState().add;
-          if (events.length > 0) {
-            add(
-              events.map((event) => ({
-                dealId: event.dealId,
-                direction: event.direction,
-                kind: event.kind,
-                text: event.text,
-              })),
-              currentDate,
-            );
+          // El reloj oficial también resuelve las negociaciones del usuario.
+          // Esto evita que una cesión/fichaje quede desconectado del calendario
+          // cuando MarketNotifier aún no se ha montado o pierde un tick durante
+          // la inicialización.
+          try {
+            const events = advanceUserDeals(myTeamId!, currentDate);
+            const removedFinished = clearFinishedUserDeals(currentDate);
+            applyAutomaticSettlement(events);
+            const add = useNotificationsStore.getState().add;
+            if (events.length > 0) {
+              add(
+                events.map((event) => ({
+                  dealId: event.dealId,
+                  direction: event.direction,
+                  kind: event.kind,
+                  text: event.text,
+                })),
+                currentDate,
+              );
+            }
+            if (events.length > 0 || removedFinished)
+              saveMarketInBackground("negociaciones iniciales");
+          } catch (error) {
+            console.error("[MarketClock] Error al resolver negociaciones restauradas.", error);
           }
-          if (events.length > 0 || removedFinished) saveMarketInBackground("negociaciones iniciales");
-        } catch (error) {
-          console.error("[MarketClock] Error al resolver negociaciones restauradas.", error);
-        }
-        saveMarketInBackground("arranque del reloj");
-      })()).catch((error) => {
+          saveMarketInBackground("arranque del reloj");
+        })(),
+      ).catch((error) => {
         console.error("[MarketClock] Falló la inicialización del reloj de mercado.", error);
       });
       return;
@@ -213,9 +220,10 @@ export function useMarketClock(): void {
     bootedFor.current = currentDate;
     try {
       const marketDay = syncMarketWithGameDate(currentDate);
-      const clauseDepartures = marketDay?.transfers.filter(
-        (record) => record.isReleaseClause && record.fromClubId === myTeamId,
-      ) ?? [];
+      const clauseDepartures =
+        marketDay?.transfers.filter(
+          (record) => record.isReleaseClause && record.fromClubId === myTeamId,
+        ) ?? [];
       if (clauseDepartures.length > 0) {
         useNotificationsStore.getState().add(
           clauseDepartures.map((record) => ({
@@ -250,8 +258,15 @@ export function useMarketClock(): void {
             });
             changed = true;
           }
-          if (changed && saveSaveWithRetry({ ...activeSave, seasonNotifications: seasonNotifications.slice(-250) })) {
-            if (typeof window !== "undefined") window.dispatchEvent(new Event("career-season-notifications-updated"));
+          if (
+            changed &&
+            saveSaveWithRetry({
+              ...activeSave,
+              seasonNotifications: seasonNotifications.slice(-250),
+            })
+          ) {
+            if (typeof window !== "undefined")
+              window.dispatchEvent(new Event("career-season-notifications-updated"));
           }
         }
       }
@@ -277,7 +292,10 @@ export function useMarketClock(): void {
         if (events.length > 0 || removedFinished) saveMarketInBackground("negociaciones diarias");
       } catch (error) {
         restoreUserDeals(dealsBeforeAdvance);
-        console.error("[MarketClock] Error al resolver negociaciones; se conserva su estado anterior.", error);
+        console.error(
+          "[MarketClock] Error al resolver negociaciones; se conserva su estado anterior.",
+          error,
+        );
       }
       // Los fichajes que ha cerrado la IA pasan a las plantillas del juego.
       flushWorldMoves();

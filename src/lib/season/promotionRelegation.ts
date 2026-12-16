@@ -18,6 +18,7 @@ import {
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { assignFixtureDates } from "@/lib/fixtureScheduler";
 import { getLeagueProtectedDates } from "@/lib/leagueSchedule";
+import { faseLProtectedDates, type FaseLQualification } from "@/lib/faseL";
 import type { SaveGame } from "@/lib/store";
 import {
   calculatePromotionRelegation,
@@ -48,9 +49,7 @@ export type PromotionRelegationSaveView = Pick<
  * llevan metadatos de fase también en ligas sin split; un save anterior
  * conserva el formato legacy hasta el rollover que genera el calendario F2.
  */
-export function saveUsesF2Format(
-  save: Partial<Pick<SaveGame, "fixtures">>,
-): boolean {
+export function saveUsesF2Format(save: Partial<Pick<SaveGame, "fixtures">>): boolean {
   const fixtures = save.fixtures ?? {};
   for (const leagueId of ["championship", "premier", "laliga", "eredivisie"]) {
     const list = fixtures[leagueId as LeagueId];
@@ -228,9 +227,13 @@ export type NextSeasonDomesticState = {
  * pool y los demás descendidos, con ascenso de vuelta por la misma frontera.
  */
 export function prepareNextSeasonDomesticState(
-  save: Pick<SaveGame, "season" | "calendarSeed" | "standings" | "teamLeagueOverrides" | "myTeamId">,
+  save: Pick<
+    SaveGame,
+    "season" | "calendarSeed" | "standings" | "teamLeagueOverrides" | "myTeamId"
+  >,
   movementResult: PromotionRelegationResult = calculateSavePromotionRelegation(save),
   europeanQualification?: { ucl?: string[]; uel?: string[]; uecl?: string[] },
+  faseLQualification?: FaseLQualification | null,
 ): NextSeasonDomesticState {
   const teamLeagueOverrides = applyPromotionRelegationAssignments(save, movementResult);
   const teamContext: TeamLeagueContext = { teamLeagueOverrides };
@@ -259,6 +262,7 @@ export function prepareNextSeasonDomesticState(
       ...(europeanQualification?.ucl ?? []),
       ...(europeanQualification?.uel ?? []),
       ...(europeanQualification?.uecl ?? []),
+      ...((europeanQualification as any)?.entrants ?? []).map((entrant: any) => entrant.teamId),
     ]),
   ];
 
@@ -268,7 +272,31 @@ export function prepareNextSeasonDomesticState(
       seed,
       teamLeagueOverrides,
     });
-    const cupReservations = getLeagueProtectedDates(leagueId, seasonStartYear, teamContext);
+    const cupReservations = getLeagueProtectedDates(leagueId, seasonStartYear, teamContext, {
+      ucl: [
+        ...(europeanQualification?.ucl ?? []),
+        ...((europeanQualification as any)?.entrants ?? [])
+          .filter((e: any) => e.competition === "ucl")
+          .map((e: any) => e.teamId),
+      ],
+      uel: [
+        ...(europeanQualification?.uel ?? []),
+        ...((europeanQualification as any)?.entrants ?? [])
+          .filter((e: any) => e.competition === "uel")
+          .map((e: any) => e.teamId),
+      ],
+      uecl: [
+        ...(europeanQualification?.uecl ?? []),
+        ...((europeanQualification as any)?.entrants ?? [])
+          .filter((e: any) => e.competition === "uecl")
+          .map((e: any) => e.teamId),
+      ],
+    });
+    for (const [teamId, dates] of faseLProtectedDates(faseLQualification, seasonStartYear)) {
+      const existing = cupReservations.get(teamId) ?? new Set<string>();
+      for (const date of dates) existing.add(date);
+      cupReservations.set(teamId, existing);
+    }
     const dateMap = assignFixtureDates(rawFixtures, cupReservations, {
       seasonStartYear,
       seed,

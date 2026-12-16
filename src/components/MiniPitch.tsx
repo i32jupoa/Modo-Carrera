@@ -107,7 +107,8 @@ export function MiniPitch({
   compact = false,
   onPlayerSelect,
 }: MiniPitchProps) {
-  const formationPositions = FORMATION_COORDINATES[formation] ?? FORMATION_COORDINATES["Táctica 4-4-2"];
+  const formationPositions =
+    FORMATION_COORDINATES[formation] ?? FORMATION_COORDINATES["Táctica 4-4-2"];
   const positionKeys = Object.keys(formationPositions);
   const team = teamById(teamId);
 
@@ -166,11 +167,11 @@ export function MiniPitch({
   injuries
     .filter((i) => revealAllInjuries || Number(i.minute ?? 60) <= currentMinute)
     .forEach((i) => {
-    if (!playerInjuries[i.playerId]) {
-      playerInjuries[i.playerId] = [];
-    }
-    playerInjuries[i.playerId].push(i);
-  });
+      if (!playerInjuries[i.playerId]) {
+        playerInjuries[i.playerId] = [];
+      }
+      playerInjuries[i.playerId].push(i);
+    });
 
   // Create a map of player IDs to their substitutions
   const playerSubstitutions: Record<string, SubstitutionEvent[]> = {};
@@ -196,19 +197,30 @@ export function MiniPitch({
           width: "100%",
           maxWidth: compact ? "260px" : "380px",
           minHeight: compact ? undefined : "380px",
-          backgroundImage: "repeating-linear-gradient(180deg, rgba(34,197,94,.17) 0, rgba(34,197,94,.17) 36px, rgba(21,128,61,.12) 36px, rgba(21,128,61,.12) 72px), linear-gradient(180deg, rgba(20,83,45,.34), rgba(5,46,22,.28))",
+          backgroundImage:
+            "repeating-linear-gradient(180deg, rgba(34,197,94,.17) 0, rgba(34,197,94,.17) 36px, rgba(21,128,61,.12) 36px, rgba(21,128,61,.12) 72px), linear-gradient(180deg, rgba(20,83,45,.34), rgba(5,46,22,.28))",
           backgroundSize: "100% 72px, 100% 100%",
         }}
       >
         {/* Pitch markings */}
         <div className="pointer-events-none absolute inset-2 rounded-sm border border-green-200/35">
           {/* Markings styled like a broadcast tactics board. */}
-          <div className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-green-100/35 ${compact ? "h-14 w-14" : "h-20 w-20"}`} />
+          <div
+            className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-green-100/35 ${compact ? "h-14 w-14" : "h-20 w-20"}`}
+          />
           <div className="absolute left-0 right-0 top-1/2 h-px bg-green-100/35" />
-          <div className={`absolute left-1/2 top-0 -translate-x-1/2 border border-t-0 border-green-100/35 ${compact ? "h-8 w-16" : "h-10 w-20"}`} />
-          <div className={`absolute bottom-0 left-1/2 -translate-x-1/2 border border-b-0 border-green-100/35 ${compact ? "h-8 w-16" : "h-10 w-20"}`} />
-          <div className={`absolute left-1/2 top-0 -translate-x-1/2 border border-t-0 border-green-100/20 ${compact ? "h-3 w-8" : "h-4 w-10"}`} />
-          <div className={`absolute bottom-0 left-1/2 -translate-x-1/2 border border-b-0 border-green-100/20 ${compact ? "h-3 w-8" : "h-4 w-10"}`} />
+          <div
+            className={`absolute left-1/2 top-0 -translate-x-1/2 border border-t-0 border-green-100/35 ${compact ? "h-8 w-16" : "h-10 w-20"}`}
+          />
+          <div
+            className={`absolute bottom-0 left-1/2 -translate-x-1/2 border border-b-0 border-green-100/35 ${compact ? "h-8 w-16" : "h-10 w-20"}`}
+          />
+          <div
+            className={`absolute left-1/2 top-0 -translate-x-1/2 border border-t-0 border-green-100/20 ${compact ? "h-3 w-8" : "h-4 w-10"}`}
+          />
+          <div
+            className={`absolute bottom-0 left-1/2 -translate-x-1/2 border border-b-0 border-green-100/20 ${compact ? "h-3 w-8" : "h-4 w-10"}`}
+          />
         </div>
 
         {/* Player nodes */}
@@ -223,10 +235,20 @@ export function MiniPitch({
               <div
                 key={posKey}
                 className="absolute flex flex-col items-center justify-center"
-                style={{ top: `${coord.top}%`, left: `${coord.left}%`, transform: "translate(-50%, -50%)" }}
-                title={vacancy === "red" ? "Hueco por expulsión: no se puede sustituir" : "Hueco por lesión"}
+                style={{
+                  top: `${coord.top}%`,
+                  left: `${coord.left}%`,
+                  transform: "translate(-50%, -50%)",
+                }}
+                title={
+                  vacancy === "red"
+                    ? "Hueco por expulsión: no se puede sustituir"
+                    : "Hueco por lesión"
+                }
               >
-                <div className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-dashed text-lg shadow-lg ${vacancy === "red" ? "border-red-400 bg-red-950/80" : "border-amber-300 bg-amber-950/70"}`}>
+                <div
+                  className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-dashed text-lg shadow-lg ${vacancy === "red" ? "border-red-400 bg-red-950/80" : "border-amber-300 bg-amber-950/70"}`}
+                >
                   {vacancy === "red" ? "🟥" : "🚑"}
                 </div>
                 <div className="mt-0.5 text-[0.45rem] font-bold text-foreground text-center leading-tight">
@@ -238,7 +260,9 @@ export function MiniPitch({
 
           // Get cards for this player
           const playerCardList = playerCards[player.id] || [];
-          const hasYellowCard = playerCardList.some((c) => c.cardType === "yellow" && !c.isSecondYellow);
+          const hasYellowCard = playerCardList.some(
+            (c) => c.cardType === "yellow" && !c.isSecondYellow,
+          );
           const hasRedCard = playerCardList.some((c) => c.cardType === "red" || c.isSecondYellow);
           const cardType = hasRedCard ? "red" : hasYellowCard ? "yellow" : null;
 
@@ -328,7 +352,9 @@ export function MiniPitch({
                   {wasSubstituted && <span className="text-[0.45rem]">🔄</span>}
                 </div>
               </div>
-              <div className={`mt-0.5 text-foreground font-semibold text-center leading-tight ${compact ? "text-[0.4rem] sm:text-[0.43rem]" : "text-[0.45rem]"}`}>
+              <div
+                className={`mt-0.5 text-foreground font-semibold text-center leading-tight ${compact ? "text-[0.4rem] sm:text-[0.43rem]" : "text-[0.45rem]"}`}
+              >
                 {player.name.split(" ").pop()}
               </div>
             </Marker>

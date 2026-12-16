@@ -33,10 +33,9 @@ export function orderPlayoffByR16<T extends BracketSlotIdentity>(
 
   return r16.map((nextRoundMatch) => {
     const playoffIndex = playoffIndexByR16Slot.get(nextRoundMatch.id);
-    return playoffIndex === undefined ? null : playoff[playoffIndex] ?? null;
+    return playoffIndex === undefined ? null : (playoff[playoffIndex] ?? null);
   });
 }
-
 
 /**
  * Splits an already ordered UEFA bracket into mirrored halves around the final.
@@ -70,7 +69,12 @@ export function orderTieBySecondLegHome(
   leg2: { homeId?: string | null; awayId?: string | null } | null | undefined,
   fallbackHomeIsLeg2Home: boolean,
 ): { top: string | null; bottom: string | null } {
-  if (typeof leg2?.homeId === "string" && leg2.homeId && typeof leg2?.awayId === "string" && leg2.awayId) {
+  if (
+    typeof leg2?.homeId === "string" &&
+    leg2.homeId &&
+    typeof leg2?.awayId === "string" &&
+    leg2.awayId
+  ) {
     return { top: leg2.homeId, bottom: leg2.awayId };
   }
   return fallbackHomeIsLeg2Home
@@ -143,4 +147,3 @@ export function orientTwoLegTieBySeed(
     leg2AwayId,
   };
 }
-

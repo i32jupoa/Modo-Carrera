@@ -14,6 +14,16 @@ assert.doesNotMatch(
   /\bstats\s*(?:\?\.|\.)/,
   "recomputeTeamRating no debe leer una variable stats fuera de su ámbito; se ejecuta al inicializar el módulo",
 );
-assert.match(functionBody, /age:\s*effectivePlayerAge\(fc\)/, "La media del equipo debe usar la edad segura del registro base");
-assert.match(source, /function effectivePlayerAge\(fc: FcPlayer, stats\?: PlayerStats\)/, "Falta el helper para edades persistidas");
-console.log("OK: recomputeTeamRating no referencia stats sin declarar; la inicialización del store no debe producir ReferenceError.");
+assert.match(
+  functionBody,
+  /age:\s*effectivePlayerAge\(fc\)/,
+  "La media del equipo debe usar la edad segura del registro base",
+);
+assert.match(
+  source,
+  /function effectivePlayerAge\(fc: FcPlayer, stats\?: PlayerStats\)/,
+  "Falta el helper para edades persistidas",
+);
+console.log(
+  "OK: recomputeTeamRating no referencia stats sin declarar; la inicialización del store no debe producir ReferenceError.",
+);

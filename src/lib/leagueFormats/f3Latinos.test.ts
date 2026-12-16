@@ -50,10 +50,7 @@ function seededGoals(seed: string): number {
   return (hash >>> 0) % 4;
 }
 
-function playFixtures(
-  fixtures: PhaseFixtureLike[],
-  salt = "",
-): PhaseFixtureLike[] {
+function playFixtures(fixtures: PhaseFixtureLike[], salt = ""): PhaseFixtureLike[] {
   return fixtures.map((fixture) =>
     fixture.result
       ? fixture
@@ -94,10 +91,10 @@ function simulateShortSeason(
 
 function simulateEcuador(seasonStartYear = 2026, salt = "") {
   const format = getSplitLeagueFormat("ligaproecuador")!;
-  let fixtures: PhaseFixtureLike[] = generateLeagueFixtures(
-    "ligaproecuador" as never,
-    { seasonStartYear, seed: 12345 },
-  );
+  let fixtures: PhaseFixtureLike[] = generateLeagueFixtures("ligaproecuador" as never, {
+    seasonStartYear,
+    seed: 12345,
+  });
   const teamIds = [...new Set(fixtures.flatMap((f) => [f.homeId, f.awayId]))];
   fixtures = playFixtures(fixtures, salt);
   const next = getNextPhaseFixtures(format, fixtures, teamIds);
@@ -142,9 +139,7 @@ describe("F3 Paraguay: Apertura/Clausura 22+22, acumulativa y promedios", () => 
   it("cascada continental: campeones, copa por corrimiento y acumulativa", () => {
     const { format, fixtures, teamIds } = simulateShortSeason("paraguayprimera", 2026, "cascada");
     const champions = getShortTournamentChampions(format, fixtures, teamIds);
-    const accumulated = computeAccumulatedStandings(format, fixtures, teamIds).map(
-      (r) => r.teamId,
-    );
+    const accumulated = computeAccumulatedStandings(format, fixtures, teamIds).map((r) => r.teamId);
     const order = paraguayContinentalMeritOrder({
       aperturaChampionId: champions[0].championId,
       clausuraChampionId: champions[1].championId,
@@ -213,8 +208,7 @@ describe("F3 Paraguay: Apertura/Clausura 22+22, acumulativa y promedios", () => 
     const midAccumulated = accumulated[5].teamId;
     const history: ParallelHistoryState = { entriesByTeam: {} };
     for (const teamId of teamIds) {
-      const points =
-        teamId === bottomAccumulated ? 95 : teamId === midAccumulated ? 20 : 55;
+      const points = teamId === bottomAccumulated ? 95 : teamId === midAccumulated ? 20 : 55;
       history.entriesByTeam[teamId] = [
         { key: "seed:1", points, played: 44, seeded: true },
         { key: "seed:2", points, played: 44, seeded: true },
@@ -232,12 +226,9 @@ describe("F3 Ecuador LigaPro 2026: cortes 6/4/6", () => {
     const { format, fixtures, teamIds } = simulateEcuador();
     const regular = computeRegularStandings(format, fixtures, teamIds);
     const final = computeSplitStandings(format, fixtures, teamIds);
-    expect(final.map((r) => r.position)).toEqual(
-      Array.from({ length: 16 }, (_, i) => i + 1),
-    );
+    expect(final.map((r) => r.position)).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
     for (const row of final) {
-      const expectedPlayed =
-        row.position <= 6 ? 40 : row.position <= 10 ? 36 : 40;
+      const expectedPlayed = row.position <= 6 ? 40 : row.position <= 10 ? 36 : 40;
       expect(row.played).toBe(expectedPlayed);
       // Puntos arrastrados íntegros de la fase inicial.
       expect(row.carryPoints).toBe(row.regularPoints);
@@ -339,9 +330,7 @@ describe("F3 México Liga MX: 17 fechas + Liguilla y cociente", () => {
       const homeIsWorse = meta.homeSeed > meta.awaySeed;
       return {
         ...fixture,
-        result: homeIsWorse
-          ? { homeGoals: 2, awayGoals: 0 }
-          : { homeGoals: 0, awayGoals: 2 },
+        result: homeIsWorse ? { homeGoals: 2, awayGoals: 0 } : { homeGoals: 0, awayGoals: 2 },
       };
     });
     const semis = getNextShortPhaseFixtures(format, fixtures, teamIds, {
@@ -402,9 +391,7 @@ describe("F3 México Liga MX: 17 fechas + Liguilla y cociente", () => {
       },
     ];
     expect(resolveLiguillaTieWinner(tie("quarterfinal"))).toBe("mejor");
-    expect(
-      resolveLiguillaTieWinner(tie("final", { homeGoals: 3, awayGoals: 5 })),
-    ).toBe("peor");
+    expect(resolveLiguillaTieWinner(tie("final", { homeGoals: 3, awayGoals: 5 }))).toBe("peor");
   });
 
   it("cociente de 6 torneos: siembra, multas y exclusión del último", () => {
@@ -458,10 +445,7 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
         leagueParallelTables: {},
       };
       for (let step = 0; step < 10; step += 1) {
-        save.fixtures[leagueId] = playFixtures(
-          save.fixtures[leagueId],
-          String(step),
-        ) as Fixture[];
+        save.fixtures[leagueId] = playFixtures(save.fixtures[leagueId], String(step)) as Fixture[];
         if (ensureLeaguePhaseFixtures(save as never, leagueId).length === 0) break;
       }
       const all = save.fixtures[leagueId];
@@ -478,8 +462,7 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
       for (const teamDates of byTeam.values()) {
         const ordered = teamDates.sort();
         for (let i = 1; i < ordered.length; i += 1) {
-          const rest =
-            (Date.parse(ordered[i]) - Date.parse(ordered[i - 1])) / 86_400_000;
+          const rest = (Date.parse(ordered[i]) - Date.parse(ordered[i - 1])) / 86_400_000;
           expect(rest).toBeGreaterThanOrEqual(3);
         }
       }
@@ -497,9 +480,8 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
         expect(clausuraDates[0] >= "2026-12-15").toBe(true);
         expect(
           Object.keys(
-            (save.leagueParallelTables as Record<string, ParallelHistoryState>)[
-              leagueId
-            ].entriesByTeam,
+            (save.leagueParallelTables as Record<string, ParallelHistoryState>)[leagueId]
+              .entriesByTeam,
           ).length,
         ).toBeGreaterThan(0);
       }
@@ -509,15 +491,11 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
   it("rollover de formato: 5 temporadas de las tres ligas sin duplicados", () => {
     for (let year = 2026; year <= 2030; year += 1) {
       const paraguay = simulateShortSeason("paraguayprimera", year, `y${year}`);
-      expect(new Set(paraguay.fixtures.map((f) => f.id)).size).toBe(
-        paraguay.fixtures.length,
-      );
+      expect(new Set(paraguay.fixtures.map((f) => f.id)).size).toBe(paraguay.fixtures.length);
       expect(
-        getShortTournamentChampions(
-          paraguay.format,
-          paraguay.fixtures,
-          paraguay.teamIds,
-        ).every((c) => c.championId),
+        getShortTournamentChampions(paraguay.format, paraguay.fixtures, paraguay.teamIds).every(
+          (c) => c.championId,
+        ),
       ).toBe(true);
       const mexico = simulateShortSeason("ligabbvamx", year, `y${year}`);
       expect(new Set(mexico.fixtures.map((f) => f.id)).size).toBe(mexico.fixtures.length);
@@ -544,9 +522,14 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
         mid: t.mid,
         def: t.def,
       }));
-      const poolTeams = POOL_TEAMS.filter((t) => t.league === `pool-${leagueId}`).map(
-        (t) => ({ id: t.id, name: t.name, leagueId: t.league, att: t.att, mid: t.mid, def: t.def }),
-      );
+      const poolTeams = POOL_TEAMS.filter((t) => t.league === `pool-${leagueId}`).map((t) => ({
+        id: t.id,
+        name: t.name,
+        leagueId: t.league,
+        att: t.att,
+        mid: t.mid,
+        def: t.def,
+      }));
       expect(poolTeams.length).toBeGreaterThanOrEqual(8);
       let teams = [...leagueTeams, ...poolTeams];
       const seenInTop = new Set<string>();
@@ -571,18 +554,14 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
           standings,
           boundaries: [boundary],
           relegationOverrides:
-            leagueId === "paraguayprimera"
-              ? { [boundary.id]: [topIds[3], topIds[7]] }
-              : undefined,
+            leagueId === "paraguayprimera" ? { [boundary.id]: [topIds[3], topIds[7]] } : undefined,
         });
         const relegated = result.movements.filter((m) => m.fromLeague === leagueId);
         const promoted = result.movements.filter((m) => m.toLeague === leagueId);
         expect(relegated).toHaveLength(2);
         expect(promoted).toHaveLength(2);
         if (leagueId === "paraguayprimera") {
-          expect(relegated.map((m) => m.teamId).sort()).toEqual(
-            [topIds[3], topIds[7]].sort(),
-          );
+          expect(relegated.map((m) => m.teamId).sort()).toEqual([topIds[3], topIds[7]].sort());
         } else {
           expect(relegated.map((m) => m.teamId).sort()).toEqual(
             [topIds[topIds.length - 1], topIds[topIds.length - 2]].sort(),
@@ -593,9 +572,7 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
           ...team,
           leagueId: movementByTeam.get(team.id) ?? team.leagueId,
         }));
-        expect(teams.filter((t) => t.leagueId === leagueId)).toHaveLength(
-          leagueTeams.length,
-        );
+        expect(teams.filter((t) => t.leagueId === leagueId)).toHaveLength(leagueTeams.length);
         expect(teams.filter((t) => t.leagueId === `pool-${leagueId}`)).toHaveLength(
           poolTeams.length,
         );
@@ -610,13 +587,10 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
     for (const leagueId of ["paraguayprimera", "ligabbvamx"]) {
       const format = getShortLeagueFormat(leagueId)!;
       const legacy = generateLeagueFixtures(leagueId as never, { seed: 7 }).map(
-        ({ phaseId, phaseLabel, groupId, groupLabel, countsForStandings, ...rest }) =>
-          rest,
+        ({ phaseId, phaseLabel, groupId, groupLabel, countsForStandings, ...rest }) => rest,
       ) as PhaseFixtureLike[];
       const teamIds = [...new Set(legacy.flatMap((f) => [f.homeId, f.awayId]))];
-      expect(
-        getNextShortPhaseFixtures(format, playFixtures(legacy), teamIds),
-      ).toEqual([]);
+      expect(getNextShortPhaseFixtures(format, playFixtures(legacy), teamIds)).toEqual([]);
       // El calendario del rollover ya nace con Apertura.
       const fresh = generateLeagueFixtures(leagueId as never, {
         seasonStartYear: 2027,
@@ -627,13 +601,10 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
     const ecuadorLegacy = generateLeagueFixtures("ligaproecuador" as never, {
       seed: 7,
     }).map(
-      ({ phaseId, phaseLabel, groupId, groupLabel, countsForStandings, ...rest }) =>
-        rest,
+      ({ phaseId, phaseLabel, groupId, groupLabel, countsForStandings, ...rest }) => rest,
     ) as PhaseFixtureLike[];
     const ecuadorFormat = getSplitLeagueFormat("ligaproecuador")!;
-    const ecuadorTeamIds = [
-      ...new Set(ecuadorLegacy.flatMap((f) => [f.homeId, f.awayId])),
-    ];
+    const ecuadorTeamIds = [...new Set(ecuadorLegacy.flatMap((f) => [f.homeId, f.awayId]))];
     expect(
       getNextPhaseFixtures(ecuadorFormat, playFixtures(ecuadorLegacy), ecuadorTeamIds),
     ).toEqual([]);
@@ -666,11 +637,7 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
       paraguay.fixtures,
       paraguay.teamIds,
     );
-    const ecuadorFinal = computeSplitStandings(
-      ecuador.format,
-      ecuador.fixtures,
-      ecuador.teamIds,
-    );
+    const ecuadorFinal = computeSplitStandings(ecuador.format, ecuador.fixtures, ecuador.teamIds);
     const save = {
       standings: {
         paraguayprimera: computeAccumulatedStandings(
@@ -687,10 +654,7 @@ describe("F3 integración: fechas, rollover 5 temporadas y save antiguo", () => 
       cupChampion: {},
       teamLeagueOverrides: {},
     };
-    const { libertadores, sudamericana } = selectSouthAmericanParticipants(
-      save as never,
-      2027,
-    );
+    const { libertadores, sudamericana } = selectSouthAmericanParticipants(save as never, 2027);
     expect(libertadores).toHaveLength(32);
     expect(sudamericana).toHaveLength(32);
     expect(libertadores).toContain(champions[0].championId);

@@ -5,12 +5,7 @@ import { TeamLogo } from "@/components/TeamLogo";
 import { faceUrl } from "@/lib/playerFaces";
 import { formatMatchMinuteWithMark, type MatchMinuteContext } from "@/lib/matchTime";
 
-export type PenaltyZoneId =
-  | "top-left"
-  | "top-right"
-  | "center"
-  | "bottom-left"
-  | "bottom-right";
+export type PenaltyZoneId = "top-left" | "top-right" | "center" | "bottom-left" | "bottom-right";
 
 export interface PenaltyPlayerOption {
   id: string;
@@ -61,20 +56,18 @@ function zoneLabel(zoneId?: PenaltyZoneId) {
   return zones.find((z) => z.id === zoneId)?.label ?? "—";
 }
 
-function zoneClass(
-  zoneId: PenaltyZoneId,
-  resolution: PenaltyResolution | undefined,
-): string {
-  const base =
-    "relative border-2 bg-white/5 font-black transition";
+function zoneClass(zoneId: PenaltyZoneId, resolution: PenaltyResolution | undefined): string {
+  const base = "relative border-2 bg-white/5 font-black transition";
   if (!resolution) {
     return `${base} border-foreground/10 hover:border-primary hover:bg-primary/10`;
   }
 
   const selected = zoneId === resolution.selectedZone;
   const actual = zoneId === resolution.actualTargetZone;
-  if (selected && resolution.success) return `${base} border-emerald-400 bg-emerald-500/15 text-emerald-300 shadow-[0_0_26px_rgba(52,211,153,.18)]`;
-  if (selected && !resolution.success) return `${base} border-red-400 bg-red-500/15 text-red-300 shadow-[0_0_26px_rgba(248,113,113,.16)]`;
+  if (selected && resolution.success)
+    return `${base} border-emerald-400 bg-emerald-500/15 text-emerald-300 shadow-[0_0_26px_rgba(52,211,153,.18)]`;
+  if (selected && !resolution.success)
+    return `${base} border-red-400 bg-red-500/15 text-red-300 shadow-[0_0_26px_rgba(248,113,113,.16)]`;
   if (actual) return `${base} border-amber-300/80 bg-amber-300/10 text-amber-200`;
   return `${base} border-foreground/10 bg-background/20 opacity-55`;
 }
@@ -251,10 +244,9 @@ export function PenaltyDecisionModal({
                           gridColumn: zone.gridColumn,
                           gridRow: zone.gridRow,
                           borderStyle: penalty.resolution ? "solid" : "dashed",
-                          background:
-                            penalty.resolution
-                              ? undefined
-                              : "linear-gradient(180deg, rgba(255,255,255,.08), rgba(0,0,0,.08))",
+                          background: penalty.resolution
+                            ? undefined
+                            : "linear-gradient(180deg, rgba(255,255,255,.08), rgba(0,0,0,.08))",
                           boxShadow: penalty.resolution
                             ? undefined
                             : "inset 0 0 20px rgba(255,255,255,.035), 0 4px 12px rgba(0,0,0,.12)",
@@ -264,7 +256,17 @@ export function PenaltyDecisionModal({
                       >
                         <span className="flex flex-col items-center justify-center gap-1 leading-tight">
                           <span className="h-2.5 w-2.5 rounded-full border border-white/55 bg-white/25 shadow-[0_0_12px_rgba(255,255,255,.16)] md:h-3 md:w-3" />
-                          <span className="text-white/70">{zone.id === "center" ? "CENTRO" : zone.id === "top-left" ? "↖" : zone.id === "top-right" ? "↗" : zone.id === "bottom-left" ? "↙" : "↘"}</span>
+                          <span className="text-white/70">
+                            {zone.id === "center"
+                              ? "CENTRO"
+                              : zone.id === "top-left"
+                                ? "↖"
+                                : zone.id === "top-right"
+                                  ? "↗"
+                                  : zone.id === "bottom-left"
+                                    ? "↙"
+                                    : "↘"}
+                          </span>
                         </span>
                       </motion.button>
                     ))}

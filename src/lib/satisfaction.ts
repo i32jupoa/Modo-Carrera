@@ -6,7 +6,9 @@ import { computeSquadRole } from "./squadRoles";
 
 export const SATISFACTION_CONFIG = {
   initialMorale: 70,
-  thresholds: { star: 3, starter: 3, rotation: 4, secondary: 6 } as Partial<Record<SquadRole, number>>,
+  thresholds: { star: 3, starter: 3, rotation: 4, secondary: 6 } as Partial<
+    Record<SquadRole, number>
+  >,
   missDelta: -4,
   starNotCalledDelta: -10,
   starterNotCalledDelta: -7,
@@ -56,7 +58,10 @@ export type SatisfactionChange = {
 };
 
 export function clampMorale(value: number): number {
-  return Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : SATISFACTION_CONFIG.initialMorale)));
+  return Math.max(
+    0,
+    Math.min(100, Math.round(Number.isFinite(value) ? value : SATISFACTION_CONFIG.initialMorale)),
+  );
 }
 
 function weekKey(date: string): string {
@@ -100,10 +105,10 @@ export function injuryWasActiveBeforeMatch(stats: PlayerStats, matchDate: string
   return Number.isFinite(until) && Number.isFinite(match) && until > match && existedBeforeKickoff;
 }
 
-function winnerForTeam(result: { homeGoals: number; awayGoals: number }, side: "home" | "away"):
-  | "win"
-  | "draw"
-  | "loss" {
+function winnerForTeam(
+  result: { homeGoals: number; awayGoals: number },
+  side: "home" | "away",
+): "win" | "draw" | "loss" {
   const own = side === "home" ? result.homeGoals : result.awayGoals;
   const opp = side === "home" ? result.awayGoals : result.homeGoals;
   return own > opp ? "win" : own < opp ? "loss" : "draw";
@@ -119,20 +124,27 @@ export type SatisfactionMatchResult = {
   awayStartingLineup?: Player[];
   homeLineup?: Player[];
   awayLineup?: Player[];
-  substitutions?: Array<{ minute: number; team: "home" | "away"; playerOutId: string; playerInId: string }>;
+  substitutions?: Array<{
+    minute: number;
+    team: "home" | "away";
+    playerOutId: string;
+    playerInId: string;
+  }>;
 };
 
 function buildMinutesMap(result: SatisfactionMatchResult, teamId: string, homeTeamId: string) {
   const side = teamId === homeTeamId ? "home" : "away";
-  const startersRaw = side === "home"
-    ? result.homeStartingLineup ?? result.homeLineup ?? []
-    : result.awayStartingLineup ?? result.awayLineup ?? [];
+  const startersRaw =
+    side === "home"
+      ? (result.homeStartingLineup ?? result.homeLineup ?? [])
+      : (result.awayStartingLineup ?? result.awayLineup ?? []);
   const starters = new Set(startersRaw.map((p) => p.id));
   const minutes = new Map<string, number>();
   for (const player of startersRaw) minutes.set(player.id, 90);
   for (const rating of result.ratings ?? []) {
     if (rating.team && rating.team !== side) continue;
-    if (rating.playerId) minutes.set(rating.playerId, Math.max(0, Math.round(Number(rating.minutes) || 0)));
+    if (rating.playerId)
+      minutes.set(rating.playerId, Math.max(0, Math.round(Number(rating.minutes) || 0)));
   }
   for (const sub of result.substitutions ?? []) {
     if (sub.team !== side) continue;
@@ -183,7 +195,8 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
   const changes: SatisfactionChange[] = [];
 
   for (const player of input.squad) {
-    const previous: PlayerStats = nextStats[player.id] ?? ({ morale: SATISFACTION_CONFIG.initialMorale } as PlayerStats);
+    const previous: PlayerStats =
+      nextStats[player.id] ?? ({ morale: SATISFACTION_CONFIG.initialMorale } as PlayerStats);
     const storedRole = roles.get(player.id) ?? "secondary";
     // El rol persistido es la fuente de verdad durante la temporada. Los roles
     // automáticos se recalculan únicamente en los puntos de control del mercado
@@ -201,18 +214,33 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
         ...previous,
         squadRole: previous.squadRole ?? role,
         morale: clampMorale(previous.morale),
-        satisfactionLastReason: "Satisfacción congelada: no estaba disponible por lesión o sanción.",
+        satisfactionLastReason:
+          "Satisfacción congelada: no estaba disponible por lesión o sanción.",
       };
-      changes.push({ playerId: player.id, before: clampMorale(previous.morale), after: clampMorale(previous.morale), delta: 0, reason: "No disponible", frozen: true, missedExpectation: false, starter: started, minutes: minutesPlayed, role });
+      changes.push({
+        playerId: player.id,
+        before: clampMorale(previous.morale),
+        after: clampMorale(previous.morale),
+        delta: 0,
+        reason: "No disponible",
+        frozen: true,
+        missedExpectation: false,
+        starter: started,
+        minutes: minutesPlayed,
+        role,
+      });
       continue;
     }
 
     const threshold = SATISFACTION_CONFIG.thresholds[role] ?? 6;
     const meetsExpectation =
-      role === "star" || role === "starter" ? started :
-      role === "rotation" ? minutesPlayed > 0 :
-      role === "secondary" ? minutesPlayed > 0 :
-      minutesPlayed > 0;
+      role === "star" || role === "starter"
+        ? started
+        : role === "rotation"
+          ? minutesPlayed > 0
+          : role === "secondary"
+            ? minutesPlayed > 0
+            : minutesPlayed > 0;
     const previousStreak = Number(previous.satisfactionMissStreak ?? 0);
     const previousNotCalledStreak = Number(previous.satisfactionNotCalledStreak ?? 0);
     const previousBenchStreak = Number(previous.satisfactionBenchStreak ?? 0);
@@ -220,7 +248,8 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
     const onBench = calledUp && !started;
     const previousWeek = previous.satisfactionWeekKey;
     const currentWeek = weekKey(input.matchDate);
-    const weeklyDrop = previousWeek === currentWeek ? Number(previous.satisfactionWeeklyDrop ?? 0) : 0;
+    const weeklyDrop =
+      previousWeek === currentWeek ? Number(previous.satisfactionWeeklyDrop ?? 0) : 0;
     let streak = previousStreak;
     let notCalledStreak = previousNotCalledStreak;
     let benchStreak = previousBenchStreak;
@@ -234,28 +263,40 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
       streak = 0;
       if (role !== "prospect") delta += SATISFACTION_CONFIG.expectationRecovery;
       else if (minutesPlayed > 0) delta += SATISFACTION_CONFIG.prospectPlayBonus;
-      reason = started ? "Fue titular y cumplió su expectativa." : minutesPlayed > 0 ? "Tuvo minutos y cumplió su expectativa." : "La expectativa de la promesa se mantiene.";
+      reason = started
+        ? "Fue titular y cumplió su expectativa."
+        : minutesPlayed > 0
+          ? "Tuvo minutos y cumplió su expectativa."
+          : "La expectativa de la promesa se mantiene.";
     } else {
       streak += 1;
       if (role === "star" || role === "starter") {
         if (!calledUp) {
           notCalledStreak += 1;
           benchStreak = 0;
-          const extraDrop = role === "star" ? SATISFACTION_CONFIG.starNotCalledDelta : SATISFACTION_CONFIG.starterNotCalledDelta;
+          const extraDrop =
+            role === "star"
+              ? SATISFACTION_CONFIG.starNotCalledDelta
+              : SATISFACTION_CONFIG.starterNotCalledDelta;
           delta += extraDrop;
           specialAvailabilityReason = true;
-          reason = role === "star"
-            ? `No fue convocado por ${notCalledStreak} partido(s) consecutivo(s). Para una estrella, quedarse fuera de la convocatoria afecta mucho a su satisfacción.`
-            : `No fue convocado por ${notCalledStreak} partido(s) consecutivo(s).`;
+          reason =
+            role === "star"
+              ? `No fue convocado por ${notCalledStreak} partido(s) consecutivo(s). Para una estrella, quedarse fuera de la convocatoria afecta mucho a su satisfacción.`
+              : `No fue convocado por ${notCalledStreak} partido(s) consecutivo(s).`;
         } else if (onBench) {
           notCalledStreak = 0;
           benchStreak += 1;
           if (benchStreak >= 3) {
-            delta += role === "star" ? SATISFACTION_CONFIG.starBenchAfterThreeDelta : SATISFACTION_CONFIG.starterBenchAfterThreeDelta;
+            delta +=
+              role === "star"
+                ? SATISFACTION_CONFIG.starBenchAfterThreeDelta
+                : SATISFACTION_CONFIG.starterBenchAfterThreeDelta;
             specialAvailabilityReason = true;
-            reason = role === "star"
-              ? `Lleva ${benchStreak} partidos consecutivos como suplente.`
-              : `Lleva ${benchStreak} partidos consecutivos como suplente.`;
+            reason =
+              role === "star"
+                ? `Lleva ${benchStreak} partidos consecutivos como suplente.`
+                : `Lleva ${benchStreak} partidos consecutivos como suplente.`;
           } else {
             reason = `Fue convocado pero lleva ${benchStreak} partido(s) consecutivo(s) como suplente.`;
           }
@@ -265,17 +306,19 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
         const allowed = Math.max(0, SATISFACTION_CONFIG.maxWeeklyDrop - weeklyDrop);
         const drop = Math.min(Math.abs(SATISFACTION_CONFIG.missDelta), allowed);
         if (role !== "star" && role !== "starter") delta -= drop;
-        reason = role === "star" || role === "starter"
-          ? minutesPlayed === 0
-            ? `Lleva ${streak} partidos sin ser titular ni tener minutos.`
-            : `Lleva ${streak} partidos sin ser titular.`
-          : `Lleva ${streak} partidos sin jugar.`;
+        reason =
+          role === "star" || role === "starter"
+            ? minutesPlayed === 0
+              ? `Lleva ${streak} partidos sin ser titular ni tener minutos.`
+              : `Lleva ${streak} partidos sin ser titular.`
+            : `Lleva ${streak} partidos sin jugar.`;
       } else if (!specialAvailabilityReason) {
-        reason = role === "star" || role === "starter"
-          ? `Sigue esperando minutos: ${streak}/${threshold}.`
-          : role === "prospect"
-            ? `La promesa sigue esperando una oportunidad: ${streak} partido(s) sin minutos.`
-            : `Sin minutos suficientes: ${streak}/${threshold}.`;
+        reason =
+          role === "star" || role === "starter"
+            ? `Sigue esperando minutos: ${streak}/${threshold}.`
+            : role === "prospect"
+              ? `La promesa sigue esperando una oportunidad: ${streak} partido(s) sin minutos.`
+              : `Sin minutos suficientes: ${streak}/${threshold}.`;
       }
     }
 
@@ -286,16 +329,24 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
 
     const before = clampMorale(previous.morale);
     const negativeDelta = Math.min(0, delta);
-    const weeklyAllowedDrop = Math.max(0, SATISFACTION_CONFIG.maxWeeklyDrop - (previousWeek === currentWeek ? weeklyDrop : 0));
+    const weeklyAllowedDrop = Math.max(
+      0,
+      SATISFACTION_CONFIG.maxWeeklyDrop - (previousWeek === currentWeek ? weeklyDrop : 0),
+    );
     if (negativeDelta < 0 && Math.abs(negativeDelta) > weeklyAllowedDrop) {
-      delta += (-negativeDelta - weeklyAllowedDrop);
+      delta += -negativeDelta - weeklyAllowedDrop;
     }
     const after = clampMorale(before + delta);
-    const nextWeeklyDrop = previousWeek === currentWeek ? Math.max(0, weeklyDrop - Math.min(0, delta)) : Math.max(0, -Math.min(0, delta));
-    const lowStreak = after < SATISFACTION_CONFIG.lowMoraleThreshold
-      ? Number(previous.satisfactionLowMoraleStreak ?? 0) + 1
-      : 0;
-    const wantsOut = Boolean(previous.mailboxWantsOut) || lowStreak >= SATISFACTION_CONFIG.lowMoraleStreakForExit;
+    const nextWeeklyDrop =
+      previousWeek === currentWeek
+        ? Math.max(0, weeklyDrop - Math.min(0, delta))
+        : Math.max(0, -Math.min(0, delta));
+    const lowStreak =
+      after < SATISFACTION_CONFIG.lowMoraleThreshold
+        ? Number(previous.satisfactionLowMoraleStreak ?? 0) + 1
+        : 0;
+    const wantsOut =
+      Boolean(previous.mailboxWantsOut) || lowStreak >= SATISFACTION_CONFIG.lowMoraleStreakForExit;
 
     nextStats[player.id] = {
       ...previous,
@@ -312,7 +363,18 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
     };
     if (wantsOut) mailboxWantsOutOverrides.add(player.id);
     else mailboxWantsOutOverrides.delete(player.id);
-    changes.push({ playerId: player.id, before, after, delta: after - before, reason, frozen: false, missedExpectation: !meetsExpectation, starter: started, minutes: minutesPlayed, role });
+    changes.push({
+      playerId: player.id,
+      before,
+      after,
+      delta: after - before,
+      reason,
+      frozen: false,
+      missedExpectation: !meetsExpectation,
+      starter: started,
+      minutes: minutesPlayed,
+      role,
+    });
   }
   return { updatedStats: nextStats, changes };
 }

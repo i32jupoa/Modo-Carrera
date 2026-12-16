@@ -84,7 +84,8 @@ function publish(rumor: Rumor, options: PublishOptions = {}): Rumor | null {
     !options.allowUserClub &&
     userClubId &&
     (rumor.clubId === userClubId || rumor.targetClubId === userClubId)
-  ) return null;
+  )
+    return null;
 
   // Un mismo club puede protagonizar varias historias reales en un día. El
   // límite evita que un solo equipo monopolice el feed con rumores menores,
@@ -93,7 +94,8 @@ function publish(rumor: Rumor, options: PublishOptions = {}): Rumor | null {
   if (
     !options.priority &&
     publishedTodayBy(rumor.clubId, rumor.date) >= RUMOR_RULES.maxPerClubPerDay
-  ) return null;
+  )
+    return null;
   rumors.push(rumor);
   rumorIds.add(rumor.id);
   // Recorte por lotes: recortar de uno en uno sobre un array de ~26.000
@@ -168,37 +170,36 @@ export function rumorInterest(
 }
 
 /** Actualización diaria de una puja que sigue viva. */
-export function rumorActiveBid(
-  clubId: string,
-  playerId: string,
-  date: string,
-): Rumor | null {
+export function rumorActiveBid(clubId: string, playerId: string, date: string): Rumor | null {
   const player = getPlayer(playerId);
   const userClubId = getUserClubId();
   if (!player || !player.clubId || !playerId) return null;
   if (userClubId && (player.clubId === userClubId || clubId === userClubId)) return null;
-  if (seededUnit(clubId, playerId, date, "active-rumor") > RUMOR_RULES.activeInterestPublishChance) return null;
+  if (seededUnit(clubId, playerId, date, "active-rumor") > RUMOR_RULES.activeInterestPublishChance)
+    return null;
 
   const rivals = competitionFor(playerId, clubId);
   const ownBid = bidsFor(playerId).find((bid) => bid.clubId === clubId);
   const bigSaga =
-    player.ovr >= RUMOR_RULES.relevantOvr ||
-    (ownBid?.amount ?? 0) >= RUMOR_RULES.relevantFee;
-  return publish({
-    id: makeId("interest", clubId, playerId, date, "active"),
-    date,
-    kind: "interest",
-    clubId,
-    playerId,
-    targetClubId: player.clubId,
-    text:
-      rivals > 0
-        ? `El ${clubName(clubId)} mantiene abiertas las negociaciones por ${player.name}. Otros clubes también siguen pendientes.`
-        : `El ${clubName(clubId)} sigue negociando con el ${clubName(player.clubId)} por ${player.name}.`,
-    reliability: Math.min(0.94, 0.78 + rivals * 0.04),
-    fee: ownBid?.amount,
-    ovr: player.ovr,
-  }, { priority: bigSaga });
+    player.ovr >= RUMOR_RULES.relevantOvr || (ownBid?.amount ?? 0) >= RUMOR_RULES.relevantFee;
+  return publish(
+    {
+      id: makeId("interest", clubId, playerId, date, "active"),
+      date,
+      kind: "interest",
+      clubId,
+      playerId,
+      targetClubId: player.clubId,
+      text:
+        rivals > 0
+          ? `El ${clubName(clubId)} mantiene abiertas las negociaciones por ${player.name}. Otros clubes también siguen pendientes.`
+          : `El ${clubName(clubId)} sigue negociando con el ${clubName(player.clubId)} por ${player.name}.`,
+      reliability: Math.min(0.94, 0.78 + rivals * 0.04),
+      fee: ownBid?.amount,
+      ovr: player.ovr,
+    },
+    { priority: bigSaga },
+  );
 }
 
 /** Rumor de guerra de ofertas cuando hay dos o más clubes detrás. */
@@ -217,34 +218,40 @@ export function rumorBidWar(playerId: string, date: string): Rumor | null {
     .slice(0, 3)
     .map((bid) => clubName(bid.clubId))
     .join(", ");
-  return publish({
-    id: makeId("bid-war", bids[0]!.clubId, playerId, date),
-    date,
-    kind: "bid-war",
-    clubId: bids[0]!.clubId,
-    playerId,
-    targetClubId: player.clubId,
-    text: `Subasta por ${player.name}: ${names} se disputan su fichaje.`,
-    reliability: Math.min(0.97, 0.84 + bids.length * 0.04),
-    fee: Math.max(...bids.map((bid) => bid.amount)),
-    ovr: player.ovr,
-  }, { priority: player.ovr >= RUMOR_RULES.relevantOvr });
+  return publish(
+    {
+      id: makeId("bid-war", bids[0]!.clubId, playerId, date),
+      date,
+      kind: "bid-war",
+      clubId: bids[0]!.clubId,
+      playerId,
+      targetClubId: player.clubId,
+      text: `Subasta por ${player.name}: ${names} se disputan su fichaje.`,
+      reliability: Math.min(0.97, 0.84 + bids.length * 0.04),
+      fee: Math.max(...bids.map((bid) => bid.amount)),
+      ovr: player.ovr,
+    },
+    { priority: player.ovr >= RUMOR_RULES.relevantOvr },
+  );
 }
 
 /** Rumor de jugador que quiere salir de su club. */
 export function rumorWantsOut(playerId: string, date: string): Rumor | null {
   const player = getPlayer(playerId);
   if (!player || !player.clubId) return null;
-  return publish({
-    id: makeId("wants-out", player.clubId, playerId, date),
-    date,
-    kind: "wants-out",
-    clubId: player.clubId,
-    playerId,
-    text: `${player.name} pide salir del ${clubName(player.clubId)} y busca un nuevo destino.`,
-    reliability: 0.7,
-    ovr: player.ovr,
-  }, { priority: player.ovr >= RUMOR_RULES.relevantOvr });
+  return publish(
+    {
+      id: makeId("wants-out", player.clubId, playerId, date),
+      date,
+      kind: "wants-out",
+      clubId: player.clubId,
+      playerId,
+      text: `${player.name} pide salir del ${clubName(player.clubId)} y busca un nuevo destino.`,
+      reliability: 0.7,
+      ovr: player.ovr,
+    },
+    { priority: player.ovr >= RUMOR_RULES.relevantOvr },
+  );
 }
 
 /** Rumor de club buscando refuerzos en una demarcación concreta. */
@@ -281,7 +288,8 @@ export function rumorRenewal(
     targetClubId: clubId,
     text: agreed
       ? `${player.name} renueva con el ${clubName(clubId)}.`
-      : reason?.trim() || `El ${clubName(clubId)} negocia la renovación de ${player.name}, sin acuerdo por ahora.`,
+      : reason?.trim() ||
+        `El ${clubName(clubId)} negocia la renovación de ${player.name}, sin acuerdo por ahora.`,
     reliability: agreed ? 1 : 0.6,
   });
 }
@@ -347,7 +355,8 @@ function hasPriorSaga(clubId: string, playerId: string, date: string): boolean {
       rumor.playerId === playerId &&
       rumor.clubId === clubId &&
       (rumor.kind === "interest" || rumor.kind === "bid-war")
-    ) return true;
+    )
+      return true;
   }
   return false;
 }
@@ -376,11 +385,8 @@ export function rumorTransferSaga(
   // la noticia bomba debe tener su secuencia en el feed.
   const clauseAgainstUser =
     options.isReleaseClause && sellerClubId === userClubId && clubId !== userClubId;
-  if (
-    userClubId &&
-    !clauseAgainstUser &&
-    (clubId === userClubId || sellerClubId === userClubId)
-  ) return null;
+  if (userClubId && !clauseAgainstUser && (clubId === userClubId || sellerClubId === userClubId))
+    return null;
   if (hasPriorSaga(clubId, playerId, date)) return null;
 
   const fee = options.fee ?? 0;

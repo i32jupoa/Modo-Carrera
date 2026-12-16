@@ -10,8 +10,16 @@ const GEO_URL = "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json"
 type GlobeProps = { team: Team | null };
 
 export default function ClubSelectionGlobe({ team }: GlobeProps) {
-  const point = useMemo(() => team ? getTeamGeoPoint(team) : { longitude: 0, latitude: 20, precision: "country" as const }, [team]);
-  const [rotation, setRotation] = useState<[number, number, number]>([-point.longitude, -point.latitude, 0]);
+  const point = useMemo(
+    () =>
+      team ? getTeamGeoPoint(team) : { longitude: 0, latitude: 20, precision: "country" as const },
+    [team],
+  );
+  const [rotation, setRotation] = useState<[number, number, number]>([
+    -point.longitude,
+    -point.latitude,
+    0,
+  ]);
   const [globeScale, setGlobeScale] = useState(205);
   const rotationRef = useRef(rotation);
   const scaleRef = useRef(205);
@@ -61,15 +69,25 @@ export default function ClubSelectionGlobe({ team }: GlobeProps) {
   const country = team ? LEAGUES[String(team.league)]?.country : "Mundo";
 
   return (
-    <section className="club-globe-card" aria-label="Ubicación del club en el mundo" style={{ "--globe-accent": teamColor } as React.CSSProperties}>
+    <section
+      className="club-globe-card"
+      aria-label="Ubicación del club en el mundo"
+      style={{ "--globe-accent": teamColor } as React.CSSProperties}
+    >
       <div className="club-globe-card__heading">
         <div>
-          <span className="club-selection-eyebrow"><Orbit size={12} /> UBICACIÓN DEL CLUB</span>
+          <span className="club-selection-eyebrow">
+            <Orbit size={12} /> UBICACIÓN DEL CLUB
+          </span>
           <div className="club-globe-card__location">
-            {team ? `${getTeamLocationName(team) ? `${getTeamLocationName(team)}, ` : ""}${country}` : "Explora el mundo del fútbol"}
+            {team
+              ? `${getTeamLocationName(team) ? `${getTeamLocationName(team)}, ` : ""}${country}`
+              : "Explora el mundo del fútbol"}
           </div>
         </div>
-        <span className="club-globe-card__live"><span /> {team ? "ENFOQUE ACTIVO" : "VISTA GLOBAL"}</span>
+        <span className="club-globe-card__live">
+          <span /> {team ? "ENFOQUE ACTIVO" : "VISTA GLOBAL"}
+        </span>
       </div>
 
       <div className="club-globe-stage">
@@ -91,28 +109,92 @@ export default function ClubSelectionGlobe({ team }: GlobeProps) {
               <stop offset="0%" stopColor={teamColor} stopOpacity="0.34" />
               <stop offset="100%" stopColor={teamColor} stopOpacity="0" />
             </radialGradient>
-            <filter id="club-globe-glow"><feGaussianBlur stdDeviation="5" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
-            <clipPath id="club-globe-clip"><circle cx="230" cy="180" r="171" /></clipPath>
+            <filter id="club-globe-glow">
+              <feGaussianBlur stdDeviation="5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <clipPath id="club-globe-clip">
+              <circle cx="230" cy="180" r="171" />
+            </clipPath>
           </defs>
-          <circle cx="230" cy="180" r="171" fill="url(#club-globe-ocean)" stroke="rgba(180,220,255,.2)" strokeWidth="1" />
+          <circle
+            cx="230"
+            cy="180"
+            r="171"
+            fill="url(#club-globe-ocean)"
+            stroke="rgba(180,220,255,.2)"
+            strokeWidth="1"
+          />
           <g clipPath="url(#club-globe-clip)">
-            <path d="M59 180 H401 M230 9 V351" stroke="rgba(190,220,240,.10)" strokeWidth=".6" fill="none" />
-            <ellipse cx="230" cy="180" rx="171" ry="54" fill="none" stroke="rgba(190,220,240,.10)" strokeWidth=".6" />
-            <ellipse cx="230" cy="180" rx="171" ry="111" fill="none" stroke="rgba(190,220,240,.08)" strokeWidth=".6" />
-            <ellipse cx="230" cy="180" rx="90" ry="171" fill="none" stroke="rgba(190,220,240,.08)" strokeWidth=".6" />
-            <ellipse cx="230" cy="180" rx="37" ry="171" fill="none" stroke="rgba(190,220,240,.06)" strokeWidth=".6" />
+            <path
+              d="M59 180 H401 M230 9 V351"
+              stroke="rgba(190,220,240,.10)"
+              strokeWidth=".6"
+              fill="none"
+            />
+            <ellipse
+              cx="230"
+              cy="180"
+              rx="171"
+              ry="54"
+              fill="none"
+              stroke="rgba(190,220,240,.10)"
+              strokeWidth=".6"
+            />
+            <ellipse
+              cx="230"
+              cy="180"
+              rx="171"
+              ry="111"
+              fill="none"
+              stroke="rgba(190,220,240,.08)"
+              strokeWidth=".6"
+            />
+            <ellipse
+              cx="230"
+              cy="180"
+              rx="90"
+              ry="171"
+              fill="none"
+              stroke="rgba(190,220,240,.08)"
+              strokeWidth=".6"
+            />
+            <ellipse
+              cx="230"
+              cy="180"
+              rx="37"
+              ry="171"
+              fill="none"
+              stroke="rgba(190,220,240,.06)"
+              strokeWidth=".6"
+            />
             <Geographies geography={GEO_URL}>
-              {({ geographies }: { geographies: any[] }) => geographies.map((geo: any) => (
-                <Geography
-                  key={geo.rsmKey}
-                  geography={geo}
-                  style={{
-                    default: { fill: "#34536a", stroke: "#7895a9", strokeWidth: 0.42, outline: "none" },
-                    hover: { fill: "#41647c", stroke: "#94b2c6", strokeWidth: 0.5, outline: "none" },
-                    pressed: { outline: "none" },
-                  }}
-                />
-              ))}
+              {({ geographies }: { geographies: any[] }) =>
+                geographies.map((geo: any) => (
+                  <Geography
+                    key={geo.rsmKey}
+                    geography={geo}
+                    style={{
+                      default: {
+                        fill: "#34536a",
+                        stroke: "#7895a9",
+                        strokeWidth: 0.42,
+                        outline: "none",
+                      },
+                      hover: {
+                        fill: "#41647c",
+                        stroke: "#94b2c6",
+                        strokeWidth: 0.5,
+                        outline: "none",
+                      },
+                      pressed: { outline: "none" },
+                    }}
+                  />
+                ))
+              }
             </Geographies>
             {team && (
               <Marker coordinates={[point.longitude, point.latitude]}>
@@ -122,8 +204,18 @@ export default function ClubSelectionGlobe({ team }: GlobeProps) {
                   <circle r="15" fill="url(#club-globe-highlight)" />
                   <circle r="6.4" fill={teamColor} stroke="#fff" strokeWidth="1.6" />
                   <circle r="13" fill="none" stroke={teamColor} strokeWidth="1.5" opacity=".9">
-                    <animate attributeName="r" values="8;20;8" dur="2.3s" repeatCount="indefinite" />
-                    <animate attributeName="opacity" values=".8;0;.8" dur="2.3s" repeatCount="indefinite" />
+                    <animate
+                      attributeName="r"
+                      values="8;20;8"
+                      dur="2.3s"
+                      repeatCount="indefinite"
+                    />
+                    <animate
+                      attributeName="opacity"
+                      values=".8;0;.8"
+                      dur="2.3s"
+                      repeatCount="indefinite"
+                    />
                   </circle>
                 </g>
               </Marker>
@@ -136,10 +228,19 @@ export default function ClubSelectionGlobe({ team }: GlobeProps) {
       </div>
 
       <div className="club-globe-card__footer">
-        <div className="club-globe-card__pin"><MapPin size={13} style={{ color: teamColor }} />
-          <span>{team ? (point.precision === "city" ? "Ciudad del club" : "Zona aproximada del país") : "Los clubes se ubican según su ciudad"}</span>
+        <div className="club-globe-card__pin">
+          <MapPin size={13} style={{ color: teamColor }} />
+          <span>
+            {team
+              ? point.precision === "city"
+                ? "Ciudad del club"
+                : "Zona aproximada del país"
+              : "Los clubes se ubican según su ciudad"}
+          </span>
         </div>
-        <span className="club-globe-card__coordinates">{point.latitude.toFixed(2)}° · {point.longitude.toFixed(2)}°</span>
+        <span className="club-globe-card__coordinates">
+          {point.latitude.toFixed(2)}° · {point.longitude.toFixed(2)}°
+        </span>
       </div>
     </section>
   );

@@ -69,7 +69,10 @@ export function hydrateMarketPlayerSquadRoles(
 }
 
 /** Actualiza el rol cuando se negocia o recalcula la importancia de un jugador. */
-export function registerMarketPlayerSquadRole(playerId: string, squadRole?: SquadRole | null): void {
+export function registerMarketPlayerSquadRole(
+  playerId: string,
+  squadRole?: SquadRole | null,
+): void {
   if (!playerId) return;
   if (squadRole) squadRoles.set(String(playerId), squadRole);
   else squadRoles.delete(String(playerId));
@@ -126,8 +129,6 @@ export function hydrateMarketPlayerSignals(
     usage.set(key, players);
   }
 }
-
-
 
 /** Rehidrata lesiones persistidas de la partida para que el mercado pueda reaccionar. */
 export function hydrateMarketPlayerInjuries(entries: readonly MarketInjurySnapshot[]): void {

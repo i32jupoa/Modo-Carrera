@@ -58,7 +58,9 @@ function teamResultLabel(fixture: CoreFixture): string {
   return `${fixture.result?.homeGoals ?? 0}-${fixture.result?.awayGoals ?? 0}`;
 }
 
-function scorerCounts(fixture: CoreFixture): Map<string, { name: string; goals: number; minutes: number[] }> {
+function scorerCounts(
+  fixture: CoreFixture,
+): Map<string, { name: string; goals: number; minutes: number[] }> {
   const result = new Map<string, { name: string; goals: number; minutes: number[] }>();
   for (const event of fixture.result?.events ?? []) {
     if (!["goal", "penalty_goal", "free_kick_goal"].includes(event.type)) continue;
@@ -85,7 +87,8 @@ export function detectFixtureFacts(
   const totalGoals = homeGoals + awayGoals;
   const events = fixture.result.events ?? [];
   const scorers = scorerCounts(fixture);
-  const winner = homeGoals === awayGoals ? null : homeGoals > awayGoals ? fixture.homeId : fixture.awayId;
+  const winner =
+    homeGoals === awayGoals ? null : homeGoals > awayGoals ? fixture.homeId : fixture.awayId;
 
   const regularGoalMinutes = events
     .filter((event) => ["goal", "penalty_goal", "free_kick_goal"].includes(event.type))
@@ -111,18 +114,30 @@ export function detectFixtureFacts(
   const homeStrength = teamStrength?.(fixture.homeId)?.value ?? 0;
   const awayStrength = teamStrength?.(fixture.awayId)?.value ?? 0;
   const strengthGap = Math.abs(homeStrength - awayStrength);
-  const favoriteLost = winner !== null && strengthGap >= 12
-    ? homeStrength > awayStrength
-      ? winner === fixture.awayId
-      : winner === fixture.homeId
-    : false;
+  const favoriteLost =
+    winner !== null && strengthGap >= 12
+      ? homeStrength > awayStrength
+        ? winner === fixture.awayId
+        : winner === fixture.homeId
+      : false;
 
   const base: NewsEvent = {
     id: `match:${fixture.id}`,
     date: matchDate(fixture, date),
     type: "match",
-    category: fixture.europeanCompetition ? "europa" : fixture.competition === "cup" ? "liga" : "liga",
-    relevance: Math.min(100, 25 + totalGoals * 5 + (comeback ? 15 : 0) + (favoriteLost ? 18 : 0) + (userTeamId && (fixture.homeId === userTeamId || fixture.awayId === userTeamId) ? 18 : 0)),
+    category: fixture.europeanCompetition
+      ? "europa"
+      : fixture.competition === "cup"
+        ? "liga"
+        : "liga",
+    relevance: Math.min(
+      100,
+      25 +
+        totalGoals * 5 +
+        (comeback ? 15 : 0) +
+        (favoriteLost ? 18 : 0) +
+        (userTeamId && (fixture.homeId === userTeamId || fixture.awayId === userTeamId) ? 18 : 0),
+    ),
     entities: {
       teamIds: [fixture.homeId, fixture.awayId],
       competitionId: fixture.europeanCompetition,
@@ -144,7 +159,12 @@ export function detectFixtureFacts(
       isBigWin: Math.abs(homeGoals - awayGoals) >= 4,
       totalGoals,
       cleanSheet: homeGoals === 0 || awayGoals === 0,
-      cleanSheetTeamId: homeGoals === 0 && awayGoals > 0 ? fixture.awayId : awayGoals === 0 && homeGoals > 0 ? fixture.homeId : undefined,
+      cleanSheetTeamId:
+        homeGoals === 0 && awayGoals > 0
+          ? fixture.awayId
+          : awayGoals === 0 && homeGoals > 0
+            ? fixture.homeId
+            : undefined,
       teamStrengthGap: strengthGap,
       surprise: favoriteLost,
     },
@@ -162,7 +182,12 @@ export function detectFixtureFacts(
       date: matchDate(fixture, date),
       type: "player_achievement",
       category: "jugadores",
-      relevance: Math.min(100, 55 + scorer.goals * 7 + (userTeamId && (fixture.homeId === userTeamId || fixture.awayId === userTeamId) ? 12 : 0)),
+      relevance: Math.min(
+        100,
+        55 +
+          scorer.goals * 7 +
+          (userTeamId && (fixture.homeId === userTeamId || fixture.awayId === userTeamId) ? 12 : 0),
+      ),
       entities: {
         teamIds: [fixture.homeId, fixture.awayId],
         playerIds: [playerId],
@@ -190,7 +215,11 @@ export function detectFixtureFacts(
       type: "injury",
       category: "jugadores",
       relevance: Math.min(100, 45 + Math.min(30, (injury.durationDays ?? 0) / 4)),
-      entities: { teamIds: [fixture.homeId, fixture.awayId], playerIds: [injury.playerId], leagueId: fixture.league },
+      entities: {
+        teamIds: [fixture.homeId, fixture.awayId],
+        playerIds: [injury.playerId],
+        leagueId: fixture.league,
+      },
       data: {
         homeId: fixture.homeId,
         awayId: fixture.awayId,
@@ -210,7 +239,11 @@ export function detectFixtureFacts(
       type: "suspension",
       category: "jugadores",
       relevance: 52,
-      entities: { teamIds: [fixture.homeId, fixture.awayId], playerIds: [card.playerId], leagueId: fixture.league },
+      entities: {
+        teamIds: [fixture.homeId, fixture.awayId],
+        playerIds: [card.playerId],
+        leagueId: fixture.league,
+      },
       data: {
         homeId: fixture.homeId,
         awayId: fixture.awayId,
@@ -220,7 +253,6 @@ export function detectFixtureFacts(
       },
     });
   }
-
 
   return facts;
 }
@@ -241,7 +273,9 @@ export function detectStandingsFacts(
     const currentPosition = new Map(current.map((row, index) => [row.teamId, index + 1]));
     const previousLeader = previous[0]?.teamId;
     const currentLeader = current[0]?.teamId;
-    const leaderChanged = Boolean(previousLeader && currentLeader && previousLeader !== currentLeader);
+    const leaderChanged = Boolean(
+      previousLeader && currentLeader && previousLeader !== currentLeader,
+    );
 
     if (leaderChanged) {
       const runnerUp = current[1];
@@ -275,7 +309,7 @@ export function detectStandingsFacts(
           id: `position-change:${leagueId}:${userTeamId}:${to}:${currentRow?.points ?? 0}`,
           date,
           type: "standings_change",
-          category: "club" ,
+          category: "club",
           relevance: Math.min(100, 62 + Math.min(24, Math.abs(from - to) * 5)),
           entities: { teamIds: [userTeamId], leagueId },
           data: {
@@ -291,15 +325,28 @@ export function detectStandingsFacts(
   return facts;
 }
 
-export function snapshotStandings(standings: Record<string, CoreStanding[]>): Record<string, Array<{ teamId: string; position: number; points: number; gd: number }>> {
-  const snapshot: Record<string, Array<{ teamId: string; position: number; points: number; gd: number }>> = {};
+export function snapshotStandings(
+  standings: Record<string, CoreStanding[]>,
+): Record<string, Array<{ teamId: string; position: number; points: number; gd: number }>> {
+  const snapshot: Record<
+    string,
+    Array<{ teamId: string; position: number; points: number; gd: number }>
+  > = {};
   for (const [leagueId, rows] of Object.entries(standings)) {
     const active = rows.filter((row) => row.played > 0 || row.points !== 0 || row.gd !== 0);
     if (active.length === 0) continue;
-    const sorted = [...active].sort((a, b) =>
-      (a.position != null && b.position != null ? a.position - b.position : 0) ||
-      b.points - a.points || b.gd - a.gd);
-    snapshot[leagueId] = sorted.map((row, index) => ({ teamId: row.teamId, position: index + 1, points: row.points, gd: row.gd }));
+    const sorted = [...active].sort(
+      (a, b) =>
+        (a.position != null && b.position != null ? a.position - b.position : 0) ||
+        b.points - a.points ||
+        b.gd - a.gd,
+    );
+    snapshot[leagueId] = sorted.map((row, index) => ({
+      teamId: row.teamId,
+      position: index + 1,
+      points: row.points,
+      gd: row.gd,
+    }));
   }
   return snapshot;
 }

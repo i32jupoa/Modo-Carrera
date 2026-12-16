@@ -13,7 +13,12 @@ import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
 import { TeamLogo } from "@/components/TeamLogo";
 import { bestStartingLineup, maximumWeightLineupAssignment, type Player } from "@/data/players";
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
-import { fcPlayerById, injuryRemainingDays, isPlayerInjuredAtDate, usePlayersStore } from "@/store/playersStore";
+import {
+  fcPlayerById,
+  injuryRemainingDays,
+  isPlayerInjuredAtDate,
+  usePlayersStore,
+} from "@/store/playersStore";
 import { FootballPitch, PlayerNode, slotText } from "@/components/FootballPitch";
 import { RoomBackdrop } from "@/components/RoomBackdrop";
 import { LineupHeader, formationShort } from "@/components/lineup/LineupHeader";
@@ -105,7 +110,12 @@ export const Route = createFileRoute("/lineup")({ component: LineupPage });
 const LINEUP_ROOM_IMAGE = "/direccion/pizarra-tactica.webp";
 
 type RosterSort = "position" | "ovr" | "energy";
-const GROUP_SHORT: Record<PositionGroup, string> = { GK: "POR", DEF: "DEF", MID: "MED", FWD: "DEL" };
+const GROUP_SHORT: Record<PositionGroup, string> = {
+  GK: "POR",
+  DEF: "DEF",
+  MID: "MED",
+  FWD: "DEL",
+};
 
 /** Demarcaciones del jugador: principal y alternativas, todas al mismo nivel. */
 function posCodesOf(player: { positions?: any; position?: string }): PosCode[] {
@@ -124,11 +134,16 @@ function competitionKeyForFixture(fixture: any): LineupCompetition {
 
 function competitionLabel(competition: LineupCompetition): string {
   switch (competition) {
-    case "cup": return "Copa nacional";
-    case "ucl": return "Champions League";
-    case "uel": return "Europa League";
-    case "uecl": return "Conference League";
-    default: return "Liga";
+    case "cup":
+      return "Copa nacional";
+    case "ucl":
+      return "Champions League";
+    case "uel":
+      return "Europa League";
+    case "uecl":
+      return "Conference League";
+    default:
+      return "Liga";
   }
 }
 
@@ -219,8 +234,16 @@ function LineupPage() {
   }, [save, fixtureId]);
   const europeanCompetition = useMemo(() => {
     if (!save || !fixtureId) return undefined as "uel" | "uecl" | undefined;
-    if (Array.isArray((save as any).uelFixtures) && (save as any).uelFixtures.some((f: any) => f.id === fixtureId)) return "uel" as const;
-    if (Array.isArray((save as any).ueclFixtures) && (save as any).ueclFixtures.some((f: any) => f.id === fixtureId)) return "uecl" as const;
+    if (
+      Array.isArray((save as any).uelFixtures) &&
+      (save as any).uelFixtures.some((f: any) => f.id === fixtureId)
+    )
+      return "uel" as const;
+    if (
+      Array.isArray((save as any).ueclFixtures) &&
+      (save as any).ueclFixtures.some((f: any) => f.id === fixtureId)
+    )
+      return "uecl" as const;
     return undefined;
   }, [save, fixtureId]);
   // Live mode: the match is paused and we must come back to the exact minute.
@@ -240,7 +263,8 @@ function LineupPage() {
   // minimapa. No se debe mostrar el 100% persistido antes del encuentro.
   const playerEnergy = (player: any) => {
     const liveEnergy = live?.stamina?.[player.id];
-    const raw = liveEnergy !== undefined && Number.isFinite(Number(liveEnergy)) ? liveEnergy : player.energy;
+    const raw =
+      liveEnergy !== undefined && Number.isFinite(Number(liveEnergy)) ? liveEnergy : player.energy;
     const value = Number(raw ?? player.energy ?? 100);
     return Math.max(0, Math.min(100, Number.isFinite(value) ? value : 100));
   };
@@ -260,7 +284,7 @@ function LineupPage() {
   useEffect(() => {
     const s = loadSave();
     if (!s) {
-      navigate({ to: "/" });
+      // Sin partida: la raíz muestra NoSaveState (fase J), sin redirección silenciosa.
       return;
     }
     setSave(s);
@@ -268,7 +292,11 @@ function LineupPage() {
     // Reconstruir el runtime de convocatoria desde el save activo. Así
     // Dirección de equipo funciona correctamente incluso después de recargar
     // el navegador o cambiar desde otra partida sin visitar Cantera antes.
-    void ensureAcademyClub(s.myTeamId, Number(s.season?.slice(0, 4) ?? currentDate.slice(0, 4)), currentDate).catch((error) => {
+    void ensureAcademyClub(
+      s.myTeamId,
+      Number(s.season?.slice(0, 4) ?? currentDate.slice(0, 4)),
+      currentDate,
+    ).catch((error) => {
       console.warn("[lineup] academy load failed:", error);
     });
 
@@ -279,7 +307,9 @@ function LineupPage() {
         liveBaseXIRef.current = st.lineup;
         liveGoneRef.current = [...(st.gone || [])];
         liveGoneSlotIndexesRef.current = { ...((st as any).goneSlotIndexes || {}) };
-        livePendingForcedInjurySlotsRef.current = { ...((st as any).pendingForcedInjurySlots || {}) };
+        livePendingForcedInjurySlotsRef.current = {
+          ...((st as any).pendingForcedInjurySlots || {}),
+        };
         setStartingXI(st.lineup);
         setBench(st.bench);
         setSelectedFormation((st.formation || "Táctica 4-3-3") as FormationName);
@@ -298,9 +328,7 @@ function LineupPage() {
       // Reserva -> Suplente change when the page was reopened.
       const savedSubstitutes = Array.from(
         new Set(
-          (s.substitutes?.[s.myTeamId] ?? []).filter(
-            (id) => id && !savedLineup.includes(id),
-          ),
+          (s.substitutes?.[s.myTeamId] ?? []).filter((id) => id && !savedLineup.includes(id)),
         ),
       ).slice(0, 12);
       setBench(savedSubstitutes);
@@ -356,9 +384,7 @@ function LineupPage() {
       save.substitutes ?? {},
       save.myTeamId,
     );
-    const rawSavedSubs = hasSavedSubs
-      ? (save.substitutes?.[save.myTeamId] ?? [])
-      : [];
+    const rawSavedSubs = hasSavedSubs ? (save.substitutes?.[save.myTeamId] ?? []) : [];
     // A few older careers contain `substitutes[teamId] = []` even though the
     // active tactic plan already has the real 12-man bench. Treat an empty
     // saved array as "not configured" and recover from the active plan instead
@@ -394,7 +420,16 @@ function LineupPage() {
 
   const squad = useMemo(
     () => (save && ready ? getSimSquad(save.myTeamId) : []),
-    [save, ready, getSimSquad, rosterIds, clubOverrides, dynamicPlayers, playerStats, academyRefreshKey],
+    [
+      save,
+      ready,
+      getSimSquad,
+      rosterIds,
+      clubOverrides,
+      dynamicPlayers,
+      playerStats,
+      academyRefreshKey,
+    ],
   );
   const leagueMd = save ? save.currentMatchday[save.myLeague] : 0;
   const isCurrentlyInjured = (player: any) => isPlayerInjuredAtDate(player, currentDate, leagueMd);
@@ -420,9 +455,7 @@ function LineupPage() {
       if (!id || !available.has(id)) return "";
       const player = squad.find((p) => p.id === id);
       if (!player || isCurrentlyInjured(player)) return "";
-      const requiredPosition = formationSlots[index]
-        ? slotPosCode(formationSlots[index])
-        : null;
+      const requiredPosition = formationSlots[index] ? slotPosCode(formationSlots[index]) : null;
       // También sanea carreras antiguas: un jugador solo permanece en el
       // hueco si su posición principal o alternativa coincide exactamente.
       return requiredPosition && canPlayInSlot(player, requiredPosition) ? id : "";
@@ -535,7 +568,11 @@ function LineupPage() {
 
     const suspensions = save.suspensions[save.myTeamId] ?? [];
     const suspendedPlayerIds = new Set(
-      suspensions.filter((s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition).map((s) => s.playerId),
+      suspensions
+        .filter(
+          (s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+        )
+        .map((s) => s.playerId),
     );
 
     const suspendedPlayers = squad.filter(
@@ -632,9 +669,10 @@ function LineupPage() {
   const liveRedUnassignedIds = useMemo(() => {
     if (liveRedCardIds.length === 0) return [];
     return liveRedCardIds.filter(
-      (id) => !Number.isInteger(
-        liveGoneSlotIndexesRef.current[id] ?? (live as any)?.goneSlotIndexes?.[id],
-      ),
+      (id) =>
+        !Number.isInteger(
+          liveGoneSlotIndexesRef.current[id] ?? (live as any)?.goneSlotIndexes?.[id],
+        ),
     );
   }, [liveRedCardIds, live, startingXI]);
 
@@ -668,9 +706,7 @@ function LineupPage() {
     [liveRedCardIds, liveNoChangeInjuryIds, startingXI],
   );
   const liveCanRemainUnderfilled =
-    liveMode &&
-    activeStartersCount < 11 &&
-    11 - activeStartersCount <= intentionalLiveVacancyCount;
+    liveMode && activeStartersCount < 11 && 11 - activeStartersCount <= intentionalLiveVacancyCount;
 
   const formationPositions = getFormationPositions(selectedFormation);
 
@@ -1029,7 +1065,9 @@ function LineupPage() {
 
   function handleBenchPlayerClick(playerId: string) {
     if (liveMode && selectedRedHolePlayerId) {
-      toast.error("El hueco de la expulsión no puede rellenarse con un suplente. Solo puede moverse entre jugadores del 11 titular.");
+      toast.error(
+        "El hueco de la expulsión no puede rellenarse con un suplente. Solo puede moverse entre jugadores del 11 titular.",
+      );
       return;
     }
     if (selectedRedHolePlayerId) setSelectedRedHolePlayerId(null);
@@ -1045,7 +1083,11 @@ function LineupPage() {
     // Check if player is suspended
     const suspensions = save?.suspensions[save.myTeamId] ?? [];
     const suspendedPlayerIds = new Set(
-      suspensions.filter((s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition).map((s) => s.playerId),
+      suspensions
+        .filter(
+          (s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+        )
+        .map((s) => s.playerId),
     );
     if (suspendedPlayerIds.has(player.id)) {
       const suspension = suspensions.find((s) => s.playerId === player.id);
@@ -1112,7 +1154,8 @@ function LineupPage() {
     const side = live.result?.homeId === save?.myTeamId ? "home" : "away";
     const cards = live.result?.cards || [];
     for (const card of cards) {
-      const isRed = card.team === side &&
+      const isRed =
+        card.team === side &&
         (card.cardType === "red" || card.isSecondYellow) &&
         Number(card.minute ?? 0) <= Number(live.minute ?? 0);
       if (!isRed) continue;
@@ -1140,7 +1183,9 @@ function LineupPage() {
       Object.values(liveGoneSlotIndexesRef.current).filter((value) => Number.isInteger(value)),
     );
     const injuryIndexes = new Set(
-      Object.values(livePendingForcedInjurySlotsRef.current).filter((value) => Number.isInteger(value)),
+      Object.values(livePendingForcedInjurySlotsRef.current).filter((value) =>
+        Number.isInteger(value),
+      ),
     );
     if (assignedIndexes.has(targetIndex)) {
       toast.error("Ese hueco ya pertenece a otra expulsión.");
@@ -1165,7 +1210,11 @@ function LineupPage() {
 
     const targetPlayer = squad.find((p) => p.id === startingXI[targetIndex]);
     const sourceSlot = formationPositions[sourceIndex];
-    if (targetPlayer && isKeeperForLiveLineup(targetPlayer) && getSlotCodeForKey(sourceSlot) !== "GK") {
+    if (
+      targetPlayer &&
+      isKeeperForLiveLineup(targetPlayer) &&
+      getSlotCodeForKey(sourceSlot) !== "GK"
+    ) {
       toast.error("El portero no puede desplazarse a una posición de jugador de campo.");
       return;
     }
@@ -1184,7 +1233,9 @@ function LineupPage() {
     };
     setSelectedPlayer(null);
     setSelectedRedHolePlayerId(null);
-    toast.success(`Hueco de ${"expulsión"} colocado en ${emptySlotLabel(formationPositions[targetIndex])}.`);
+    toast.success(
+      `Hueco de ${"expulsión"} colocado en ${emptySlotLabel(formationPositions[targetIndex])}.`,
+    );
   }
 
   function livePendingForcedInjurySlotAt(slotIndex: number): string | null {
@@ -1230,7 +1281,9 @@ function LineupPage() {
     };
     setSelectedRedHolePlayerId(null);
     setSelectedPlayer(null);
-    toast.success(`Hueco de expulsión desplazado a ${emptySlotLabel(formationPositions[targetIndex])}.`);
+    toast.success(
+      `Hueco de expulsión desplazado a ${emptySlotLabel(formationPositions[targetIndex])}.`,
+    );
   }
 
   function liveForcedInjuryIds(): Set<string> {
@@ -1238,7 +1291,11 @@ function LineupPage() {
     return new Set(Object.keys(livePendingForcedInjurySlotsRef.current));
   }
 
-  function pendingForcedInjuryAssignments(): Array<{ playerId: string; slotIndex: number; replacementId: string | null }> {
+  function pendingForcedInjuryAssignments(): Array<{
+    playerId: string;
+    slotIndex: number;
+    replacementId: string | null;
+  }> {
     if (!live) return [];
     return Object.entries(livePendingForcedInjurySlotsRef.current).map(([playerId, slotIndex]) => {
       const index = Number(slotIndex);
@@ -1322,7 +1379,11 @@ function LineupPage() {
     // Check if bench player is suspended
     const suspensions = save?.suspensions[save.myTeamId] ?? [];
     const suspendedPlayerIds = new Set(
-      suspensions.filter((s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition).map((s) => s.playerId),
+      suspensions
+        .filter(
+          (s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+        )
+        .map((s) => s.playerId),
     );
     if (suspendedPlayerIds.has(benchPlayer.id)) {
       const suspension = suspensions.find((s) => s.playerId === benchPlayer.id);
@@ -1378,7 +1439,11 @@ function LineupPage() {
     // Check if player is suspended
     const suspensions = save?.suspensions[save.myTeamId] ?? [];
     const suspendedPlayerIds = new Set(
-      suspensions.filter((s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition).map((s) => s.playerId),
+      suspensions
+        .filter(
+          (s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+        )
+        .map((s) => s.playerId),
     );
     if (suspendedPlayerIds.has(player.id)) {
       const suspension = suspensions.find((s) => s.playerId === player.id);
@@ -1467,7 +1532,11 @@ function LineupPage() {
     // Check if player is suspended
     const suspensions = save?.suspensions[save.myTeamId] ?? [];
     const suspendedPlayerIds = new Set(
-      suspensions.filter((s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition).map((s) => s.playerId),
+      suspensions
+        .filter(
+          (s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+        )
+        .map((s) => s.playerId),
     );
     if (suspendedPlayerIds.has(benchPlayer.id)) {
       const suspension = suspensions.find((s) => s.playerId === benchPlayer.id);
@@ -1481,7 +1550,9 @@ function LineupPage() {
     // Check if pitchTarget is a position key (empty position) or a player ID
     const isPositionKey = formationPositions.includes(pitchTarget);
     if (isPositionKey && isLiveRedCardHole(pitchTarget)) {
-      toast.error("La plaza está bloqueada por una expulsión. Solo puedes mover a otro jugador del campo a ese hueco.");
+      toast.error(
+        "La plaza está bloqueada por una expulsión. Solo puedes mover a otro jugador del campo a ese hueco.",
+      );
       setSelectedPlayer(null);
       return;
     }
@@ -1642,7 +1713,10 @@ function LineupPage() {
 
     const suspensions = save?.suspensions[save.myTeamId] ?? [];
     const suspended = suspensions.some(
-      (s) => s.playerId === playerId && s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+      (s) =>
+        s.playerId === playerId &&
+        s.matchdaysRemaining > 0 &&
+        (s.competition ?? "league") === activeCompetition,
     );
     if (suspended) {
       toast.error(`${player.name} está suspendido y no puede ser convocado.`);
@@ -1725,7 +1799,10 @@ function LineupPage() {
 
     const suspensions = save?.suspensions[save.myTeamId] ?? [];
     const suspended = suspensions.some(
-      (s) => s.playerId === playerId && s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+      (s) =>
+        s.playerId === playerId &&
+        s.matchdaysRemaining > 0 &&
+        (s.competition ?? "league") === activeCompetition,
     );
     if (suspended) {
       toast.error(`${player.name} está suspendido y no puede ser convocado.`);
@@ -1793,7 +1870,11 @@ function LineupPage() {
     // Filter out suspended players from the lineup before saving.
     const suspensions = save.suspensions[save.myTeamId] ?? [];
     const suspendedPlayerIds = new Set(
-      suspensions.filter((s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition).map((s) => s.playerId),
+      suspensions
+        .filter(
+          (s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+        )
+        .map((s) => s.playerId),
     );
     const filteredStartingXI = startingXI.filter((playerId) => !suspendedPlayerIds.has(playerId));
     const selectedSubstitutes = Array.from(
@@ -1853,8 +1934,16 @@ function LineupPage() {
         .filter(([, index]) => Number.isInteger(index))
         .sort((a, b) => Number(a[1]) - Number(b[1]));
       const markerEntries = [
-        ...redEntries.map(([playerId, index]) => ({ kind: "red" as const, playerId, oldIndex: Number(index) })),
-        ...injuryEntries.map(([playerId, index]) => ({ kind: "injury" as const, playerId, oldIndex: Number(index) })),
+        ...redEntries.map(([playerId, index]) => ({
+          kind: "red" as const,
+          playerId,
+          oldIndex: Number(index),
+        })),
+        ...injuryEntries.map(([playerId, index]) => ({
+          kind: "injury" as const,
+          playerId,
+          oldIndex: Number(index),
+        })),
       ].sort((a, b) => a.oldIndex - b.oldIndex);
 
       const emptyIndexes = nextStartingXI
@@ -2034,7 +2123,9 @@ function LineupPage() {
     const suspensions = save?.suspensions[save.myTeamId] ?? [];
     const suspendedPlayerIds = new Set(
       suspensions
-        .filter((s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition)
+        .filter(
+          (s) => s.matchdaysRemaining > 0 && (s.competition ?? "league") === activeCompetition,
+        )
         .map((s) => s.playerId),
     );
     const filteredStartingXI = startingXI.filter((playerId) => !suspendedPlayerIds.has(playerId));
@@ -2157,15 +2248,31 @@ function LineupPage() {
     const group = groupOf(player);
     const fits = !!selectedSlotCode && codes.includes(selectedSlotCode);
     const isCalledUp = calledUpIds.has(String(player.id));
-    const status = isLiveForcedInjury || (isInjured && kind === "bench")
-      ? { icon: HeartPulse, text: isLiveForcedInjury && !isInjured ? "Lesionado" : `Lesionado · ${formatInjuryShort(player, currentDate, leagueMd)}`, tone: "bad" }
-      : isInjured
-        ? { icon: HeartPulse, text: `${player.injuryReason || "Lesión"} · ${formatInjuryShort(player, currentDate, leagueMd)}`, tone: "bad" }
-        : isSuspended
-          ? { icon: Ban, text: `Sancionado · ${suspension!.matchdaysRemaining} ${suspension!.matchdaysRemaining === 1 ? "partido" : "partidos"}`, tone: "muted" }
-          : isForcedOut
-            ? { icon: Lock, text: "Ya ha salido del campo", tone: "muted" }
-            : null;
+    const status =
+      isLiveForcedInjury || (isInjured && kind === "bench")
+        ? {
+            icon: HeartPulse,
+            text:
+              isLiveForcedInjury && !isInjured
+                ? "Lesionado"
+                : `Lesionado · ${formatInjuryShort(player, currentDate, leagueMd)}`,
+            tone: "bad",
+          }
+        : isInjured
+          ? {
+              icon: HeartPulse,
+              text: `${player.injuryReason || "Lesión"} · ${formatInjuryShort(player, currentDate, leagueMd)}`,
+              tone: "bad",
+            }
+          : isSuspended
+            ? {
+                icon: Ban,
+                text: `Sancionado · ${suspension!.matchdaysRemaining} ${suspension!.matchdaysRemaining === 1 ? "partido" : "partidos"}`,
+                tone: "muted",
+              }
+            : isForcedOut
+              ? { icon: Lock, text: "Ya ha salido del campo", tone: "muted" }
+              : null;
     const onSelect = () => {
       if (blocked) return;
       if (kind === "bench") handleBenchPlayerClick(player.id);
@@ -2220,7 +2327,11 @@ function LineupPage() {
           <span className="lu-row__ovr" title="Media">
             {playerOverall(player) || "—"}
           </span>
-          <span className="lu-energy" data-level={energy < 35 ? "critical" : energy < 60 ? "low" : "ok"} title={`Energía ${energy}%`}>
+          <span
+            className="lu-energy"
+            data-level={energy < 35 ? "critical" : energy < 60 ? "low" : "ok"}
+            title={`Energía ${energy}%`}
+          >
             <span className="lu-energy__bar">
               <span style={{ width: `${Math.max(4, energy)}%` }} />
             </span>
@@ -2252,7 +2363,9 @@ function LineupPage() {
                 Al banquillo
               </button>
             )}
-            {selectedPlayer === player.id && <Check className="lu-row__check" aria-label="Seleccionado" />}
+            {selectedPlayer === player.id && (
+              <Check className="lu-row__check" aria-label="Seleccionado" />
+            )}
           </span>
         </div>
       </li>
@@ -2337,7 +2450,11 @@ function LineupPage() {
 
           <div className="lu-toolbar__end">
             {!liveMode && (
-              <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={pickBestEleven}>
+              <button
+                type="button"
+                className="ct-btn ct-btn--ghost ct-btn--sm"
+                onClick={pickBestEleven}
+              >
                 <Wand2 className="h-4 w-4" aria-hidden="true" />
                 Mejor once
               </button>
@@ -2381,7 +2498,11 @@ function LineupPage() {
         </div>
 
         {(!startersOk || liveCanRemainUnderfilled) && (
-          <p className="lu-alert" data-tone={liveCanRemainUnderfilled ? "muted" : "warn"} role="status">
+          <p
+            className="lu-alert"
+            data-tone={liveCanRemainUnderfilled ? "muted" : "warn"}
+            role="status"
+          >
             <AlertTriangle aria-hidden="true" />
             {liveCanRemainUnderfilled
               ? `Se permite jugar con ${activeStartersCount} por la expulsión.`
@@ -2440,8 +2561,7 @@ function LineupPage() {
                   const redCardHole = isLiveRedCardHole(posKey);
                   const injuryHolePlayerId = liveMode ? livePendingForcedInjurySlotAt(index) : null;
                   const injuryHole = !!injuryHolePlayerId;
-                  const pendingRedHole =
-                    liveMode && liveRedUnassignedIds.length > 0 && !injuryHole;
+                  const pendingRedHole = liveMode && liveRedUnassignedIds.length > 0 && !injuryHole;
                   const slotSelected =
                     (selectedRedHolePlayerId && redCardHole) || selectedEmptySlot === posKey;
                   const slotTarget = !!selectedAny && canPlayInSlot(selectedAny, slotCode);
@@ -2462,7 +2582,9 @@ function LineupPage() {
                       key={posKey}
                       type="button"
                       className="lu-slot"
-                      data-kind={redCardHole || pendingRedHole ? "red" : injuryHole ? "injury" : "empty"}
+                      data-kind={
+                        redCardHole || pendingRedHole ? "red" : injuryHole ? "injury" : "empty"
+                      }
                       data-selected={slotSelected || undefined}
                       data-target={slotTarget || undefined}
                       style={{ top: `${coords.top}%`, left: `${coords.left}%` }}
@@ -2523,279 +2645,322 @@ function LineupPage() {
           {/* Columna derecha: convocatoria y plan de partido. El campo de la
               izquierda se queda fijo mientras se recorre. */}
           <div className="lu-side">
-          <section className="lu-roster" aria-label={liveMode ? "Suplentes disponibles" : "Convocatoria"}>
-            <div className="lu-roster__head">
-              {liveMode ? (
-                <div className="lu-roster__title">
-                  <h2>Suplentes disponibles</h2>
-                  <span>
-                    {liveAvailableBench}/12 disponibles
-                    {liveInjuredBench ? ` · ${liveInjuredBench} lesionado(s)` : ""}
-                  </span>
+            <section
+              className="lu-roster"
+              aria-label={liveMode ? "Suplentes disponibles" : "Convocatoria"}
+            >
+              <div className="lu-roster__head">
+                {liveMode ? (
+                  <div className="lu-roster__title">
+                    <h2>Suplentes disponibles</h2>
+                    <span>
+                      {liveAvailableBench}/12 disponibles
+                      {liveInjuredBench ? ` · ${liveInjuredBench} lesionado(s)` : ""}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="lu-tabs" role="tablist" aria-label="Convocatoria">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={rosterTab === "bench"}
+                      onClick={() => setRosterTab("bench")}
+                    >
+                      Suplentes <b>{bench.length}/12</b>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={rosterTab === "reserves"}
+                      onClick={() => setRosterTab("reserves")}
+                    >
+                      Reservas <b>{reservePlayers.length}</b>
+                    </button>
+                  </div>
+                )}
+                <span
+                  className="lu-help"
+                  title={
+                    liveMode
+                      ? "Los movimientos son provisionales mientras editas. Los jugadores que salgan quedan bloqueados solo después de pulsar «Guardar cambios y volver»."
+                      : "Pulsa un jugador y después otro jugador o un hueco del campo para cambiarlos. Reservas son los que no están ni en el once ni en el banquillo; los canteranos convocados esperan aquí hasta que los subas."
+                  }
+                  aria-label="Ayuda"
+                >
+                  <HelpCircle aria-hidden="true" />
+                </span>
+              </div>
+
+              <div className="lu-roster__tools">
+                <div className="sq-seg sq-seg--lines" role="group" aria-label="Línea">
+                  <button
+                    type="button"
+                    aria-pressed={lineFilter === "all"}
+                    onClick={() => setLineFilter("all")}
+                  >
+                    Todos
+                  </button>
+                  {(["GK", "DEF", "MID", "FWD"] as PositionGroup[]).map((group) => (
+                    <button
+                      key={group}
+                      type="button"
+                      data-line={group}
+                      aria-pressed={lineFilter === group}
+                      onClick={() => setLineFilter(lineFilter === group ? "all" : group)}
+                    >
+                      {GROUP_SHORT[group]}
+                    </button>
+                  ))}
                 </div>
+                <label className="sq-sort">
+                  <ArrowDownUp aria-hidden="true" />
+                  <span className="sr-only">Ordenar por</span>
+                  <select
+                    value={rosterSort}
+                    onChange={(e) => setRosterSort(e.target.value as RosterSort)}
+                  >
+                    <option value="position">Posición</option>
+                    <option value="ovr">Media</option>
+                    <option value="energy">Energía</option>
+                  </select>
+                </label>
+              </div>
+
+              {rosterList.length > 0 ? (
+                <ul className="lu-list">
+                  {rosterList.map((player) =>
+                    renderRosterRow(player, showReserves ? "reserve" : "bench"),
+                  )}
+                </ul>
               ) : (
-                <div className="lu-tabs" role="tablist" aria-label="Convocatoria">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={rosterTab === "bench"}
-                    onClick={() => setRosterTab("bench")}
-                  >
-                    Suplentes <b>{bench.length}/12</b>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={rosterTab === "reserves"}
-                    onClick={() => setRosterTab("reserves")}
-                  >
-                    Reservas <b>{reservePlayers.length}</b>
-                  </button>
-                </div>
+                <p className="lu-empty">
+                  {lineFilter !== "all"
+                    ? "No hay jugadores de esta línea aquí."
+                    : showReserves
+                      ? "No hay jugadores en reservas."
+                      : `No hay suplentes convocados.${liveMode ? "" : " Añádelos desde Reservas."}`}
+                </p>
               )}
-              <span
-                className="lu-help"
-                title={
-                  liveMode
-                    ? "Los movimientos son provisionales mientras editas. Los jugadores que salgan quedan bloqueados solo después de pulsar «Guardar cambios y volver»."
-                    : "Pulsa un jugador y después otro jugador o un hueco del campo para cambiarlos. Reservas son los que no están ni en el once ni en el banquillo; los canteranos convocados esperan aquí hasta que los subas."
-                }
-                aria-label="Ayuda"
-              >
-                <HelpCircle aria-hidden="true" />
-              </span>
-            </div>
+            </section>
 
-            <div className="lu-roster__tools">
-              <div className="sq-seg sq-seg--lines" role="group" aria-label="Línea">
-                <button type="button" aria-pressed={lineFilter === "all"} onClick={() => setLineFilter("all")}>
-                  Todos
-                </button>
-                {(["GK", "DEF", "MID", "FWD"] as PositionGroup[]).map((group) => (
-                  <button
-                    key={group}
-                    type="button"
-                    data-line={group}
-                    aria-pressed={lineFilter === group}
-                    onClick={() => setLineFilter(lineFilter === group ? "all" : group)}
-                  >
-                    {GROUP_SHORT[group]}
-                  </button>
-                ))}
-              </div>
-              <label className="sq-sort">
-                <ArrowDownUp aria-hidden="true" />
-                <span className="sr-only">Ordenar por</span>
-                <select value={rosterSort} onChange={(e) => setRosterSort(e.target.value as RosterSort)}>
-                  <option value="position">Posición</option>
-                  <option value="ovr">Media</option>
-                  <option value="energy">Energía</option>
-                </select>
-              </label>
-            </div>
+            {liveMode &&
+              live &&
+              (() => {
+                const unassignedRedIds = liveRedUnassignedIds;
+                if (unassignedRedIds.length === 0) return null;
 
-            {rosterList.length > 0 ? (
-              <ul className="lu-list">
-                {rosterList.map((player) => renderRosterRow(player, showReserves ? "reserve" : "bench"))}
-              </ul>
-            ) : (
-              <p className="lu-empty">
-                {lineFilter !== "all"
-                  ? "No hay jugadores de esta línea aquí."
-                  : showReserves
-                    ? "No hay jugadores en reservas."
-                    : `No hay suplentes convocados.${liveMode ? "" : " Añádelos desde Reservas."}`}
-              </p>
-            )}
-          </section>
+                const assignHole = (redPlayerId: string, targetIndex: number) => {
+                  assignLiveRedHole(redPlayerId, targetIndex);
+                };
 
-        {liveMode && live && (() => {
-          const unassignedRedIds = liveRedUnassignedIds;
-          if (unassignedRedIds.length === 0) return null;
-
-          const assignHole = (redPlayerId: string, targetIndex: number) => {
-            assignLiveRedHole(redPlayerId, targetIndex);
-          };
-
-          return (
-            <div className="ct-card ct-card__body lu-redcard">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-black uppercase tracking-wider text-destructive">
-                    Posición del hueco por expulsión
-                  </p>
-                  <p className="mt-1 text-[0.7rem] text-muted-foreground">
-                    El hueco no se fija automáticamente. Elige dónde quieres reorganizarlo.
-                  </p>
-                </div>
-                <span aria-label="Expulsión" className="lu-slot__red" />
-              </div>
-              {unassignedRedIds.map((redId) => {
-                const redCard = (live.result?.cards || []).find((c: any) => c.playerId === redId && (c.cardType === "red" || c.isSecondYellow));
                 return (
-                  <div key={redId} className="mb-2 rounded-lg border border-border/60 bg-card/50 p-3 last:mb-0">
-                    <div className="mb-2 text-xs font-bold">{redCard?.playerName || "Jugador expulsado"}</div>
-                    <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
-                      {formationPositions.map((posKey, index) => (
-                        <button
-                          key={posKey}
-                          type="button"
-                          onClick={() => assignHole(redId, index)}
-                          disabled={isLiveRedCardHole(posKey)}
-                          className="rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1.5 text-[0.62rem] font-black text-destructive hover:bg-destructive/15 disabled:cursor-not-allowed disabled:opacity-35"
-                          title={`Dejar hueco en ${slotText(emptySlotLabel(posKey))}`}
-                        >
-                          {slotText(emptySlotLabel(posKey))}
-                        </button>
-                      ))}
+                  <div className="ct-card ct-card__body lu-redcard">
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-wider text-destructive">
+                          Posición del hueco por expulsión
+                        </p>
+                        <p className="mt-1 text-[0.7rem] text-muted-foreground">
+                          El hueco no se fija automáticamente. Elige dónde quieres reorganizarlo.
+                        </p>
+                      </div>
+                      <span aria-label="Expulsión" className="lu-slot__red" />
                     </div>
+                    {unassignedRedIds.map((redId) => {
+                      const redCard = (live.result?.cards || []).find(
+                        (c: any) =>
+                          c.playerId === redId && (c.cardType === "red" || c.isSecondYellow),
+                      );
+                      return (
+                        <div
+                          key={redId}
+                          className="mb-2 rounded-lg border border-border/60 bg-card/50 p-3 last:mb-0"
+                        >
+                          <div className="mb-2 text-xs font-bold">
+                            {redCard?.playerName || "Jugador expulsado"}
+                          </div>
+                          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+                            {formationPositions.map((posKey, index) => (
+                              <button
+                                key={posKey}
+                                type="button"
+                                onClick={() => assignHole(redId, index)}
+                                disabled={isLiveRedCardHole(posKey)}
+                                className="rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1.5 text-[0.62rem] font-black text-destructive hover:bg-destructive/15 disabled:cursor-not-allowed disabled:opacity-35"
+                                title={`Dejar hueco en ${slotText(emptySlotLabel(posKey))}`}
+                              >
+                                {slotText(emptySlotLabel(posKey))}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <p className="mt-2 text-[0.62rem] text-muted-foreground">
+                      Para mover un hueco ya colocado, pulsa el indicador de expulsión en el campo y
+                      después pulsa el jugador cuya posición quieres dejar vacía.
+                    </p>
                   </div>
                 );
-              })}
-              <p className="mt-2 text-[0.62rem] text-muted-foreground">
-                Para mover un hueco ya colocado, pulsa el indicador de expulsión en el campo y después pulsa el jugador cuya posición quieres dejar vacía.
-              </p>
-            </div>
-          );
-        })()}
+              })()}
 
-        {/* Plan de partido */}
-        <div id="tactics-advanced" className="scroll-mt-4">
-          <TacticsPanel tactics={tactics} updateTactics={updateTactics} xiPlayers={xiPlayers as any} />
-        </div>
+            {/* Plan de partido */}
+            <div id="tactics-advanced" className="scroll-mt-4">
+              <TacticsPanel
+                tactics={tactics}
+                updateTactics={updateTactics}
+                xiPlayers={xiPlayers as any}
+              />
+            </div>
           </div>
         </div>
 
-      {liveMode &&
-        live &&
-        (() => {
-          const limits = subLimits(live.isExtraTime);
-          const baseOutIds = liveBaseXIRef.current.filter((id) => id && !startingXI.includes(id));
-          const baseInIds = startingXI.filter((id) => id && !liveBaseXIRef.current.includes(id));
-          const pendingInjuryAssignments = pendingForcedInjuryAssignments();
-          const pendingReplacementIds = new Set(
-            pendingInjuryAssignments.map((item) => item.replacementId).filter(Boolean) as string[],
-          );
-          const resolvedInjuryAssignments = pendingInjuryAssignments.filter(
-            (item) =>
-              item.replacementId &&
-              !liveGoneIds().has(item.replacementId) &&
-              !liveBaseXIRef.current.includes(item.replacementId),
-          );
-          const normalOutIds = baseOutIds.filter((id) => !pendingInjuryAssignments.some((item) => item.playerId === id));
-          const normalInIds = baseInIds.filter((id) => !pendingReplacementIds.has(id));
-          const forcedOutIds = (live.gone || []).filter(
-            (id: string) => !normalOutIds.includes(id) && !pendingInjuryAssignments.some((item) => item.playerId === id) && !startingXI.includes(id),
-          );
-          const effectiveOutIds = [
-            ...normalOutIds,
-            ...forcedOutIds.filter((id) => !normalOutIds.includes(id)),
-          ];
-          const normalChanges = Math.min(effectiveOutIds.length, normalInIds.length);
-          const injuryChanges = resolvedInjuryAssignments.length;
-          const changes = normalChanges + injuryChanges;
-          const intentionalVacancies =
-            !isLineupComplete &&
-            11 - activeStartersCount <= intentionalLiveVacancyCount;
-          const free = isFreeWindow(live.phase);
-          const overSubs = live.subsUsed + changes > limits.maxSubs;
-          const overWindows = changes > 0 && !free && live.windowsUsed >= limits.maxWindows;
-          const unresolvedInjury = hasUnresolvedLiveInjury();
-          const blocked =
-            overSubs ||
-            overWindows ||
-            unresolvedInjury ||
-            (!isLineupComplete && !intentionalVacancies);
-          return (
-            <div className="match-substitution-panel panel mt-7 p-4 sm:p-5">
-              <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <div className="text-[0.58rem] font-black uppercase tracking-[0.18em] text-primary">Dirección de equipo</div>
-                  <h3 className="mt-1 text-base font-black tracking-tight sm:text-lg">Cambios y ajustes tácticos</h3>
-                  <p className="mt-1 text-[0.65rem] text-muted-foreground">El partido permanece pausado mientras preparas los cambios.</p>
+        {liveMode &&
+          live &&
+          (() => {
+            const limits = subLimits(live.isExtraTime);
+            const baseOutIds = liveBaseXIRef.current.filter((id) => id && !startingXI.includes(id));
+            const baseInIds = startingXI.filter((id) => id && !liveBaseXIRef.current.includes(id));
+            const pendingInjuryAssignments = pendingForcedInjuryAssignments();
+            const pendingReplacementIds = new Set(
+              pendingInjuryAssignments
+                .map((item) => item.replacementId)
+                .filter(Boolean) as string[],
+            );
+            const resolvedInjuryAssignments = pendingInjuryAssignments.filter(
+              (item) =>
+                item.replacementId &&
+                !liveGoneIds().has(item.replacementId) &&
+                !liveBaseXIRef.current.includes(item.replacementId),
+            );
+            const normalOutIds = baseOutIds.filter(
+              (id) => !pendingInjuryAssignments.some((item) => item.playerId === id),
+            );
+            const normalInIds = baseInIds.filter((id) => !pendingReplacementIds.has(id));
+            const forcedOutIds = (live.gone || []).filter(
+              (id: string) =>
+                !normalOutIds.includes(id) &&
+                !pendingInjuryAssignments.some((item) => item.playerId === id) &&
+                !startingXI.includes(id),
+            );
+            const effectiveOutIds = [
+              ...normalOutIds,
+              ...forcedOutIds.filter((id) => !normalOutIds.includes(id)),
+            ];
+            const normalChanges = Math.min(effectiveOutIds.length, normalInIds.length);
+            const injuryChanges = resolvedInjuryAssignments.length;
+            const changes = normalChanges + injuryChanges;
+            const intentionalVacancies =
+              !isLineupComplete && 11 - activeStartersCount <= intentionalLiveVacancyCount;
+            const free = isFreeWindow(live.phase);
+            const overSubs = live.subsUsed + changes > limits.maxSubs;
+            const overWindows = changes > 0 && !free && live.windowsUsed >= limits.maxWindows;
+            const unresolvedInjury = hasUnresolvedLiveInjury();
+            const blocked =
+              overSubs ||
+              overWindows ||
+              unresolvedInjury ||
+              (!isLineupComplete && !intentionalVacancies);
+            return (
+              <div className="match-substitution-panel panel mt-7 p-4 sm:p-5">
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <div className="text-[0.58rem] font-black uppercase tracking-[0.18em] text-primary">
+                      Dirección de equipo
+                    </div>
+                    <h3 className="mt-1 text-base font-black tracking-tight sm:text-lg">
+                      Cambios y ajustes tácticos
+                    </h3>
+                    <p className="mt-1 text-[0.65rem] text-muted-foreground">
+                      El partido permanece pausado mientras preparas los cambios.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={infoChip}>
+                      Partido en pausa · {formatMatchMinuteWithMark(live.minute, live)}
+                    </span>
+                    <span className={infoChip}>
+                      Cambios {live.subsUsed + changes}/{limits.maxSubs}
+                    </span>
+                    <span className={infoChip}>
+                      Ventanas {live.windowsUsed + (changes > 0 && !free ? 1 : 0)}/
+                      {limits.maxWindows}
+                    </span>
+                    {free && <span className={infoChip}>Descanso · no gasta ventana</span>}
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                <span className={infoChip}>Partido en pausa · {formatMatchMinuteWithMark(live.minute, live)}</span>
-                <span className={infoChip}>
-                  Cambios {live.subsUsed + changes}/{limits.maxSubs}
-                </span>
-                <span className={infoChip}>
-                  Ventanas {live.windowsUsed + (changes > 0 && !free ? 1 : 0)}/{limits.maxWindows}
-                </span>
-                {free && <span className={infoChip}>Descanso · no gasta ventana</span>}
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground mb-4">
-                Cambia la táctica libremente. Si mueves jugadores del banquillo al once se contarán
-                como sustituciones. Al volver, el partido sigue exactamente en el minuto{" "}
-                {live.minute}.
-              </p>
-              {overSubs && (
-                <p className="text-xs text-destructive mb-3">
-                  Has superado el límite de sustituciones permitidas.
+                <p className="text-xs text-muted-foreground mb-4">
+                  Cambia la táctica libremente. Si mueves jugadores del banquillo al once se
+                  contarán como sustituciones. Al volver, el partido sigue exactamente en el minuto{" "}
+                  {live.minute}.
                 </p>
-              )}
-              {overWindows && (
-                <p className="text-xs text-destructive mb-3">
-                  No te quedan ventanas de cambio: solo puedes ajustar la táctica.
-                </p>
-              )}
-              {unresolvedInjury && (
-                <p className="text-xs font-semibold text-destructive mb-3">
-                  Hay una lesión pendiente. Debes cubrir el hueco con un suplente antes de volver al partido.
-                </p>
-              )}
-              <div className="flex justify-end">
-                <button
-                  disabled={blocked}
-                  className={btnPrimary}
-                  onClick={() => {
-                    // Commit permanent departures only now. A player moved out
-                    // during editing is not blocked until the manager saves. If the
-                    // move was undone before saving, that player is still in the
-                    // original live XI and therefore does not enter `gone`.
-                    const goneList = Array.from(
-                      new Set([
-                        ...(live.gone || []),
-                        ...(live.subs || []).map((s: any) => s.outId),
-                        ...effectiveOutIds,
-                      ]),
-                    );
+                {overSubs && (
+                  <p className="text-xs text-destructive mb-3">
+                    Has superado el límite de sustituciones permitidas.
+                  </p>
+                )}
+                {overWindows && (
+                  <p className="text-xs text-destructive mb-3">
+                    No te quedan ventanas de cambio: solo puedes ajustar la táctica.
+                  </p>
+                )}
+                {unresolvedInjury && (
+                  <p className="text-xs font-semibold text-destructive mb-3">
+                    Hay una lesión pendiente. Debes cubrir el hueco con un suplente antes de volver
+                    al partido.
+                  </p>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    disabled={blocked}
+                    className={btnPrimary}
+                    onClick={() => {
+                      // Commit permanent departures only now. A player moved out
+                      // during editing is not blocked until the manager saves. If the
+                      // move was undone before saving, that player is still in the
+                      // original live XI and therefore does not enter `gone`.
+                      const goneList = Array.from(
+                        new Set([
+                          ...(live.gone || []),
+                          ...(live.subs || []).map((s: any) => s.outId),
+                          ...effectiveOutIds,
+                        ]),
+                      );
 
-                    // A player who was forced off through injury remains visible
-                    // on the bench as a blocked/lesionado entry. Healthy players
-                    // that have already left the pitch stay out of the bench.
-                    const forcedInjuryIds = new Set<string>(
-                      (live.result?.injuries || [])
-                        .filter((i: any) => Number(i.minute ?? 0) <= Number(live.minute ?? 0))
-                        .map((i: any) => i.playerId),
-                    );
-                    // Every player who has already left the pitch remains
-                    // visible on the live bench as a blocked entry. This applies
-                    // equally to normal substitutions, injuries and no-change
-                    // forced exits.
-                    const nextBench = Array.from(
-                      new Set([
-                        ...bench.filter((id) => !startingXI.includes(id)),
-                        ...goneList.filter((id) => id && !startingXI.includes(id)),
-                      ]),
-                    );
+                      // A player who was forced off through injury remains visible
+                      // on the bench as a blocked/lesionado entry. Healthy players
+                      // that have already left the pitch stay out of the bench.
+                      const forcedInjuryIds = new Set<string>(
+                        (live.result?.injuries || [])
+                          .filter((i: any) => Number(i.minute ?? 0) <= Number(live.minute ?? 0))
+                          .map((i: any) => i.playerId),
+                      );
+                      // Every player who has already left the pitch remains
+                      // visible on the live bench as a blocked entry. This applies
+                      // equally to normal substitutions, injuries and no-change
+                      // forced exits.
+                      const nextBench = Array.from(
+                        new Set([
+                          ...bench.filter((id) => !startingXI.includes(id)),
+                          ...goneList.filter((id) => id && !startingXI.includes(id)),
+                        ]),
+                      );
 
-                    // Keep injured players visible even if the injury has not yet
-                    // propagated into the normal player store.
-                    for (const injuredId of forcedInjuryIds) {
-                      if (!nextBench.includes(injuredId) && !startingXI.includes(injuredId)) {
-                        nextBench.push(injuredId);
+                      // Keep injured players visible even if the injury has not yet
+                      // propagated into the normal player store.
+                      for (const injuredId of forcedInjuryIds) {
+                        if (!nextBench.includes(injuredId) && !startingXI.includes(injuredId)) {
+                          nextBench.push(injuredId);
+                        }
                       }
-                    }
 
-                    const stamina = { ...(live.stamina || {}) };
-                    const subs = [...(live.subs || [])];
-                    const mySide = liveFixture?.homeId === save?.myTeamId ? "home" : "away";
-                    const opponentSide = mySide === "home" ? "away" : "home";
-                    const opponentSubsDone = Array.isArray((live as any).opponentSubsDone)
-                      ? [...((live as any).opponentSubsDone || [])]
-                      : (Array.isArray(live.result?.substitutions)
+                      const stamina = { ...(live.stamina || {}) };
+                      const subs = [...(live.subs || [])];
+                      const mySide = liveFixture?.homeId === save?.myTeamId ? "home" : "away";
+                      const opponentSide = mySide === "home" ? "away" : "home";
+                      const opponentSubsDone = Array.isArray((live as any).opponentSubsDone)
+                        ? [...((live as any).opponentSubsDone || [])]
+                        : Array.isArray(live.result?.substitutions)
                           ? live.result.substitutions
                               .filter(
                                 (s: any) =>
@@ -2810,76 +2975,84 @@ function LineupPage() {
                                 playerInId: s.playerInId ?? s.inId,
                                 playerOutId: s.playerOutId ?? s.outId,
                               }))
-                          : []);
-                    const recordedForcedOutIds = new Set(subs.map((s: any) => s.outId));
+                          : [];
+                      const recordedForcedOutIds = new Set(subs.map((s: any) => s.outId));
 
-                    for (const assignment of resolvedInjuryAssignments) {
-                      if (!assignment.replacementId || recordedForcedOutIds.has(assignment.playerId)) continue;
-                      const outId = assignment.playerId;
-                      const inId = assignment.replacementId;
-                      stamina[inId] = 100;
-                      subs.push({
-                        minute: live.minute,
-                        outId,
-                        outName: squad.find((p) => p.id === outId)?.name ?? outId,
-                        inId,
-                        inName: squad.find((p) => p.id === inId)?.name ?? inId,
-                      });
-                      recordedForcedOutIds.add(outId);
-                    }
+                      for (const assignment of resolvedInjuryAssignments) {
+                        if (
+                          !assignment.replacementId ||
+                          recordedForcedOutIds.has(assignment.playerId)
+                        )
+                          continue;
+                        const outId = assignment.playerId;
+                        const inId = assignment.replacementId;
+                        stamina[inId] = 100;
+                        subs.push({
+                          minute: live.minute,
+                          outId,
+                          outName: squad.find((p) => p.id === outId)?.name ?? outId,
+                          inId,
+                          inName: squad.find((p) => p.id === inId)?.name ?? inId,
+                        });
+                        recordedForcedOutIds.add(outId);
+                      }
 
-                    for (let i = 0; i < normalChanges; i++) {
-                      const outId = effectiveOutIds[i];
-                      const inId = normalInIds[i];
-                      if (!outId || !inId) continue;
-                      stamina[inId] = 100;
-                      subs.push({
-                        minute: live.minute,
-                        outId,
-                        outName: squad.find((p) => p.id === outId)?.name ?? outId,
-                        inId,
-                        inName: squad.find((p) => p.id === inId)?.name ?? inId,
+                      for (let i = 0; i < normalChanges; i++) {
+                        const outId = effectiveOutIds[i];
+                        const inId = normalInIds[i];
+                        if (!outId || !inId) continue;
+                        stamina[inId] = 100;
+                        subs.push({
+                          minute: live.minute,
+                          outId,
+                          outName: squad.find((p) => p.id === outId)?.name ?? outId,
+                          inId,
+                          inName: squad.find((p) => p.id === inId)?.name ?? inId,
+                        });
+                      }
+                      const nextLive: LiveMatchState = {
+                        ...live,
+                        phase: live.phase,
+                        lineup: startingXI,
+                        bench: nextBench,
+                        gone: goneList,
+                        goneSlotIndexes: { ...liveGoneSlotIndexesRef.current },
+                        pendingForcedInjurySlots: {},
+                        formation: selectedFormation,
+                        stamina,
+                        subs,
+                        subsUsed: live.subsUsed + changes,
+                        windowsUsed: live.windowsUsed + (changes > 0 && !free ? 1 : 0),
+                        opponentSubsDone,
+                      };
+                      livePendingForcedInjurySlotsRef.current = {};
+                      setSelectedRedHolePlayerId(null);
+                      saveLive(nextLive);
+                      navigate({
+                        to: "/match",
+                        state: {
+                          resumeLive: true,
+                          fixtureId: live.fixtureId,
+                          // Persist the Continue action across the route unmount.
+                          // The live phase stays at halftime, so the next-half clock
+                          // remains stopped until the manager starts it explicitly.
+                          dismissHalftimeOverlayOnReturn: [
+                            "halftime",
+                            "et_halftime",
+                            "et_break",
+                          ].includes(live.phase),
+                        } as any,
                       });
-                    }
-                    const nextLive: LiveMatchState = {
-                      ...live,
-                      phase: live.phase,
-                      lineup: startingXI,
-                      bench: nextBench,
-                      gone: goneList,
-                      goneSlotIndexes: { ...liveGoneSlotIndexesRef.current },
-                      pendingForcedInjurySlots: {},
-                      formation: selectedFormation,
-                      stamina,
-                      subs,
-                      subsUsed: live.subsUsed + changes,
-                      windowsUsed: live.windowsUsed + (changes > 0 && !free ? 1 : 0),
-                      opponentSubsDone,
-                    };
-                    livePendingForcedInjurySlotsRef.current = {};
-                    setSelectedRedHolePlayerId(null);
-                    saveLive(nextLive);
-                    navigate({
-                      to: "/match",
-                      state: {
-                        resumeLive: true,
-                        fixtureId: live.fixtureId,
-                        // Persist the Continue action across the route unmount.
-                        // The live phase stays at halftime, so the next-half clock
-                        // remains stopped until the manager starts it explicitly.
-                        dismissHalftimeOverlayOnReturn: ["halftime", "et_halftime", "et_break"].includes(live.phase),
-                      } as any,
-                    });
-                  }}
-                >
-                  {free
-                    ? `Aplicar cambios y volver al partido (${formatMatchMinuteWithMark(live.minute, live)}) →`
-                    : `Guardar cambios y volver (${formatMatchMinuteWithMark(live.minute, live)}) →`}
-                </button>
+                    }}
+                  >
+                    {free
+                      ? `Aplicar cambios y volver al partido (${formatMatchMinuteWithMark(live.minute, live)}) →`
+                      : `Guardar cambios y volver (${formatMatchMinuteWithMark(live.minute, live)}) →`}
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
 
         {(selectionText ||
           (editsPersistImmediately && hasUnsavedChanges) ||
@@ -2891,7 +3064,11 @@ function LineupPage() {
                 <span className="lu-actionbar__text" aria-live="polite">
                   {selectionText}
                 </span>
-                <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={clearSelection}>
+                <button
+                  type="button"
+                  className="ct-btn ct-btn--ghost ct-btn--sm"
+                  onClick={clearSelection}
+                >
                   Cancelar
                 </button>
               </div>
@@ -2903,7 +3080,11 @@ function LineupPage() {
                     ? "Tienes cambios sin guardar en el once o el banquillo."
                     : "Completa los 11 titulares para poder guardar."}
                 </span>
-                <button type="button" className="ct-btn ct-btn--ghost ct-btn--sm" onClick={discardChanges}>
+                <button
+                  type="button"
+                  className="ct-btn ct-btn--ghost ct-btn--sm"
+                  onClick={discardChanges}
+                >
                   Descartar
                 </button>
                 <button
@@ -3007,14 +3188,15 @@ function TacticsPanel({
           </span>
           <span className="lu-select__box lu-taker__select">
             <select
-              value={chosen ? value ?? "" : ""}
+              value={chosen ? (value ?? "") : ""}
               onChange={(event) => onChange(event.target.value || null)}
               aria-label={label}
             >
               <option value="">Sin asignar</option>
               {xiPlayers.map((player) => (
                 <option key={player.id} value={player.id}>
-                  {player.name} · {slotText(playerPosCodes(player as any)[0] ?? player.position)} · {playerOverall(player)}
+                  {player.name} · {slotText(playerPosCodes(player as any)[0] ?? player.position)} ·{" "}
+                  {playerOverall(player)}
                 </option>
               ))}
             </select>
@@ -3026,7 +3208,11 @@ function TacticsPanel({
   };
 
   return (
-    <section className="ct-card lu-tac ct-reveal" style={{ ["--i" as string]: 3 }} aria-labelledby="lu-tac-title">
+    <section
+      className="ct-card lu-tac ct-reveal"
+      style={{ ["--i" as string]: 3 }}
+      aria-labelledby="lu-tac-title"
+    >
       <header className="ct-card__head">
         <div className="ct-card__title-wrap">
           <span className="ct-card__icon" aria-hidden="true">
@@ -3055,7 +3241,11 @@ function TacticsPanel({
           <div className="lu-seg3" role="tablist" aria-label="Mentalidad">
             {TACTICAL_MENTALITIES.map((mentality) => {
               const Icon =
-                mentality.id === "defensive" ? ChevronsDown : mentality.id === "offensive" ? ChevronsUp : Minus;
+                mentality.id === "defensive"
+                  ? ChevronsDown
+                  : mentality.id === "offensive"
+                    ? ChevronsUp
+                    : Minus;
               return (
                 <button
                   key={mentality.id}
@@ -3067,7 +3257,9 @@ function TacticsPanel({
                 >
                   <Icon aria-hidden="true" />
                   {mentality.name}
-                  {tactics.mentality === mentality.id && <span className="lu-dot" aria-label="Mentalidad actual" />}
+                  {tactics.mentality === mentality.id && (
+                    <span className="lu-dot" aria-label="Mentalidad actual" />
+                  )}
                 </button>
               );
             })}
@@ -3168,10 +3360,18 @@ function TacticsPanel({
             <p>Solo puedes elegir entre los titulares.</p>
           </div>
           <div className="lu-takers">
-            {renderTaker("Capitán", Crown, tactics.captainId, (id) => updateTactics({ captainId: id }))}
-            {renderTaker("Penaltis", Goal, tactics.penaltyTakerId, (id) => updateTactics({ penaltyTakerId: id }))}
-            {renderTaker("Faltas", Flag, tactics.freekickTakerId, (id) => updateTactics({ freekickTakerId: id }))}
-            {renderTaker("Córners", CornerDownRight, tactics.cornerTakerId, (id) => updateTactics({ cornerTakerId: id }))}
+            {renderTaker("Capitán", Crown, tactics.captainId, (id) =>
+              updateTactics({ captainId: id }),
+            )}
+            {renderTaker("Penaltis", Goal, tactics.penaltyTakerId, (id) =>
+              updateTactics({ penaltyTakerId: id }),
+            )}
+            {renderTaker("Faltas", Flag, tactics.freekickTakerId, (id) =>
+              updateTactics({ freekickTakerId: id }),
+            )}
+            {renderTaker("Córners", CornerDownRight, tactics.cornerTakerId, (id) =>
+              updateTactics({ cornerTakerId: id }),
+            )}
           </div>
         </div>
       </div>
