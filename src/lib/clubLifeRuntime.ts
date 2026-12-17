@@ -231,6 +231,7 @@ export function applyClubLifeDaily<T extends ClubLifeSaveLike>(save: T, date: st
         label: string;
         weight: number;
       }> = [];
+      const evaluatedKeys = new Set(state.evaluatedFixtureKeys);
       for (const source of SOURCES) {
         for (const fixture of source.fixtures(save)) {
           if (!fixture.result || !fixture.date || fixture.date > date) continue;
@@ -239,7 +240,7 @@ export function applyClubLifeDaily<T extends ClubLifeSaveLike>(save: T, date: st
           if (state.joinedAt && fixture.date < state.joinedAt) continue;
           if (fixture.homeId !== save.myTeamId && fixture.awayId !== save.myTeamId) continue;
           const key = `${save.season}:${source.key}:${fixture.id}`;
-          if (state.evaluatedFixtureKeys.includes(key)) continue;
+          if (evaluatedKeys.has(key)) continue;
           pending.push({ key, fixture, label: source.label, weight: source.weight });
         }
       }

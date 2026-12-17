@@ -17,7 +17,7 @@ import {
 import type { ClubAcademyState } from "./academyTypes";
 
 const BASE_SEASON = 2026;
-const CLUBS_PER_SLICE = 8;
+const CLUBS_PER_SLICE = 32;
 const SCHEDULE_CACHE_LIMIT = 4;
 const ACTIVE_SAVE_KEY = "fcsim:save:current";
 
@@ -236,11 +236,15 @@ export async function simulateAiAcademiesForDate(
   const changedStates: Record<string, ClubAcademyState> = {};
   const failedClubs: Array<{ teamId: string; error: unknown }> = [];
   await measureCalendarJumpPhase("simulation.academy.ai.matchSimulation", async () => {
+    // Ceder el hilo por presupuesto de tiempo, no por sublote fijo: con
+    // yields cada 8 clubes, un mes de salto pagaba ~900 setTimeout(0)
+    // (con clamp de temporizador anidado) para ~2 ms de trabajo cada uno.
+    let lastYieldAt = performance.now();
+    const yieldBudgetMs = fastForward ? 24 : 12;
     for (let offset = 0; offset < teamIds.length; offset += CLUBS_PER_SLICE) {
       if (!activeSaveIs(saveId)) return;
       const slice = teamIds.slice(offset, offset + CLUBS_PER_SLICE);
       for (const teamId of slice) {
-        if (!activeSaveIs(saveId)) return;
         try {
           const state = simulateAcademyLeagueMatchForAiClub(saveId, teamId, date);
           if (!state) continue;
@@ -254,11 +258,13 @@ export async function simulateAiAcademiesForDate(
           failedClubs.push({ teamId, error });
         }
       }
-      // También durante un salto cedemos el hilo entre sublotes: un día juvenil
-      // con muchos clubes no debe congelar la UI hasta que termine toda la liga.
-      // El ahorro del fast-forward sigue viniendo del guardado agrupado, no de
-      // ejecutar cientos de partidos en una única tarea bloqueante.
-      if (offset + CLUBS_PER_SLICE < teamIds.length) await yieldToBrowser();
+      if (
+        offset + CLUBS_PER_SLICE < teamIds.length &&
+        performance.now() - lastYieldAt >= yieldBudgetMs
+      ) {
+        await yieldToBrowser();
+        lastYieldAt = performance.now();
+      }
     }
   });
 

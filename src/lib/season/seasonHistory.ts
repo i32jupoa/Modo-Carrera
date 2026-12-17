@@ -893,15 +893,30 @@ function normalizeSeasonArchive(value: unknown, saveId: string): SeasonArchive |
   };
 }
 
+// Caché del archivo ya parseado: se consulta en cada avance de día (p. ej.
+// reparación de plazas europeas) y parsear el JSON completo de la temporada
+// anterior varias veces al día era un coste creciente por temporada. La
+// clave incluye el contenido crudo: si el archivo se reescribe, se reparsea.
+const seasonArchiveCache = new Map<string, { raw: string; parsed: SeasonArchive | null }>();
+
 export function getSeasonArchive(saveId: string, season: string): SeasonArchive | null {
-  const value = getSaveItem(seasonArchiveKey(saveId, season));
-  if (!value) return null;
-  try {
-    const parsed = normalizeSeasonArchive(JSON.parse(value), saveId);
-    return parsed?.season === season ? parsed : null;
-  } catch {
+  const key = seasonArchiveKey(saveId, season);
+  const value = getSaveItem(key);
+  if (!value) {
+    seasonArchiveCache.delete(key);
     return null;
   }
+  const cached = seasonArchiveCache.get(key);
+  if (cached && cached.raw === value) return cached.parsed;
+  let parsed: SeasonArchive | null = null;
+  try {
+    const normalized = normalizeSeasonArchive(JSON.parse(value), saveId);
+    parsed = normalized?.season === season ? normalized : null;
+  } catch {
+    parsed = null;
+  }
+  seasonArchiveCache.set(key, { raw: value, parsed });
+  return parsed;
 }
 
 /**

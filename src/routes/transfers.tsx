@@ -25,7 +25,19 @@ import {
   canPlayerMoveAgain,
   hasRejectedDealFor,
   releaseClauseCanBePaid,
+  summarize,
 } from "@/lib/transfers";
+import {
+  availableHistoryYears,
+  historyPeriodLabel,
+  isHistoryFilterActive,
+  matchesHistoryDate,
+  matchesTransferHistory,
+  type HistoryFilter,
+  type HistoryOperationFilter,
+  type HistoryWindowFilter,
+  type HistoryYearFilter,
+} from "@/lib/transfers/historyFilters";
 import {
   ArrowDownUp,
   ArrowDownToLine,
@@ -75,11 +87,7 @@ import { getClubScout, scoutNameForEntry } from "@/lib/transfers";
 import { FREE_AGENT_IMPORTANT_OVR } from "@/lib/transfers/constants";
 import { userWageBudgetBounds } from "@/lib/transfers/SalaryBudget";
 import { resolveCurrentPlayerClub } from "@/lib/playerClub";
-import {
-  daysIntoTransferWindow,
-  transferWindowLengthDays,
-  windowForDate,
-} from "@/lib/transferWindows";
+import { daysIntoTransferWindow, transferWindowLengthDays } from "@/lib/transferWindows";
 import type { ScoutingEntry, ScoutingReport, TransferRecord, UserDeal } from "@/lib/transfers";
 import {
   AlertDialog,
@@ -101,8 +109,6 @@ type SortOrder = "asc" | "desc";
 
 type NumericFilterValue = number | "";
 type ClubStatus = "all" | "free";
-type HistoryWindowFilter = "all" | "summer" | "winter";
-type HistoryOperationFilter = "all" | "permanent" | "loan" | "free";
 type ListView = "table" | "cards";
 
 interface FilterState {
@@ -456,6 +462,9 @@ function TransfersPage() {
   const [historyWindowFilter, setHistoryWindowFilter] = useState<HistoryWindowFilter>("all");
   const [historyOperationFilter, setHistoryOperationFilter] =
     useState<HistoryOperationFilter>("all");
+  // Año natural de los fichajes (Actualidad/Entradas/Salidas), combinable
+  // con ventana y tipo de operación.
+  const [historyYearFilter, setHistoryYearFilter] = useState<HistoryYearFilter>("all");
 
   useEffect(() => {
     setFilters((prev) => ({ ...prev, team: "all" }));
@@ -642,18 +651,32 @@ function TransfersPage() {
   const leagueOptions = useMemo(() => getLeaguesFromTeams(), []);
   const teamOptions = useMemo(() => getTeamsForLeague(filters.league), [filters.league]);
 
-  const historyMatches = useMemo(
-    () => (record: TransferRecord) => {
-      if (historyWindowFilter !== "all" && windowForDate(record.date) !== historyWindowFilter)
-        return false;
-      if (historyOperationFilter === "permanent" && !["permanent"].includes(record.type))
-        return false;
-      if (historyOperationFilter === "loan" && !record.type.startsWith("loan")) return false;
-      if (historyOperationFilter === "free" && record.type !== "free") return false;
-      return true;
-    },
-    [historyWindowFilter, historyOperationFilter],
+  const historyFilter = useMemo<HistoryFilter>(
+    () => ({
+      year: historyYearFilter,
+      window: historyWindowFilter,
+      operation: historyOperationFilter,
+    }),
+    [historyYearFilter, historyWindowFilter, historyOperationFilter],
   );
+  const historyMatches = useMemo(
+    () => (record: TransferRecord) => matchesTransferHistory(record, historyFilter),
+    [historyFilter],
+  );
+  // Años con fichajes en esta partida (el historial se conserva entre
+  // temporadas), del más reciente al más antiguo, con su nº de operaciones.
+  const historyYears = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const record of market.history) {
+      const year = Number(record.date.slice(0, 4));
+      if (Number.isInteger(year)) counts.set(year, (counts.get(year) ?? 0) + 1);
+    }
+    return availableHistoryYears(market.history.map((record) => record.date)).map((year) => ({
+      year,
+      count: counts.get(year) ?? 0,
+    }));
+  }, [market.history]);
+  const historyPeriod = historyPeriodLabel(historyFilter);
   const userEntries = useMemo(
     () =>
       market.history.filter(
@@ -675,20 +698,22 @@ function TransfersPage() {
     [market.history, historyMatches],
   );
   const filteredMarketRumors = useMemo(
-    () =>
-      market.rumors.filter(
-        (rumor) =>
-          historyWindowFilter === "all" || windowForDate(rumor.date) === historyWindowFilter,
-      ),
-    [market.rumors, historyWindowFilter],
+    () => market.rumors.filter((rumor) => matchesHistoryDate(rumor.date, historyFilter)),
+    [market.rumors, historyFilter],
   );
   const filteredWindowRumors = useMemo(
-    () =>
-      market.windowRumors.filter(
-        (rumor) =>
-          historyWindowFilter === "all" || windowForDate(rumor.date) === historyWindowFilter,
-      ),
-    [market.windowRumors, historyWindowFilter],
+    () => market.windowRumors.filter((rumor) => matchesHistoryDate(rumor.date, historyFilter)),
+    [market.windowRumors, historyFilter],
+  );
+  // Las negociaciones del usuario también respetan año/ventana en Actualidad.
+  const filteredUserDeals = useMemo(
+    () => market.deals.filter((deal) => matchesHistoryDate(deal.updatedOn, historyFilter)),
+    [market.deals, historyFilter],
+  );
+  // Resumen del periodo elegido, no de toda la partida.
+  const filteredMarketSummary = useMemo(
+    () => summarize(filteredMarketHistory),
+    [filteredMarketHistory],
   );
   const ledger = useMemo(() => {
     const spent = userEntries.reduce((sum, r) => sum + Math.max(0, r.fee), 0);
@@ -1502,6 +1527,26 @@ function TransfersPage() {
         {(tab === "entries" || tab === "exits" || tab === "feed") && (
           <div className="sq-toolbar">
             <div className="sq-toolbar__row">
+              <label className="mk-field" style={{ flex: "0 1 13rem" }}>
+                <span className="mk-field__label">Año</span>
+                <select
+                  className="mk-select"
+                  aria-label="Año de los fichajes"
+                  value={historyYearFilter === "all" ? "all" : String(historyYearFilter)}
+                  onChange={(e) =>
+                    setHistoryYearFilter(
+                      e.target.value === "all" ? "all" : Number(e.target.value),
+                    )
+                  }
+                >
+                  <option value="all">Todos los años</option>
+                  {historyYears.map(({ year, count }) => (
+                    <option key={year} value={year}>
+                      {year} · {count} {count === 1 ? "fichaje" : "fichajes"}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="sq-seg" role="group" aria-label="Ventana de mercado">
                 {(
                   [
@@ -1600,9 +1645,11 @@ function TransfersPage() {
             rumors={filteredMarketRumors}
             windowRumors={filteredWindowRumors}
             history={filteredMarketHistory}
-            summary={market.summary}
-            userDeals={market.deals}
+            summary={filteredMarketSummary}
+            userDeals={filteredUserDeals}
             myTeamId={myTeamId}
+            periodLabel={historyPeriod}
+            externalFilterActive={isHistoryFilterActive(historyFilter)}
           />
         )}
       </div>

@@ -11,12 +11,27 @@ import {
 } from "@/lib/season/calendarFactory";
 
 function validIso(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const iso = value.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const time = Date.parse(`${iso}T12:00:00Z`);
-  return Number.isFinite(time) ? iso : null;
+  if (typeof value !== "string" || value.length < 10) return null;
+  // Equivalente a regex + Date.parse, sin asignaciones: se llama sobre
+  // todos los fixtures de copa/continentales en cada día de avance.
+  if (value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) return null;
+  for (let i = 0; i < 10; i++) {
+    if (i === 4 || i === 7) continue;
+    const code = value.charCodeAt(i);
+    if (code < 48 || code > 57) return null;
+  }
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (month < 1 || month > 12 || day < 1) return null;
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  if (day > daysInMonth) return null;
+  return value.slice(0, 10);
 }
+
+/** Fecha canónica de ronda de copa por liga|ronda|temporada. */
+const CUP_ROUND_DATE_CACHE = new Map<string, string | null>();
 
 function offsetToIso(start: string, offset: number): string {
   return addDaysToIso(start, offset);
@@ -110,19 +125,26 @@ export function getCupFixtureDateIso(
     seasonStartYear ?? (stored ? inferSeasonStartYearFromDate(stored) : INITIAL_SEASON_START_YEAR);
   const cupStart = getSeasonCalendarAnchors(resolvedSeasonYear).nationalCupStart;
   if (fixture.round && fixture.league) {
-    try {
-      const countryName = LEAGUES[fixture.league]?.country;
-      if (countryName) {
-        const step = getCupStructureForCountry(countryName, resolvedSeasonYear).schedule.find(
-          (item: any) => item.round === fixture.round,
-        );
-        if (step?.matchday != null) {
-          return offsetToIso(cupStart, Number(step.matchday));
+    const cacheKey = `${fixture.league}|${fixture.round}|${resolvedSeasonYear}`;
+    let canonical = CUP_ROUND_DATE_CACHE.get(cacheKey);
+    if (canonical === undefined) {
+      canonical = null;
+      try {
+        const countryName = LEAGUES[fixture.league]?.country;
+        if (countryName) {
+          const step = getCupStructureForCountry(countryName, resolvedSeasonYear).schedule.find(
+            (item: any) => item.round === fixture.round,
+          );
+          if (step?.matchday != null) {
+            canonical = offsetToIso(cupStart, Number(step.matchday));
+          }
         }
+      } catch {
+        // Keep compatibility with custom/legacy fixtures below.
       }
-    } catch {
-      // Keep compatibility with custom/legacy fixtures below.
+      CUP_ROUND_DATE_CACHE.set(cacheKey, canonical);
     }
+    if (canonical) return canonical;
   }
 
   if (stored) return stored;

@@ -19,7 +19,7 @@ export type SeasonCalendarOptions = {
   notBeforeDate?: string;
   /** Jornadas totales previstas aunque aún no existan fixtures de fases posteriores (split/playoff). */
   plannedTotalRounds?: number;
-  /** Fases densas generadas: si el reparto hacia atrás no cabe, el llamador usa su fallback anclado. */
+  /** Heredado sin efecto: assignFixtureDates nunca lanza; las fases densas reciben la mejor fecha posible. */
   disableForwardFallback?: boolean;
 };
 

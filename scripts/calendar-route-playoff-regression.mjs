@@ -20,15 +20,13 @@ assert.match(
   /startsWith\("promotion-playoff:"\)/,
   "legacy playoff fixtures must be recognized even if metadata is missing",
 );
-assert.match(
-  repairBody,
-  /if \(isPromotionPlayoffFixture\(f\)\) return f;/,
-  "cup date migration must preserve playoff fixtures",
-);
-assert.match(
-  repairBody,
-  /if \(isPromotionPlayoffFixture\(f\)\) continue;/,
-  "cup extra-time migration must not simulate promotion playoff legs",
+// Since the lazy-clone optimization, both migrations iterate in place and
+// skip promotion-playoff fixtures with `continue` instead of mapping them
+// through with `return f`; the preserved behavior is the same.
+const playoffGuards = repairBody.match(/if \(isPromotionPlayoffFixture\(f\)\) continue;/g) ?? [];
+assert.ok(
+  playoffGuards.length >= 2,
+  "cup date and extra-time migrations must preserve promotion playoff fixtures",
 );
 assert.match(
   calendar,

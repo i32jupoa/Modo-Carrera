@@ -17,6 +17,7 @@ import {
 } from "@/data/europeanCompetitions";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { isDrawRevealed } from "@/lib/drawCeremonies";
+import { knownLeaguePhaseParticipants } from "@/lib/drawChronology";
 import { PreDrawPanel } from "@/components/PreDrawPanel";
 import {
   DrawExtractionStage,
@@ -338,9 +339,15 @@ export function EuropeanDrawModal({
     seasonStartYear,
   );
   const sortedTable = sortUCLTable(activeState?.table ?? []);
+  const known = knownLeaguePhaseParticipants(
+    save as never,
+    competition,
+    seasonStartYear,
+    participantIds,
+  );
   const qualified =
     type === "league"
-      ? participantIds
+      ? known.participants
       : type === "playoff"
         ? sortedTable.slice(8, 24).map((entry) => entry.teamId)
         : sortedTable.slice(0, 24).map((entry) => entry.teamId);
@@ -377,7 +384,18 @@ export function EuropeanDrawModal({
             date={drawDate}
             participants={qualified}
             myTeamId={save.myTeamId}
-            pots={type === "league" && qualified.length === 36 ? introPots : undefined}
+            pots={
+              type === "league" && !known.qualifyingPending && qualified.length === 36
+                ? introPots
+                : undefined
+            }
+            pendingSlots={type === "league" ? known.pendingSlots : 0}
+            pendingLabel="Plaza de rondas clasificatorias"
+            note={
+              type === "league" && known.qualifyingPending
+                ? "Clasificados directos; el resto saldrá de las rondas clasificatorias, que terminan antes del sorteo."
+                : undefined
+            }
           />
           <div className="mt-4 flex justify-end">
             <button

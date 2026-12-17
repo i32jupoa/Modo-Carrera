@@ -30,6 +30,12 @@ import {
   getShortLeagueFormat,
   getShortTournamentChampions,
 } from "@/lib/leagueFormats/shortTournaments";
+import {
+  europeanQualifyingWindow,
+  GROUP_DRAW_DATES,
+  SUPERCUP_DRAW_DATES,
+} from "@/lib/drawChronology";
+import { addIsoDays } from "@/lib/season/calendarFactory";
 
 export type FaseLKind = "supercup" | "concacaf" | "clubworld" | "qualifying";
 
@@ -127,13 +133,14 @@ export type SupercupDefinition = {
   finalDate: [number, number];
   /** Rival si el campeón de liga también gana la copa. */
   doubleWinnerRival?: "leagueRunnerUp" | "cupRunnerUp";
-  /** Semifinales por sorteo (Arabia Saudí), no por cruce fijo. */
+  /** Semifinales por sorteo (España y Arabia Saudí), no por cruce fijo. */
   drawSemis?: boolean;
 };
 
 export const SUPERCUPS: SupercupDefinition[] = [
-  // España: final four (campeón liga vs subcampeón copa; campeón copa
-  // vs subcampeón liga). La edición 2027 se juega en febrero.
+  // España: final four (campeón y subcampeón de liga + campeón y
+  // subcampeón de copa) con semifinales por sorteo, como la saudí.
+  // La edición 2027 se juega en febrero.
   {
     id: "supercopa-es",
     name: "Supercopa de España",
@@ -144,6 +151,7 @@ export const SUPERCUPS: SupercupDefinition[] = [
       [2, 3],
     ],
     finalDate: [2, 6],
+    drawSemis: true,
   },
   {
     id: "community-shield",
@@ -640,7 +648,19 @@ export function prepareFaseLQualification(
 /* Cuadro eliminatorio genérico                                        */
 /* ------------------------------------------------------------------ */
 
-type StageConfig = { stage: string; label: string; legs: 1 | 2; dates: string[] };
+type StageConfig = {
+  stage: string;
+  label: string;
+  legs: 1 | 2;
+  dates: string[];
+  /**
+   * Ventana dura de cronología de sorteos: el desplazamiento por descanso
+   * nunca puede sacar el partido de ella (previas antes del sorteo de
+   * fase liga; cruces sorteados después de su sorteo).
+   */
+  notBefore?: string;
+  notAfter?: string;
+};
 
 function stageConfigs(comp: FaseLCompetitionState, seasonStartYear: number): StageConfig[] {
   const y = seasonStartYear;
@@ -664,6 +684,10 @@ function stageConfigs(comp: FaseLCompetitionState, seasonStartYear: number): Sta
         },
       ];
     }
+    const supercupDraw =
+      definition.id === "supercopa-es" || definition.id === "saudi-super"
+        ? SUPERCUP_DRAW_DATES[definition.id](seasonStartYear)
+        : null;
     return [
       {
         stage: "sf",
@@ -675,6 +699,8 @@ function stageConfigs(comp: FaseLCompetitionState, seasonStartYear: number): Sta
             [1, 8],
           ]
         ).map(([m, day]) => d(m, day)),
+        // Semis sorteadas (España/Arabia): nunca antes de su sorteo.
+        ...(supercupDraw ? { notBefore: addIsoDays(supercupDraw, 1) } : {}),
       },
       { stage: "final", label: "Final", legs: 1, dates: [d(...definition.finalDate)] },
     ];
@@ -683,7 +709,14 @@ function stageConfigs(comp: FaseLCompetitionState, seasonStartYear: number): Sta
     // Miércoles entre semana, separados de Libertadores (mar/mié de sus
     // semanas), AFC (jueves) y Champions (mar/mié de las suyas).
     return [
-      { stage: "r16", label: "Octavos", legs: 2, dates: [d(9, 23), d(10, 14)] },
+      {
+        stage: "r16",
+        label: "Octavos",
+        legs: 2,
+        dates: [d(9, 23), d(10, 14)],
+        // Los octavos nacen del sorteo del 27 de agosto: nunca antes.
+        notBefore: addIsoDays(GROUP_DRAW_DATES.concacaf(seasonStartYear), 1),
+      },
       { stage: "qf", label: "Cuartos", legs: 2, dates: [d(11, 18), d(12, 2)] },
       { stage: "sf", label: "Semifinales", legs: 2, dates: [d(3, 10), d(3, 24)] },
       { stage: "final", label: "Final", legs: 1, dates: [d(4, 21)] },
@@ -708,14 +741,18 @@ function stageConfigs(comp: FaseLCompetitionState, seasonStartYear: number): Sta
     ];
   }
   // Rondas clasificatorias: agosto, antes del sorteo de fase liga y sin
-  // pisar el arranque de liga: UCL martes, UEL/UECL jueves.
-  const isUcl = comp.europeanCompetition === "ucl";
+  // pisar el arranque de liga: UCL martes, UEL/UECL jueves. Ventana dura
+  // (cronología 17-12-2026): después del sorteo de previas (28 jul) y
+  // siempre antes del sorteo de fase liga, aunque el descanso empuje.
+  const window = europeanQualifyingWindow(comp.europeanCompetition ?? "ucl", seasonStartYear);
   return [
     {
       stage: "qualifying",
       label: "Ronda clasificatoria",
       legs: 2,
-      dates: isUcl ? [d(8, 4), d(8, 11)] : [d(8, 6), d(8, 13)],
+      dates: [window.nominalLeg1, window.nominalLeg2],
+      notBefore: window.notBefore,
+      notAfter: window.deadline,
     },
   ];
 }
@@ -944,23 +981,51 @@ function deconflictDate(
   awayId: string,
   busy: BusyDates,
   notBefore?: string,
+  notAfter?: string,
 ): string {
+  const inWindow = (candidate: string) =>
+    (!notBefore || candidate >= notBefore) && (!notAfter || candidate <= notAfter);
   const offsets = [0];
   for (let i = 1; i <= 35; i++) offsets.push(i, -i);
   for (const offset of offsets) {
     const candidate = addDays(nominal, offset);
-    if (notBefore && candidate < notBefore) continue;
+    if (!inWindow(candidate)) continue;
     if (hasMinimumRest(candidate, [homeId, awayId], busy)) return candidate;
+  }
+  if (notAfter) {
+    // Ventana dura de cronología (previas): la fecha nunca sale de la
+    // ventana aunque no exista hueco con 2 días libres para ambos; se
+    // elige el día de la ventana con mejor descanso mínimo (y sin
+    // partido el mismo día si es posible), el más cercano al nominal.
+    let best: string | null = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const offset of offsets) {
+      const candidate = addDays(nominal, offset);
+      if (!inWindow(candidate)) continue;
+      let minGap = Number.POSITIVE_INFINITY;
+      for (const teamId of [homeId, awayId]) {
+        for (const occupied of busy.get(teamId) ?? []) {
+          minGap = Math.min(minGap, Math.abs(daysBetween(candidate, occupied)));
+        }
+      }
+      const score = (Number.isFinite(minGap) ? minGap : 99) * 100 - Math.abs(offset);
+      if (score > bestScore) {
+        bestScore = score;
+        best = candidate;
+      }
+    }
+    if (best) return best;
   }
   // Imposibilidad documentada: si en ±35 días no hay hueco con 2 días
   // libres para ambos, se usa la primera fecha sin partido el mismo día.
   for (const offset of offsets) {
     const candidate = addDays(nominal, offset);
-    if (notBefore && candidate < notBefore) continue;
+    if (!inWindow(candidate)) continue;
     if (!busy.get(homeId)?.has(candidate) && !busy.get(awayId)?.has(candidate)) {
       return candidate;
     }
   }
+  if (notAfter && nominal > notAfter) return notAfter;
   return notBefore && nominal < notBefore ? notBefore : nominal;
 }
 
@@ -1010,7 +1075,13 @@ function makeFixture(
     stage.legs === 1 && stage.dates.length > 1
       ? stage.dates[tieIndex % stage.dates.length]
       : nominal;
-  const date = deconflictDate(base, homeId, awayId, busy, notBefore);
+  const windowNotBefore =
+    notBefore && stage.notBefore
+      ? notBefore > stage.notBefore
+        ? notBefore
+        : stage.notBefore
+      : (notBefore ?? stage.notBefore);
+  const date = deconflictDate(base, homeId, awayId, busy, windowNotBefore, stage.notAfter);
   addBusy(busy, homeId, date);
   addBusy(busy, awayId, date);
   const id =
@@ -1101,10 +1172,13 @@ export function createFaseLState(
     const variant = qualification.supercupVariants?.[definition.id];
     let pairings: Array<[string, string]> | undefined;
     if (definition.drawSemis && participants.length === 4) {
-      // Sorteo saudí determinista por temporada: el cuadro nace sorteado
-      // y la ceremonia/calendario lo revelan en su fecha.
+      // Sorteo de semifinales determinista por temporada (España y Arabia
+      // Saudí): el cuadro nace sorteado y la ceremonia/calendario lo
+      // revelan en su fecha, sin spoilers antes.
       const shuffled = [...participants];
-      const rand = seededRandom(`saudi-super-draw:${seasonStartYear}:${participants.join(",")}`);
+      const rand = seededRandom(
+        `${definition.id}-draw:${seasonStartYear}:${participants.join(",")}`,
+      );
       for (let i = shuffled.length - 1; i > 0; i--) {
         const j = Math.floor(rand() * (i + 1));
         [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];

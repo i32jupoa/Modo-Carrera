@@ -33,7 +33,7 @@ function TeamMark({ id, size = 28 }: { id: string; size?: number }) {
 
 /**
  * Ceremonia común para Libertadores, Sudamericana, AFC, Concacaf,
- * clasificatorias europeas y semifinales saudíes. Revela grupos/cruces uno a
+ * clasificatorias europeas y semifinales de supercopa (España y Arabia Saudí). Revela grupos/cruces uno a
  * uno, marca el camino del usuario y deja el cuadro completo consultable.
  * También sirve para ver el resultado de un sorteo automático sin usuario.
  */

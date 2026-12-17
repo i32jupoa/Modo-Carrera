@@ -85,7 +85,7 @@ assert.doesNotMatch(
 );
 assert.match(
   jumpHandler,
-  /beginSaveBatch\(\{\s*checkpointEveryDays:\s*7\s*\}\)/,
+  /beginSaveBatch\(\{\s*checkpointEveryDays\s*\}\)/,
   "El salto debe guardar checkpoints periódicos.",
 );
 assert.match(
@@ -283,8 +283,8 @@ assert.match(
 );
 assert.match(
   academyRunner,
-  /if \(offset \+ CLUBS_PER_SLICE < teamIds\.length\) await yieldToBrowser\(\)/,
-  "La simulación de canteras IA debe ceder al navegador entre sublotes durante saltos largos.",
+  /performance\.now\(\) - lastYieldAt >= yieldBudgetMs[\s\S]*?await yieldToBrowser\(\)/,
+  "La simulación de canteras IA debe ceder al navegador por presupuesto de tiempo durante saltos largos.",
 );
 assert.match(
   academySimulation,

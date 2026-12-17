@@ -25,6 +25,7 @@ import {
   rawToSchedule,
   scheduleNeedsRealisticDates,
 } from "@/lib/fixtureScheduler";
+import { europeanQualifyingNominalDates } from "@/lib/drawChronology";
 
 /** Legacy constants retained for consumers that still need 2026/27 anchors. */
 export const LEAGUE_SEASON_KICKOFF = "2026-08-15";
@@ -184,20 +185,22 @@ function europeanDatesByCompetition(
     europe.sfLeg2,
     europe.final,
   ];
-  const qualifying = (days: number[]) =>
-    days.map((day) => `${seasonStartYear}-08-${String(day).padStart(2, "0")}`);
+  // Reservas de previas para el calendario de liga: las fechas nominales
+  // de la ventana de cronología (la liga no cae a menos de 2 días libres
+  // de la ida/vuelta nominal; el fixture real se desplaza dentro de la
+  // ventana, nunca después del sorteo de fase liga).
   const dates: Record<"ucl" | "uel" | "uecl", Set<string>> = {
     ucl: new Set([
       ...championsOffsets.map((offset) => addDaysToIso(start, offset)),
-      ...qualifying([4, 11]),
+      ...europeanQualifyingNominalDates("ucl", seasonStartYear),
     ]),
     uel: new Set([
       ...europeOffsets.map((offset) => addDaysToIso(start, offset)),
-      ...qualifying([6, 13]),
+      ...europeanQualifyingNominalDates("uel", seasonStartYear),
     ]),
     uecl: new Set([
       ...europeOffsets.map((offset) => addDaysToIso(start, offset)),
-      ...qualifying([6, 13]),
+      ...europeanQualifyingNominalDates("uecl", seasonStartYear),
     ]),
   };
   europeanDatesCache.set(seasonStartYear, dates);
@@ -208,13 +211,26 @@ function europeanDatesByCompetition(
 export function europeanProtectedDatesForPools(
   seasonStartYear: number,
   pools: Partial<Record<"ucl" | "uel" | "uecl", readonly string[]>>,
+  options: { includeQualifying?: boolean } = {},
 ): Map<string, Set<string>> {
   const datesByCompetition = europeanDatesByCompetition(seasonStartYear);
+  // Al programar las propias rondas clasificatorias, su fecha nominal no
+  // puede bloquearse a sí misma (causa raíz 17-12-2026: la reserva de la
+  // previa empujaba la vuelta fuera de la ventana, tras el sorteo). Los
+  // fixtures reales de previa se añaden aparte como fechas ocupadas.
+  const qualifyingDates = new Set(
+    (["ucl", "uel", "uecl"] as const).flatMap((competition) =>
+      europeanQualifyingNominalDates(competition, seasonStartYear),
+    ),
+  );
   const result = new Map<string, Set<string>>();
   for (const competition of ["ucl", "uel", "uecl"] as const) {
     for (const teamId of pools[competition] ?? []) {
       const existing = result.get(teamId) ?? new Set<string>();
-      for (const date of datesByCompetition[competition]) existing.add(date);
+      for (const date of datesByCompetition[competition]) {
+        if (options.includeQualifying === false && qualifyingDates.has(date)) continue;
+        existing.add(date);
+      }
       result.set(teamId, existing);
     }
   }

@@ -159,6 +159,7 @@ import {
 } from "@/lib/store";
 import { loadTactics } from "@/lib/teamTactics";
 import { autoResolveNonUserDrawCeremonies, type DrawCeremonyKey } from "@/lib/drawCeremonies";
+import { isEuropeanQualifyingComplete } from "@/lib/drawChronology";
 
 import { getCupStructureForCountry, initCup } from "@/lib/cups";
 
@@ -331,6 +332,56 @@ const RAW_PLAYERS = playersData as FcPlayer[];
  */
 export let PLAYERS_DB_SIZE = RAW_PLAYERS.length;
 
+type Ymd = { year: number; month: number; day: number };
+
+/** Parseo manual equivalente a /^(\d{4})-(\d{1,2})-(\d{1,2})$/ sin regex:
+ *  se ejecuta sobre ~25.000 jugadores en cada avance de día. */
+function parseYmd(value: string | undefined): Ymd | null {
+  if (!value) return null;
+  const firstDash = value.indexOf("-");
+  if (firstDash !== 4) return null;
+  const secondDash = value.indexOf("-", firstDash + 1);
+  if (secondDash < 0) return null;
+  const yearPart = value.slice(0, 4);
+  const monthPart = value.slice(firstDash + 1, secondDash);
+  const dayPart = value.slice(secondDash + 1);
+  if (monthPart.length < 1 || monthPart.length > 2 || dayPart.length < 1 || dayPart.length > 2)
+    return null;
+  for (const part of [yearPart, monthPart, dayPart]) {
+    for (let i = 0; i < part.length; i += 1) {
+      const code = part.charCodeAt(i);
+      if (code < 48 || code > 57) return null;
+    }
+  }
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+  const day = Number(dayPart);
+  if (!year || !month || !day) return null;
+  return { year, month, day };
+}
+
+function ageFromYmd(birth: Ymd, current: Ymd): number {
+  let age = current.year - birth.year;
+  // Los nacidos el 29 de febrero cumplen años el 28 de febrero en años no bisiestos.
+  const isLeapYear =
+    (current.year % 4 === 0 && current.year % 100 !== 0) || current.year % 400 === 0;
+  const anniversaryDay = birth.month === 2 && birth.day === 29 && !isLeapYear ? 28 : birth.day;
+  if (current.month < birth.month || (current.month === birth.month && current.day < anniversaryDay))
+    age -= 1;
+  return Math.max(0, age);
+}
+
+/** Días desde época civil (algoritmo de Hinnant), sin asignar Date. */
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const mp = (month + 9) % 12;
+  const doy = Math.floor((153 * mp + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe;
+}
+
 /** Calcula la edad real de un jugador para una fecha concreta de la partida.
  *  Si no existe fecha de nacimiento, conserva la edad del dataset como fallback. */
 export function playerAgeAtDate(
@@ -338,37 +389,15 @@ export function playerAgeAtDate(
   currentDate: string | undefined,
   fallbackAge: number,
 ): number {
-  if (!birthdate) return Math.max(0, Math.trunc(Number(fallbackAge) || 0));
-
-  const birth = String(birthdate).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  const current = String(currentDate ?? "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const birth = parseYmd(birthdate ? String(birthdate) : undefined);
+  const current = parseYmd(currentDate ? String(currentDate) : undefined);
   if (!birth || !current) return Math.max(0, Math.trunc(Number(fallbackAge) || 0));
-
-  const birthYear = Number(birth[1]);
-  const birthMonth = Number(birth[2]);
-  const birthDay = Number(birth[3]);
-  const currentYear = Number(current[1]);
-  const currentMonth = Number(current[2]);
-  const currentDay = Number(current[3]);
-
-  if (!birthYear || !birthMonth || !birthDay || !currentYear || !currentMonth || !currentDay) {
-    return Math.max(0, Math.trunc(Number(fallbackAge) || 0));
-  }
-
-  let age = currentYear - birthYear;
-
-  // Los nacidos el 29 de febrero cumplen años el 28 de febrero en años no bisiestos.
-  const isLeapYear = (currentYear % 4 === 0 && currentYear % 100 !== 0) || currentYear % 400 === 0;
-  const anniversaryDay = birthMonth === 2 && birthDay === 29 && !isLeapYear ? 28 : birthDay;
-
-  if (currentMonth < birthMonth || (currentMonth === birthMonth && currentDay < anniversaryDay)) {
-    age -= 1;
-  }
-
-  return Math.max(0, age);
+  return ageFromYmd(birth, current);
 }
 
 let cachedAgeDate: string | null = null;
+/** Fecha de nacimiento ya parseada por registro (inmutable en el catálogo). */
+const BIRTHDATE_YMD_CACHE = new WeakMap<object, Ymd | null>();
 
 /** Actualiza las edades de la base central mutando los registros en sitio. */
 function syncPlayerAgesForDate(currentDate: string): void {
@@ -377,16 +406,24 @@ function syncPlayerAgesForDate(currentDate: string): void {
   // se marca la fecha como hecha: al llegar el catálogo hay que aplicar
   // la edad real sobre los registros recién llegados.
   if (RAW_PLAYERS.length === 0) return;
+  const current = parseYmd(currentDate);
+  if (!current) return;
 
   for (const player of RAW_PLAYERS) {
     if (!player.birthdate) continue;
-    player.Age = playerAgeAtDate(player.birthdate, currentDate, player.Age);
+    let birth = BIRTHDATE_YMD_CACHE.get(player);
+    if (birth === undefined) {
+      birth = parseYmd(String(player.birthdate));
+      BIRTHDATE_YMD_CACHE.set(player, birth);
+    }
+    if (birth) player.Age = ageFromYmd(birth, current);
   }
 
   // Nada de `RAW_PLAYERS = RAW_PLAYERS.slice()` para forzar renders:
   // desenganchaba la copia del array vivo del catálogo (ver RAW_PLAYERS).
+  // Tampoco se limpia SQUAD_CACHE: las plantillas cacheadas contienen los
+  // mismos registros mutados en sitio, solo cambia su edad.
   cachedAgeDate = currentDate;
-  SQUAD_CACHE = new Map();
 }
 
 const TEAM_NAME_TO_ID: Record<string, string> = Object.fromEntries(
@@ -473,9 +510,8 @@ export function registerDynamicPlayer(player: FcPlayer, stats?: PlayerStats): vo
       dynamicPlayers: { ...(current.dynamicPlayers ?? {}), [id]: { ...player } },
     });
   }
-  SQUAD_CACHE = new Map();
-  CLUB_MEMBERSHIP_VERSION += 1;
-  SIM_SQUAD_VIEW_CACHE.clear();
+  DYNAMICS_INDEX_SIZE = -1;
+  invalidateSquadCachesForTeams([baseClubId(player), (player as any).poolClubId]);
   if (stats) {
     const state = usePlayersStore.getState();
     usePlayersStore.setState({ stats: { ...state.stats, [id]: stats } });
@@ -496,9 +532,8 @@ export function unregisterDynamicPlayer(playerId: string): void {
     usePlayersStore.setState({ dynamicPlayers: nextDynamic });
   }
   if (!current) return;
-  SQUAD_CACHE = new Map();
-  CLUB_MEMBERSHIP_VERSION += 1;
-  SIM_SQUAD_VIEW_CACHE.clear();
+  DYNAMICS_INDEX_SIZE = -1;
+  invalidateSquadCachesForTeams([baseClubId(current), (current as any).poolClubId]);
   const club = baseClubId(current);
   if (club) recomputeTeamRating(club);
 }
@@ -513,6 +548,7 @@ export function getDynamicPlayer(playerId: string): FcPlayer | undefined {
 
 export function clearDynamicPlayers(): void {
   dynamicBaseClubCache.clear();
+  DYNAMICS_INDEX_SIZE = -1;
   clearAcademyRuntime();
   SQUAD_CACHE = new Map();
   CLUB_MEMBERSHIP_VERSION += 1;
@@ -521,6 +557,7 @@ export function clearDynamicPlayers(): void {
 
 function restoreDynamicPlayers(players: Record<string, FcPlayer>): void {
   dynamicBaseClubCache.clear();
+  DYNAMICS_INDEX_SIZE = -1;
   DYNAMIC_BY_ID.clear();
   for (const [id, player] of Object.entries(players || {})) {
     if (!FC_BY_ID.has(String(id))) DYNAMIC_BY_ID.set(String(id), player);
@@ -543,6 +580,52 @@ function restoreDynamicPlayers(players: Record<string, FcPlayer>): void {
 let CLUB_OVERRIDES: Record<string, string> = {};
 /** Caché de plantillas ya calculadas; se invalida al cambiar los overrides. */
 let SQUAD_CACHE = new Map<string, FcPlayer[]>();
+
+/**
+ * Índices por club para reconstruir una plantilla sin escanear todos los
+ * overrides ni todos los dinámicos (ambos crecen temporada a temporada).
+ * El de overrides se mantiene en setPlayerClub/setClubOverrides/
+ * resetClubOverrides; el de dinámicos se reconstruye cuando cambia el
+ * tamaño de DYNAMIC_BY_ID (hay escrituras directas fuera de este módulo)
+ * o cuando register/unregister lo invalidan explícitamente.
+ */
+let OVERRIDES_BY_TEAM = new Map<string, Set<string>>();
+let DYNAMICS_BY_CLUB = new Map<string, Set<string>>();
+let DYNAMICS_INDEX_SIZE = -1;
+
+function rebuildOverridesIndex(): void {
+  OVERRIDES_BY_TEAM = new Map();
+  for (const [playerId, teamId] of Object.entries(CLUB_OVERRIDES)) {
+    if (!teamId) continue;
+    let bucket = OVERRIDES_BY_TEAM.get(teamId);
+    if (!bucket) OVERRIDES_BY_TEAM.set(teamId, (bucket = new Set()));
+    bucket.add(playerId);
+  }
+}
+
+function dynamicsIndex(): Map<string, Set<string>> {
+  if (DYNAMICS_INDEX_SIZE !== DYNAMIC_BY_ID.size) {
+    DYNAMICS_BY_CLUB = new Map();
+    for (const player of DYNAMIC_BY_ID.values()) {
+      const clubId = (player as any).poolClubId ?? baseClubId(player);
+      if (!clubId) continue;
+      let bucket = DYNAMICS_BY_CLUB.get(clubId);
+      if (!bucket) DYNAMICS_BY_CLUB.set(clubId, (bucket = new Set()));
+      bucket.add(String(player.ID));
+    }
+    DYNAMICS_INDEX_SIZE = DYNAMIC_BY_ID.size;
+  }
+  return DYNAMICS_BY_CLUB;
+}
+
+/** Invalidación dirigida: solo los clubes afectados, sin tumbar el resto. */
+function invalidateSquadCachesForTeams(teamIds: Iterable<string | null | undefined>): void {
+  for (const teamId of teamIds) {
+    if (!teamId) continue;
+    SQUAD_CACHE.delete(teamId);
+    SIM_SQUAD_VIEW_CACHE.delete(teamId);
+  }
+}
 
 // Vista de Player ya convertida para el simulador. `getSimSquad()` se llama
 // muchas veces por partido (XI, banquillo, lesiones, previews). Mientras el
@@ -748,6 +831,7 @@ onCatalogLoaded(() => {
 /** Sustituye por completo el mapa de overrides (carga de partida). */
 export function setClubOverrides(next: Record<string, string>): void {
   CLUB_OVERRIDES = { ...next };
+  rebuildOverridesIndex();
   SQUAD_CACHE = new Map();
   CLUB_MEMBERSHIP_VERSION += 1;
   SIM_SQUAD_VIEW_CACHE.clear();
@@ -757,6 +841,7 @@ export function setClubOverrides(next: Record<string, string>): void {
 /** Resetea completamente los overrides (nueva partida). */
 export function resetClubOverrides(): void {
   CLUB_OVERRIDES = {};
+  OVERRIDES_BY_TEAM = new Map();
   SQUAD_CACHE = new Map();
   CLUB_MEMBERSHIP_VERSION += 1;
   SIM_SQUAD_VIEW_CACHE.clear();
@@ -772,9 +857,13 @@ export function getClubOverrides(): Record<string, string> {
 export function setPlayerClub(playerId: string, toClubId: string | null): void {
   const fromClubId = clubOfPlayer(playerId);
   CLUB_OVERRIDES[playerId] = toClubId ?? "";
-  SQUAD_CACHE = new Map();
-  CLUB_MEMBERSHIP_VERSION += 1;
-  SIM_SQUAD_VIEW_CACHE.clear();
+  if (fromClubId) OVERRIDES_BY_TEAM.get(fromClubId)?.delete(playerId);
+  if (toClubId) {
+    let bucket = OVERRIDES_BY_TEAM.get(toClubId);
+    if (!bucket) OVERRIDES_BY_TEAM.set(toClubId, (bucket = new Set()));
+    bucket.add(playerId);
+  }
+  invalidateSquadCachesForTeams([fromClubId, toClubId]);
   // El fichaje/venta cambia la plantilla real de ambos clubes implicados, así
   // que su media (att/mid/def) debe recalcularse en el acto.
   if (fromClubId) recomputeTeamRating(fromClubId);
@@ -803,7 +892,7 @@ export function squadForTeam(teamId: string): FcPlayer[] {
     return activeCached;
   }
   const base = (PLAYERS_BY_TEAM[teamId] ?? []).filter(isActivePlayer);
-  const overrideIds = Object.keys(CLUB_OVERRIDES);
+  const overrideIds = OVERRIDES_BY_TEAM.get(teamId);
   // Salen los que se han ido; entran los fichados desde otros clubes.
   // (Sin overrides también hay que mirar los dinámicos: un canterano
   // promovido antes del primer traspaso de la partida era invisible.)
@@ -812,8 +901,8 @@ export function squadForTeam(teamId: string): FcPlayer[] {
     return override === undefined || override === teamId;
   });
   const inSquad = new Set(squad.map((p) => String(p.ID)));
-  for (const playerId of overrideIds) {
-    if (CLUB_OVERRIDES[playerId] !== teamId || inSquad.has(playerId)) continue;
+  for (const playerId of overrideIds ?? []) {
+    if (inSquad.has(playerId)) continue;
     const raw = FC_BY_ID.get(playerId) ?? DYNAMIC_BY_ID.get(playerId);
     if (!raw || !isActivePlayer(raw)) continue;
     if (baseClubId(raw) === teamId) continue; // ya estaba en `base`
@@ -821,8 +910,9 @@ export function squadForTeam(teamId: string): FcPlayer[] {
     inSquad.add(playerId);
   }
   if (DYNAMIC_BY_ID.size > 0) {
-    for (const raw of DYNAMIC_BY_ID.values()) {
-      const id = String(raw.ID);
+    for (const id of dynamicsIndex().get(teamId) ?? []) {
+      const raw = DYNAMIC_BY_ID.get(id);
+      if (!raw) continue;
       if (inSquad.has(id) || !isActivePlayer(raw) || baseClubId(raw) !== teamId) continue;
       // Un override explícito a otro club (o agente libre) manda sobre el
       // club base del registro dinámico.
@@ -1160,6 +1250,15 @@ export function progressionBadgeForPlayer(playerId: string): { delta: number; re
   };
 }
 
+/** Posiciones parseadas por registro del catálogo (inmutables). */
+const POSITIONS_BY_FC = new WeakMap<object, ReturnType<typeof buildPositions>>();
+
+let rosterSetCache: { ref: string[]; set: Set<string> } | null = null;
+function rosterIdSet(rosterIds: string[]): Set<string> {
+  if (rosterSetCache?.ref !== rosterIds) rosterSetCache = { ref: rosterIds, set: new Set(rosterIds) };
+  return rosterSetCache.set;
+}
+
 function fcToPlayer(
   fc: FcPlayer,
 
@@ -1200,6 +1299,12 @@ function fcToPlayer(
     ? Math.round(Number(dynamic?.potentialOVR))
     : Math.round(Number(fc.potential ?? currentOVR));
   const attributes = dynamicAttributesFor(fc, stats);
+  const age = effectivePlayerAge(fc, stats);
+  let positions = POSITIONS_BY_FC.get(fc);
+  if (!positions) {
+    positions = buildPositions(fc.Position, (fc as any)["Alternative positions"]);
+    POSITIONS_BY_FC.set(fc, positions);
+  }
 
   return {
     id,
@@ -1207,19 +1312,19 @@ function fcToPlayer(
     name: fc.Name,
 
     position: mapEaPosition(fc.Position),
-    positions: buildPositions(fc.Position, (fc as any)["Alternative positions"]),
+    positions,
 
     rating: currentOVR,
 
     potential: currentPotential,
 
-    age: effectivePlayerAge(fc, stats),
+    age,
 
     teamId,
 
     marketValue: marketValueMillions(
       currentOVR,
-      effectivePlayerAge(fc, stats),
+      age,
       fc.Position,
       teamId,
       teamById(teamId).league,
@@ -1490,7 +1595,14 @@ export type PlayersState = {
 };
 
 let statsBatchDepth = 0;
-let batchedStats: Record<string, PlayerStats> | null = null;
+/**
+ * Overlay del batch de stats: solo las entradas tocadas. Antes el batch
+ * empezaba copiando el mapa completo (~25.000 entradas) y cada
+ * mutatePlayerStat fuera de batch hacía lo mismo por llamada; el perfil
+ * de agosto atribuía ~32 s de 48 s a esas copias. Al cerrar se fusiona
+ * una sola vez sobre el estado vigente.
+ */
+let batchedStatsOverlay: Map<string, PlayerStats> | null = null;
 
 function mutatePlayerStat(
   get: () => PlayersState,
@@ -1498,9 +1610,8 @@ function mutatePlayerStat(
   playerId: string,
   updater: (stats: PlayerStats) => PlayerStats,
 ) {
-  const source = batchedStats ?? get().stats;
-  const next = batchedStats ?? { ...source };
-  const existing = source[playerId] ?? defaultStats();
+  const existing =
+    batchedStatsOverlay?.get(playerId) ?? get().stats[playerId] ?? defaultStats();
   // Any player can receive a stat event before another action has created its
   // dynamic season block. Initialise it here so appearances, minutes, goals,
   // ratings, MVP and clean sheets are never silently discarded on first use.
@@ -1521,12 +1632,12 @@ function mutatePlayerStat(
       })();
   const stats = existing.dynamicStats ? existing : { ...existing, dynamicStats };
 
-  next[playerId] = updater(stats);
-  if (next[playerId]?.squadRole !== stats.squadRole) {
-    registerMarketPlayerSquadRole(playerId, next[playerId]?.squadRole);
+  const updated = updater(stats);
+  if (updated?.squadRole !== stats.squadRole) {
+    registerMarketPlayerSquadRole(playerId, updated?.squadRole);
   }
-  if (batchedStats) batchedStats = next;
-  else set({ stats: next });
+  if (batchedStatsOverlay) batchedStatsOverlay.set(playerId, updated);
+  else set({ stats: { ...get().stats, [playerId]: updated } });
 }
 
 export function daysRemainingForInjury(stats: PlayerStats, currentDate: string): number {
@@ -1561,11 +1672,33 @@ function applyGlobalMonthlyProgression(
   });
   const progressionPlayers = [...RAW_PLAYERS, ...dynamicProgressionPlayers];
 
-  // Cada jugador se evalúa dentro del contexto de su club actual.
+  // Cada jugador se evalúa dentro del contexto de su club actual. El club
+  // se resuelve una sola vez por jugador (antes getSimPlayer dos veces:
+  // construía el Player completo con valor de mercado para leer teamId).
+  const rosterSet = rosterIdSet(state.rosterIds);
+  const overrides = getClubOverrides();
+  const clubByPlayerId = new Map<string, string | null>();
+  const resolveClub = (raw: FcPlayer): string | null => {
+    const playerId = String(raw.ID);
+    if (getMarketPlayer(playerId)?.retired) return null;
+    if (state.myTeamId && rosterSet.has(playerId)) return state.myTeamId;
+    let teamId: string | null | undefined;
+    if (Object.prototype.hasOwnProperty.call(overrides, playerId)) {
+      teamId = clubOfPlayer(playerId) ?? "";
+    } else {
+      teamId = baseClubId(raw) ?? TEAM_NAME_TO_ID[raw.Team];
+    }
+    if (!teamId && raw.Team) {
+      const normalizedName = raw.Team.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const team = teamById(normalizedName);
+      if (team && team.name === raw.Team) teamId = team.id;
+    }
+    return teamId || null;
+  };
   const teamTotals = new Map<string, { sum: number; count: number }>();
   for (const raw of progressionPlayers) {
-    const player = state.getSimPlayer(String(raw.ID));
-    const teamId = player?.teamId;
+    const teamId = resolveClub(raw);
+    clubByPlayerId.set(String(raw.ID), teamId);
     if (!teamId) continue;
     const dynamic = sourceStats[String(raw.ID)]?.dynamicStats;
     const current = Number(dynamic?.currentOVR ?? raw.OVR) || 70;
@@ -1595,19 +1728,24 @@ function applyGlobalMonthlyProgression(
     );
     const age = playerAgeAtDate(raw.birthdate, dateIso, raw.Age);
     const injuryDaysRemaining = daysRemainingForInjury(existing, dateIso);
-    const player = state.getSimPlayer(playerId);
-    const teamContext = player?.teamId ? teamTotals.get(player.teamId) : undefined;
+    const clubId = clubByPlayerId.get(playerId);
+    const teamContext = clubId ? teamTotals.get(clubId) : undefined;
     const teamAverageOVR =
       teamContext && teamContext.count > 0 ? teamContext.sum / teamContext.count : undefined;
 
     try {
+      let positions = POSITIONS_BY_FC.get(raw);
+      if (!positions) {
+        positions = buildPositions(raw.Position, raw["Alternative positions"]);
+        POSITIONS_BY_FC.set(raw, positions);
+      }
       const updatedDynamic = applyMonthlyProgression(
         safeDynamic,
         age,
-        buildPositions(raw.Position, raw["Alternative positions"]),
+        positions,
         currentMonth,
         currentYear,
-        { injuryDaysRemaining, dateIso, teamAverageOVR },
+        { injuryDaysRemaining, dateIso, teamAverageOVR, preNormalized: true },
       );
       nextStats[playerId] = { ...existing, dynamicStats: updatedDynamic };
       changed = true;
@@ -1631,14 +1769,18 @@ function applyGlobalMonthlyProgression(
     for (const teamId of ratingTeamIds) {
       const team = teamById(teamId);
       const rawSquad = squadForTeam(team.id);
-      const dynamicSquad = rawSquad.map((raw) =>
-        dynamicFcPlayerView(raw, nextStats[String(raw.ID)]),
-      );
-      const rated: RatedSquadMember[] = dynamicSquad.map((player) => ({
-        rating: player.OVR || 70,
-        position: mapEaPosition(player.Position),
-        age: player.Age,
-      }));
+      const rated: RatedSquadMember[] = rawSquad.map((raw) => {
+        const stats = nextStats[String(raw.ID)];
+        const dynamic = stats?.dynamicStats;
+        return {
+          rating:
+            (Number.isFinite(Number(dynamic?.currentOVR))
+              ? Math.round(Number(dynamic?.currentOVR))
+              : Math.round(raw.OVR)) || 70,
+          position: mapEaPosition(raw.Position),
+          age: effectivePlayerAge(raw, stats),
+        };
+      });
       const tier = getLeagueTier(team.league);
       applyTeamRating(team.id, finalizeTeamRating(computeTeamRatingFromSquad(rated), tier));
     }
@@ -1836,8 +1978,13 @@ function withMonthlyDelta(
   delta: MonthlyDelta,
 ): DynamicPlayerStats {
   const { year, month } = currentDateParts(isoDate);
-  const monthlyStats = [...(dynamic.monthlyStats ?? [])].map((entry) => ({ ...entry }));
-  let entry = monthlyStats.find((m) => m.year === year && m.month === month);
+  // Copia solo el array y la entrada del mes tocado (antes se clonaban
+  // todas las entradas mensuales en cada registro de partido; el
+  // historial crece 12 por temporada).
+  const monthlyStats = [...(dynamic.monthlyStats ?? [])];
+  const entryIndex = monthlyStats.findIndex((m) => m.year === year && m.month === month);
+  let entry = entryIndex >= 0 ? { ...monthlyStats[entryIndex] } : undefined;
+  if (entry) monthlyStats[entryIndex] = entry;
 
   if (!entry) {
     entry = {
@@ -1876,17 +2023,21 @@ function withMonthlyDelta(
 
 export function beginPlayerStatsBatch() {
   if (statsBatchDepth++ === 0) {
-    batchedStats = { ...usePlayersStore.getState().stats };
+    batchedStatsOverlay = new Map();
   }
 }
 
 export function endPlayerStatsBatch() {
   if (statsBatchDepth <= 0) return;
   statsBatchDepth--;
-  if (statsBatchDepth === 0 && batchedStats) {
-    const stats = batchedStats;
-    batchedStats = null;
-    usePlayersStore.setState({ stats } as any);
+  if (statsBatchDepth === 0 && batchedStatsOverlay) {
+    const overlay = batchedStatsOverlay;
+    batchedStatsOverlay = null;
+    if (overlay.size > 0) {
+      const stats = { ...usePlayersStore.getState().stats };
+      for (const [playerId, entry] of overlay) stats[playerId] = entry;
+      usePlayersStore.setState({ stats } as any);
+    }
   }
 }
 
@@ -2430,11 +2581,14 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             }
           }
         } catch (boundaryError) {
-          // Do not risk crossing the boundary if its save metadata cannot be read.
+          // No cruzar el límite a ciegas, pero tampoco revertir el salto:
+          // se devuelve 0 y el resolvedor del salto fuerza el reloj/rollover.
           if (options?.mode === "jump") {
-            throw new Error("No se pudo verificar el cierre de temporada antes de avanzar.", {
-              cause: boundaryError,
-            });
+            console.warn(
+              "[advanceTime] no se pudo verificar el cierre de temporada; el salto lo resolverá en el límite.",
+              boundaryError,
+            );
+            return 0;
           }
           console.error(
             "[advanceTime] no se pudo verificar el límite de temporada; avance bloqueado:",
@@ -2853,7 +3007,12 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
               // Sorteos sin el usuario: se hacen solos, sin bloquear avance.
               // El iconito/acceso del calendario sigue presente para verlos.
-              if (offset >= uclCalendar.leagueDraw && !ucl.drawState.leagueDone) {
+              // Cronología: nunca con rondas clasificatorias pendientes.
+              if (
+                offset >= uclCalendar.leagueDraw &&
+                !ucl.drawState.leagueDone &&
+                isEuropeanQualifyingComplete(rawSave as never, "ucl")
+              ) {
                 if (userInUcl) {
                   saveSave(rawSave);
                   drawQueue.push("league");
@@ -2939,7 +3098,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               const userInComp = eu.participants?.includes(rawSave.myTeamId);
               const sortedIds = sortUCLTable(eu.table ?? []).map((entry) => entry.teamId);
               const userRank = sortedIds.indexOf(rawSave.myTeamId);
-              const needsLeagueDraw = offset >= calendar.leagueDraw && !eu.drawState.leagueDone;
+              const needsLeagueDraw =
+                offset >= calendar.leagueDraw &&
+                !eu.drawState.leagueDone &&
+                isEuropeanQualifyingComplete(rawSave as never, comp);
               const needsPlayoffDraw =
                 offset >= calendar.playoffDraw &&
                 eu.drawState.leagueDone &&
@@ -2996,14 +3158,16 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           const rawSave = loadSave();
           if (rawSave && !isJumpTargetDate) {
             const keepUserFixtureDate = options?.mode === "jump" ? undefined : nextDate;
-            const synced = simulateFaseLThroughDate(
-              simulateAfcThroughDate(
-                simulateSouthAmericanThroughDate(rawSave, nextDate, { keepUserFixtureDate }),
+            const synced = measureCalendarJumpPhase("simulation.continental", () =>
+              simulateFaseLThroughDate(
+                simulateAfcThroughDate(
+                  simulateSouthAmericanThroughDate(rawSave, nextDate, { keepUserFixtureDate }),
+                  nextDate,
+                  { keepUserFixtureDate },
+                ),
                 nextDate,
                 { keepUserFixtureDate },
               ),
-              nextDate,
-              { keepUserFixtureDate },
             );
             const pendingCeremonies = autoResolveNonUserDrawCeremonies(
               synced as never,
@@ -3890,6 +4054,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const stats = get().stats[playerId] ?? defaultStats();
 
         const { myTeamId, rosterIds } = get();
+        const inRoster = rosterIdSet(rosterIds).has(playerId);
 
         // El club real manda: primero la plantilla del usuario, después los
         // traspasos ya cerrados (CLUB_OVERRIDES) y sólo al final el club que
@@ -3904,7 +4069,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         // An explicit empty override means released/free/retired. It must not
         // fall through to the club the player had in the static JSON database.
         const teamIdOverride =
-          myTeamId && rosterIds.includes(playerId)
+          myTeamId && inRoster
             ? myTeamId
             : explicitClubOverride
               ? (overriddenClub ?? "")
@@ -3917,7 +4082,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         // que un jugador CPU arrastre energía de una jornada anterior.
         // Los equipos CPU empiezan SIEMPRE cada partido con 100 y su desgaste
         // solo existe dentro de la simulación de ese encuentro.
-        const isUserControlledPlayer = !!myTeamId && rosterIds.includes(playerId);
+        const isUserControlledPlayer = !!myTeamId && inRoster;
         const playerForGame = fcToPlayer(fc, stats, teamIdOverride);
         // Algunos registros históricos o bases antiguas pueden contener un
         // jugador cuyo club ya no existe en el catálogo actual. `fcToPlayer`
@@ -4050,48 +4215,46 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
       recoverPlayerEnergyToDate: (targetDate) => {
         const current = get();
-        const targetMs = new Date(`${targetDate}T00:00:00Z`).getTime();
-        if (!Number.isFinite(targetMs) || !current.myTeamId) return;
+        if (!current.myTeamId) return;
+        const target = parseYmd(targetDate);
+        if (!target) return;
+        const targetDays = daysFromCivil(target.year, target.month, target.day);
 
         // Solo recuperamos la energía persistente del equipo del usuario.
         // La CPU no arrastra fatiga entre partidos: sus jugadores siempre
-        // vuelven a 100 al iniciar cada encuentro.
-        const userSquadIds = new Set(
-          current.getFcSquadByTeamId(current.myTeamId).map((p) => String(p.ID)),
-        );
-        const next = { ...current.stats };
-        let changed = false;
-
-        const diffDays = (from: string, to: string) => {
-          const fromMs = new Date(`${from}T00:00:00Z`).getTime();
-          if (!Number.isFinite(fromMs) || targetMs <= fromMs) return 0;
-          return Math.floor((targetMs - fromMs) / 86400000);
-        };
-
-        for (const [playerId, raw] of Object.entries(next)) {
-          if (!userSquadIds.has(String(playerId))) continue;
-
-          const stats = raw ?? defaultStats();
+        // vuelven a 100 al iniciar cada encuentro. Se recorren solo los
+        // ids de la plantilla (antes: spread + Object.entries de las
+        // ~25.000 entradas de stats en cada día de avance).
+        let next: Record<string, PlayerStats> | null = null;
+        for (const fc of current.getFcSquadByTeamId(current.myTeamId)) {
+          const playerId = String(fc.ID);
+          const stats = current.stats[playerId];
+          if (!stats) continue;
           const energy = Number.isFinite(Number(stats.energy))
             ? Math.max(0, Math.min(100, Number(stats.energy)))
             : STAMINA_START;
+          // A 100 no hay nada que recuperar y re-estampar la fecha solo
+          // cambiaba la referencia de stats (invalidando todas las vistas
+          // de plantilla) en cada día de descanso. La fecha vuelve a
+          // estamparse en setTeamMatchEnergy al bajar la energía.
+          if (energy >= 100 && stats.energy === energy) continue;
           const lastDate = stats.energyLastUpdatedDate || current.currentDate || GAME_START_DATE;
-          const days = diffDays(lastDate, targetDate);
+          const last = parseYmd(lastDate);
+          const days = last ? targetDays - daysFromCivil(last.year, last.month, last.day) : 0;
           if (days <= 0 && stats.energy === energy && stats.energyLastUpdatedDate === lastDate)
             continue;
-
           const recovered = days > 0 ? recoverStamina(energy, days) : energy;
           if (recovered !== stats.energy || stats.energyLastUpdatedDate !== targetDate) {
+            next ??= { ...current.stats };
             next[playerId] = {
               ...stats,
               energy: recovered,
               energyLastUpdatedDate: targetDate,
             };
-            changed = true;
           }
         }
 
-        if (changed) set({ stats: next });
+        if (next) set({ stats: next });
       },
 
       recordAppearance: (playerId, competition, minutes = 90) => {
@@ -4104,9 +4267,23 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         mutatePlayerStat(get, set, playerId, (s) => {
           const isCup = competition === "cup";
           const isUcl = competition === "ucl";
+          const appearances = s.appearances + 1;
+          const dynamic = s.dynamicStats
+            ? withMonthlyDelta(
+                {
+                  ...s.dynamicStats,
+                  // The legacy appearances counter is the source used by Team
+                  // Stats; mirror it here so the detail sheet cannot drift.
+                  seasonAppearances: appearances,
+                  seasonMinutes: s.dynamicStats.seasonMinutes + safeMinutes,
+                },
+                get().currentDate,
+                { appearances: 1 },
+              )
+            : s.dynamicStats;
           return {
             ...s,
-            appearances: s.appearances + 1,
+            appearances,
             cupAppearances: (s.cupAppearances ?? 0) + (isCup ? 1 : 0),
             uclAppearances: (s.uclAppearances ?? 0) + (isUcl ? 1 : 0),
             uelAppearances: (s.uelAppearances ?? 0) + (competition === "uel" ? 1 : 0),
@@ -4116,33 +4293,14 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             sudamericanaAppearances:
               (s.sudamericanaAppearances ?? 0) + (competition === "sudamericana" ? 1 : 0),
             afcAppearances: (s.afcAppearances ?? 0) + (competition === "afc" ? 1 : 0),
+            dynamicStats: dynamic,
           };
         });
 
-        // Match minutes are supplied by the match engine when available.
-        // Legacy callers without a value keep the old 90-minute fallback.
-        mutatePlayerStat(get, set, playerId, (s) => {
-          if (!s.dynamicStats) return s;
-          const dynamic = {
-            ...s.dynamicStats,
-            // The legacy appearances counter is the source used by Team Stats;
-            // mirror it here so the detail sheet cannot drift from that screen.
-            seasonAppearances: s.appearances,
-            seasonMinutes: s.dynamicStats.seasonMinutes + safeMinutes,
-          };
-          return {
-            ...s,
-            dynamicStats: withMonthlyDelta(dynamic, get().currentDate, { appearances: 1 }),
-          };
-        });
-
-        const simPlayer = get().getSimPlayer(playerId);
-        recordMarketAppearance(
-          playerId,
-          (simPlayer as (Player & { clubId?: string | null }) | undefined)?.clubId ?? null,
-          get().currentDate,
-          safeMinutes,
-        );
+        // Player no lleva clubId en runtime (ver rebuildMarketPlayerSignals):
+        // construir el Player completo por participante solo para leerlo
+        // era trabajo tirado en cada partido de fondo.
+        recordMarketAppearance(playerId, null, get().currentDate, safeMinutes);
         return;
       },
 
@@ -4150,9 +4308,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         mutatePlayerStat(get, set, playerId, (s) => {
           const isCup = competition === "cup";
           const isUcl = competition === "ucl";
+          const goals = s.goals + 1;
           return {
             ...s,
-            goals: s.goals + 1,
+            goals,
             cupGoals: (s.cupGoals ?? 0) + (isCup ? 1 : 0),
             uclGoals: (s.uclGoals ?? 0) + (isUcl ? 1 : 0),
             uelGoals: (s.uelGoals ?? 0) + (competition === "uel" ? 1 : 0),
@@ -4162,14 +4321,14 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             sudamericanaGoals:
               (s.sudamericanaGoals ?? 0) + (competition === "sudamericana" ? 1 : 0),
             afcGoals: (s.afcGoals ?? 0) + (competition === "afc" ? 1 : 0),
+            dynamicStats: s.dynamicStats
+              ? withMonthlyDelta(
+                  { ...s.dynamicStats, seasonGoals: goals },
+                  get().currentDate,
+                  { goals: 1 },
+                )
+              : s.dynamicStats,
           };
-        });
-
-        // Update season + historical monthly stats.
-        mutatePlayerStat(get, set, playerId, (s) => {
-          if (!s.dynamicStats) return s;
-          const dynamic = { ...s.dynamicStats, seasonGoals: s.goals };
-          return { ...s, dynamicStats: withMonthlyDelta(dynamic, get().currentDate, { goals: 1 }) };
         });
         return;
       },
@@ -4178,9 +4337,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         mutatePlayerStat(get, set, playerId, (s) => {
           const isCup = competition === "cup";
           const isUcl = competition === "ucl";
+          const assists = s.assists + 1;
           return {
             ...s,
-            assists: s.assists + 1,
+            assists,
             cupAssists: (s.cupAssists ?? 0) + (isCup ? 1 : 0),
             uclAssists: (s.uclAssists ?? 0) + (isUcl ? 1 : 0),
             uelAssists: (s.uelAssists ?? 0) + (competition === "uel" ? 1 : 0),
@@ -4190,16 +4350,13 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             sudamericanaAssists:
               (s.sudamericanaAssists ?? 0) + (competition === "sudamericana" ? 1 : 0),
             afcAssists: (s.afcAssists ?? 0) + (competition === "afc" ? 1 : 0),
-          };
-        });
-
-        // Update season + historical monthly stats.
-        mutatePlayerStat(get, set, playerId, (s) => {
-          if (!s.dynamicStats) return s;
-          const dynamic = { ...s.dynamicStats, seasonAssists: s.assists };
-          return {
-            ...s,
-            dynamicStats: withMonthlyDelta(dynamic, get().currentDate, { assists: 1 }),
+            dynamicStats: s.dynamicStats
+              ? withMonthlyDelta(
+                  { ...s.dynamicStats, seasonAssists: assists },
+                  get().currentDate,
+                  { assists: 1 },
+                )
+              : s.dynamicStats,
           };
         });
         return;
@@ -4265,9 +4422,10 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         mutatePlayerStat(get, set, playerId, (s) => {
           const isCup = competition === "cup";
           const isUcl = competition === "ucl";
+          const cleanSheets = (s.cleanSheets ?? 0) + 1;
           return {
             ...s,
-            cleanSheets: (s.cleanSheets ?? 0) + 1,
+            cleanSheets,
             cupCleanSheets: (s.cupCleanSheets ?? 0) + (isCup ? 1 : 0),
             uclCleanSheets: (s.uclCleanSheets ?? 0) + (isUcl ? 1 : 0),
             uelCleanSheets: (s.uelCleanSheets ?? 0) + (competition === "uel" ? 1 : 0),
@@ -4277,16 +4435,13 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             sudamericanaCleanSheets:
               (s.sudamericanaCleanSheets ?? 0) + (competition === "sudamericana" ? 1 : 0),
             afcCleanSheets: (s.afcCleanSheets ?? 0) + (competition === "afc" ? 1 : 0),
-          };
-        });
-
-        // Update season + historical monthly stats.
-        mutatePlayerStat(get, set, playerId, (s) => {
-          if (!s.dynamicStats) return s;
-          const dynamic = { ...s.dynamicStats, seasonCleanSheets: s.cleanSheets };
-          return {
-            ...s,
-            dynamicStats: withMonthlyDelta(dynamic, get().currentDate, { cleanSheets: 1 }),
+            dynamicStats: s.dynamicStats
+              ? withMonthlyDelta(
+                  { ...s.dynamicStats, seasonCleanSheets: cleanSheets },
+                  get().currentDate,
+                  { cleanSheets: 1 },
+                )
+              : s.dynamicStats,
           };
         });
         return;

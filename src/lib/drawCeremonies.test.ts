@@ -7,7 +7,9 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  autoResolveNonUserDrawCeremonies,
   getCeremonyReveal,
+  getDrawCeremonies,
   isDrawFixtureRevealed,
   isDrawRevealed,
   type DrawCeremonySaveLike,
@@ -75,6 +77,11 @@ function ceremonySave(myTeamId: string): DrawCeremonySaveLike {
           kind: "supercup",
           participants: ["alqadsiah", "alahli", "alnassr", "alkholood"],
         },
+        "supercopa-es": {
+          id: "supercopa-es",
+          kind: "supercup",
+          participants: ["bar", "atm", "rso", "rma"],
+        },
         "qualifying-ucl": {
           id: "qualifying-ucl",
           kind: "qualifying",
@@ -109,6 +116,20 @@ function ceremonySave(myTeamId: string): DrawCeremonySaveLike {
           faseLKind: "supercup",
           faseLStage: "sf",
           faseLCompetition: "saudi-super",
+        },
+        {
+          homeId: "bar",
+          awayId: "rma",
+          faseLKind: "supercup",
+          faseLStage: "sf",
+          faseLCompetition: "supercopa-es",
+        },
+        {
+          homeId: "atm",
+          awayId: "rso",
+          faseLKind: "supercup",
+          faseLStage: "sf",
+          faseLCompetition: "supercopa-es",
         },
         {
           homeId: "rma",
@@ -146,6 +167,7 @@ describe("getCeremonyReveal por competición", () => {
     ["afc-groups", "2026-09-03"],
     ["sudamericana-groups", "2026-09-04"],
     ["supercup-saudi", "2026-12-10"],
+    ["supercup-spain", "2027-01-15"],
     ["libertadores-knockout", "2027-02-16"],
     ["afc-knockout", "2027-02-18"],
     ["sudamericana-knockout", "2027-02-23"],
@@ -253,5 +275,65 @@ describe("isDrawFixtureRevealed (calendario y Central sin spoilers)", () => {
         "2026-08-01",
       ),
     ).toBe(true);
+  });
+});
+
+describe("Supercopa de España · sorteo de semifinales", () => {
+  it("existe en el panel de sorteos con sus cruces y fecha de enero", () => {
+    const ceremony = getDrawCeremonies(ceremonySave("rma"), 2026).find(
+      (item) => item.key === "supercup-spain",
+    );
+    expect(ceremony?.label).toContain("Supercopa de España");
+    expect(ceremony?.comp).toBe("supercup");
+    expect(ceremony?.date).toBe("2027-01-15");
+    expect(ceremony?.participants).toEqual(["bar", "atm", "rso", "rma"]);
+    expect(ceremony?.pairings).toEqual([
+      ["bar", "rma"],
+      ["atm", "rso"],
+    ]);
+    expect(ceremony?.userParticipates).toBe(true);
+  });
+
+  it("sin usuario se resuelve automáticamente y no bloquea el avance", () => {
+    const save = ceremonySave("equipo-ajeno");
+    const pending = autoResolveNonUserDrawCeremonies(save, 2026, "2027-01-15");
+    expect(pending.map((c) => c.key)).not.toContain("supercup-spain");
+    expect(save.drawCeremonies?.["2026:supercup-spain"]?.auto).toBe(true);
+  });
+
+  it("con usuario queda pendiente de ceremonia el día del sorteo", () => {
+    const save = ceremonySave("rma");
+    const pending = autoResolveNonUserDrawCeremonies(save, 2026, "2027-01-15");
+    expect(pending.map((c) => c.key)).toContain("supercup-spain");
+    expect(save.drawCeremonies?.["2026:supercup-spain"]).toBeUndefined();
+  });
+
+  it("anti-spoiler: semis ocultas antes del sorteo, final y save antiguo visibles", () => {
+    const semi = {
+      homeId: "bar",
+      awayId: "rma",
+      faseLKind: "supercup",
+      faseLStage: "sf",
+      faseLCompetition: "supercopa-es",
+    };
+    expect(isDrawFixtureRevealed(ceremonySave("rma"), semi, 2026, "2027-01-01")).toBe(false);
+    expect(isDrawFixtureRevealed(ceremonySave("rma"), semi, 2026, "2027-01-15")).toBe(false);
+    // Sin usuario el sorteo es automático al llegar la fecha.
+    expect(isDrawFixtureRevealed(ceremonySave("equipo-ajeno"), semi, 2026, "2027-01-15")).toBe(
+      true,
+    );
+    // La final nace de las semis, no del sorteo: siempre se enseña.
+    expect(
+      isDrawFixtureRevealed(
+        ceremonySave("rma"),
+        { ...semi, faseLStage: "final" },
+        2026,
+        "2027-01-01",
+      ),
+    ).toBe(true);
+    // Save antiguo sin los cuatro clasificados: no hay ceremonia que proteger.
+    const oldSave = ceremonySave("rma");
+    oldSave.faseL!.competitions!["supercopa-es"].participants = ["bar", "rma"];
+    expect(isDrawFixtureRevealed(oldSave, semi, 2026, "2027-01-01")).toBe(true);
   });
 });

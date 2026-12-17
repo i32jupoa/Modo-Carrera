@@ -11,9 +11,16 @@
  *   consultar el resultado después.
  *
  * Intercontinental y las supercopas de cruce fijo no tienen sorteo real: su
- * cuadro se consulta en su página/calendario. La única supercopa con sorteo
- * de semifinales es la saudí.
+ * cuadro se consulta en su página/calendario. Las supercopas con sorteo de
+ * semifinales son la española y la saudí.
  */
+
+import {
+  europeanQualifyingDrawDate,
+  GROUP_DRAW_DATES,
+  KNOCKOUT_DRAW_DATES,
+  SUPERCUP_DRAW_DATES,
+} from "@/lib/drawChronology";
 
 export type DrawCeremonyComp =
   | "cup"
@@ -38,6 +45,7 @@ export type DrawCeremonyKey =
   | "afc-knockout"
   | "concacaf"
   | "supercup-saudi"
+  | "supercup-spain"
   | "cup";
 
 export interface DrawCeremonyState {
@@ -57,7 +65,7 @@ export interface DrawCeremony {
   userParticipates: boolean;
   /** Grupos ya sorteados (Libertadores/Sudamericana/AFC). */
   groups?: string[][];
-  /** Cruces ya sorteados (clasificatorias, octavos, Concacaf, semis saudíes). */
+  /** Cruces ya sorteados (clasificatorias, octavos, Concacaf, semis de supercopa). */
   pairings?: Array<[string, string]>;
   note: string;
 }
@@ -147,7 +155,7 @@ export function getDrawCeremonies(
       key: `qualifying-${comp}` as DrawCeremonyKey,
       comp,
       label: `Sorteo · ${europeanNames[comp]} · Rondas clasificatorias`,
-      date: `${y}-07-28`,
+      date: europeanQualifyingDrawDate(y),
       participants,
       userParticipates: participants.includes(save.myTeamId),
       pairings: pairingsFromFixtures(fixtures),
@@ -161,24 +169,24 @@ export function getDrawCeremonies(
       name: "Copa Libertadores",
       state: save.libertadores,
       fixtures: save.libertadoresFixtures,
-      groupDate: `${y}-08-28`,
-      knockoutDate: `${y + 1}-02-16`,
+      groupDate: GROUP_DRAW_DATES.libertadores(y),
+      knockoutDate: KNOCKOUT_DRAW_DATES.libertadores(y),
     },
     {
       key: "sudamericana",
       name: "Copa Sudamericana",
       state: save.sudamericana,
       fixtures: save.sudamericanaFixtures,
-      groupDate: `${y}-09-04`,
-      knockoutDate: `${y + 1}-02-23`,
+      groupDate: GROUP_DRAW_DATES.sudamericana(y),
+      knockoutDate: KNOCKOUT_DRAW_DATES.sudamericana(y),
     },
     {
       key: "afc",
       name: "AFC Champions League Elite",
       state: save.afc,
       fixtures: save.afcFixtures,
-      groupDate: `${y}-09-03`,
-      knockoutDate: `${y + 1}-02-18`,
+      groupDate: GROUP_DRAW_DATES.afc(y),
+      knockoutDate: KNOCKOUT_DRAW_DATES.afc(y),
     },
   ] as const;
 
@@ -220,7 +228,7 @@ export function getDrawCeremonies(
       key: "concacaf",
       comp: "concacaf",
       label: "Sorteo · Concacaf Champions Cup",
-      date: `${y}-08-27`,
+      date: GROUP_DRAW_DATES.concacaf(y),
       participants: unique(concacaf.participants ?? []),
       userParticipates: (concacaf.participants ?? []).includes(save.myTeamId),
       pairings: pairingsFromFixtures(fixtures),
@@ -228,20 +236,41 @@ export function getDrawCeremonies(
     });
   }
 
-  const saudi = competitions["saudi-super"];
-  if (saudi && (saudi.participants?.length ?? 0) === 4) {
+  // Supercopas a cuatro con semifinales por sorteo: España (semis a
+  // principios de febrero, sorteo a mediados de enero) y Arabia Saudí
+  // (semis a finales de diciembre, sorteo el 10). El resto de supercopas y
+  // la Intercontinental tienen cuadro fijo.
+  const drawnSupercups = [
+    {
+      competitionId: "supercopa-es",
+      key: "supercup-spain",
+      label: "Sorteo de semifinales · Supercopa de España",
+      date: SUPERCUP_DRAW_DATES["supercopa-es"](y),
+      note: "La Supercopa de España sortea sus semifinales entre los cuatro clasificados; los ganadores se enfrentan en la final.",
+    },
+    {
+      competitionId: "saudi-super",
+      key: "supercup-saudi",
+      label: "Sorteo de semifinales · Supercopa de Arabia Saudí",
+      date: SUPERCUP_DRAW_DATES["saudi-super"](y),
+      note: "La Supercopa saudí sortea sus semifinales, como la española; el resto de supercopas y la Intercontinental tienen cuadro fijo.",
+    },
+  ] as const;
+  for (const drawn of drawnSupercups) {
+    const state = competitions[drawn.competitionId];
+    if (!state || (state.participants?.length ?? 0) !== 4) continue;
     const fixtures = faseLFixtures.filter(
-      (fixture) => fixture.faseLCompetition === "saudi-super" && fixture.faseLStage === "sf",
+      (fixture) => fixture.faseLCompetition === drawn.competitionId && fixture.faseLStage === "sf",
     );
     out.push({
-      key: "supercup-saudi",
+      key: drawn.key,
       comp: "supercup",
-      label: "Sorteo de semifinales · Supercopa de Arabia Saudí",
-      date: `${y}-12-10`,
-      participants: unique(saudi.participants ?? []),
-      userParticipates: (saudi.participants ?? []).includes(save.myTeamId),
+      label: drawn.label,
+      date: drawn.date,
+      participants: unique(state.participants ?? []),
+      userParticipates: (state.participants ?? []).includes(save.myTeamId),
       pairings: pairingsFromFixtures(fixtures),
-      note: "La Supercopa saudí sortea sus semifinales; el resto de supercopas y la Intercontinental tienen cuadro fijo.",
+      note: drawn.note,
     });
   }
 
@@ -356,6 +385,10 @@ export function isDrawFixtureRevealed(
     key = "concacaf";
   } else if (fixture.faseLCompetition === "saudi-super") {
     key = "supercup-saudi";
+  } else if (fixture.faseLCompetition === "supercopa-es" && fixture.faseLStage === "sf") {
+    // Solo las semifinales nacen del sorteo; la final se genera al
+    // resolverse las semis y siempre se puede enseñar.
+    key = "supercup-spain";
   } else if (
     fixture.league === "libertadores" ||
     fixture.league === "sudamericana" ||
@@ -367,7 +400,12 @@ export function isDrawFixtureRevealed(
       : (`${fixture.league}-knockout` as DrawCeremonyKey);
   }
   if (!key) return true;
-  return getCeremonyReveal(save, key, seasonStartYear, currentDate).revealed;
+  const reveal = getCeremonyReveal(save, key, seasonStartYear, currentDate);
+  // Sin ceremonia registrada para esta competición (p. ej. save antiguo con
+  // una supercopa de España ya reducida a la final) no hay sorteo que
+  // proteger: el partido se enseña como cualquier cuadro fijo.
+  if (!reveal.ceremony) return true;
+  return reveal.revealed;
 }
 
 export function markDrawCeremony(

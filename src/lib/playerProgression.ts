@@ -948,14 +948,17 @@ export function applyMonthlyProgression(
   positions: PosCode[],
   currentMonth: number,
   currentYear: number,
-  context?: { injuryDaysRemaining?: number; teamAverageOVR?: number; dateIso?: string },
+  context?: {
+    injuryDaysRemaining?: number;
+    teamAverageOVR?: number;
+    dateIso?: string;
+    /** El llamante ya pasó normalizeDynamicStats: no repetirlo por jugador. */
+    preNormalized?: boolean;
+  },
 ): DynamicPlayerStats {
-  const updated = normalizeDynamicStats(
-    stats,
-    stats?.baseOVR ?? 70,
-    stats?.potentialOVR ?? 80,
-    stats?.attributes,
-  );
+  const updated = context?.preNormalized
+    ? stats
+    : normalizeDynamicStats(stats, stats?.baseOVR ?? 70, stats?.potentialOVR ?? 80, stats?.attributes);
 
   if (
     updated.lastProgressionMonth === currentMonth &&
@@ -974,10 +977,19 @@ export function applyMonthlyProgression(
   );
   // El OVR visible sigue siendo entero, pero la progresión interna conserva
   // decimales para que el gráfico muestre el crecimiento real de cada mes.
-  const latestMonthlyOvr = [...(updated.monthlyStats ?? [])]
-    .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month))
-    .reverse()
-    .find((entry) => Number.isFinite(Number(entry.ovr)))?.ovr;
+  // Último OVR mensual en una pasada (antes: copia + sort + reverse por
+  // jugador y mes; el historial crece 12 entradas por temporada). En
+  // empate de año/mes gana la última entrada, igual que sort+reverse.
+  let latestMonthlyOvr: number | undefined;
+  let latestMonthlyKey = -Infinity;
+  for (const entry of updated.monthlyStats ?? []) {
+    if (!Number.isFinite(Number(entry.ovr))) continue;
+    const key = entry.year * 12 + entry.month;
+    if (key >= latestMonthlyKey) {
+      latestMonthlyKey = key;
+      latestMonthlyOvr = entry.ovr;
+    }
+  }
   const oldProgressionOvr = Number.isFinite(Number(latestMonthlyOvr))
     ? Number(latestMonthlyOvr)
     : updated.currentOVR;

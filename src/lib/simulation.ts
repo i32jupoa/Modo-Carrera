@@ -1240,27 +1240,24 @@ export function generateTacticalSubs(
   const style = context?.teamStyle ?? "balanced";
   const strengthDiff = (context?.teamStrength ?? 75) - (context?.opponentStrength ?? 75);
 
-  const outPool = [...availableOut].sort((a, b) => {
-    const impactA =
-      style === "offensive" && isAttacking(a.positions)
+  // Puntuación precalculada por jugador: el comparador hasheaba la semilla
+  // en cada comparación del sort (y addSub repetía el patrón por cambio).
+  const outScore = (p: Player) => {
+    const impact =
+      style === "offensive" && isAttacking(p.positions)
         ? 2
-        : style === "defensive" && isDefensive(a.positions)
+        : style === "defensive" && isDefensive(p.positions)
           ? 1.5
           : 0;
-    const impactB =
-      style === "offensive" && isAttacking(b.positions)
-        ? 2
-        : style === "defensive" && isDefensive(b.positions)
-          ? 1.5
-          : 0;
-    const fatigueA = Math.max(0, 90 - a.rating) / 10 + seededNoise(`${seed}:out:${a.id}`) * 2;
-    const fatigueB = Math.max(0, 90 - b.rating) / 10 + seededNoise(`${seed}:out:${b.id}`) * 2;
-    const contextA =
-      strengthDiff > 6 && style === "offensive" && isAttacking(a.positions) ? 0.6 : impactA;
-    const contextB =
-      strengthDiff > 6 && style === "offensive" && isAttacking(b.positions) ? 0.6 : impactB;
-    return a.rating - fatigueA - contextA - (b.rating - fatigueB - contextB);
-  });
+    const fatigue = Math.max(0, 90 - p.rating) / 10 + seededNoise(`${seed}:out:${p.id}`) * 2;
+    const contextBoost =
+      strengthDiff > 6 && style === "offensive" && isAttacking(p.positions) ? 0.6 : impact;
+    return p.rating - fatigue - contextBoost;
+  };
+  const outPool = availableOut
+    .map((p) => ({ p, score: outScore(p) }))
+    .sort((a, b) => a.score - b.score)
+    .map(({ p }) => p);
 
   for (let windowIdx = 0; windowIdx < numWindows; windowIdx++) {
     const minute = windowMinutes[windowIdx];
@@ -1299,26 +1296,18 @@ function addSub(
     changeIndex: number;
   },
 ): boolean {
+  const stayScore = (p: Player) =>
+    p.rating * 0.14 +
+    seededNoise(
+      `${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${p.id}`,
+    ) *
+      0.8 -
+    (isAttacking(p.positions) ? 0.5 : 0) +
+    (isDefensive(p.positions) ? 0.4 : 0);
   const playerOut = outPool
     .filter((p) => !usedOut.has(p.id))
-    .sort((a, b) => {
-      const pa = seededNoise(
-        `${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${a.id}`,
-      );
-      const pb = seededNoise(
-        `${context?.seed ?? ""}:outpick:${context?.windowIdx}:${context?.changeIndex}:${b.id}`,
-      );
-      // El crack aguanta en el campo: con rating*0,08 el ruido (0-1) dominaba
-      // y Mbappé/Haaland salían sustituidos como un titular más, perdiendo
-      // los goles del tramo final (17-22 goles/temporada en la simulación de
-      // realismo). Atacantes rotan antes que defensas, como en la realidad.
-      const stayScore = (p: Player, noise: number) =>
-        p.rating * 0.14 +
-        noise * 0.8 -
-        (isAttacking(p.positions) ? 0.5 : 0) +
-        (isDefensive(p.positions) ? 0.4 : 0);
-      return stayScore(a, pa) - stayScore(b, pb);
-    })[0];
+    .map((p) => ({ p, score: stayScore(p) }))
+    .sort((a, b) => a.score - b.score)[0]?.p;
   if (!playerOut) return false;
 
   const candidatesIn = availableIn.filter((p) => !usedIn.has(p.id));
@@ -1328,23 +1317,23 @@ function addSub(
     p.positions.some((pos) => playerOut.positions.includes(pos)),
   );
   const pool = samePos.length > 0 ? samePos : candidatesIn;
-  const playerIn = pool.slice().sort((a, b) => {
-    const score = (p: Player) => {
-      const noise =
-        seededNoise(
-          `${context?.seed ?? ""}:inpick:${context?.windowIdx}:${context?.changeIndex}:${p.id}`,
-        ) * 3;
-      const roleBoost =
-        context?.style === "offensive" && isAttacking(p.positions)
-          ? 2
-          : context?.style === "defensive" && isDefensive(p.positions)
-            ? 1.5
-            : 0;
-      const underdogBoost = (context?.strengthDiff ?? 0) < -6 && isAttacking(p.positions) ? 1.5 : 0;
-      return p.rating + noise + roleBoost + underdogBoost;
-    };
-    return score(b) - score(a);
-  })[0];
+  const inScore = (p: Player) => {
+    const noise =
+      seededNoise(
+        `${context?.seed ?? ""}:inpick:${context?.windowIdx}:${context?.changeIndex}:${p.id}`,
+      ) * 3;
+    const roleBoost =
+      context?.style === "offensive" && isAttacking(p.positions)
+        ? 2
+        : context?.style === "defensive" && isDefensive(p.positions)
+          ? 1.5
+          : 0;
+    const underdogBoost = (context?.strengthDiff ?? 0) < -6 && isAttacking(p.positions) ? 1.5 : 0;
+    return p.rating + noise + roleBoost + underdogBoost;
+  };
+  const playerIn = pool
+    .map((p) => ({ p, score: inScore(p) }))
+    .sort((a, b) => b.score - a.score)[0].p;
 
   usedOut.add(playerOut.id);
   usedIn.add(playerIn.id);

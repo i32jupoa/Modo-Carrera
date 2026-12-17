@@ -48,7 +48,7 @@ import {
   setActiveTeamLeagueOverrides,
   Team,
 } from "@/data/teams";
-import { type PosCode, calculatePositionSimilarity, buildPositions } from "@/lib/positions";
+import { type PosCode, buildPositions } from "@/lib/positions";
 
 // Funciones auxiliares para determinar tipo de jugador basado en posiciones específicas
 function isGoalkeeper(positions: PosCode[]): boolean {
@@ -112,6 +112,14 @@ import { nationalCupDateForSeason, nationalCupStartForSeason } from "@/lib/calen
 import { addDaysToIso, transferWindowKey } from "@/lib/transferWindows";
 import { lineupEntryId, participantIdsOf, resultRatings, slimSaveFixtures } from "@/lib/saveSlim";
 import { isDrawFixtureRevealed } from "@/lib/drawCeremonies";
+import {
+  europeanQualifyingWindow,
+  GROUP_DRAW_DATES,
+  isEuropeanQualifyingComplete,
+  pendingEuropeanQualifyingFixtures,
+  SUPERCUP_DRAW_DATES,
+  type EuropeanCompetitionKey,
+} from "@/lib/drawChronology";
 import { createTimeBudget } from "@/lib/timeBudget";
 import { applySeasonEndProgressionToAll } from "@/lib/seasonEndProgression";
 import { applySeasonEndProgressionToPlayer } from "@/lib/progressionHelper";
@@ -207,8 +215,12 @@ import {
 } from "@/lib/leagueFormats/shortTournaments";
 import { hasMlsFixtures } from "@/lib/leagueFormats/mlsFormat";
 import {
+  EUROPEAN_ACCESS_VERSION,
+  europeanQualifyingAlreadyPlayed,
   getEuropeanParticipantsForSave,
   getInitialEuropeanQualification,
+  recalculateEuropeanQualificationForCurrentSeason,
+  seededEuropeanCoefficientHistory,
 } from "@/lib/season/europeanQualification";
 import {
   advanceSouthAmerican,
@@ -236,6 +248,7 @@ import {
   createFaseLState,
   finalizeEuropeanQualifying,
   faseLProtectedDates,
+  hasMinimumRest,
   prepareFaseLQualification,
   simulateFaseLFixture,
   FASE_L_PRIZES,
@@ -679,10 +692,6 @@ function positionalAssignmentScore(player: Player, required: PosCode): number {
   const primary = positions[0] === required;
   const secondary = !primary && positions.includes(required);
   const rating = Number(player.rating) || 0;
-  const similarity = positions.reduce(
-    (best, position) => Math.max(best, calculatePositionSimilarity(position, required)),
-    0,
-  );
 
   // No permitir que una estrella atacante ocupe automáticamente un puesto
   // defensivo incompatible (p. ej. Rodrygo como lateral izquierdo). La IA
@@ -705,39 +714,87 @@ function positionalAssignmentScore(player: Player, required: PosCode): number {
   return score;
 }
 
+/**
+ * Contexto compartido entre las ~24 formaciones que prueba generateCPUXI:
+ * disponibles, ranking y la matriz de puntuación por posición requerida se
+ * calculan una sola vez por equipo-partido (antes: por formación, con un
+ * hash de ruido por celda incluso con rotación 0, donde el ruido vale 0).
+ */
+interface XiPickContext {
+  available: Player[];
+  rankMap: Map<string, number>;
+  scoreByPosition: Map<PosCode, number[]>;
+  /** Puntuaciones por posición ordenadas desc, para la cota de poda. */
+  sortedScoresByPosition: Map<PosCode, number[]>;
+}
+
+function createXiPickContext(squad: Player[], unavailable: Set<string>): XiPickContext {
+  const available = squad.filter((player) => !unavailable.has(player.id));
+  const rankMap = new Map(
+    [...available].sort((a, b) => b.rating - a.rating).map((player, index) => [player.id, index]),
+  );
+  return { available, rankMap, scoreByPosition: new Map(), sortedScoresByPosition: new Map() };
+}
+
+function xiScoresForPosition(ctx: XiPickContext, required: PosCode): number[] {
+  let scores = ctx.scoreByPosition.get(required);
+  if (!scores) {
+    scores = ctx.available.map((player) => positionalAssignmentScore(player, required));
+    ctx.scoreByPosition.set(required, scores);
+  }
+  return scores;
+}
+
 function pickXIForFormationWithRotation(
   squad: Player[],
   unavailable: Set<string>,
   formation: FormationName,
   rotationLevel = 0,
   seed = "",
+  ctx: XiPickContext = createXiPickContext(squad, unavailable),
 ): { ids: string[]; score: number; assignedSlots: number; missingPositions: PosCode[] } {
   const coordinates = FORMATION_COORDINATES[formation];
   const slotKeys = Object.keys(coordinates ?? {});
-  const available = squad.filter((player) => !unavailable.has(player.id));
+  const available = ctx.available;
   if (!slotKeys.length || !available.length) {
     return { ids: [], score: 0, assignedSlots: 0, missingPositions: slotKeys.map(slotPosCode) };
   }
 
-  const rankMap = new Map(
-    [...available].sort((a, b) => b.rating - a.rating).map((player, index) => [player.id, index]),
-  );
+  // Penalización de descanso por jugador (solo top-8 y con rotación); la
+  // semilla incluye la formación, así que se calcula por formación, pero
+  // una vez por jugador y no una vez por celda de la matriz.
+  const restPenaltyByIndex = new Array<number>(available.length).fill(0);
+  if (rotationLevel > 0) {
+    for (let index = 0; index < available.length; index++) {
+      const player = available[index];
+      const rank = ctx.rankMap.get(player.id) ?? 99;
+      if (rank >= 8) continue;
+      const restChance = seeded01(`${seed}:rest:${player.id}`);
+      if (restChance < rotationLevel * 0.65) restPenaltyByIndex[index] = rotationLevel * 28;
+    }
+  }
   // Añadir columnas ficticias solo cuando la plantilla disponible es más
   // pequeña que once; así no se inventan IDs ni se duplica ningún jugador.
   const columnCount = Math.max(slotKeys.length, available.length);
   const weights = slotKeys.map((key) => {
     const required = slotPosCode(key);
-    return Array.from({ length: columnCount }, (_, index) => {
-      if (index >= available.length) return -10000;
-      const player = available[index];
-      const rank = rankMap.get(player.id) ?? 99;
-      const restChance = rotationLevel > 0 && rank < 8 ? seeded01(`${seed}:rest:${player.id}`) : 1;
-      const restPenalty =
-        rotationLevel > 0 && rank < 8 && restChance < rotationLevel * 0.65 ? rotationLevel * 28 : 0;
+    const scores = xiScoresForPosition(ctx, required);
+    const row = new Array<number>(columnCount);
+    for (let index = 0; index < columnCount; index++) {
+      if (index >= available.length) {
+        row[index] = -10000;
+        continue;
+      }
+      // Con rotación 0 el ruido es exactamente 0: no hashear 330 celdas.
       const noise =
-        (seeded01(`${seed}:xi:${formation}:${key}:${player.id}`) - 0.5) * rotationLevel * 4;
-      return positionalAssignmentScore(player, required) - restPenalty + noise;
-    });
+        rotationLevel > 0
+          ? (seeded01(`${seed}:xi:${formation}:${key}:${available[index].id}`) - 0.5) *
+            rotationLevel *
+            4
+          : 0;
+      row[index] = scores[index] - restPenaltyByIndex[index] + noise;
+    }
+    return row;
   });
 
   const assignment = maximumWeightAssignment(weights);
@@ -848,36 +905,91 @@ function generateCPUXI(
     if (context?.isHome) rotationLevel *= 0.9;
   }
 
-  const ranked = formations
-    .map((formation) => {
-      const picked = pickXIForFormationWithRotation(
-        squad,
-        unavailable,
-        formation,
-        rotationLevel,
-        `${rotationSeed}:${formation}`,
-      );
-      const fiveBackBonus = FIVE_DEFENDER_TEAMS.has(team.name) && formation.includes("5-") ? 4 : 0;
-      return {
-        formation,
-        ids: picked.ids,
-        score: picked.score + fiveBackBonus,
-        assignedSlots: picked.assignedSlots,
-        missingPositions: picked.missingPositions,
-        complete:
-          picked.assignedSlots === Object.keys(FORMATION_COORDINATES[formation] ?? {}).length &&
-          picked.ids.length === 11,
-      };
-    })
-    // If no complete XI exists, prefer the shape that can already field the
-    // most players legally. Its missing slots guide exact-position youth call-ups.
-    .sort(
-      (a, b) =>
-        Number(b.complete) - Number(a.complete) ||
-        b.assignedSlots - a.assignedSlots ||
-        b.score - a.score ||
-        a.formation.localeCompare(b.formation),
+  const ctx = createXiPickContext(squad, unavailable);
+  const fiveBackBonusFor = (formation: FormationName) =>
+    FIVE_DEFENDER_TEAMS.has(team.name) && formation.includes("5-") ? 4 : 0;
+  // Cota superior exacta por formación: por posición, suma de las mejores
+  // puntuaciones para tantos huecos como tenga esa posición (+ ruido
+  // máximo; la penalización de descanso solo resta). Permite podar
+  // formaciones que ya no pueden ganar a la mejor completa encontrada ni
+  // ser la preferida dentro del margen de 4 puntos, sin cambiar el XI
+  // elegido (mismo criterio de ranking y desempate que antes).
+  const boundFor = (formation: FormationName): number => {
+    const slotKeys = Object.keys(FORMATION_COORDINATES[formation] ?? {});
+    const slotsByPosition = new Map<PosCode, number>();
+    for (const key of slotKeys) {
+      const required = slotPosCode(key);
+      slotsByPosition.set(required, (slotsByPosition.get(required) ?? 0) + 1);
+    }
+    let bound = fiveBackBonusFor(formation) + slotKeys.length * rotationLevel * 2;
+    for (const [required, count] of slotsByPosition) {
+      let sorted = ctx.sortedScoresByPosition.get(required);
+      if (!sorted) {
+        sorted = [...xiScoresForPosition(ctx, required)].sort((a, b) => b - a);
+        ctx.sortedScoresByPosition.set(required, sorted);
+      }
+      for (let i = 0; i < count; i++) bound += sorted[i] ?? -10000;
+    }
+    return bound;
+  };
+  type RankedFormation = {
+    formation: FormationName;
+    ids: string[];
+    score: number;
+    assignedSlots: number;
+    missingPositions: PosCode[];
+    complete: boolean;
+  };
+  const evaluated: RankedFormation[] = [];
+  let bestComplete: RankedFormation | null = null;
+  const candidates = formations
+    .map((formation) => ({ formation, bound: boundFor(formation) }))
+    .sort((a, b) => b.bound - a.bound || a.formation.localeCompare(b.formation));
+  for (const { formation, bound } of candidates) {
+    if (bestComplete) {
+      const canBeat =
+        bound > bestComplete.score ||
+        (bound === bestComplete.score && formation.localeCompare(bestComplete.formation) < 0);
+      const preferredMatters =
+        !important && formation === preferredFormation && bound >= bestComplete.score - 4;
+      if (!canBeat && !preferredMatters) continue;
+    }
+    const picked = pickXIForFormationWithRotation(
+      squad,
+      unavailable,
+      formation,
+      rotationLevel,
+      `${rotationSeed}:${formation}`,
+      ctx,
     );
+    const entry: RankedFormation = {
+      formation,
+      ids: picked.ids,
+      score: picked.score + fiveBackBonusFor(formation),
+      assignedSlots: picked.assignedSlots,
+      missingPositions: picked.missingPositions,
+      complete:
+        picked.assignedSlots === Object.keys(FORMATION_COORDINATES[formation] ?? {}).length &&
+        picked.ids.length === 11,
+    };
+    evaluated.push(entry);
+    if (
+      entry.complete &&
+      (!bestComplete ||
+        entry.score > bestComplete.score ||
+        (entry.score === bestComplete.score &&
+          entry.formation.localeCompare(bestComplete.formation) < 0))
+    ) {
+      bestComplete = entry;
+    }
+  }
+  const ranked = evaluated.sort(
+    (a, b) =>
+      Number(b.complete) - Number(a.complete) ||
+      b.assignedSlots - a.assignedSlots ||
+      b.score - a.score ||
+      a.formation.localeCompare(b.formation),
+  );
 
   const best = ranked[0];
   if (!best)
@@ -1007,30 +1119,33 @@ export function fixCupDraws(save: SaveGame): SaveGame {
 
     if (!Array.isArray(list) || list.length === 0) continue;
 
-    let listChanged = false;
-    const migratedList = list.map((f: any) => {
+    // Solo se crea la lista migrada si algo cambia de verdad: en el avance
+    // diario las fechas ya son las canónicas y mapear todos los fixtures
+    // de todas las copas (objetos nuevos) era trabajo tirado cada día.
+    const dateByMatchday = new Map<number, string>();
+    let migratedList: any[] | null = null;
+    for (let i = 0; i < list.length; i++) {
+      const f: any = list[i];
       // No mover los playoffs de ascenso/permanencia al calendario de copa.
-      if (isPromotionPlayoffFixture(f)) return f;
+      if (isPromotionPlayoffFixture(f)) continue;
       const expectedMatchday = expected.get(f.round);
-      if (expectedMatchday === undefined) return f;
-
-      const expectedDate = nationalCupDateForSeason(expectedMatchday, seasonStartYear);
-      const nextFixture = {
-        ...f,
-        matchday: expectedMatchday,
-        date: expectedDate,
-      };
-
-      if (
-        Number(f.matchday) !== expectedMatchday ||
-        String(f.date ?? "").slice(0, 10) !== expectedDate
-      ) {
-        listChanged = true;
+      if (expectedMatchday === undefined) continue;
+      let expectedDate = dateByMatchday.get(expectedMatchday);
+      if (!expectedDate) {
+        expectedDate = nationalCupDateForSeason(expectedMatchday, seasonStartYear);
+        dateByMatchday.set(expectedMatchday, expectedDate);
       }
-      return nextFixture;
-    });
+      if (
+        Number(f.matchday) === expectedMatchday &&
+        String(f.date ?? "").slice(0, 10) === expectedDate
+      ) {
+        continue;
+      }
+      migratedList ??= [...list];
+      migratedList[i] = { ...f, matchday: expectedMatchday, date: expectedDate };
+    }
 
-    if (listChanged) {
+    if (migratedList) {
       next.cupFixtures[lg] = migratedList;
       fixed = true;
     }
@@ -1208,17 +1323,11 @@ export type SaveGame = {
   associationCoefficientHistory?: Array<{
     seasonStartYear: number;
     pointsByAssociation: Record<string, number>;
+    scaleVersion?: number;
   }>;
 
   /** Plazas europeas preparadas al cierre de la temporada anterior. */
-  europeanQualification?: {
-    seasonStartYear: number;
-    ucl: string[];
-    uel: string[];
-    uecl: string[];
-    associationRanking: string[];
-    associationScores: Record<string, number>;
-  };
+  europeanQualification?: import("@/lib/season/europeanQualification").EuropeanQualificationSnapshot;
 
   /** Club -> liga asignada en ESTA carrera. Ausente en guardados legacy = ligas estáticas. */
   teamLeagueOverrides?: Record<string, LeagueId>;
@@ -1999,6 +2108,24 @@ function loadSaveImpl(): SaveGame | null {
     // below. Switching careers must not make migration resolve clubs using the
     // previous career's promotions or relegations.
     setActiveTeamLeagueOverrides(parsed.teamLeagueOverrides);
+
+    // MIGRACIÓN acceso europeo: siembra el historial quinquenal y, si el
+    // snapshot de plazas es antiguo y la previa aún no se jugó, lo
+    // recalcula con el acceso real (snapshot + Fase L + sorteos +
+    // calendario) antes de que las migraciones de calendario usen los
+    // pools europeos. Si la previa ya se jugó, termina como empezó.
+    try {
+      if (migrateEuropeanAccessInSave(parsed as SaveGame)) needsMigrationSave = true;
+    } catch (error) {
+      console.warn("[acceso-europeo] Migración no aplicada; la partida sigue:", error);
+    }
+    // MIGRACIÓN cronología de sorteos: previas adelantadas antes del
+    // sorteo de fase liga y sorteo prematuro deshecho si aún no se jugó.
+    try {
+      if (migrateDrawChronologyInSave(parsed as SaveGame)) needsMigrationSave = true;
+    } catch (error) {
+      console.warn("[cronologia-sorteos] Migración no aplicada; la partida sigue:", error);
+    }
 
     if (!Array.isArray(parsed.financialIncomeLedger)) {
       parsed.financialIncomeLedger = [];
@@ -3097,9 +3224,11 @@ export function checkpointSaveBatchDay(): { checkpointed: boolean; persisted: bo
   if (saveBatchDaysSinceCheckpoint < saveBatchCheckpointEveryDays) {
     return { checkpointed: false, persisted: true };
   }
-  saveBatchDaysSinceCheckpoint = 0;
   recordCalendarJumpCounter("saveBatch.checkpoints");
-  const persisted = flushSaveBatchNow();
+  // Reintento inmediato y, si aun así falla, el checkpoint sigue vencido
+  // para reintentarlo al día siguiente en vez de esperar otros 7 días.
+  const persisted = flushSaveBatchNow() || flushSaveBatchNow();
+  if (persisted) saveBatchDaysSinceCheckpoint = 0;
   return { checkpointed: persisted, persisted };
 }
 
@@ -3109,7 +3238,7 @@ export function endSaveBatch(): boolean {
   saveBatchDepth -= 1;
   if (saveBatchDepth > 0) return true;
   saveBatchDaysSinceCheckpoint = 0;
-  const persisted = flushSaveBatchNow();
+  const persisted = flushSaveBatchNow() || flushSaveBatchNow();
   // Si la escritura falla conservamos el snapshot anterior para que el llamador
   // pueda revertir el batch; nunca descartamos el último checkpoint válido.
   if (persisted) saveBatchCheckpointSave = null;
@@ -3515,7 +3644,9 @@ export function newSave(myTeamId: string): SaveGame {
     seasonEconomyVersion: 1,
     seasonEconomyLedger: [],
     europeanQualification: initialEuropeanQualification,
-    associationCoefficientHistory: [],
+    // Base quinquenal real sembrada: el ranking no depende de una sola
+    // temporada simulada (España no puede caer a previa de Champions).
+    associationCoefficientHistory: seededEuropeanCoefficientHistory([]).history,
 
     fixtures,
     standings,
@@ -3986,15 +4117,20 @@ export function getStartersWithFormation(
   let matchCompetition =
     (options?.fixture as any)?.europeanCompetition ?? options?.fixture?.competition ?? "league";
   const fixtureId = (options?.fixture as any)?.fixtureId;
-  if (fixtureId) {
-    const europeanFixture = [
-      ...(save.uclFixtures ?? []),
-      ...(save.uelFixtures ?? []),
-      ...(save.ueclFixtures ?? []),
-      ...((save as any).libertadoresFixtures ?? []),
-      ...((save as any).sudamericanaFixtures ?? []),
-      ...((save as any).afcFixtures ?? []),
-    ].find((f: any) => f?.id === fixtureId);
+  // Con competición doméstica explícita el escaneo continental (spread de
+  // ~1.000 fixtures por equipo-partido) no puede aportar nada: los ids de
+  // liga/copa no colisionan con los continentales. Sin competición en el
+  // contexto se mantiene la búsqueda, que es quien la descubre.
+  const explicitDomestic =
+    options?.fixture?.competition === "league" || options?.fixture?.competition === "cup";
+  if (fixtureId && !explicitDomestic) {
+    const europeanFixture =
+      (save.uclFixtures ?? []).find((f: any) => f?.id === fixtureId) ??
+      (save.uelFixtures ?? []).find((f: any) => f?.id === fixtureId) ??
+      (save.ueclFixtures ?? []).find((f: any) => f?.id === fixtureId) ??
+      ((save as any).libertadoresFixtures ?? []).find((f: any) => f?.id === fixtureId) ??
+      ((save as any).sudamericanaFixtures ?? []).find((f: any) => f?.id === fixtureId) ??
+      ((save as any).afcFixtures ?? []).find((f: any) => f?.id === fixtureId);
     if (europeanFixture?.europeanCompetition) {
       matchCompetition = europeanFixture.europeanCompetition;
     }
@@ -4474,6 +4610,16 @@ export function fixtureStatsCompetition(fixture: Fixture): string {
 function applyMatchToStats(
   save: SaveGame,
   fixture: Fixture,
+  options: Parameters<typeof applyMatchToStatsImpl>[2] = {},
+): SaveGame {
+  // Siempre en batch: registra ~32 jugadores por partido y fuera de batch
+  // cada registro copiaba el mapa completo de stats.
+  return withPlayerStatsBatch(() => applyMatchToStatsImpl(save, fixture, options));
+}
+
+function applyMatchToStatsImpl(
+  save: SaveGame,
+  fixture: Fixture,
   options: {
     skipPerformanceTeamId?: string;
     skipPlayerPerformanceStats?: boolean;
@@ -4510,33 +4656,51 @@ function applyMatchToStats(
   // the lineup was built, allowing an expelled player to play the next match.
   let updatedSave = save;
 
+  // El resultado ya trae el once titular real que jugó: recalcularlo aquí
+  // duplicaba la selección de XI de cada partido de fondo (y podía diferir
+  // si algo cambiaba entre simular y aplicar). Solo se recalcula si el
+  // resultado no trae onces utilizables (saves antiguos/slim).
+  const usableLineup = (lineup: unknown): Player[] | null =>
+    Array.isArray(lineup) &&
+    lineup.length === 11 &&
+    lineup.every(
+      (p: any) => p && p.id && Array.isArray(p.positions) && typeof p.teamId === "string",
+    )
+      ? (lineup as Player[])
+      : null;
+  const resultHomeXI = usableLineup((r as any).homeStartingLineup);
+  const resultAwayXI = usableLineup((r as any).awayStartingLineup);
   const homeData = options.homeXI
     ? { players: options.homeXI, formation: (fixture as any).homeFormation ?? "Táctica 4-4-2" }
-    : getStartersWithFormation(updatedSave, fixture.homeId, {
-        fixture: {
-          fixtureId: fixture.id,
-          opponentId: fixture.awayId,
-          isHome: true,
-          competition: fixture.competition,
-          europeanCompetition: fixture.europeanCompetition,
-          matchday: fixture.matchday,
-          date: (fixture as any).date,
-        },
-      });
+    : resultHomeXI
+      ? { players: resultHomeXI, formation: (r as any).homeFormation ?? "Táctica 4-4-2" }
+      : getStartersWithFormation(updatedSave, fixture.homeId, {
+          fixture: {
+            fixtureId: fixture.id,
+            opponentId: fixture.awayId,
+            isHome: true,
+            competition: fixture.competition,
+            europeanCompetition: fixture.europeanCompetition,
+            matchday: fixture.matchday,
+            date: (fixture as any).date,
+          },
+        });
 
   const awayData = options.awayXI
     ? { players: options.awayXI, formation: (fixture as any).awayFormation ?? "Táctica 4-4-2" }
-    : getStartersWithFormation(updatedSave, fixture.awayId, {
-        fixture: {
-          fixtureId: fixture.id,
-          opponentId: fixture.homeId,
-          isHome: false,
-          competition: fixture.competition,
-          europeanCompetition: fixture.europeanCompetition,
-          matchday: fixture.matchday,
-          date: (fixture as any).date,
-        },
-      });
+    : resultAwayXI
+      ? { players: resultAwayXI, formation: (r as any).awayFormation ?? "Táctica 4-4-2" }
+      : getStartersWithFormation(updatedSave, fixture.awayId, {
+          fixture: {
+            fixtureId: fixture.id,
+            opponentId: fixture.homeId,
+            isHome: false,
+            competition: fixture.competition,
+            europeanCompetition: fixture.europeanCompetition,
+            matchday: fixture.matchday,
+            date: (fixture as any).date,
+          },
+        });
   const homeXI = homeData.players;
   const awayXI = awayData.players;
   if (process.env.NODE_ENV !== "production" && (homeXI.length !== 11 || awayXI.length !== 11)) {
@@ -4998,6 +5162,7 @@ function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): 
     (fixture) => fixture.competition === "league" && Number.isFinite(Number(fixture.matchday)),
   );
   let notifications = [...(save.seasonNotifications ?? [])];
+  const notificationIds = new Set(notifications.map((item) => item.id));
   let changed = false;
 
   const bestPlayer = (fixtures: Fixture[]) => {
@@ -5067,7 +5232,7 @@ function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): 
     const date = latestDate(fixtures);
     if (!recentEnough(date)) continue;
     const id = `${save.season}:player_of_round:${save.myLeague}:${matchday}`;
-    if (notifications.some((item) => item.id === id)) continue;
+    if (notificationIds.has(id)) continue;
     const best = bestPlayer(fixtures);
     if (!best || best.teamId !== userTeamId) continue;
     notifications = appendSeasonInboxNotification(notifications, {
@@ -5151,7 +5316,7 @@ function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): 
     const date = latestDate(fixtures);
     if (!recentEnough(date)) continue;
     const id = `${save.season}:player_of_month:${save.myLeague}:${month}`;
-    if (notifications.some((item) => item.id === id)) continue;
+    if (notificationIds.has(id)) continue;
     const best = bestMonthlyPlayer(fixtures);
     if (!best || best.teamId !== userTeamId) continue;
     const monthLabel = new Intl.DateTimeFormat("es-ES", {
@@ -5204,7 +5369,7 @@ function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): 
     const date = latestDate(fixtures);
     if (!recentEnough(date)) continue;
     const id = `${save.season}:player_of_european_round:${roundKey}`;
-    if (notifications.some((item) => item.id === id)) continue;
+    if (notificationIds.has(id)) continue;
     const best = bestPlayer(fixtures);
     if (!best || best.teamId !== userTeamId) continue;
     const competitionName = roundKey.startsWith("ucl:")
@@ -5405,6 +5570,12 @@ function applyUserMatchPlayerSystems(
   return { ...save, mailbox, seasonNotifications };
 }
 
+let TEAM_NAMES_BY_ID: Map<string, string> | null = null;
+function teamNamesById(): Map<string, string> {
+  TEAM_NAMES_BY_ID ??= new Map(TEAMS.map((team) => [team.id, team.name]));
+  return TEAM_NAMES_BY_ID;
+}
+
 export function applyDailyMailboxMessages(save: SaveGame, date: string): SaveGame {
   // Fase L: directiva/prensa/entrenamientos avanzan con el día, también
   // en día de partido (la confianza se mueve con el resultado).
@@ -5454,13 +5625,22 @@ export function applyDailyMailboxMessages(save: SaveGame, date: string): SaveGam
     }),
   };
 
-  const allFixtures: Fixture[] = [
-    ...(withMilestoneNews.fixtures?.[withMilestoneNews.myLeague] ?? []),
-    ...Object.values(withMilestoneNews.cupFixtures ?? {}).flat(),
-    ...(withMilestoneNews.uclFixtures ?? []),
-    ...(withMilestoneNews.uelFixtures ?? []),
-    ...(withMilestoneNews.ueclFixtures ?? []),
-  ];
+  // El buzón solo mira partidos del usuario (mailbox.ts filtra por equipo
+  // en cada helper): pasarle los ~2.000 fixtures de todas las copas hacía
+  // que los copiara y ordenara varias veces por día.
+  const allFixtures: Fixture[] = [];
+  const collectUserFixtures = (list: Fixture[] | undefined) => {
+    if (!Array.isArray(list)) return;
+    for (const fixture of list) {
+      if (fixture.homeId === userTeamId || fixture.awayId === userTeamId) allFixtures.push(fixture);
+    }
+  };
+  collectUserFixtures(withMilestoneNews.fixtures?.[withMilestoneNews.myLeague]);
+  for (const list of Object.values(withMilestoneNews.cupFixtures ?? {}))
+    collectUserFixtures(list as Fixture[]);
+  collectUserFixtures(withMilestoneNews.uclFixtures);
+  collectUserFixtures(withMilestoneNews.uelFixtures);
+  collectUserFixtures(withMilestoneNews.ueclFixtures);
   const hasUserMatch = allFixtures.some(
     (fixture) =>
       fixture.date === date && (fixture.homeId === userTeamId || fixture.awayId === userTeamId),
@@ -5477,7 +5657,7 @@ export function applyDailyMailboxMessages(save: SaveGame, date: string): SaveGam
       .map((entry) => entry.playerId),
   );
   const unavailable = new Set([...injured, ...suspended]);
-  const teamNames = new Map(TEAMS.map((team) => [team.id, team.name]));
+  const teamNames = teamNamesById();
   let mailbox = withRoundNews.mailbox ?? createEmptyMailbox();
   const released = releasePendingMailboxResolutions(mailbox, squad, date, allFixtures, userTeamId);
   mailbox = released.state;
@@ -5544,10 +5724,10 @@ function simulateFixtureInline(
   const away = teamById(fixture.awayId);
   const decisive = Boolean(
     isCup ||
-      fixture.competition === "cup" ||
-      fixture.promotionPlayoff ||
-      (fixture.leaguePlayoff &&
-        (fixture.leaguePlayoff.leg === 2 || fixture.leaguePlayoff.kind === "mls-playoff")),
+    fixture.competition === "cup" ||
+    fixture.promotionPlayoff ||
+    (fixture.leaguePlayoff &&
+      (fixture.leaguePlayoff.leg === 2 || fixture.leaguePlayoff.kind === "mls-playoff")),
   );
   return {
     ...fixture,
@@ -6001,201 +6181,201 @@ export function simulatePromotionPlayoffsThroughDate(
     for (const { league, fixture } of due) {
       if (fixture.result) continue;
       try {
-      const simulated = simulateFixtureInline(next, fixture, true, false);
-      let result = simulated.result as SimResult | undefined;
-      if (!result) {
-        processed.add(fixture.id);
-        continue;
-      }
+        const simulated = simulateFixtureInline(next, fixture, true, false);
+        let result = simulated.result as SimResult | undefined;
+        if (!result) {
+          processed.add(fixture.id);
+          continue;
+        }
 
-      // F2: la regla de desempate manda. Ventaja deportiva española/italiana
-      // no va a penaltis; la escalera Ligue 2 va a penaltis directos; el
-      // resto juega prórroga y penaltis. Partido decisivo = vuelta o
-      // eliminatoria a partido único (sin fixture de vuelta).
-      const tiebreakRule = fixture.promotionPlayoff?.tiebreak ?? "penalties";
-      const hasSecondLeg = secondLegTieIds.has(fixture.promotionPlayoff?.tieId);
-      const isDecisiveLeg = fixture.promotionPlayoff?.leg === 2 || !hasSecondLeg;
-      const tieLevelAfter90 = !isDecisiveLeg
-        ? false
-        : fixture.promotionPlayoff?.leg === 2
-          ? promotionAggregateAfter90(next, fixture, result)
-          : result.homeGoals === result.awayGoals;
-      const needsExtraTime =
-        tieLevelAfter90 &&
-        (tiebreakRule === "penalties" || tiebreakRule === "advantage-after-extra-time");
-      const needsDirectPenalties = tieLevelAfter90 && tiebreakRule === "penalties-no-extra-time";
-      if (needsExtraTime) {
-        const home = teamById(fixture.homeId);
-        const away = teamById(fixture.awayId);
-        const homeData = getStartersWithFormation(next, fixture.homeId, {
-          fixture: {
-            fixtureId: fixture.id,
-            opponentId: fixture.awayId,
-            isHome: true,
-            competition: "cup",
-            matchday: fixture.matchday,
-            date: (fixture as any).date,
-          },
-        });
-        const awayData = getStartersWithFormation(next, fixture.awayId, {
-          fixture: {
-            fixtureId: fixture.id,
-            opponentId: fixture.homeId,
-            isHome: false,
-            competition: "cup",
-            matchday: fixture.matchday,
-            date: (fixture as any).date,
-          },
-        });
-        if (home && away && homeData.players.length === 11 && awayData.players.length === 11) {
-          const homeXI = homeData.players;
-          const awayXI = awayData.players;
-          const homeBench = getCupSimulationBench(next, fixture.homeId, homeXI, "cup");
-          const awayBench = getCupSimulationBench(next, fixture.awayId, awayXI, "cup");
-          const extraTime = simulateExtraTime(home, away, homeXI, awayXI, {
-            homeBench,
-            awayBench,
-            regularSubstitutions: result.substitutions ?? [],
-            regularCards: result.cards ?? [],
-            regularInjuries: result.injuries ?? [],
-            homeTactics: loadTactics(fixture.homeId),
-            awayTactics: loadTactics(fixture.awayId),
-            competitionProfile: "cup",
-          });
-          result = {
-            ...result,
-            extraTime: {
-              homeGoals: extraTime.homeGoals,
-              awayGoals: extraTime.awayGoals,
-              events: extraTime.events,
-              substitutions: extraTime.substitutions,
+        // F2: la regla de desempate manda. Ventaja deportiva española/italiana
+        // no va a penaltis; la escalera Ligue 2 va a penaltis directos; el
+        // resto juega prórroga y penaltis. Partido decisivo = vuelta o
+        // eliminatoria a partido único (sin fixture de vuelta).
+        const tiebreakRule = fixture.promotionPlayoff?.tiebreak ?? "penalties";
+        const hasSecondLeg = secondLegTieIds.has(fixture.promotionPlayoff?.tieId);
+        const isDecisiveLeg = fixture.promotionPlayoff?.leg === 2 || !hasSecondLeg;
+        const tieLevelAfter90 = !isDecisiveLeg
+          ? false
+          : fixture.promotionPlayoff?.leg === 2
+            ? promotionAggregateAfter90(next, fixture, result)
+            : result.homeGoals === result.awayGoals;
+        const needsExtraTime =
+          tieLevelAfter90 &&
+          (tiebreakRule === "penalties" || tiebreakRule === "advantage-after-extra-time");
+        const needsDirectPenalties = tieLevelAfter90 && tiebreakRule === "penalties-no-extra-time";
+        if (needsExtraTime) {
+          const home = teamById(fixture.homeId);
+          const away = teamById(fixture.awayId);
+          const homeData = getStartersWithFormation(next, fixture.homeId, {
+            fixture: {
+              fixtureId: fixture.id,
+              opponentId: fixture.awayId,
+              isHome: true,
+              competition: "cup",
+              matchday: fixture.matchday,
+              date: (fixture as any).date,
             },
-            substitutions: [
-              ...(result.substitutions ?? []),
-              ...(extraTime.substitutions ?? []),
-            ].sort((a, b) => a.minute - b.minute),
-          };
-          const resultAfterExtraTime = {
-            ...result,
-            homeGoals: result.homeGoals + extraTime.homeGoals,
-            awayGoals: result.awayGoals + extraTime.awayGoals,
-          };
-          const aggregateAfterET =
-            fixture.promotionPlayoff?.leg === 2
-              ? promotionAggregateAfter90(next, fixture, resultAfterExtraTime)
-              : resultAfterExtraTime.homeGoals === resultAfterExtraTime.awayGoals;
-          if (aggregateAfterET && tiebreakRule === "penalties") {
-            const finalHome = getActivePlayersAtMinute(
-              homeXI,
+          });
+          const awayData = getStartersWithFormation(next, fixture.awayId, {
+            fixture: {
+              fixtureId: fixture.id,
+              opponentId: fixture.homeId,
+              isHome: false,
+              competition: "cup",
+              matchday: fixture.matchday,
+              date: (fixture as any).date,
+            },
+          });
+          if (home && away && homeData.players.length === 11 && awayData.players.length === 11) {
+            const homeXI = homeData.players;
+            const awayXI = awayData.players;
+            const homeBench = getCupSimulationBench(next, fixture.homeId, homeXI, "cup");
+            const awayBench = getCupSimulationBench(next, fixture.awayId, awayXI, "cup");
+            const extraTime = simulateExtraTime(home, away, homeXI, awayXI, {
               homeBench,
-              result.substitutions ?? [],
-              result.cards ?? [],
-              "home",
-              120,
-              result.injuries ?? [],
-            );
-            const finalAway = getActivePlayersAtMinute(
-              awayXI,
               awayBench,
-              result.substitutions ?? [],
-              result.cards ?? [],
-              "away",
-              120,
-              result.injuries ?? [],
-            );
-            const penalties = simulatePenaltyShootout(finalHome, finalAway, {
+              regularSubstitutions: result.substitutions ?? [],
+              regularCards: result.cards ?? [],
+              regularInjuries: result.injuries ?? [],
+              homeTactics: loadTactics(fixture.homeId),
+              awayTactics: loadTactics(fixture.awayId),
+              competitionProfile: "cup",
+            });
+            result = {
+              ...result,
+              extraTime: {
+                homeGoals: extraTime.homeGoals,
+                awayGoals: extraTime.awayGoals,
+                events: extraTime.events,
+                substitutions: extraTime.substitutions,
+              },
+              substitutions: [
+                ...(result.substitutions ?? []),
+                ...(extraTime.substitutions ?? []),
+              ].sort((a, b) => a.minute - b.minute),
+            };
+            const resultAfterExtraTime = {
+              ...result,
+              homeGoals: result.homeGoals + extraTime.homeGoals,
+              awayGoals: result.awayGoals + extraTime.awayGoals,
+            };
+            const aggregateAfterET =
+              fixture.promotionPlayoff?.leg === 2
+                ? promotionAggregateAfter90(next, fixture, resultAfterExtraTime)
+                : resultAfterExtraTime.homeGoals === resultAfterExtraTime.awayGoals;
+            if (aggregateAfterET && tiebreakRule === "penalties") {
+              const finalHome = getActivePlayersAtMinute(
+                homeXI,
+                homeBench,
+                result.substitutions ?? [],
+                result.cards ?? [],
+                "home",
+                120,
+                result.injuries ?? [],
+              );
+              const finalAway = getActivePlayersAtMinute(
+                awayXI,
+                awayBench,
+                result.substitutions ?? [],
+                result.cards ?? [],
+                "away",
+                120,
+                result.injuries ?? [],
+              );
+              const penalties = simulatePenaltyShootout(finalHome, finalAway, {
+                injuries: result.injuries ?? [],
+                homePenaltyTakerId: loadTactics(fixture.homeId).penaltyTakerId,
+                awayPenaltyTakerId: loadTactics(fixture.awayId).penaltyTakerId,
+              });
+              result.penalties = {
+                homeGoals: penalties.homeGoals,
+                awayGoals: penalties.awayGoals,
+                shootout: penalties.shootout,
+              };
+            }
+          }
+        }
+
+        if (needsDirectPenalties && !result.penalties) {
+          const homeData = getStartersWithFormation(next, fixture.homeId, {
+            fixture: {
+              fixtureId: fixture.id,
+              opponentId: fixture.awayId,
+              isHome: true,
+              competition: "cup",
+              matchday: fixture.matchday,
+              date: (fixture as any).date,
+            },
+          });
+          const awayData = getStartersWithFormation(next, fixture.awayId, {
+            fixture: {
+              fixtureId: fixture.id,
+              opponentId: fixture.homeId,
+              isHome: false,
+              competition: "cup",
+              matchday: fixture.matchday,
+              date: (fixture as any).date,
+            },
+          });
+          if (homeData.players.length === 11 && awayData.players.length === 11) {
+            const penalties = simulatePenaltyShootout(homeData.players, awayData.players, {
               injuries: result.injuries ?? [],
               homePenaltyTakerId: loadTactics(fixture.homeId).penaltyTakerId,
               awayPenaltyTakerId: loadTactics(fixture.awayId).penaltyTakerId,
             });
-            result.penalties = {
-              homeGoals: penalties.homeGoals,
-              awayGoals: penalties.awayGoals,
-              shootout: penalties.shootout,
+            result = {
+              ...result,
+              penalties: {
+                homeGoals: penalties.homeGoals,
+                awayGoals: penalties.awayGoals,
+                shootout: penalties.shootout,
+              },
             };
           }
         }
-      }
 
-      if (needsDirectPenalties && !result.penalties) {
-        const homeData = getStartersWithFormation(next, fixture.homeId, {
-          fixture: {
-            fixtureId: fixture.id,
-            opponentId: fixture.awayId,
-            isHome: true,
-            competition: "cup",
-            matchday: fixture.matchday,
-            date: (fixture as any).date,
-          },
-        });
-        const awayData = getStartersWithFormation(next, fixture.awayId, {
-          fixture: {
-            fixtureId: fixture.id,
-            opponentId: fixture.homeId,
-            isHome: false,
-            competition: "cup",
-            matchday: fixture.matchday,
-            date: (fixture as any).date,
-          },
-        });
-        if (homeData.players.length === 11 && awayData.players.length === 11) {
-          const penalties = simulatePenaltyShootout(homeData.players, awayData.players, {
-            injuries: result.injuries ?? [],
-            homePenaltyTakerId: loadTactics(fixture.homeId).penaltyTakerId,
-            awayPenaltyTakerId: loadTactics(fixture.awayId).penaltyTakerId,
-          });
+        // Empate decisivo sin penaltis jugables (XI imposible de un club
+        // pool, prórroga no disponible): tanda determinista por fuerza. La
+        // eliminatoria siempre produce un ganador; nunca queda colgada.
+        if (
+          tieLevelAfter90 &&
+          (tiebreakRule === "penalties" || tiebreakRule === "penalties-no-extra-time") &&
+          !result.penalties &&
+          !(result as any).extraTime
+        ) {
+          const home = teamById(fixture.homeId);
+          const away = teamById(fixture.awayId);
           result = {
             ...result,
-            penalties: {
-              homeGoals: penalties.homeGoals,
-              awayGoals: penalties.awayGoals,
-              shootout: penalties.shootout,
-            },
+            penalties: deterministicPenaltyResult({
+              fixtureId: fixture.id,
+              homeId: fixture.homeId,
+              awayId: fixture.awayId,
+              homeRating: (home.att + home.mid + home.def) / 3,
+              awayRating: (away.att + away.mid + away.def) / 3,
+              decisive: true,
+            }),
           };
         }
-      }
 
-      // Empate decisivo sin penaltis jugables (XI imposible de un club
-      // pool, prórroga no disponible): tanda determinista por fuerza. La
-      // eliminatoria siempre produce un ganador; nunca queda colgada.
-      if (
-        tieLevelAfter90 &&
-        (tiebreakRule === "penalties" || tiebreakRule === "penalties-no-extra-time") &&
-        !result.penalties &&
-        !(result as any).extraTime
-      ) {
-        const home = teamById(fixture.homeId);
-        const away = teamById(fixture.awayId);
-        result = {
-          ...result,
-          penalties: deterministicPenaltyResult({
-            fixtureId: fixture.id,
-            homeId: fixture.homeId,
-            awayId: fixture.awayId,
-            homeRating: (home.att + home.mid + home.def) / 3,
-            awayRating: (away.att + away.mid + away.def) / 3,
-            decisive: true,
-          }),
-        };
-      }
-
-      const officialFixture: Fixture = { ...fixture, date: fixture.date ?? dueDate, result };
-      const list = Array.isArray(next.cupFixtures?.[league]) ? [...next.cupFixtures[league]] : [];
-      const index = list.findIndex((candidate) => candidate.id === fixture.id);
-      if (index < 0) continue;
-      list[index] = officialFixture;
-      next = { ...next, cupFixtures: { ...next.cupFixtures, [league]: list } };
-      try {
-        next = applyMatchToStats(next, officialFixture);
-        next = consumeSuspensionsForFixture(next, [fixture.homeId, fixture.awayId], "cup");
-      } catch (statsError) {
-        warnOnce(
-          `promotion-playoff-stats:${fixture.id}`,
-          `[playoffs] estadísticas/sanciones fallidas en ${fixture.id}; el resultado se conserva y se sigue.`,
-          statsError,
-        );
-      }
-      processed.add(fixture.id);
+        const officialFixture: Fixture = { ...fixture, date: fixture.date ?? dueDate, result };
+        const list = Array.isArray(next.cupFixtures?.[league]) ? [...next.cupFixtures[league]] : [];
+        const index = list.findIndex((candidate) => candidate.id === fixture.id);
+        if (index < 0) continue;
+        list[index] = officialFixture;
+        next = { ...next, cupFixtures: { ...next.cupFixtures, [league]: list } };
+        try {
+          next = applyMatchToStats(next, officialFixture);
+          next = consumeSuspensionsForFixture(next, [fixture.homeId, fixture.awayId], "cup");
+        } catch (statsError) {
+          warnOnce(
+            `promotion-playoff-stats:${fixture.id}`,
+            `[playoffs] estadísticas/sanciones fallidas en ${fixture.id}; el resultado se conserva y se sigue.`,
+            statsError,
+          );
+        }
+        processed.add(fixture.id);
       } catch (fixtureError) {
         // Fallo aislado de esta eliminatoria: resultado determinista por
         // fuerza (con penaltis si es decisiva) y a por la siguiente.
@@ -6215,7 +6395,9 @@ export function simulatePromotionPlayoffsThroughDate(
             awayId: fixture.awayId,
             homeRating: (home.att + home.mid + home.def) / 3,
             awayRating: (away.att + away.mid + away.def) / 3,
-            decisive: fixture.promotionPlayoff?.leg === 2 || !secondLegTieIds.has(fixture.promotionPlayoff?.tieId),
+            decisive:
+              fixture.promotionPlayoff?.leg === 2 ||
+              !secondLegTieIds.has(fixture.promotionPlayoff?.tieId),
           }) as Fixture["result"],
         };
         const list = Array.isArray(next.cupFixtures?.[league]) ? [...next.cupFixtures[league]] : [];
@@ -8090,7 +8272,7 @@ export function commitLiveFixtureResult(save: SaveGame, fixtureId: string, resul
     }
   }
 
-  ensureAllLeaguePhaseFixtures(next);
+  ensureAllLeaguePhaseFixtures(next, [next.myLeague]);
   next = ensurePromotionPlayoffFixtures(next, next.currentDate);
   saveSaveWithRetry(next);
   return next;
@@ -8103,6 +8285,15 @@ export function commitLiveFixtureResult(save: SaveGame, fixtureId: string, resul
  * bookkeeping without counting player appearances/goals twice.
  */
 export function commitCalendarScheduleResults(
+  save: SaveGame,
+  results: Array<{ fixtureId: string; date?: string; result: SimResult; scoreOnly?: boolean }>,
+): SaveGame {
+  // Batch de stats: aplicar ratings/tarjetas de toda la jornada sin copiar
+  // el mapa de ~25.000 entradas por jugador registrado.
+  return withPlayerStatsBatch(() => commitCalendarScheduleResultsImpl(save, results));
+}
+
+function commitCalendarScheduleResultsImpl(
   save: SaveGame,
   results: Array<{ fixtureId: string; date?: string; result: SimResult; scoreOnly?: boolean }>,
 ): SaveGame {
@@ -8208,7 +8399,7 @@ export function commitCalendarScheduleResults(
     }
   }
 
-  ensureAllLeaguePhaseFixtures(next);
+  ensureAllLeaguePhaseFixtures(next, [league]);
   next = ensurePromotionPlayoffFixtures(next, usePlayersStore.getState().currentDate);
   saveSaveWithRetry(next);
   return next;
@@ -8458,7 +8649,7 @@ export function finishMatchdayFast(save: SaveGame, leaguesToSim?: LeagueId[]): S
     advanceUCL(next);
   }
 
-  ensureAllLeaguePhaseFixtures(next);
+  ensureAllLeaguePhaseFixtures(next, targetLeagues);
   return next;
 }
 
@@ -8586,11 +8777,15 @@ function simulateBackgroundLeaguesOnlyImpl(
   const leagueKickoff = getSeasonCalendarAnchors(seasonStartYear).leagueKickoffSaturday;
   if (currentDate < addDaysToIso(leagueKickoff, -1)) return save;
 
-  const europeanTeamIds = new Set([
-    ...getEuropeanParticipantsForSave(save, "ucl"),
-    ...getEuropeanParticipantsForSave(save, "uel"),
-    ...getEuropeanParticipantsForSave(save, "uecl"),
-  ]);
+  // Participantes europeos solo hacen falta si alguna liga necesita fechas
+  // canónicas (fixtures sin fecha); en el avance normal no se calculan.
+  let europeanTeamIds: Set<string> | null = null;
+  const europeanIds = () =>
+    (europeanTeamIds ??= new Set([
+      ...getEuropeanParticipantsForSave(save, "ucl"),
+      ...getEuropeanParticipantsForSave(save, "uel"),
+      ...getEuropeanParticipantsForSave(save, "uecl"),
+    ]));
   let changed = false;
   const previousPending = save.pendingBackgroundSims ?? [];
   const newScheduledSims = previousPending.filter(
@@ -8621,72 +8816,105 @@ function simulateBackgroundLeaguesOnlyImpl(
     const originalFixtures = save.fixtures?.[league] ?? [];
     if (originalFixtures.length === 0) continue;
 
-    const hasEuropeanParticipant = originalFixtures.some(
-      (fixture) => europeanTeamIds.has(fixture.homeId) || europeanTeamIds.has(fixture.awayId),
-    );
-    const maxScheduledMatchday = originalFixtures.reduce(
-      (max, fixture) => Math.max(max, Number(fixture.matchday) || 0),
-      0,
-    );
-    const canonicalRoundDates = getLeagueRoundTargetDates(
-      league,
-      maxScheduledMatchday,
-      seasonStartYear,
-      hasEuropeanParticipant,
-    );
-    const fixtures = originalFixtures.some(
-      (fixture) => !/^\d{4}-\d{2}-\d{2}$/.test(String(fixture.date ?? "")),
-    )
-      ? originalFixtures.map((fixture) => ({
-          ...fixture,
-          date: fixture.date || canonicalRoundDates[Number(fixture.matchday) - 1] || null,
-        }))
-      : originalFixtures;
-    if (fixtures !== originalFixtures) {
-      fixtureDateMigrations.set(league, fixtures);
-      changed = true;
-    }
-
+    // Una sola pasada por liga: primera jornada incompleta, su fecha más
+    // tardía y si falta alguna fecha. Antes: regex por fixture, mapa por
+    // jornada y fechas canónicas de las 47 ligas en cada día de avance.
+    const isIso = (value: unknown): value is string => {
+      if (typeof value !== "string" || value.length !== 10) return false;
+      if (value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) return false;
+      for (let i = 0; i < 10; i++) {
+        if (i === 4 || i === 7) continue;
+        const code = value.charCodeAt(i);
+        if (code < 48 || code > 57) return false;
+      }
+      return true;
+    };
+    let anyMissingDate = false;
+    let maxMatchday = 0;
     const roundProgress = new Map<
       number,
-      { total: number; unfinished: number; latestDate: string | null }
+      { unfinished: number; latestDate: string | null; allDated: boolean }
     >();
-    let maxMatchday = 0;
-    for (const fixture of fixtures) {
+    for (const fixture of originalFixtures) {
+      if (!isIso(fixture.date)) anyMissingDate = true;
       const matchday = Number(fixture.matchday);
       if (!Number.isFinite(matchday) || matchday <= 0) continue;
-      maxMatchday = Math.max(maxMatchday, matchday);
-      const progress = roundProgress.get(matchday) ?? { total: 0, unfinished: 0, latestDate: null };
-      progress.total += 1;
+      if (matchday > maxMatchday) maxMatchday = matchday;
+      let progress = roundProgress.get(matchday);
+      if (!progress) {
+        progress = { unfinished: 0, latestDate: null, allDated: true };
+        roundProgress.set(matchday, progress);
+      }
       if (!fixture.result) progress.unfinished += 1;
-      if (typeof fixture.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fixture.date)) {
+      if (isIso(fixture.date)) {
         if (!progress.latestDate || fixture.date > progress.latestDate)
           progress.latestDate = fixture.date;
+      } else {
+        progress.allDated = false;
       }
-      roundProgress.set(matchday, progress);
+    }
+
+    let fixtures = originalFixtures;
+    let canonicalRoundDates: string[] | null = null;
+    const canonicalDates = () => {
+      if (!canonicalRoundDates) {
+        const ids = europeanIds();
+        const hasEuropeanParticipant = originalFixtures.some(
+          (fixture) => ids.has(fixture.homeId) || ids.has(fixture.awayId),
+        );
+        canonicalRoundDates = getLeagueRoundTargetDates(
+          league,
+          maxMatchday,
+          seasonStartYear,
+          hasEuropeanParticipant,
+        );
+      }
+      return canonicalRoundDates;
+    };
+    if (anyMissingDate) {
+      const dates = canonicalDates();
+      fixtures = originalFixtures.map((fixture) => ({
+        ...fixture,
+        date: fixture.date || dates[Number(fixture.matchday) - 1] || null,
+      }));
+      fixtureDateMigrations.set(league, fixtures);
+      changed = true;
+      // La migración puede dar fecha a la jornada incompleta: recalcular
+      // su estado con las fechas ya asignadas.
+      for (const progress of roundProgress.values()) {
+        progress.latestDate = null;
+        progress.allDated = true;
+      }
+      for (const fixture of fixtures) {
+        const matchday = Number(fixture.matchday);
+        const progress = roundProgress.get(matchday);
+        if (!progress) continue;
+        if (isIso(fixture.date)) {
+          if (!progress.latestDate || fixture.date > progress.latestDate)
+            progress.latestDate = fixture.date;
+        } else {
+          progress.allDated = false;
+        }
+      }
     }
 
     // Resolve only the first incomplete round for this division in each daily
     // tick. This prevents a legacy save from trying to simulate half a season
     // in one frame; overdue rounds catch up naturally on subsequent advances.
-    for (const matchday of [...roundProgress.keys()].sort((a, b) => a - b)) {
-      const progress = roundProgress.get(matchday);
-      if (!progress || progress.unfinished === 0) continue;
-      const roundFixtures = fixtures.filter((fixture) => Number(fixture.matchday) === matchday);
-      const everyFixtureHasDate =
-        roundFixtures.length > 0 &&
-        roundFixtures.every(
-          (fixture) => typeof fixture.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fixture.date),
-        );
-      const scheduledRoundDate = everyFixtureHasDate
+    const incompleteMatchdays = [...roundProgress.entries()]
+      .filter(([, progress]) => progress.unfinished > 0)
+      .map(([matchday]) => matchday)
+      .sort((a, b) => a - b);
+    for (const matchday of incompleteMatchdays) {
+      const progress = roundProgress.get(matchday)!;
+      const scheduledRoundDate = progress.allDated
         ? progress.latestDate
-        : canonicalRoundDates[matchday - 1];
+        : canonicalDates()[matchday - 1];
       if (!scheduledRoundDate) continue;
       // Each background league is split consistently: half is simulated one
       // day before its scheduled round and half one day after it.
       const dueDate = addDaysToIso(scheduledRoundDate, side === "before" ? -1 : 1);
       if (dueDate > currentDate) break;
-
       const key = `${league}:${matchday}`;
       const existingAt = pendingIndex.get(key);
       if (existingAt !== undefined) {
@@ -8697,7 +8925,6 @@ function simulateBackgroundLeaguesOnlyImpl(
         }
         break;
       }
-
       newScheduledSims.push({ league, matchday, isCup: false, date: dueDate });
       pendingIndex.set(key, newScheduledSims.length - 1);
       changed = true;
@@ -9905,7 +10132,10 @@ function processScheduledBackgroundSimsImpl(
                 decisive: Boolean(f.leaguePlayoff),
               }) as Fixture["result"],
             };
-            next.standings[league] = applyResult(next.standings[league], next.fixtures[league][idx]);
+            next.standings[league] = applyResult(
+              next.standings[league],
+              next.fixtures[league][idx],
+            );
           }
           continue;
         }
@@ -10087,7 +10317,11 @@ function processScheduledBackgroundSimsImpl(
     return !processedKeys.has(key);
   });
 
-  ensureAllLeaguePhaseFixtures(next);
+  // Solo las ligas que acaban de jugar (liga o copa) pueden estrenar fase.
+  ensureAllLeaguePhaseFixtures(
+    next,
+    due.map((entry) => entry.league),
+  );
   return next;
 }
 
@@ -10291,54 +10525,54 @@ export async function advanceMatchdayLayered(
               decisive: Boolean(fixture.leaguePlayoff),
             }) as SimResult;
           } else {
-          const disciplineCompetition = fixtureDisciplineCompetition(fixture);
-          const homeBench = getCachedBench(fixture.homeId, hXI, disciplineCompetition);
-          const awayBench = getCachedBench(fixture.awayId, aXI, disciplineCompetition);
-          result = simulateMatchFast(home, away, hXI, aXI, {
-            homeBench,
-            awayBench,
-            homeTactics: getCachedTactics(fixture.homeId),
-            awayTactics: getCachedTactics(fixture.awayId),
-            homeFormation: homeData.formation,
-            awayFormation: awayData.formation,
-          });
+            const disciplineCompetition = fixtureDisciplineCompetition(fixture);
+            const homeBench = getCachedBench(fixture.homeId, hXI, disciplineCompetition);
+            const awayBench = getCachedBench(fixture.awayId, aXI, disciplineCompetition);
+            result = simulateMatchFast(home, away, hXI, aXI, {
+              homeBench,
+              awayBench,
+              homeTactics: getCachedTactics(fixture.homeId),
+              awayTactics: getCachedTactics(fixture.awayId),
+              homeFormation: homeData.formation,
+              awayFormation: awayData.formation,
+            });
 
-          recordFakeMatchStats(
-            store,
-            hXI,
-            aXI,
-            result,
-            next.currentMatchday[league],
-            "league",
-            fixture.date,
-            fixture.id,
-            next,
-          );
-          next = consumeSuspensionsForFixture(
-            next,
-            [fixture.homeId, fixture.awayId],
-            fixture.competition,
-          );
-          if (result.cards?.length) {
-            next = processRedCards(
+            recordFakeMatchStats(
+              store,
+              hXI,
+              aXI,
+              result,
+              next.currentMatchday[league],
+              "league",
+              fixture.date,
+              fixture.id,
               next,
-              result.cards,
-              fixture.homeId,
-              fixture.awayId,
+            );
+            next = consumeSuspensionsForFixture(
+              next,
+              [fixture.homeId, fixture.awayId],
               fixture.competition,
             );
-            for (const card of result.cards) {
-              const p = store.getSimPlayer(card.playerId);
-              if (card.cardType === "yellow" && p) {
-                next = processAccumulatedYellowSuspension(
-                  next,
-                  card.playerId,
-                  p.teamId,
-                  fixture.competition,
-                );
+            if (result.cards?.length) {
+              next = processRedCards(
+                next,
+                result.cards,
+                fixture.homeId,
+                fixture.awayId,
+                fixture.competition,
+              );
+              for (const card of result.cards) {
+                const p = store.getSimPlayer(card.playerId);
+                if (card.cardType === "yellow" && p) {
+                  next = processAccumulatedYellowSuspension(
+                    next,
+                    card.playerId,
+                    p.teamId,
+                    fixture.competition,
+                  );
+                }
               }
             }
-          }
           }
         }
 
@@ -11154,11 +11388,15 @@ export function autoDrawForeignCups(save: SaveGame, currentDate?: string): SaveG
     if (!list) continue;
 
     // All writes in this routine are local to this country's cup. Clone the
-    // array once, rather than copying every object in every country's history.
-    if (next.cupFixtures[primaryLeague] === save.cupFixtures[primaryLeague]) {
-      next.cupFixtures[primaryLeague] = [...list];
-      list = next.cupFixtures[primaryLeague];
-    }
+    // array lazily, only if a draw actually appends fixtures: en el avance
+    // diario casi ningún país sortea y clonar las ~40 listas cada día solo
+    // creaba identidades nuevas.
+    const ensureListCloned = () => {
+      if (next.cupFixtures[primaryLeague] === save.cupFixtures[primaryLeague]) {
+        next.cupFixtures[primaryLeague] = [...list];
+        list = next.cupFixtures[primaryLeague];
+      }
+    };
 
     // Always recalculate fresh cup data to avoid stale saves
 
@@ -11266,6 +11504,7 @@ export function autoDrawForeignCups(save: SaveGame, currentDate?: string): SaveG
           // scheduler will spread the actual matches over several days.
 
           list = next.cupFixtures[primaryLeague]!;
+          ensureListCloned();
 
           for (const f of preliminaryFixtures) {
             if (!list.some((existing) => existing.id === f.id)) list.push(f);
@@ -11291,6 +11530,7 @@ export function autoDrawForeignCups(save: SaveGame, currentDate?: string): SaveG
             seasonStartYear,
           );
 
+          ensureListCloned();
           list.push(...built);
         }
       }
@@ -11405,6 +11645,7 @@ export function autoDrawForeignCups(save: SaveGame, currentDate?: string): SaveG
           seasonStartYear,
         );
 
+        ensureListCloned();
         list.push(...built);
       }
 
@@ -11566,10 +11807,29 @@ export function applyUCLLeagueDraw(
     matrix: boolean[][];
     teamIndex: Map<string, number>;
   },
+  competition: EuropeanCompetitionKey = "ucl",
 ): SaveGame {
+  // Cronología de sorteos (17-12-2026): el sorteo de fase liga nunca se
+  // celebra con una ronda clasificatoria pendiente, aunque su fecha ya
+  // haya llegado (save antiguo). Se pospone sin bloquear: el avance lo
+  // reintentará al cerrarse la previa. Si la previa ya se jugó pero aún
+  // no se aplicaron las plazas finales, se aplican aquí para sortear con
+  // los clasificados reales, no con la lista provisional.
+  if (!isEuropeanQualifyingComplete(save as never, competition)) {
+    console.warn(
+      `[cronologia-sorteos] Sorteo de fase liga ${competition} pospuesto: rondas clasificatorias sin cerrar.`,
+    );
+    return save;
+  }
+  // En el motor compartido de Europa/Conference la finalización ya la
+  // hizo applyEuropeanLeagueDraw sobre el save real antes de mapear.
+  const ready =
+    competition === "ucl" && save.faseL && !save.faseL.qualifyingFinalized
+      ? applyEuropeanQualifyingResults(save)
+      : save;
   const next: SaveGame = {
-    ...save,
-    ucl: save.ucl ? { ...save.ucl, drawState: { ...save.ucl.drawState } } : null,
+    ...ready,
+    ucl: ready.ucl ? { ...ready.ucl, drawState: { ...ready.ucl.drawState } } : null,
   };
 
   if (!next.ucl) return next;
@@ -12765,7 +13025,22 @@ function europeanPreDraw(
     teamIndex: Map<string, number>;
   },
 ): SaveGame {
-  return runEuropeanEngine(save, comp, (engine) => applyUCLLeagueDraw(engine, preCalculatedDraw));
+  // Misma guarda de cronología que Champions, sobre el save real: sin
+  // previas cerradas no hay sorteo; con previas jugadas se aplican las
+  // plazas finales antes de sortear.
+  if (!isEuropeanQualifyingComplete(save as never, comp)) {
+    console.warn(
+      `[cronologia-sorteos] Sorteo de fase liga ${comp} pospuesto: rondas clasificatorias sin cerrar.`,
+    );
+    return save;
+  }
+  const ready =
+    save.faseL && !save.faseL.qualifyingFinalized
+      ? applyEuropeanQualifyingResults(save)
+      : save;
+  return runEuropeanEngine(ready, comp, (engine) =>
+    applyUCLLeagueDraw(engine, preCalculatedDraw, comp),
+  );
 }
 
 export function applyEuropeanLeagueDraw(
@@ -12997,7 +13272,13 @@ export function simulatePendingEuropeanThroughDay(
     }
 
     // AI-only competitions never depend on a modal opened by the manager.
-    if (aiOnly && throughOffset >= calendar.leagueDraw && !state.drawState.leagueDone) {
+    // Cronología: tampoco sortean con previas pendientes (save antiguo).
+    if (
+      aiOnly &&
+      throughOffset >= calendar.leagueDraw &&
+      !state.drawState.leagueDone &&
+      isEuropeanQualifyingComplete(next as never, comp)
+    ) {
       next = applyEuropeanLeagueDraw(next, comp);
       changed = true;
       state = (next as any)[comp];
@@ -13100,7 +13381,9 @@ export function simulatePendingEuropeanThroughDay(
     state = (next as any)[comp];
     const drawDue =
       aiOnly &&
-      ((throughOffset >= calendar.leagueDraw && !state?.drawState?.leagueDone) ||
+      ((throughOffset >= calendar.leagueDraw &&
+        !state?.drawState?.leagueDone &&
+        isEuropeanQualifyingComplete(next as never, comp)) ||
         (throughOffset >= calendar.playoffDraw &&
           state?.drawState?.leagueDone &&
           !state?.drawState?.playoffDone) ||
@@ -13182,7 +13465,38 @@ export function grantSouthAmericanParticipation(save: SaveGame): SaveGame {
  * Simula los partidos sudamericanos vencidos hasta la fecha dada, genera
  * eliminatorias y corona campeones. Premia al usuario por victoria y título.
  */
-export function simulateSouthAmericanThroughDate(
+
+/**
+ * ¿Hay algo que avanzar en una competición continental hasta esta fecha?
+ * Sin partidos vencidos ni ronda completa esperando generación, el avance
+ * diario era un escaneo completo (buildBusyDates recorría los ~15.000
+ * partidos del save cada día del salto). Los premios se siguen escaneando
+ * aparte: son baratos y su momento de cobro no cambia.
+ */
+function continentalAdvanceNeeded(
+  fixtures: readonly Fixture[],
+  throughDateIso: string,
+  keepUserFixtureDate: string | undefined,
+  myTeamId: string,
+  champion: string | null | undefined,
+): boolean {
+  let allPlayed = fixtures.length > 0;
+  for (const fixture of fixtures) {
+    if (fixture.result) continue;
+    allPlayed = false;
+    if (!fixture.date || fixture.date > throughDateIso) continue;
+    if (
+      keepUserFixtureDate &&
+      fixture.date === keepUserFixtureDate &&
+      (fixture.homeId === myTeamId || fixture.awayId === myTeamId)
+    )
+      continue;
+    return true;
+  }
+  return allPlayed && !champion;
+}
+
+function simulateSouthAmericanThroughDateImpl(
   save: SaveGame,
   throughDateIso: string,
   options: { keepUserFixtureDate?: string } = {},
@@ -13200,6 +13514,15 @@ export function simulateSouthAmericanThroughDate(
     const fixtures = save[fixturesKey] ?? [];
     if (!state) continue;
     const playedBefore = new Set(fixtures.filter((f) => f.result).map((f) => f.id));
+    if (
+      continentalAdvanceNeeded(
+        fixtures,
+        throughDateIso,
+        options.keepUserFixtureDate,
+        save.myTeamId,
+        state.champion,
+      )
+    )
     advanceSouthAmerican(
       comp,
       state,
@@ -13435,7 +13758,7 @@ export function grantAfcParticipation(save: SaveGame): SaveGame {
   return save;
 }
 
-export function simulateAfcThroughDate(
+function simulateAfcThroughDateImpl(
   save: SaveGame,
   throughDateIso: string,
   options: { keepUserFixtureDate?: string } = {},
@@ -13450,6 +13773,15 @@ export function simulateAfcThroughDate(
   if (!state) return save;
   const playedBefore = new Set(fixtures.filter((f) => f.result).map((f) => f.id));
   const championBefore = state.champion;
+  if (
+    continentalAdvanceNeeded(
+      fixtures,
+      throughDateIso,
+      options.keepUserFixtureDate,
+      save.myTeamId,
+      state.champion,
+    )
+  )
   advanceAfc(
     state,
     fixtures,
@@ -13553,23 +13885,30 @@ export function buildBusyDates(save: SaveGame): BusyDates {
     competition: "ucl" | "uel" | "uecl";
   }>;
   mergeBusy(
-    europeanProtectedDatesForPools(seasonStartYear, {
-      ucl: [
-        ...((save as any).ucl?.participants ?? []),
-        ...(qualification?.ucl ?? []),
-        ...entrants.filter((e) => e.competition === "ucl").map((e) => e.teamId),
-      ],
-      uel: [
-        ...((save as any).uel?.participants ?? []),
-        ...(qualification?.uel ?? []),
-        ...entrants.filter((e) => e.competition === "uel").map((e) => e.teamId),
-      ],
-      uecl: [
-        ...((save as any).uecl?.participants ?? []),
-        ...(qualification?.uecl ?? []),
-        ...entrants.filter((e) => e.competition === "uecl").map((e) => e.teamId),
-      ],
-    }),
+    europeanProtectedDatesForPools(
+      seasonStartYear,
+      {
+        ucl: [
+          ...((save as any).ucl?.participants ?? []),
+          ...(qualification?.ucl ?? []),
+          ...entrants.filter((e) => e.competition === "ucl").map((e) => e.teamId),
+        ],
+        uel: [
+          ...((save as any).uel?.participants ?? []),
+          ...(qualification?.uel ?? []),
+          ...entrants.filter((e) => e.competition === "uel").map((e) => e.teamId),
+        ],
+        uecl: [
+          ...((save as any).uecl?.participants ?? []),
+          ...(qualification?.uecl ?? []),
+          ...entrants.filter((e) => e.competition === "uecl").map((e) => e.teamId),
+        ],
+      },
+      // Sin las nominales de previa: bloqueaban su propio partido y
+      // empujaban la vuelta tras el sorteo (17-12-2026). Los fixtures
+      // reales de Fase L ya entraron arriba como fechas ocupadas.
+      { includeQualifying: false },
+    ),
   );
   const continentalPools: Array<[string[], string[]]> = [
     [
@@ -13614,9 +13953,302 @@ export function buildBusyDates(save: SaveGame): BusyDates {
  * Save antiguo a mitad de temporada: no se inyecta nada retroactivo;
  * estrena en el rollover (la clasificación ya viene preparada).
  */
+/**
+ * Migración atómica del acceso europeo en un save antiguo: siembra el
+ * historial quinquenal y, si el snapshot de plazas se calculó con la
+ * lista antigua y ninguna previa ni partido europeo se ha jugado,
+ * recalcula snapshot/entrantes/eliminatorias desde la temporada anterior
+ * archivada, reconstruye solo las competiciones clasificatorias de Fase L
+ * (supercopas y demás fixtures intactos), resetea los estados europeos
+ * sin sortear y marca el calendario para reprogramar los partidos de liga
+ * pendientes alrededor de los nuevos pools. Si la previa ya se jugó o se
+ * finalizó, la temporada termina como empezó y solo se siembra el
+ * historial para el futuro. Devuelve true si cambió algo.
+ */
+export function migrateEuropeanAccessInSave(save: SaveGame): boolean {
+  let changed = false;
+  const seeded = seededEuropeanCoefficientHistory(save.associationCoefficientHistory);
+  if (seeded.changed) {
+    save.associationCoefficientHistory = seeded.history;
+    changed = true;
+  }
+  const seasonStartYear = getSeasonStartYear(save.season);
+  const stored = save.europeanQualification;
+  if (!stored || stored.seasonStartYear !== seasonStartYear) return changed;
+  if (seasonStartYear === 2026) {
+    if ((stored.accessVersion ?? 0) < EUROPEAN_ACCESS_VERSION) {
+      save.europeanQualification = getInitialEuropeanQualification(
+        2026,
+        save.teamLeagueOverrides ?? {},
+      );
+      changed = true;
+    }
+    return changed;
+  }
+  if ((stored.accessVersion ?? 0) >= EUROPEAN_ACCESS_VERSION) return changed;
+  const defer = () => {
+    if (!stored.accessMigrationDeferred) {
+      save.europeanQualification = { ...stored, accessMigrationDeferred: true };
+      changed = true;
+    }
+    return changed;
+  };
+  if (europeanQualifyingAlreadyPlayed(save as never)) return defer();
+  const recalculated = recalculateEuropeanQualificationForCurrentSeason(save as never);
+  if (!recalculated) return defer();
+
+  // Construir el reemplazo de Fase L antes de tocar el save (atómico).
+  let nextFaseL = save.faseL;
+  if (save.faseL && save.faseL.seasonStartYear === seasonStartYear) {
+    const busySave = {
+      ...save,
+      europeanQualification: recalculated,
+      faseL: {
+        ...save.faseL,
+        fixtures: (save.faseL.fixtures ?? []).filter(
+          (fixture) => fixture.faseLKind !== "qualifying",
+        ),
+      },
+    } as SaveGame;
+    const tempState = createFaseLState(
+      { ...save, europeanQualification: recalculated } as never,
+      seasonStartYear,
+      buildBusyDates(busySave),
+    );
+    const competitions = { ...(save.faseL.competitions ?? {}) };
+    for (const id of Object.keys(competitions)) {
+      if (competitions[id]?.kind === "qualifying") delete competitions[id];
+    }
+    for (const [id, comp] of Object.entries(tempState.competitions)) {
+      if (comp.kind === "qualifying") competitions[id] = comp;
+    }
+    nextFaseL = {
+      ...save.faseL,
+      competitions,
+      fixtures: [
+        ...(save.faseL.fixtures ?? []).filter((fixture) => fixture.faseLKind !== "qualifying"),
+        ...tempState.fixtures.filter((fixture) => fixture.faseLKind === "qualifying"),
+      ],
+      qualifyingFinalized: false,
+    };
+  }
+
+  save.europeanQualification = recalculated;
+  if (nextFaseL) save.faseL = nextFaseL;
+  for (const comp of ["ucl", "uel", "uecl"] as const) {
+    const existing = (save as any)[comp];
+    if (existing) {
+      (save as any)[comp] = {
+        ...existing,
+        phase: "league",
+        participants: [...recalculated[comp]],
+        table: recalculated[comp].map((teamId: string) => emptyTableEntry(teamId)),
+        drawState: { leagueDone: false, playoffDone: false, knockoutDone: false },
+        leaguePhaseTable: null,
+        bracket: [],
+      };
+      (save as any)[`${comp}Fixtures`] = [];
+    }
+  }
+  if (save.drawCeremonies) {
+    const ceremonies = { ...save.drawCeremonies };
+    for (const comp of ["ucl", "uel", "uecl"] as const) {
+      delete ceremonies[`${seasonStartYear}:qualifying-${comp}`];
+    }
+    save.drawCeremonies = ceremonies;
+  }
+  // Reprogramar solo los partidos de liga pendientes alrededor de los
+  // nuevos pools europeos en la migración de calendario v4 de la carga.
+  if (Number(save.leagueCalendarVersion ?? 0) >= 4) save.leagueCalendarVersion = 3;
+  return true;
+}
+
+/**
+ * Migración de cronología de sorteos (17-12-2026) para saves antiguos:
+ * - Si el sorteo de fase liga ya se celebró con una previa pendiente y
+ *   aún no se jugó ningún partido de fase liga, se deshace el sorteo
+ *   (fuera cruces provisionales, anti-spoiler) y las previas tardías se
+ *   adelantan a su ventana, antes de la fecha fija del sorteo (se mueven
+ *   los partidos clasificatorios, no el sorteo); la guarda de
+ *   `applyUCLLeagueDraw` impide re-sortear hasta cerrarse la previa.
+ * - Si la fase liga ya se jugó, la temporada termina como empezó: no se
+ *   reescribe ningún resultado (documentado en el informe).
+ * - Cruces sorteados de Concacaf/supercopas anteriores a su sorteo se
+ *   mueven a después del sorteo si aún no se jugaron.
+ * Idempotente y anti-bloqueo: cualquier duda deja el save como estaba.
+ */
+export function migrateDrawChronologyInSave(save: SaveGame): boolean {
+  const seasonStartYear = getSeasonStartYear(save.season);
+  if (!save.faseL || save.faseL.seasonStartYear !== seasonStartYear) return false;
+  const currentDate =
+    typeof save.currentDate === "string" && save.currentDate
+      ? save.currentDate
+      : `${seasonStartYear}-07-01`;
+  let changed = false;
+  const faseLFixtures = save.faseL.fixtures ?? [];
+
+  const busyExcluding = (excludedIds: Set<string>): BusyDates =>
+    buildBusyDates({
+      ...save,
+      faseL: {
+        ...save.faseL!,
+        fixtures: faseLFixtures.filter((fixture) => !excludedIds.has(fixture.id)),
+      },
+    } as SaveGame);
+
+  for (const comp of ["ucl", "uel", "uecl"] as const) {
+    const pendingIds = new Set(
+      pendingEuropeanQualifyingFixtures(save as never, comp).map((fixture) =>
+        String((fixture as Fixture).id),
+      ),
+    );
+    if (pendingIds.size === 0) continue;
+    const window = europeanQualifyingWindow(comp, seasonStartYear);
+    const fixtureKey = comp === "ucl" ? "uclFixtures" : comp === "uel" ? "uelFixtures" : "ueclFixtures";
+    const europeanFixtures = ((save as any)[fixtureKey] ?? []) as Fixture[];
+    const leagueFixtures = europeanFixtures.filter((fixture) =>
+      String(fixture.round ?? "").startsWith("Jornada"),
+    );
+    const leaguePlayed = europeanFixtures.some(
+      (fixture) =>
+        fixture.result &&
+        Number.isFinite(Number(fixture.result.homeGoals)) &&
+        Number.isFinite(Number(fixture.result.awayGoals)),
+    );
+    if (leaguePlayed) continue; // Temporada ya en marcha: termina como empezó.
+    const state = (save as any)[comp];
+    const drawDone = Boolean(state?.drawState?.leagueDone) || leagueFixtures.length > 0;
+    if (drawDone && state) {
+      (save as any)[comp] = {
+        ...state,
+        phase: "league",
+        table: (state.participants ?? []).map((teamId: string) => emptyTableEntry(teamId)),
+        drawState: { leagueDone: false, playoffDone: false, knockoutDone: false },
+        leaguePhaseTable: null,
+        bracket: [],
+      };
+      (save as any)[fixtureKey] = europeanFixtures.filter(
+        (fixture) =>
+          !String(fixture.round ?? "").startsWith("Jornada") &&
+          !/^(Playoff|R16|QF|SF|Final)/.test(String(fixture.round ?? "")),
+      );
+      changed = true;
+    }
+    // Reprogramar previas fuera de ventana adelantándolas antes del
+    // sorteo: la fecha del sorteo no se mueve (criterio de Álvaro
+    // 17-12-2026), se mueven los partidos clasificatorios. Si el save ya
+    // pasó la fecha del sorteo con la previa pendiente, la previa se
+    // adelanta igualmente a su ventana (quedan vencidas y se simulan en
+    // el siguiente avance; la del usuario queda pendiente de jugar) y el
+    // sorteo deshecho se celebra con los clasificados reales.
+    const misplaced = faseLFixtures
+      .filter(
+        (fixture) =>
+          pendingIds.has(fixture.id) &&
+          fixture.date &&
+          (fixture.date < window.notBefore || fixture.date >= window.leaguePhaseDrawDate),
+      )
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
+    if (misplaced.length === 0) continue;
+    const busy = busyExcluding(new Set(misplaced.map((fixture) => fixture.id)));
+    for (const fixture of misplaced) {
+      const isLeg1 = fixture.id.endsWith("-l1");
+      const leg2Id = fixture.id.replace(/-l1$/, "-l2");
+      const leg1Id = fixture.id.replace(/-l2$/, "-l1");
+      const leg1 = faseLFixtures.find((candidate) => candidate.id === leg1Id);
+      // Antes del sorteo no se mueve nada al pasado; si ya pasó, la
+      // previa se adelanta a su ventana aunque quede vencida.
+      let earliest =
+        currentDate < window.leaguePhaseDrawDate && window.notBefore < currentDate
+          ? currentDate
+          : window.notBefore;
+      if (!isLeg1 && leg1?.date) {
+        const afterLeg1 = addDaysToIso(leg1.date, 3);
+        if (afterLeg1 > earliest) earliest = afterLeg1;
+      }
+      const latest =
+        isLeg1 && pendingIds.has(leg2Id) ? addDaysToIso(window.deadline, -3) : window.deadline;
+      if (earliest > latest) continue;
+      let chosen: string | null = null;
+      for (let date = latest; date >= earliest; date = addDaysToIso(date, -1)) {
+        if (hasMinimumRest(date, [fixture.homeId, fixture.awayId], busy)) {
+          chosen = date;
+          break;
+        }
+      }
+      if (!chosen) {
+        for (let date = latest; date >= earliest; date = addDaysToIso(date, -1)) {
+          if (!busy.get(fixture.homeId)?.has(date) && !busy.get(fixture.awayId)?.has(date)) {
+            chosen = date;
+            break;
+          }
+        }
+      }
+      if (chosen && chosen !== fixture.date) {
+        fixture.date = chosen;
+        changed = true;
+      }
+      if (fixture.date) {
+        addBusy(busy, fixture.homeId, fixture.date);
+        addBusy(busy, fixture.awayId, fixture.date);
+      }
+    }
+  }
+
+  // Cruces que nacen de un sorteo (Concacaf, semis de supercopa): ningún
+  // partido sin jugar puede quedar fechado antes de su sorteo.
+  const drawnFixtures: Array<{ fixture: Fixture; drawDate: string }> = [];
+  for (const fixture of faseLFixtures) {
+    if (fixture.result || !fixture.date || fixture.date < currentDate) continue;
+    if (fixture.faseLKind === "concacaf" && fixture.faseLStage === "r16") {
+      const drawDate = GROUP_DRAW_DATES.concacaf(seasonStartYear);
+      if (fixture.date <= drawDate) drawnFixtures.push({ fixture, drawDate });
+    } else if (
+      (fixture.faseLCompetition === "supercopa-es" || fixture.faseLCompetition === "saudi-super") &&
+      fixture.faseLStage === "sf"
+    ) {
+      const drawDate = SUPERCUP_DRAW_DATES[fixture.faseLCompetition](seasonStartYear);
+      if (fixture.date <= drawDate) drawnFixtures.push({ fixture, drawDate });
+    }
+  }
+  if (drawnFixtures.length > 0) {
+    const busy = busyExcluding(new Set(drawnFixtures.map(({ fixture }) => fixture.id)));
+    for (const { fixture, drawDate } of drawnFixtures) {
+      let chosen: string | null = null;
+      for (let offset = 1; offset <= 35 && !chosen; offset++) {
+        const candidate = addDaysToIso(drawDate, offset);
+        if (hasMinimumRest(candidate, [fixture.homeId, fixture.awayId], busy)) chosen = candidate;
+      }
+      if (chosen && chosen !== fixture.date) {
+        fixture.date = chosen;
+        changed = true;
+      }
+      if (fixture.date) {
+        addBusy(busy, fixture.homeId, fixture.date);
+        addBusy(busy, fixture.awayId, fixture.date);
+      }
+    }
+  }
+  return changed;
+}
+
 export function initializeFaseLCompetitions(save: SaveGame): SaveGame {
   const seasonStartYear = getSeasonStartYear(save.season);
-  if (save.faseL && save.faseL.seasonStartYear === seasonStartYear) return save;
+  // Save antiguo con previa española sin jugar: migrar antes de dar por
+  // bueno el Fase L existente.
+  try {
+    migrateEuropeanAccessInSave(save);
+  } catch (error) {
+    console.warn("[acceso-europeo] Migración no aplicada; la partida sigue:", error);
+  }
+  if (save.faseL && save.faseL.seasonStartYear === seasonStartYear) {
+    try {
+      migrateDrawChronologyInSave(save);
+    } catch (error) {
+      console.warn("[cronologia-sorteos] Migración no aplicada; la partida sigue:", error);
+    }
+    return save;
+  }
   const hasQualification = save.faseLQualification?.seasonStartYear === seasonStartYear;
   const currentDate = typeof save.currentDate === "string" ? save.currentDate : null;
   const earlySeason = !currentDate || currentDate <= `${seasonStartYear}-08-01`;
@@ -13713,7 +14345,7 @@ export function applyEuropeanQualifyingResults(save: SaveGame): SaveGame {
  * Simula supercopas/Concacaf/Mundial/previas hasta la fecha dada.
  * El partido del usuario de hoy se conserva para jugarlo en vivo.
  */
-export function simulateFaseLThroughDate(
+function simulateFaseLThroughDateImpl(
   save: SaveGame,
   throughDateIso: string,
   options: { keepUserFixtureDate?: string } = {},
@@ -13721,6 +14353,37 @@ export function simulateFaseLThroughDate(
   initializeFaseLCompetitions(save);
   const state = save.faseL;
   if (!state) return save;
+  // Salida temprana: sin partidos vencidos ni ronda completa esperando la
+  // siguiente, advanceFaseL + buildBusyDates escaneaban todo el save a
+  // diario. Premios y cierre de previas se siguen comprobando (baratos).
+  const compProgress = new Map<string, { total: number; played: number }>();
+  let faseLDue = false;
+  for (const fixture of state.fixtures) {
+    const progress = compProgress.get(fixture.faseLCompetition ?? "") ?? { total: 0, played: 0 };
+    progress.total += 1;
+    if (fixture.result) progress.played += 1;
+    compProgress.set(fixture.faseLCompetition ?? "", progress);
+    if (
+      !fixture.result &&
+      fixture.date &&
+      fixture.date <= throughDateIso &&
+      !(
+        options.keepUserFixtureDate &&
+        fixture.date === options.keepUserFixtureDate &&
+        (fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId)
+      )
+    )
+      faseLDue = true;
+  }
+  const faseLStagePending = Object.values(state.competitions).some((comp) => {
+    if (comp.phase === "done") return false;
+    const progress = compProgress.get(comp.id);
+    return Boolean(progress && progress.total > 0 && progress.played === progress.total);
+  });
+  if (!faseLDue && !faseLStagePending) {
+    grantFaseLPrizes(save);
+    return state.qualifyingFinalized ? save : applyEuropeanQualifyingResults(save);
+  }
   const playedBefore = new Set(
     state.fixtures.filter((fixture) => fixture.result).map((fixture) => fixture.id),
   );
@@ -13744,4 +14407,36 @@ export function simulateFaseLThroughDate(
 /** Clasificación fase L de la próxima temporada (desde la que termina). */
 export function prepareFaseLQualificationForNextSeason(save: SaveGame): FaseLQualification {
   return prepareFaseLQualification(save as never, getSeasonStartYear(save.season) + 1);
+}
+
+/**
+ * Envolturas con batch de stats: el registro continental llama
+ * recordAppearance/recordGoal por participante; sin batch cada llamada
+ * copiaba el mapa de ~25.000 entradas de stats (días continentales de
+ * 13-16 s en el salto de septiembre).
+ */
+export function simulateSouthAmericanThroughDate(
+  save: SaveGame,
+  throughDateIso: string,
+  options: { keepUserFixtureDate?: string } = {},
+): SaveGame {
+  return withPlayerStatsBatch(() =>
+    simulateSouthAmericanThroughDateImpl(save, throughDateIso, options),
+  );
+}
+
+export function simulateAfcThroughDate(
+  save: SaveGame,
+  throughDateIso: string,
+  options: { keepUserFixtureDate?: string } = {},
+): SaveGame {
+  return withPlayerStatsBatch(() => simulateAfcThroughDateImpl(save, throughDateIso, options));
+}
+
+export function simulateFaseLThroughDate(
+  save: SaveGame,
+  throughDateIso: string,
+  options: { keepUserFixtureDate?: string } = {},
+): SaveGame {
+  return withPlayerStatsBatch(() => simulateFaseLThroughDateImpl(save, throughDateIso, options));
 }

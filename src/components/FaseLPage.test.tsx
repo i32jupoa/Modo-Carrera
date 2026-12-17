@@ -1,5 +1,5 @@
 /**
- * Anti-spoiler en FaseLPage: Concacaf y supercopa saudí enseñan
+ * Anti-spoiler en FaseLPage: Concacaf y supercopas española y saudí enseñan
  * clasificados y fecha antes de su sorteo; los cruces solo después.
  * Además: cuadro completo de la Intercontinental (todas las rondas,
  * también las futuras) y filtro por país en Supercopas.
@@ -221,6 +221,61 @@ describe("FaseLPage anti-spoiler", () => {
     mock.currentDate = "2026-12-10";
     const el = render("supercup");
     expect(el.textContent).toContain("Semifinal");
+  });
+
+  it("Supercopa de España: semis ocultas antes de su sorteo y visibles tras él", () => {
+    const save = fakeSave() as any;
+    save.faseL.competitions["supercopa-es"] = {
+      id: "supercopa-es",
+      name: "Supercopa de España",
+      kind: "supercup",
+      leagueId: "laliga",
+      participants: ["bar", "atm", "rso", "rma"],
+      champion: null,
+      phase: "sf",
+    };
+    save.faseL.fixtures = save.faseL.fixtures.filter(
+      (fixture: any) => fixture.faseLCompetition !== "supercopa-es",
+    );
+    save.faseL.fixtures.push(
+      {
+        id: "supercopa-es-sf-1",
+        faseLKind: "supercup",
+        faseLCompetition: "supercopa-es",
+        faseLStage: "sf",
+        round: "Semifinales",
+        date: "2027-02-02",
+        homeId: "bar",
+        awayId: "rma",
+      },
+      {
+        id: "supercopa-es-sf-2",
+        faseLKind: "supercup",
+        faseLCompetition: "supercopa-es",
+        faseLStage: "sf",
+        round: "Semifinales",
+        date: "2027-02-03",
+        homeId: "atm",
+        awayId: "rso",
+      },
+    );
+    mock.save = save;
+
+    mock.currentDate = "2027-01-01";
+    let el = render("supercup");
+    let section = el.querySelector("[data-competition-section='supercopa-es']");
+    expect(section?.textContent).toContain("Clasificados · Supercopa de España");
+    expect(section?.textContent).toContain("Sorteo el");
+    expect(section?.textContent).not.toContain("Semifinales");
+    expect(section?.querySelectorAll("[data-predraw-team]")).toHaveLength(4);
+
+    cleanup();
+    // Sin usuario el sorteo del 15 de enero es automático: cruces visibles.
+    mock.currentDate = "2027-01-15";
+    el = render("supercup");
+    section = el.querySelector("[data-competition-section='supercopa-es']");
+    expect(section?.textContent).toContain("Semifinales");
+    expect(section?.textContent).not.toContain("Clasificados · Supercopa de España");
   });
 });
 

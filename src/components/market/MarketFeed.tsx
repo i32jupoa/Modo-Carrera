@@ -31,6 +31,10 @@ interface Props {
   /** Negociaciones del usuario, para el filtro "mi club". */
   userDeals?: UserDeal[];
   myTeamId?: string | null;
+  /** Periodo elegido fuera (año/ventana), p. ej. «Verano 2026». */
+  periodLabel?: string | null;
+  /** Hay filtro externo de año/ventana/operación: se pinta más historial. */
+  externalFilterActive?: boolean;
 }
 
 /** Ligas que forman las "5 grandes". */
@@ -123,6 +127,8 @@ export function MarketFeed({
   summary,
   userDeals = [],
   myTeamId = null,
+  periodLabel = null,
+  externalFilterActive = false,
 }: Props) {
   const [scope, setScope] = useState<Scope>("all");
   const [teamId, setTeamId] = useState<string>("all");
@@ -200,9 +206,12 @@ export function MarketFeed({
     // El límite de aquí es sólo de renderizado (cuántas filas se pintan);
     // el orden y el filtro ya se han calculado sobre el historial completo,
     // así que el "récord" y el top por precio siempre son los reales.
-    const limit = noFilter && historySort === "recent" && minFee === "all" ? 60 : 600;
+    const limit =
+      noFilter && !externalFilterActive && historySort === "recent" && minFee === "all"
+        ? 60
+        : 600;
     return sorted.slice(0, limit);
-  }, [baseHistory, historySort, minFee, noFilter]);
+  }, [baseHistory, historySort, minFee, noFilter, externalFilterActive]);
 
   const filteredRumors = useMemo(() => {
     if (noFilter) return rumors;
@@ -346,7 +355,9 @@ export function MarketFeed({
                 <h2 id="mk-closed-title" className="ct-card__title">
                   Fichajes confirmados
                 </h2>
-                <p className="ct-card__subtitle">{scopeLabel}</p>
+                <p className="ct-card__subtitle">
+                  {periodLabel ? `${scopeLabel} · ${periodLabel}` : scopeLabel}
+                </p>
               </div>
             </div>
           </div>
@@ -402,9 +413,11 @@ export function MarketFeed({
 
             {filteredHistory.length === 0 ? (
               <p className="ct-empty__text">
-                {noFilter
+                {noFilter && !externalFilterActive
                   ? "Todavía no se ha cerrado ninguna operación."
-                  : "Este filtro no tiene operaciones cerradas todavía."}
+                  : periodLabel
+                    ? `Sin operaciones cerradas en ${periodLabel.toLowerCase()} para este filtro.`
+                    : "Este filtro no tiene operaciones cerradas todavía."}
               </p>
             ) : (
               <ul className="mk-deals-list">
@@ -462,7 +475,9 @@ export function MarketFeed({
               <h2 id="mk-paper-title" className="ct-paper__name">
                 Rumores del mercado
               </h2>
-              <span className="ct-paper__edition">{scopeLabel}</span>
+              <span className="ct-paper__edition">
+                {periodLabel ? `${scopeLabel} · ${periodLabel}` : scopeLabel}
+              </span>
             </div>
             <span className="ct-paper__rule" aria-hidden="true" />
           </div>

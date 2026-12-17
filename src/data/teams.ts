@@ -91,6 +91,12 @@ export type TeamLeagueContext = {
  */
 let activeTeamLeagueOverrides: Readonly<Record<string, string>> | undefined;
 
+export function getActiveTeamLeagueOverrides():
+  | Readonly<Record<string, string>>
+  | undefined {
+  return activeTeamLeagueOverrides;
+}
+
 export function setActiveTeamLeagueOverrides(
   overrides: Readonly<Record<string, string>> | null | undefined,
 ): void {
@@ -2513,7 +2519,15 @@ export function applyTeamRating(
 ): void {
   const team = getTeamsMap().get(teamId.toLowerCase());
   if (!team) return;
+  if (team.att === rating.att && team.mid === rating.mid && team.def === rating.def) return;
   team.att = rating.att;
   team.mid = rating.mid;
   team.def = rating.def;
+  teamRatingsVersion += 1;
+}
+
+/** Versión de las medias att/mid/def: invalida cachés ordenadas por fuerza. */
+let teamRatingsVersion = 0;
+export function getTeamRatingsVersion(): number {
+  return teamRatingsVersion;
 }

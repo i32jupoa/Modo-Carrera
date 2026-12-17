@@ -71,6 +71,26 @@ describe("fase L · supercopas", () => {
     expect(SUPERCUPS.find((d) => d.id === "supercoppa-it")?.teams).toBe(2);
   });
 
+  it("Supercopa de España: semifinales por sorteo determinista, como la saudí", () => {
+    expect(SUPERCUPS.find((d) => d.id === "supercopa-es")?.drawSemis).toBe(true);
+    expect(SUPERCUPS.find((d) => d.id === "saudi-super")?.drawSemis).toBe(true);
+    const semisOf = (state: ReturnType<typeof createFaseLState>) =>
+      state.fixtures
+        .filter((f) => f.faseLCompetition === "supercopa-es" && f.faseLStage === "sf")
+        .map((f) => [f.homeId, f.awayId].sort().join("|"))
+        .sort();
+    const first = createFaseLState({}, 2026);
+    const again = createFaseLState({}, 2026);
+    // Mismo sorteo al recrear la temporada (estable para calendario/saves).
+    expect(semisOf(again)).toEqual(semisOf(first));
+    // Los cuatro clasificados reales, emparejados de dos en dos.
+    expect(semisOf(first)).toHaveLength(2);
+    expect(semisOf(first).flatMap((tie) => tie.split("|")).sort()).toEqual(
+      [...REAL_FIRST_YEAR_SUPERCUPS["supercopa-es"]].sort(),
+    );
+  });
+
+
   it("España a 4: campeón liga vs subcampeón copa y campeón copa vs subcampeón liga", () => {
     const barca = byName("FC Barcelona");
     const madrid = byName("Real Madrid");

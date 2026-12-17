@@ -9,7 +9,7 @@ import {
 import { getLeaguePlayoffWinner, getPlayedTieWinners } from "./promotionPlayoffs";
 import { LIBERTADORES_QUOTAS, SUDAMERICANA_QUOTAS } from "@/lib/southAmerica";
 import { AFC_QUOTAS } from "@/lib/afc";
-import { getEuropeanPlayoffWinner, getSplitLeagueFormat } from "@/lib/leagueFormats/splitFormats";
+import { getSplitLeagueFormat } from "@/lib/leagueFormats/splitFormats";
 import {
   argentinaContinentalMeritOrder,
   argentinaRelegatedTeamIds,
@@ -323,65 +323,47 @@ export function getLeaguePositionZones(
   } else if (league && primaryLeague === leagueId) {
     try {
       const european = selectEuropeanParticipants(save);
-      // Colorear rangos de puestos, no los clubes que casualmente aparecen en
-      // las listas europeas actuales. El número de plazas por competición se
-      // calcula para esta liga y luego se aplica a las posiciones de la tabla.
-      const participantsForLeague = (ids: readonly string[]) =>
-        ids.filter((teamId) => {
-          const override = save.teamLeagueOverrides?.[teamId];
-          if (override) return override === leagueId;
-          // Los participantes de primera división se identifican por su liga
-          // base; los cambios de categoría se resuelven mediante overrides.
-          return getTeamLeagueId(teamId, save) === leagueId;
-        }).length;
-      // Plazas por tipo de entrada (directa/clasificatorio) según la lista
-      // de acceso; si no hay entrants (snapshot antiguo), contar listas.
-      const entrantCount = (competition: string, entry: string) =>
-        (european.entrants ?? []).filter(
-          (e) =>
-            e.competition === competition &&
-            e.entry === entry &&
-            getTeamLeagueId(e.teamId, save) === leagueId,
-        ).length;
-      const hasEntrants = (european.entrants ?? []).length > 0;
-      const counts: Array<[LeagueZoneKind, number]> = hasEntrants
-        ? [
-            ["champions", entrantCount("ucl", "direct")],
-            ["champions-qualifier", entrantCount("ucl", "qualifying")],
-            ["europa", entrantCount("uel", "direct")],
-            ["europa-qualifier", entrantCount("uel", "qualifying")],
-            ["conference", entrantCount("uecl", "direct")],
-            ["conference-qualifier", entrantCount("uecl", "qualifying")],
-          ]
-        : [
-            ["champions", participantsForLeague(european.ucl)],
-            ["europa", participantsForLeague(european.uel)],
-            ["conference", participantsForLeague(european.uecl)],
-          ];
-      let position = 0;
-      const totalEuropeanSlots = counts.reduce((sum, [, count]) => sum + count, 0);
-      const splitFormat = getSplitLeagueFormat(leagueId);
-      const playoffWinner = splitFormat?.europeanPlayoff
-        ? getEuropeanPlayoffWinner(
-            splitFormat,
-            save.fixtures?.[leagueId] ?? [],
-            rankedIds,
-            save.cupChampion?.[leagueId] ?? null,
-          )
-        : leagueId === "eredivisie"
-          ? getLeaguePlayoffWinner(save, "eredivisie-europe")
-          : null;
-      for (const [kind, count] of counts) {
-        for (let i = 0; i < Math.min(count, rankedIds.length - position); i += 1) {
-          const isLastEuropeanSlot = position === totalEuropeanSlots - 1;
-          const teamId =
-            isLastEuropeanSlot &&
-            playoffWinner &&
-            !rankedIds.slice(0, position).includes(playoffWinner)
-              ? playoffWinner
-              : rankedIds[position];
-          addZone(zones, teamId, kind);
-          position += 1;
+      // Zonas desde los entrantes reales de esta asociación (el id de
+      // asociación es su liga principal): así la cascada del campeón de
+      // copa, el EPS proyectado y el ganador del playoff europeo se
+      // pintan en el club y puesto que les corresponde. España sin EPS:
+      // 1º-4º Champions directa, 5º Europa, 6º previa Conference; con
+      // EPS proyectado, 5º Champions directa y todo corre un puesto.
+      const zoneKind = (competition: string, entry: string): LeagueZoneKind =>
+        competition === "ucl"
+          ? entry === "direct"
+            ? "champions"
+            : "champions-qualifier"
+          : competition === "uel"
+            ? entry === "direct"
+              ? "europa"
+              : "europa-qualifier"
+            : entry === "direct"
+              ? "conference"
+              : "conference-qualifier";
+      const associationEntrants = (european.entrants ?? []).filter(
+        (entrant) => entrant.associationId === leagueId && entrant.source !== "reserve",
+      );
+      if (associationEntrants.length > 0) {
+        for (const entrant of associationEntrants) {
+          if (!rankedIds.includes(entrant.teamId)) continue;
+          addZone(zones, entrant.teamId, zoneKind(entrant.competition, entrant.entry));
+        }
+      } else {
+        // Respaldo sin entrantes (snapshot muy antiguo): rangos por conteo.
+        const participantsForLeague = (ids: readonly string[]) =>
+          ids.filter((teamId) => getTeamLeagueId(teamId, save) === leagueId).length;
+        const counts: Array<[LeagueZoneKind, number]> = [
+          ["champions", participantsForLeague(european.ucl)],
+          ["europa", participantsForLeague(european.uel)],
+          ["conference", participantsForLeague(european.uecl)],
+        ];
+        let position = 0;
+        for (const [kind, count] of counts) {
+          for (let i = 0; i < Math.min(count, rankedIds.length - position); i += 1) {
+            addZone(zones, rankedIds[position], kind);
+            position += 1;
+          }
         }
       }
     } catch (error) {

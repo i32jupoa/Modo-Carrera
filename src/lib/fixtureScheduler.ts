@@ -3,6 +3,7 @@ import type { ScheduleFixture } from "@/lib/leagueSchedule";
 import { getLeagueTier } from "@/data/teams";
 import { addDaysToIso, parseDateOnly } from "./transferWindows.ts";
 import { isEuropeanMatchWeek } from "./calendarRules.ts";
+import { warnOnce } from "./fixtureFallback.ts";
 import {
   addIsoDays,
   createSeededRandom,
@@ -12,8 +13,58 @@ import {
   type SeasonCalendarOptions,
 } from "./season/calendarFactory.ts";
 
+/**
+ * GARANTÍA DE FECHAS (2026-12-17, bloqueo Watford–Birmingham de Álvaro):
+ * asignar fechas NUNCA lanza ni bloquea el avance/rollover. Causa raíz del
+ * bloqueo: un club europeo en una segunda división de 46 jornadas
+ * (Championship) vetaba las semanas UEFA para TODA la división; con las
+ * reservas de copa, 72 partidos quedaban aplazados sin hueco legal antes
+ * del deadline (reserva de playoffs) y el derrame greedy hacia adelante
+ * empujaba la cascada contra ese deadline hasta lanzar, revirtiendo el
+ * checkpoint del rollover. Escalera de fallback, en orden:
+ *  1. Fecha segura: ventana de la jornada o aplazado a entre semana libre
+ *     (backtracking), 2 días libres, deadline y veto UEFA de 2ª división.
+ *  2. Ventana ampliada acotada: solo los aplazados, hasta deadline+28
+ *     días sin pasar del cierre doméstico, con descanso y veto UEFA, y solo
+ *     si el derrame tras el deadline es menor (pocos partidos, ≤14 días).
+ *     Un derrame estructural (p. ej. 6 jornadas enteras a junio) no es
+ *     una ventana ampliada: comprimiría playoffs y cierre, así que pasa
+ *     al peldaño siguiente.
+ *  3. Mejor fecha posible por partido: se relaja primero la reserva menor
+ *     (veto UEFA de toda la división; el descanso contra las fechas
+ *     europeas reales del club europeo sigue protegido), después el
+ *     deadline, y solo en último extremo el descanso, de forma graduada
+ *     (nunca mismo día que otro partido si existe alternativa).
+ *  4. Algoritmo legacy seguro y, si hasta eso fallara, ancla por jornada.
+ * En todos los peldaños se devuelve una fecha por fixture y el fallo se
+ * registra una vez por liga (warnOnce), sin revertir nada.
+ */
+
 /** Minimum calendar days between two matches for the same team (72h). */
 export const MIN_REST_DAYS = 3;
+
+const dayNumberOf = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
+const isoFromDayNumber = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+const weekdayOfDayNumber = (day: number) => (((day + 4) % 7) + 7) % 7;
+
+/**
+ * Días (número entero) que caen en semana UEFA de la temporada, cacheados:
+ * isEuropeanMatchWeek parsea fechas en cada llamada y el programador la
+ * invocaba por candidato (miles de veces por liga densa).
+ */
+const europeanWeekDaysCache = new Map<number, Set<number>>();
+function europeanWeekDayNumbers(seasonStartYear: number): Set<number> {
+  const cached = europeanWeekDaysCache.get(seasonStartYear);
+  if (cached) return cached;
+  const days = new Set<number>();
+  const start = dayNumberOf(`${seasonStartYear}-07-01`);
+  const end = dayNumberOf(`${seasonStartYear + 1}-06-30`);
+  for (let day = start; day <= end; day += 1) {
+    if (isEuropeanMatchWeek(isoFromDayNumber(day), seasonStartYear)) days.add(day);
+  }
+  europeanWeekDaysCache.set(seasonStartYear, days);
+  return days;
+}
 
 /** Friday anchor retained for older screens and migrations. */
 export const LEAGUE_MD1_FRIDAY = "2026-08-14";
@@ -317,29 +368,54 @@ export function getLeagueRoundTargetDates(
     if (tuesdays.length >= extraMidweeks) {
       selected = [...saturdays, ...selectEvenly(tuesdays, extraMidweeks)].sort();
     } else {
-      // This branch is only a defensive fallback for an unusually dense custom
-      // UEFA calendar. Use every remaining safe slot evenly; never cross the
-      // domestic deadline or violate the three-day minimum.
+      // Calendario imposible con huecos seguros (p. ej. 46 jornadas con
+      // veto UEFA de toda la división): objetivos repartidos uniformemente
+      // entre kickoff y deadline. Nunca se lanza: la colocación posterior
+      // aplica su escalera de fallback partido a partido.
       const allCandidates = [...saturdays, ...tuesdays].sort();
-      if (allCandidates.length < totalRounds) {
-        throw new Error(
-          `No hay suficientes fechas para ${leagueId}: ${totalRounds} jornadas antes del ${deadline}`,
+      if (allCandidates.length >= totalRounds) {
+        selected = selectEvenly(allCandidates, totalRounds).sort();
+      } else {
+        warnOnce(
+          `fixture-scheduler:targets:${leagueId}`,
+          `[fixture-scheduler] ${leagueId}: sin huecos seguros para ${totalRounds} jornadas antes del ${deadline}; objetivos uniformes y fallback por partido.`,
+        );
+        const startDay = dayNumberOf(kickoff);
+        const endDay = Math.max(dayNumberOf(deadline), startDay + totalRounds - 1);
+        selected = Array.from({ length: totalRounds }, (_, index) =>
+          isoFromDayNumber(
+            totalRounds === 1
+              ? startDay
+              : Math.round(startDay + (index * (endDay - startDay)) / (totalRounds - 1)),
+          ),
         );
       }
-      selected = selectEvenly(allCandidates, totalRounds).sort();
     }
   }
 
   if (selected.length !== totalRounds) {
-    throw new Error(
-      `Calendario incompleto para ${leagueId}: ${selected.length}/${totalRounds} jornadas`,
+    // selectLeagueSaturdays/selectEvenly pueden redondear: completar o
+    // recortar con el último objetivo +7 días, sin lanzar jamás.
+    warnOnce(
+      `fixture-scheduler:targets-count:${leagueId}`,
+      `[fixture-scheduler] ${leagueId}: objetivos ${selected.length}/${totalRounds}; se completa el calendario sin bloquear.`,
     );
+    const completed = selected.slice(0, totalRounds);
+    while (completed.length < totalRounds) {
+      const last = completed[completed.length - 1] ?? kickoff;
+      completed.push(addIsoDays(last, 7));
+    }
+    selected = completed;
   }
+  // Un objetivo con <2 días libres respecto al anterior no bloquea: la
+  // colocación real comprueba el descanso partido a partido y aplaza.
   for (let index = 1; index < selected.length; index += 1) {
     if (daysBetween(selected[index - 1], selected[index]) < MIN_REST_DAYS) {
-      throw new Error(
-        `El calendario de ${leagueId} no respeta los ${MIN_REST_DAYS} días de descanso`,
+      warnOnce(
+        `fixture-scheduler:targets-rest:${leagueId}`,
+        `[fixture-scheduler] ${leagueId}: algún objetivo de jornada no respeta los ${MIN_REST_DAYS} días; la colocación aplazará lo necesario.`,
       );
+      break;
     }
   }
   leagueRoundTargetsCache.set(cacheKey, selected);
@@ -389,6 +465,123 @@ function isSafeLeagueDate(
   );
 }
 
+type BestEffortPlacement = {
+  homeId: string;
+  awayId: string;
+  targetDay: number;
+  /** Días con partido ya fechado por club (descanso duro). */
+  busyDaysByTeam: ReadonlyMap<string, readonly number[]>;
+  /**
+   * Reservas genéricas (copa/continental potencial) por club: en el
+   * peldaño relajado solo vetan con fuerza el día exacto; acercarse a
+   * 1-2 días es preferible a derramar a junio (fases densas F3/F4).
+   */
+  protectedDaysByTeam?: ReadonlyMap<string, readonly number[]>;
+  seasonStartYear: number;
+  deadlineDay: number;
+  notBeforeDay: number;
+  /** Veto de semana UEFA para toda la división (2ª con club europeo). */
+  europeanWeekVeto: boolean;
+  involvesEuropeanTeam: boolean;
+  /**
+   * Peldaño «ventana ampliada segura»: solo fechas con descanso completo
+   * y veto UEFA intacto, aunque pasen del deadline. Devuelve null si no
+   * existe ninguna; el peldaño siguiente siempre encuentra fecha.
+   */
+  safeOnly?: boolean;
+};
+
+/**
+ * Mejor fecha posible para UN partido (peldaños 2-3 de la escalera).
+ * Coste graduado: distancia al objetivo < reserva menor (semana UEFA de
+ * la división) < pasar del deadline (ventana ampliada) << romper el
+ * descanso de 2 días libres << jugar el mismo día que otro partido.
+ * Sin safeOnly siempre devuelve una fecha: la ventana de búsqueda nunca
+ * está vacía aunque notBefore supere al deadline.
+ */
+function bestEffortFixtureDay(placement: BestEffortPlacement): number | null {
+  const kickoffDay = dayNumberOf(
+    getSeasonCalendarAnchors(placement.seasonStartYear).leagueKickoffSaturday,
+  );
+  // La ventana ampliada entra en la reserva de playoffs, nunca más allá
+  // del cierre doméstico (salvo que el propio deadline ya lo supere):
+  // derramar a junio comprimía fases finales y cierre de temporada.
+  const domesticEndDay = dayNumberOf(getDomesticSeasonEndDate(placement.seasonStartYear));
+  const extendedDeadlineDay = Math.max(
+    placement.deadlineDay,
+    Math.min(placement.deadlineDay + 28, domesticEndDay),
+  );
+  const windowStart = Math.max(kickoffDay, placement.notBeforeDay);
+  const windowEnd = Math.max(extendedDeadlineDay, placement.targetDay + 14, windowStart);
+  const europeanDays = placement.europeanWeekVeto
+    ? europeanWeekDayNumbers(placement.seasonStartYear)
+    : null;
+  const busyHome = placement.busyDaysByTeam.get(placement.homeId) ?? [];
+  const busyAway = placement.busyDaysByTeam.get(placement.awayId) ?? [];
+  const protectedHome = placement.protectedDaysByTeam?.get(placement.homeId) ?? [];
+  const protectedAway = placement.protectedDaysByTeam?.get(placement.awayId) ?? [];
+  let bestDay: number | null = null;
+  let bestCost = Number.POSITIVE_INFINITY;
+  for (let day = windowStart; day <= windowEnd; day += 1) {
+    let minGap = Number.POSITIVE_INFINITY;
+    for (const busy of busyHome) {
+      const gap = Math.abs(day - busy);
+      if (gap < minGap) minGap = gap;
+      if (minGap === 0) break;
+    }
+    if (minGap !== 0) {
+      for (const busy of busyAway) {
+        const gap = Math.abs(day - busy);
+        if (gap < minGap) minGap = gap;
+        if (minGap === 0) break;
+      }
+    }
+    let minProtectedGap = Number.POSITIVE_INFINITY;
+    for (const reserved of protectedHome) {
+      const gap = Math.abs(day - reserved);
+      if (gap < minProtectedGap) minProtectedGap = gap;
+      if (minProtectedGap === 0) break;
+    }
+    if (minProtectedGap !== 0) {
+      for (const reserved of protectedAway) {
+        const gap = Math.abs(day - reserved);
+        if (gap < minProtectedGap) minProtectedGap = gap;
+        if (minProtectedGap === 0) break;
+      }
+    }
+    const inEuropeanWeek = europeanDays?.has(day) ?? false;
+    if (
+      placement.safeOnly &&
+      (minGap < MIN_REST_DAYS || minProtectedGap < MIN_REST_DAYS || inEuropeanWeek)
+    )
+      continue;
+    const distance = day - placement.targetDay;
+    const weekday = weekdayOfDayNumber(day);
+    const weekdayCost =
+      weekday === 6 || weekday === 0
+        ? 0
+        : weekday === 2 || weekday === 3
+          ? 4
+          : weekday === 5 || weekday === 1
+            ? 8
+            : 14;
+    let cost = Math.abs(distance) * 3 + (distance < 0 ? -distance * 2 : 0) + weekdayCost;
+    if (inEuropeanWeek) cost += placement.involvesEuropeanTeam ? 260 : 180;
+    if (day > placement.deadlineDay) cost += 1500 + (day - placement.deadlineDay) * 25;
+    if (minGap === 0) cost += 100_000;
+    else if (minGap === 1) cost += 30_000;
+    else if (minGap === 2) cost += 8_000;
+    if (minProtectedGap === 0) cost += 8_000;
+    else if (minProtectedGap === 1) cost += 1_200;
+    else if (minProtectedGap === 2) cost += 400;
+    if (cost < bestCost) {
+      bestCost = cost;
+      bestDay = day;
+    }
+  }
+  return bestDay;
+}
+
 /**
  * Search a safe Tue/Wed/Fri/Sat/Sun around the target within the competition's
  * hard deadline. A forward-only overflow can cascade: one postponed fixture
@@ -396,6 +589,51 @@ function isSafeLeagueDate(
  * the final fixture has no room left before the deadline. Search both sides
  * while respecting the already reserved next match for each club.
  */
+/** Peldaños 2-3 para el algoritmo legacy: ventana ampliada, luego mejor fecha. */
+function legacyBestEffortDate(
+  homeId: string,
+  awayId: string,
+  preferredIso: string,
+  anchorPlayed: Map<string, string>,
+  protectedDates: Map<string, Set<string>> | undefined,
+  options: DateSelectionOptions,
+): string {
+  const busyDaysByTeam = new Map<string, number[]>();
+  const protectedDaysByTeam = new Map<string, number[]>();
+  for (const teamId of [homeId, awayId]) {
+    const anchor = anchorPlayed.get(teamId);
+    busyDaysByTeam.set(teamId, anchor ? [dayNumberOf(anchor)] : []);
+    protectedDaysByTeam.set(
+      teamId,
+      [...(protectedDates?.get(teamId) ?? [])].map(dayNumberOf),
+    );
+  }
+  const placement: BestEffortPlacement = {
+    homeId,
+    awayId,
+    targetDay: dayNumberOf(preferredIso),
+    busyDaysByTeam,
+    protectedDaysByTeam,
+    seasonStartYear: options.seasonStartYear,
+    deadlineDay: dayNumberOf(options.deadline),
+    notBeforeDay: dayNumberOf(options.notBeforeDate),
+    europeanWeekVeto:
+      getLeagueTier(options.leagueId) === 2 && Boolean(options.europeanTeamIds?.size),
+    involvesEuropeanTeam: Boolean(
+      options.europeanTeamIds?.has(homeId) || options.europeanTeamIds?.has(awayId),
+    ),
+  };
+  const day =
+    bestEffortFixtureDay({ ...placement, safeOnly: true }) ??
+    bestEffortFixtureDay(placement) ??
+    placement.targetDay;
+  warnOnce(
+    `fixture-scheduler:best-effort:${options.leagueId}`,
+    `[fixture-scheduler] ${options.leagueId}: sin fecha segura antes del ${options.deadline} para ${homeId} - ${awayId}; se usa la mejor fecha posible (${isoFromDayNumber(day)}) sin bloquear el calendario.`,
+  );
+  return isoFromDayNumber(day);
+}
+
 function findSafeSpillDate(
   homeId: string,
   awayId: string,
@@ -423,9 +661,7 @@ function findSafeSpillDate(
         return cursor;
     }
   }
-  throw new Error(
-    `No se ha encontrado una fecha segura antes del ${options.deadline} para ${homeId} - ${awayId}`,
-  );
+  return legacyBestEffortDate(homeId, awayId, startIso, nextPlayed, protectedDates, options);
 }
 
 function chooseFixtureDate(
@@ -509,9 +745,7 @@ function chooseFixtureDateForward(
         return cursor;
     }
   }
-  throw new Error(
-    `No se ha encontrado una fecha segura antes del ${options.deadline} para ${homeId} - ${awayId}`,
-  );
+  return legacyBestEffortDate(homeId, awayId, preferredIso, prevPlayed, protectedDates, options);
 }
 
 function dateSelectionOptions(
@@ -626,9 +860,10 @@ function scheduleRoundsWithPostponements(
   }
   const secondTierEuropean =
     getLeagueTier(leagueId) === 2 && Boolean(selection.europeanTeamIds?.size);
+  const europeanDays = secondTierEuropean ? europeanWeekDayNumbers(seasonStartYear) : null;
   const isSafe = (fixture: RawLikeFixture, day: number): boolean => {
     if (day < notBefore || day > deadline || day < kickoff) return false;
-    if (secondTierEuropean && isEuropeanMatchWeek(isoFromDay(day), seasonStartYear)) return false;
+    if (europeanDays?.has(day)) return false;
     for (const teamId of [fixture.homeId, fixture.awayId]) {
       if ((blocked.get(teamId)?.get(day) ?? 0) > 0) return false;
     }
@@ -732,13 +967,22 @@ function scheduleRoundsWithPostponements(
   // implicados (p. ej. última jornada bloqueada por finales continentales)
   // y se reintenta; el llamador conserva el algoritmo anterior como red
   // de seguridad si ni así hubiera hueco legal.
+  // Foto del estado seguro antes del backtracking: la expansión descoloca
+  // jornadas vecinas y, si ni así cabe, hay que restaurar los partidos ya
+  // bien fechados antes de aplicar los peldaños de fallback (antes se
+  // perdían y se lanzaba con el calendario a medias).
+  const safeDatesSnapshot = new Map(dates);
   let pool = deferred;
   for (let expansion = 0; expansion <= 3; expansion += 1) {
     const items = pool.map((item) => ({ ...item, candidates: candidatesFor(item) }));
     let nodes = 0;
+    // Presupuesto de nodos decreciente con el tamaño del pool: con decenas
+    // de aplazados el MRV escanea pool×candidatos por nodo y quemaba
+    // cientos de ms en un calendario estructuralmente imposible.
+    const nodeBudget = pool.length > 24 ? 3_000 : 20_000;
     const solve = (remaining: typeof items): boolean => {
       if (remaining.length === 0) return true;
-      if (++nodes > 20_000) return false;
+      if (++nodes > nodeBudget) return false;
       let bestIndex = -1;
       let bestOptions: { day: number; cost: number }[] | null = null;
       for (let index = 0; index < remaining.length; index += 1) {
@@ -758,7 +1002,7 @@ function scheduleRoundsWithPostponements(
         put(item.fixture, candidate.day);
         if (solve(rest)) return true;
         unput(item.fixture, candidate.day);
-        if (nodes > 20_000) return false;
+        if (nodes > nodeBudget) return false;
       }
       return false;
     };
@@ -787,9 +1031,81 @@ function scheduleRoundsWithPostponements(
     if (expanded.length === pool.length || expanded.length > 40) break;
     pool = expanded;
   }
-  throw new Error(
-    `Sin hueco legal para ${pool.length} partidos aplazados de ${leagueId} antes del ${selection.deadline}`,
+  // Peldaños 2-3: restaurar lo bien fechado y colocar SOLO los aplazados.
+  // Primero ventana ampliada segura (descanso + veto UEFA intactos, hasta
+  // deadline+28); si algún partido ni así cabe, mejor fecha posible por
+  // partido relajando la reserva menor y, en último extremo, el descanso
+  // de forma graduada. Nunca se lanza: siempre sale una fecha por fixture.
+  dates.clear();
+  for (const [id, day] of safeDatesSnapshot) dates.set(id, day);
+  const busyDaysByTeam = new Map<string, number[]>();
+  const addBusyDay = (teamId: string, day: number) => {
+    const list = busyDaysByTeam.get(teamId) ?? [];
+    list.push(day);
+    busyDaysByTeam.set(teamId, list);
+  };
+  for (const [teamId, list] of fixedDates ?? [])
+    for (const date of list) addBusyDay(teamId, dayNumber(date));
+  for (const fixture of raw) {
+    const day = dates.get(fixture.id);
+    if (day === undefined) continue;
+    addBusyDay(fixture.homeId, day);
+    addBusyDay(fixture.awayId, day);
+  }
+  const orderedDeferred = [...deferred].sort(
+    (a, b) => a.target - b.target || a.fixture.id.localeCompare(b.fixture.id),
   );
+  const placeDeferred = (safeOnly: boolean): Map<string, number> | null => {
+    const busy = new Map([...busyDaysByTeam].map(([teamId, days]) => [teamId, [...days]]));
+    const placed = new Map<string, number>();
+    for (const { fixture, target } of orderedDeferred) {
+      const day = bestEffortFixtureDay({
+        homeId: fixture.homeId,
+        awayId: fixture.awayId,
+        targetDay: target,
+        busyDaysByTeam: busy,
+        protectedDaysByTeam: protectedDays,
+        seasonStartYear,
+        deadlineDay: deadline,
+        notBeforeDay: notBefore,
+        europeanWeekVeto: secondTierEuropean,
+        involvesEuropeanTeam: Boolean(
+          selection.europeanTeamIds?.has(fixture.homeId) ||
+            selection.europeanTeamIds?.has(fixture.awayId),
+        ),
+        safeOnly,
+      });
+      if (day === null) return null;
+      placed.set(fixture.id, day);
+      for (const teamId of [fixture.homeId, fixture.awayId]) {
+        const list = busy.get(teamId) ?? [];
+        list.push(day);
+        busy.set(teamId, list);
+      }
+    }
+    return placed;
+  };
+  const extendedPlaced = placeDeferred(true);
+  const extendedSpill = extendedPlaced
+    ? [...extendedPlaced.values()].filter((day) => day > deadline)
+    : [];
+  const extendedIsMinor =
+    extendedPlaced !== null &&
+    extendedSpill.length <= Math.max(6, Math.floor(orderedDeferred.length / 4)) &&
+    extendedSpill.every((day) => day <= deadline + 14);
+  const fallbackPlaced =
+    (extendedIsMinor ? extendedPlaced : null) ??
+    placeDeferred(false) ??
+    extendedPlaced ??
+    new Map<string, number>();
+  for (const { fixture, target } of orderedDeferred) {
+    dates.set(fixture.id, fallbackPlaced.get(fixture.id) ?? target);
+  }
+  warnOnce(
+    `fixture-scheduler:deferred-fallback:${leagueId}`,
+    `[fixture-scheduler] ${leagueId}: ${orderedDeferred.length} partidos sin hueco seguro antes del ${selection.deadline}; colocados con ventana ampliada/mejor fecha posible sin bloquear el calendario.`,
+  );
+  return new Map([...dates].map(([id, day]) => [id, isoFromDay(day)]));
 }
 
 /**
@@ -993,8 +1309,7 @@ function legacyAssignFixtureDates(
       }
     }
     return dates;
-  } catch (error) {
-    if (options.disableForwardFallback) throw error;
+  } catch {
     // Backwards greedy can paint itself into a corner at the season start
     // (e.g. Thu qualifying -> Sun league -> Tue league leaves <2 free days,
     // while Sun/Wed/Sat works). Retry forwards, which sees the previous
@@ -1031,26 +1346,163 @@ function legacyAssignFixtureDates(
   }
 }
 
-/** Assign realistic dates to every official league matchday. */
+
+/**
+ * Puntuación de violaciones duras de un calendario (deadline, descanso,
+ * reservas). Si el peldaño de fallback del programador principal deja
+ * alguna, se compara con el algoritmo legacy y se queda el mejor: hay
+ * ligas (p. ej. ligabetplay) donde el greedy principal no encuentra el
+ * hueco seguro que el derrame legacy sí encuentra.
+ */
+function assignmentViolationScore(
+  raw: (Pick<Fixture, "id" | "matchday" | "homeId" | "awayId"> & { league?: string })[],
+  dates: Map<string, string>,
+  protectedDates: Map<string, Set<string>> | undefined,
+  options: SeasonCalendarOptions,
+  leagueId: string,
+  totalRounds: number,
+): number {
+  const seasonStartYear = options.seasonStartYear ?? 2026;
+  const deadlineDay = dayNumberOf(
+    getLeagueSchedulingDeadline(leagueId, totalRounds, seasonStartYear),
+  );
+  let score = 0;
+  const byTeam = new Map<string, number[]>();
+  for (const fixture of raw) {
+    const date = dates.get(fixture.id);
+    if (!date) {
+      score += 1000;
+      continue;
+    }
+    const day = dayNumberOf(date);
+    if (day > deadlineDay) score += 10 + (day - deadlineDay);
+    for (const teamId of [fixture.homeId, fixture.awayId]) {
+      const list = byTeam.get(teamId) ?? [];
+      list.push(day);
+      byTeam.set(teamId, list);
+      for (const reserved of protectedDates?.get(teamId) ?? []) {
+        if (Math.abs(day - dayNumberOf(reserved)) < MIN_REST_DAYS) score += 100;
+      }
+    }
+  }
+  for (const list of byTeam.values()) {
+    list.sort((a, b) => a - b);
+    for (let i = 1; i < list.length; i += 1) {
+      const gap = list[i] - list[i - 1];
+      if (gap === 0) score += 1000;
+      else if (gap < MIN_REST_DAYS) score += 100;
+    }
+  }
+  return score;
+}
+
+/**
+ * Último peldaño: ancla semanal por jornada. No puede fallar ni con
+ * datos corruptos (año/jornada inválidos se sanean) y garantiza una
+ * fecha ISO por fixture.
+ */
+function anchoredFixtureDates(
+  raw: (Pick<Fixture, "id" | "matchday" | "homeId" | "awayId"> & { league?: string })[],
+  options: SeasonCalendarOptions,
+): Map<string, string> {
+  const year =
+    Number.isInteger(options.seasonStartYear) && Number(options.seasonStartYear) >= 1900
+      ? Number(options.seasonStartYear)
+      : 2026;
+  let kickoffDay: number;
+  try {
+    kickoffDay = dayNumberOf(getSeasonCalendarAnchors(year).leagueKickoffSaturday);
+  } catch {
+    kickoffDay = dayNumberOf(`${year}-08-15`);
+  }
+  const notBeforeDay =
+    options.notBeforeDate && /^\d{4}-\d{2}-\d{2}$/.test(options.notBeforeDate)
+      ? dayNumberOf(options.notBeforeDate)
+      : kickoffDay;
+  const dates = new Map<string, string>();
+  for (const fixture of raw) {
+    const matchday =
+      Number.isInteger(fixture.matchday) && fixture.matchday > 0 ? fixture.matchday : 1;
+    dates.set(
+      fixture.id,
+      isoFromDayNumber(Math.max(notBeforeDay, kickoffDay + (matchday - 1) * 7)),
+    );
+  }
+  return dates;
+}
+
+/**
+ * Assign realistic dates to every official league matchday.
+ * GARANTÍA: nunca lanza (ver escalera al principio del fichero); siempre
+ * devuelve una fecha por fixture. `disableForwardFallback` queda como
+ * opción heredada sin efecto: las fases densas reciben la mejor fecha
+ * posible del propio programador en vez de un error para el llamador.
+ */
 export function assignFixtureDates(
   raw: (Pick<Fixture, "id" | "matchday" | "homeId" | "awayId"> & { league?: string })[],
   protectedDates?: Map<string, Set<string>>,
   options: SeasonCalendarOptions = {},
 ): Map<string, string> {
-  if (raw.length === 0) return new Map();
+  if (!Array.isArray(raw) || raw.length === 0) return new Map();
   const leagueId = leagueIdFromFixtures(raw);
   const totalRounds = Math.max(
     1,
-    ...raw.map((fixture) => fixture.matchday),
+    ...raw.map((fixture) => (Number.isInteger(fixture.matchday) ? fixture.matchday : 1)),
     options.plannedTotalRounds ?? 0,
   );
+  let dates: Map<string, string> | null = null;
   try {
-    return scheduleRoundsWithPostponements(raw, protectedDates, options, leagueId, totalRounds);
-  } catch (error) {
-    // Fases densas generadas: el llamador usa su fallback anclado.
-    if (options.disableForwardFallback) throw error;
-    return legacyAssignFixtureDates(raw, protectedDates, options);
+    dates = scheduleRoundsWithPostponements(raw, protectedDates, options, leagueId, totalRounds);
+    const primaryScore = assignmentViolationScore(
+      raw,
+      dates,
+      protectedDates,
+      options,
+      leagueId,
+      totalRounds,
+    );
+    if (primaryScore > 0) {
+      try {
+        const legacyDates = legacyAssignFixtureDates(raw, protectedDates, options);
+        const legacyScore = assignmentViolationScore(
+          raw,
+          legacyDates,
+          protectedDates,
+          options,
+          leagueId,
+          totalRounds,
+        );
+        if (legacyScore < primaryScore) dates = legacyDates;
+      } catch {
+        // El resultado principal ya es válido como calendario; seguir.
+      }
+    }
+  } catch (primaryError) {
+    warnOnce(
+      `fixture-scheduler:primary:${leagueId}`,
+      `[fixture-scheduler] ${leagueId}: el programador principal falló; se usa el algoritmo legacy sin bloquear.`,
+      primaryError,
+    );
+    try {
+      dates = legacyAssignFixtureDates(raw, protectedDates, options);
+    } catch (legacyError) {
+      warnOnce(
+        `fixture-scheduler:legacy:${leagueId}`,
+        `[fixture-scheduler] ${leagueId}: también falló el legacy; fechas ancladas por jornada sin bloquear.`,
+        legacyError,
+      );
+      dates = anchoredFixtureDates(raw, options);
+    }
   }
+  // Completitud: ningún fixture puede quedarse sin fecha válida.
+  const anchored = anchoredFixtureDates(raw, options);
+  for (const fixture of raw) {
+    const date = dates.get(fixture.id);
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      dates.set(fixture.id, anchored.get(fixture.id)!);
+    }
+  }
+  return dates;
 }
 
 /**
@@ -1099,8 +1551,32 @@ export function rescheduleLeagueAroundSpecialFixtures(
         ? fixture
         : { ...fixture, date: dates.get(fixture.id) ?? fixture.date },
     );
-  } catch {
-    return legacyRescheduleLeagueAroundSpecialFixtures(fixtures, protectedDates, options);
+  } catch (primaryError) {
+    try {
+      return legacyRescheduleLeagueAroundSpecialFixtures(fixtures, protectedDates, options);
+    } catch (legacyError) {
+      // Nunca bloquear una migración/rollover por re-fechar: se conservan
+      // las fechas existentes y solo se anclan los partidos sin fecha.
+      warnOnce(
+        `fixture-scheduler:reschedule:${leagueScope}`,
+        `[fixture-scheduler] ${leagueScope}: no se pudo re-fechar; se conservan las fechas actuales sin bloquear.`,
+        legacyError ?? primaryError,
+      );
+      const anchored = anchoredFixtureDates(
+        unplayed.map((fixture) => ({
+          id: fixture.id,
+          matchday: Number(fixture.matchday) || 1,
+          homeId: fixture.homeTeam,
+          awayId: fixture.awayTeam,
+        })),
+        options,
+      );
+      return fixtures.map((fixture) =>
+        fixture.isPlayed || fixture.date
+          ? fixture
+          : { ...fixture, date: anchored.get(fixture.id) ?? fixture.date },
+      );
+    }
   }
 }
 
@@ -1151,12 +1627,21 @@ export function rescheduleUnplayedFixtures(
       fixedDates.set(teamId, set);
     }
   }
-  const dateMap = assignFixtureDates(rawUnplayed, fixedDates, options);
-  return fixtures.map((fixture) =>
-    unplayedIds.has(fixture.id)
-      ? { ...fixture, date: dateMap.get(fixture.id) ?? fixture.date }
-      : fixture,
-  );
+  try {
+    const dateMap = assignFixtureDates(rawUnplayed, fixedDates, options);
+    return fixtures.map((fixture) =>
+      unplayedIds.has(fixture.id)
+        ? { ...fixture, date: dateMap.get(fixture.id) ?? fixture.date }
+        : fixture,
+    );
+  } catch (error) {
+    warnOnce(
+      "fixture-scheduler:reschedule-unplayed",
+      "[fixture-scheduler] no se pudieron re-fechar los partidos pendientes; se conservan sus fechas sin bloquear.",
+      error,
+    );
+    return fixtures;
+  }
 }
 
 export function scheduleNeedsRealisticDates(fixtures: ScheduleFixture[]): boolean {

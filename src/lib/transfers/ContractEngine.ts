@@ -581,11 +581,20 @@ export interface ContractExpiry {
  */
 export function advanceSeason(
   date: string,
-  options: { excludePlayerIds?: ReadonlySet<string> } = {},
+  options: { excludePlayerIds?: ReadonlySet<string>; userClubId?: string | null } = {},
 ): ContractExpiry[] {
   const expiries: ContractExpiry[] = [];
 
-  const userClubId = getUserClubId();
+  // El club del usuario lo sabe quien cierra la temporada (el SaveGame), no
+  // el puente ambiental de React: si ese puente aún no se ha montado (o
+  // apunta a otra carrera), `getUserClubId()` devuelve null/otro club y esta
+  // función descontaba un año también a la plantilla del usuario. Después,
+  // el bucle propio del rollover descontaba OTRO año y liberaba en masa a
+  // quienes quedaban a 1 (caso medido 2026-12-17: el Madrid perdió a sus
+  // dos porteros titulares y septiembre de la T2 se resolvió por fallback
+  // al lesionarse el tercer portero). El parámetro explícito manda; el
+  // puente solo queda como respaldo para llamantes que no lo conocen.
+  const userClubId = options.userClubId !== undefined ? options.userClubId : getUserClubId();
   for (const team of getAllClubIds()) {
     // Los contratos del club del usuario no se resuelven solos: nadie sale de
     // su plantilla sin que él lo decida.

@@ -17,6 +17,7 @@ import {
 } from "@/lib/season";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { assignFixtureDates } from "@/lib/fixtureScheduler";
+import { warnOnce } from "@/lib/fixtureFallback";
 import { getLeagueProtectedDates } from "@/lib/leagueSchedule";
 import { faseLProtectedDates, type FaseLQualification } from "@/lib/faseL";
 import type { SaveGame } from "@/lib/store";
@@ -170,6 +171,27 @@ export function calculateSavePromotionRelegation(
   });
 }
 
+
+/**
+ * Movimiento vacío de emergencia: si el cálculo de ascensos/descensos
+ * fallara, la temporada cambia igual con las mismas ligas (nunca se
+ * revierte el rollover por ello).
+ */
+export function fallbackPromotionRelegationResult(
+  save: Pick<SaveGame, "season">,
+): PromotionRelegationResult {
+  const seasonStartYear = getSeasonStartYear(save.season);
+  return {
+    seasonStartYear,
+    nextSeasonStartYear: seasonStartYear + 1,
+    movements: [],
+    promotedByLeague: {},
+    relegatedByLeague: {},
+    playoffTies: [],
+    skippedPyramids: [],
+  };
+}
+
 /**
  * Apply only the league-assignment changes from a calculated result. This is
  * intentionally separate from the full rollover pipeline so season closing can
@@ -231,22 +253,45 @@ export function prepareNextSeasonDomesticState(
     SaveGame,
     "season" | "calendarSeed" | "standings" | "teamLeagueOverrides" | "myTeamId"
   >,
-  movementResult: PromotionRelegationResult = calculateSavePromotionRelegation(save),
+  movementResult?: PromotionRelegationResult,
   europeanQualification?: { ucl?: string[]; uel?: string[]; uecl?: string[] },
   faseLQualification?: FaseLQualification | null,
 ): NextSeasonDomesticState {
+  if (!movementResult) {
+    try {
+      movementResult = calculateSavePromotionRelegation(save);
+    } catch (error) {
+      warnOnce(
+        "prepare-domestic:movements",
+        "[prepare-domestic] cálculo de ascensos/descensos falló; la temporada cambia con las mismas ligas.",
+        error,
+      );
+      movementResult = fallbackPromotionRelegationResult(save);
+    }
+  }
   const teamLeagueOverrides = applyPromotionRelegationAssignments(save, movementResult);
   const teamContext: TeamLeagueContext = { teamLeagueOverrides };
   const seed =
     Number.isSafeInteger(save.calendarSeed) && Number(save.calendarSeed) >= 0
       ? Number(save.calendarSeed)
       : 1;
-  const seasonStartYear = movementResult.nextSeasonStartYear;
-  const myLeague = getTeamLeagueId(save.myTeamId, teamContext) as LeagueId | null;
+  const seasonStartYear =
+    Number.isInteger(movementResult.nextSeasonStartYear) &&
+    movementResult.nextSeasonStartYear >= 1900
+      ? movementResult.nextSeasonStartYear
+      : getSeasonStartYear(save.season) + 1;
+  // Nunca bloquear el rollover por una liga inválida: se conserva la liga
+  // actual del club (sin movimientos) y, en último extremo, la primera.
+  let myLeague = getTeamLeagueId(save.myTeamId, teamContext) as LeagueId | null;
   if (!myLeague || (!LEAGUES[myLeague] && !isPoolLeagueId(myLeague))) {
-    throw new Error(
-      `La liga del equipo del usuario no es válida para la siguiente temporada: ${String(myLeague)}`,
+    warnOnce(
+      "prepare-domestic:my-league",
+      `[prepare-domestic] liga del usuario inválida (${String(myLeague)}); se conserva su liga actual sin bloquear el cambio de temporada.`,
     );
+    myLeague =
+      (getTeamLeagueId(save.myTeamId, {
+        teamLeagueOverrides: save.teamLeagueOverrides ?? {},
+      }) as LeagueId | null) ?? (Object.keys(LEAGUES)[0] as LeagueId);
   }
   const leagueIds = Object.keys(LEAGUES) as LeagueId[];
   if (isPoolLeagueId(myLeague) && !leagueIds.includes(myLeague)) {
@@ -257,61 +302,121 @@ export function prepareNextSeasonDomesticState(
   const standings: Record<LeagueId, Standing[]> = {} as Record<LeagueId, Standing[]>;
   const currentMatchday: Record<LeagueId, number> = {} as Record<LeagueId, number>;
 
+  const entrantsEarly = Array.isArray((europeanQualification as any)?.entrants)
+    ? ((europeanQualification as any).entrants as any[])
+    : [];
   const europeanTeamIds = [
-    ...new Set([
-      ...(europeanQualification?.ucl ?? []),
-      ...(europeanQualification?.uel ?? []),
-      ...(europeanQualification?.uecl ?? []),
-      ...((europeanQualification as any)?.entrants ?? []).map((entrant: any) => entrant.teamId),
-    ]),
+    ...new Set(
+      [
+        ...(Array.isArray(europeanQualification?.ucl) ? europeanQualification.ucl : []),
+        ...(Array.isArray(europeanQualification?.uel) ? europeanQualification.uel : []),
+        ...(Array.isArray(europeanQualification?.uecl) ? europeanQualification.uecl : []),
+        ...entrantsEarly.map((entrant) => entrant?.teamId),
+      ].filter((teamId): teamId is string => typeof teamId === "string" && teamId.length > 0),
+    ),
   ];
 
+  // Reservas Fase L y pools europeos: una sola vez, no por liga (47×).
+  let faseLReservations = new Map<string, Set<string>>();
+  try {
+    faseLReservations = faseLProtectedDates(faseLQualification, seasonStartYear);
+  } catch (error) {
+    warnOnce(
+      "prepare-domestic:fase-l-protected",
+      "[prepare-domestic] reservas Fase L no aplicadas; se continúa sin ellas.",
+      error,
+    );
+  }
+  const entrants = entrantsEarly;
+  const europeanPools = {
+    ucl: [
+      ...(Array.isArray(europeanQualification?.ucl) ? europeanQualification.ucl : []),
+      ...entrants.filter((e) => e?.competition === "ucl").map((e) => e.teamId),
+    ],
+    uel: [
+      ...(Array.isArray(europeanQualification?.uel) ? europeanQualification.uel : []),
+      ...entrants.filter((e) => e?.competition === "uel").map((e) => e.teamId),
+    ],
+    uecl: [
+      ...(Array.isArray(europeanQualification?.uecl) ? europeanQualification.uecl : []),
+      ...entrants.filter((e) => e?.competition === "uecl").map((e) => e.teamId),
+    ],
+  };
+
   for (const leagueId of leagueIds) {
-    const rawFixtures = generateLeagueFixtures(leagueId, {
-      seasonStartYear,
-      seed,
-      teamLeagueOverrides,
-    });
-    const cupReservations = getLeagueProtectedDates(leagueId, seasonStartYear, teamContext, {
-      ucl: [
-        ...(europeanQualification?.ucl ?? []),
-        ...((europeanQualification as any)?.entrants ?? [])
-          .filter((e: any) => e.competition === "ucl")
-          .map((e: any) => e.teamId),
-      ],
-      uel: [
-        ...(europeanQualification?.uel ?? []),
-        ...((europeanQualification as any)?.entrants ?? [])
-          .filter((e: any) => e.competition === "uel")
-          .map((e: any) => e.teamId),
-      ],
-      uecl: [
-        ...(europeanQualification?.uecl ?? []),
-        ...((europeanQualification as any)?.entrants ?? [])
-          .filter((e: any) => e.competition === "uecl")
-          .map((e: any) => e.teamId),
-      ],
-    });
-    for (const [teamId, dates] of faseLProtectedDates(faseLQualification, seasonStartYear)) {
-      const existing = cupReservations.get(teamId) ?? new Set<string>();
-      for (const date of dates) existing.add(date);
-      cupReservations.set(teamId, existing);
+    // Aislamiento por liga: una liga que falle al generar/fechar no puede
+    // revertir el rollover; sale con fechas ancladas y el resto intacto.
+    try {
+      const rawFixtures = generateLeagueFixtures(leagueId, {
+        seasonStartYear,
+        seed,
+        teamLeagueOverrides,
+      });
+      let cupReservations = new Map<string, Set<string>>();
+      try {
+        cupReservations = getLeagueProtectedDates(
+          leagueId,
+          seasonStartYear,
+          teamContext,
+          europeanPools,
+        );
+      } catch (error) {
+        warnOnce(
+          `prepare-domestic:protected:${leagueId}`,
+          `[prepare-domestic] ${leagueId}: reservas de copa/continental no aplicadas; se fecha sin ellas.`,
+          error,
+        );
+      }
+      for (const [teamId, dates] of faseLReservations) {
+        const existing = cupReservations.get(teamId) ?? new Set<string>();
+        for (const date of dates) existing.add(date);
+        cupReservations.set(teamId, existing);
+      }
+      const dateMap = assignFixtureDates(rawFixtures, cupReservations, {
+        seasonStartYear,
+        seed,
+        teamLeagueOverrides,
+        europeanTeamIds,
+        plannedTotalRounds: getPlannedLeagueTotalRounds(
+          leagueId,
+          new Set(rawFixtures.flatMap((fixture) => [fixture.homeId, fixture.awayId])).size,
+        ),
+      });
+      fixtures[leagueId] = rawFixtures.map((fixture) => ({
+        ...fixture,
+        date: dateMap.get(fixture.id),
+      }));
+    } catch (error) {
+      warnOnce(
+        `prepare-domestic:league:${leagueId}`,
+        `[prepare-domestic] ${leagueId}: fallo al preparar la liga; fechas ancladas sin bloquear el cambio de temporada.`,
+        error,
+      );
+      try {
+        const rawFixtures = generateLeagueFixtures(leagueId, {
+          seasonStartYear,
+          seed,
+          teamLeagueOverrides,
+        });
+        const dateMap = assignFixtureDates(rawFixtures, undefined, { seasonStartYear, seed });
+        fixtures[leagueId] = rawFixtures.map((fixture) => ({
+          ...fixture,
+          date: dateMap.get(fixture.id),
+        }));
+      } catch {
+        fixtures[leagueId] = [];
+      }
     }
-    const dateMap = assignFixtureDates(rawFixtures, cupReservations, {
-      seasonStartYear,
-      seed,
-      teamLeagueOverrides,
-      europeanTeamIds,
-      plannedTotalRounds: getPlannedLeagueTotalRounds(
-        leagueId,
-        new Set(rawFixtures.flatMap((fixture) => [fixture.homeId, fixture.awayId])).size,
-      ),
-    });
-    fixtures[leagueId] = rawFixtures.map((fixture) => ({
-      ...fixture,
-      date: dateMap.get(fixture.id),
-    }));
-    standings[leagueId] = emptyStandings(leagueId, teamContext as never);
+    try {
+      standings[leagueId] = emptyStandings(leagueId, teamContext as never);
+    } catch (error) {
+      warnOnce(
+        `prepare-domestic:standings:${leagueId}`,
+        `[prepare-domestic] ${leagueId}: clasificación inicial vacía sin bloquear.`,
+        error,
+      );
+      standings[leagueId] = [];
+    }
     currentMatchday[leagueId] = 1;
   }
 
@@ -326,8 +431,16 @@ export function prepareNextSeasonDomesticState(
   for (const country of countries) {
     const primaryLeague = getPrimaryLeagueForCountry(country) as LeagueId | undefined;
     if (!primaryLeague) continue;
-    const cup = initCup(country, seasonStartYear, teamContext);
-    (cupFixtures as Record<string, unknown>)[`${primaryLeague}_structure`] = cup.structure;
+    try {
+      const cup = initCup(country, seasonStartYear, teamContext);
+      (cupFixtures as Record<string, unknown>)[`${primaryLeague}_structure`] = cup.structure;
+    } catch (error) {
+      warnOnce(
+        `prepare-domestic:cup:${country}`,
+        `[prepare-domestic] copa de ${country} sin estructura inicial; se continúa el cambio de temporada.`,
+        error,
+      );
+    }
     cupFixtures[primaryLeague] = [];
     cupChampion[primaryLeague] = null;
   }

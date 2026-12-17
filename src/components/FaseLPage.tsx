@@ -592,17 +592,20 @@ export function FaseLPage({ kind }: { kind: FaseLKind }) {
         const myNextDue = Boolean(myNext?.date && currentDate && myNext.date <= currentDate);
         const iAmIn = (comp.participants ?? []).includes(save.myTeamId);
         const country = kind === "supercup" ? supercupCountry(comp) : null;
-        // Anti-spoiler: Concacaf y la supercopa saudí tienen sorteo; sus
-        // cruces nacen calculados pero no se enseñan hasta celebrarse (o
-        // resolverse automáticamente si el usuario no participa). El resto
-        // de supercopas y la Intercontinental tienen cuadro fijo.
+        // Anti-spoiler: Concacaf y las supercopas de España y Arabia Saudí
+        // tienen sorteo; sus cruces nacen calculados pero no se enseñan
+        // hasta celebrarse (o resolverse automáticamente si el usuario no
+        // participa). El resto de supercopas y la Intercontinental tienen
+        // cuadro fijo.
         const drawKey: DrawCeremonyKey | null =
           comp.kind === "concacaf"
             ? "concacaf"
             : comp.id === "saudi-super"
               ? "supercup-saudi"
-              : null;
-        const reveal = drawKey
+              : comp.id === "supercopa-es"
+                ? "supercup-spain"
+                : null;
+        const ceremonyReveal = drawKey
           ? getCeremonyReveal(
               save,
               drawKey,
@@ -610,6 +613,11 @@ export function FaseLPage({ kind }: { kind: FaseLKind }) {
               currentDate,
               compFixtures.some((fixture) => fixture.result),
             )
+          : { ceremony: null, revealed: true };
+        // Sin ceremonia (save antiguo sin los cuatro clasificados) no hay
+        // sorteo que proteger y el cuadro se enseña tal cual.
+        const reveal = ceremonyReveal.ceremony
+          ? ceremonyReveal
           : { ceremony: null, revealed: true };
         const visibleFixtures = reveal.revealed
           ? compFixtures
@@ -675,9 +683,11 @@ export function FaseLPage({ kind }: { kind: FaseLKind }) {
                 participants={comp.participants ?? []}
                 myTeamId={save.myTeamId}
                 note={
-                  drawKey === "supercup-saudi"
-                    ? "La Supercopa saudí sortea sus semifinales; el resto de supercopas tienen cuadro fijo."
-                    : "Octavos a ida y vuelta con los clasificados de MLS y Liga MX."
+                  drawKey === "supercup-spain"
+                    ? "La Supercopa de España sortea sus semifinales entre los cuatro clasificados."
+                    : drawKey === "supercup-saudi"
+                      ? "La Supercopa saudí sortea sus semifinales, como la española; el resto de supercopas tienen cuadro fijo."
+                      : "Octavos a ida y vuelta con los clasificados de MLS y Liga MX."
                 }
               />
             ) : comp.kind === "clubworld" ? (

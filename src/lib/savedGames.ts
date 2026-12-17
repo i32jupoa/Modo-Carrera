@@ -30,6 +30,7 @@ import {
 import { isSaveWriteBlocked } from "./multiTabLock";
 import { resetMarketIndex, setRetiredPlayersLedger } from "@/lib/transfers/PlayerIndex";
 import { migrateUserWageBudget } from "@/lib/transfers/SalaryBudget";
+import { compactPlayerStats, expandPlayerStats } from "./statsCompact";
 
 const STORAGE_KEY = "fcsim:save:v2";
 const STORAGE_KEY_MULTIPLE = "fcsim:saves:v2";
@@ -76,7 +77,9 @@ function snapshotPlayersStore() {
     squad: s.squad,
     currentDate: s.currentDate,
     fixtures: s.fixtures,
-    stats: s.stats,
+    // Stats compactadas: sin contadores a cero (ver statsCompact.ts). Se
+    // expanden en restorePlayersStoreState; el estado en memoria no cambia.
+    stats: compactPlayerStats(s.stats as Record<string, Record<string, unknown>>),
     rosterIds: s.rosterIds,
     loanedPlayers: s.loanedPlayers,
     clubOverrides: s.clubOverrides,
@@ -495,7 +498,7 @@ export function restorePlayersStoreState(save: SaveGame & { playersStoreState?: 
     squad: validRosterIds.map((id: string) => fcPlayerById(id)).filter(Boolean),
     currentDate: snap.currentDate,
     fixtures: snap.fixtures ?? [],
-    stats: snap.stats ?? {},
+    stats: expandPlayerStats(snap.stats ?? {}),
     rosterIds: validRosterIds,
     loanedPlayers,
     clubOverrides,

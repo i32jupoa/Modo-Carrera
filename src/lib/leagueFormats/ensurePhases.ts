@@ -2,6 +2,7 @@ import type { Fixture, Standing } from "@/lib/season";
 import { teamById } from "@/data/teams";
 import { assignFixtureDates, getLeagueRoundTargetDates } from "@/lib/fixtureScheduler";
 import { getLeagueProtectedDates } from "@/lib/leagueSchedule";
+import { getDomesticSeasonEndDate } from "@/lib/season/calendarFactory";
 import {
   computeSplitStandings,
   getNextPhaseFixtures,
@@ -182,6 +183,15 @@ function dateGeneratedFixtures(
     if (generated.length <= 8 && new Set(generated.map((f) => f.matchday)).size === 1) {
       throw new Error("single-matchday playoff");
     }
+    // Fases playoff (cuadrangulares/finales F3/F4, ≤4 partidos por
+    // jornada): el reparto semanal las desparramaba hasta el deadline y
+    // la final caía en junio; el ancla compacta (+3 días/jornada) es el
+    // ritmo real de estas fases. Las fases regulares (>4/jornada, p. ej.
+    // Clausura o grupo de campeonato) sí usan el programador semanal.
+    const generatedMatchdays = new Set(generated.map((f) => f.matchday)).size;
+    if (generated.length / Math.max(1, generatedMatchdays) <= 4) {
+      throw new Error("compact playoff phase");
+    }
     dates = assignFixtureDates(generated, protectedDates, {
       seasonStartYear: seasonStartYear(save),
       seed: save.calendarSeed,
@@ -189,6 +199,13 @@ function dateGeneratedFixtures(
       notBeforeDate: notBeforeDate ? new Date(notBeforeDate).toISOString().slice(0, 10) : undefined,
       disableForwardFallback: true,
     });
+    // assignFixtureDates ya no lanza: si su mejor fecha derrama tras el
+    // cierre doméstico (finales F3/F4 a junio), el ancla de abajo fecha
+    // la fase densa dentro de mayo relajando solo la reserva genérica.
+    const domesticEnd = getDomesticSeasonEndDate(seasonStartYear(save));
+    if ([...dates.values()].some((date) => date > domesticEnd)) {
+      throw new Error("phase dates beyond domestic end");
+    }
   } catch {
     // Fase densa sin hueco en el reparto por jornadas objetivo (p. ej.
     // cuadrangulares colombianos contra fechas protegidas de copa/
@@ -337,10 +354,18 @@ export function ensureLeaguePhaseFixtures(save: PhaseSaveLike, leagueId: string)
   return [];
 }
 
-export function ensureAllLeaguePhaseFixtures(save: PhaseSaveLike): Fixture[] {
+export function ensureAllLeaguePhaseFixtures(
+  save: PhaseSaveLike,
+  onlyLeagues?: Iterable<string>,
+): Fixture[] {
   ensureParallelTables(save);
   const created: Fixture[] = [];
-  for (const leagueId of Object.keys(save.fixtures ?? {})) {
+  // En el avance diario solo pueden cambiar de fase las ligas que acaban de
+  // jugar (o cuyo campeón de copa se acaba de decidir): recorrer todas las
+  // ligas con formato varias veces al día recomputaba clasificaciones
+  // enteras sin cambios. Sin filtro (carga, rollover) se procesan todas.
+  const leagueIds = onlyLeagues ? [...new Set(onlyLeagues)] : Object.keys(save.fixtures ?? {});
+  for (const leagueId of leagueIds) {
     // Fase M (P2): solo las ligas con formato de fases (split F1, torneos
     // cortos F3/F4 o MLS F5) pueden generar fixtures aquí; el resto de
     // ramas de ensureLeaguePhaseFixtures están gateadas por esos formatos

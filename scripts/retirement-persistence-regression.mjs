@@ -71,7 +71,7 @@ assert.match(
 );
 
 // La retirada tiene que ocurrir antes de renovar o liberar contratos.
-const retirementDecision = rollover.indexOf("const retirements = selectSeasonRetirements");
+const retirementDecision = rollover.indexOf("return selectSeasonRetirements(candidates");
 const contractCycle = rollover.indexOf("runClubContractCycle(clubId");
 const contractAdvance = rollover.indexOf("advanceContracts(dates.endDate");
 assert.ok(

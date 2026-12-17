@@ -5,6 +5,8 @@ import {
   LEAGUES,
   LEAGUES_BY_COUNTRY,
   getAllTeams,
+  getActiveTeamLeagueOverrides,
+  getTeamRatingsVersion,
   type LeagueId,
   type Team,
   type TeamLeagueContext,
@@ -379,7 +381,44 @@ export function getCupScheduleForSize(
   return rounds;
 }
 
+const INIT_CUP_CACHE = new Map<
+  string,
+  {
+    overrides: Readonly<Record<string, string>> | null | undefined;
+    ratingsVersion: number;
+    result: ReturnType<typeof initCupUncached>;
+  }
+>();
+
 export function initCup(
+  country: string,
+  seasonStartYear = INITIAL_SEASON_START_YEAR,
+  context?: TeamLeagueContext,
+): ReturnType<typeof initCupUncached> {
+  // autoDrawForeignCups llama initCup por país en cada día de avance solo
+  // para saber si toca sorteo: filtrar los 848 equipos y ordenar por
+  // fuerza ~40 veces al día. La selección de preliminares depende de las
+  // medias vigentes y de los overrides de liga: la caché se invalida si
+  // cambia cualquiera de los dos (mismo resultado que recalcular).
+  const overrides =
+    context !== undefined ? context.teamLeagueOverrides : getActiveTeamLeagueOverrides();
+  const ratingsVersion = getTeamRatingsVersion();
+  const cacheKey = `${country}|${seasonStartYear}`;
+  const cached = INIT_CUP_CACHE.get(cacheKey);
+  if (cached && cached.overrides === overrides && cached.ratingsVersion === ratingsVersion) {
+    return {
+      ...cached.result,
+      fixtures: [],
+      participants: [...cached.result.participants],
+      preliminaryParticipants: [...cached.result.preliminaryParticipants],
+    };
+  }
+  const result = initCupUncached(country, seasonStartYear, context);
+  INIT_CUP_CACHE.set(cacheKey, { overrides, ratingsVersion, result });
+  return result;
+}
+
+function initCupUncached(
   country: string,
   seasonStartYear = INITIAL_SEASON_START_YEAR,
   context?: TeamLeagueContext,

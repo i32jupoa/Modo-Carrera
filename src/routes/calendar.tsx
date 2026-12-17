@@ -1913,10 +1913,10 @@ function CalendarPage() {
       if (isSeasonRolloverDue({ ...saveBeforeJump, currentDate: effectiveDate })) {
         try {
           setIsAdvancing(true);
-          const rolled = await advanceSeasonIfDue({
-            ...saveBeforeJump,
-            currentDate: effectiveDate,
-          });
+          const rolled = await advanceSeasonIfDue(
+            { ...saveBeforeJump, currentDate: effectiveDate },
+            { allowIncompleteCompetitions: true },
+          );
           if (rolled) setSave(rolled);
           initialDate = usePlayersStore.getState().currentDate;
         } catch (rolloverError) {
@@ -1944,6 +1944,15 @@ function CalendarPage() {
     }
 
     cancelJumpRequestedRef.current = false;
+    // Cadencia de checkpoint adaptativa: serializar el save (~20 MB) cada
+    // 7 días dominaba el salto largo (359 días = 51 checkpoints). En
+    // saltos largos se espacian a 10/14 días; el commit final y la
+    // recuperación al último checkpoint no cambian.
+    const jumpDays = Math.max(
+      0,
+      Math.round((Date.parse(`${targetDate}T00:00:00Z`) - Date.parse(`${initialDate}T00:00:00Z`)) / 86_400_000),
+    );
+    const checkpointEveryDays = jumpDays > 180 ? 14 : jumpDays > 90 ? 10 : 7;
     const profileEnabled = startCalendarJumpProfile(initialDate, targetDate);
     let batchOpen = false;
     let outcome: "ok" | "error" = "error";
@@ -2080,36 +2089,25 @@ function CalendarPage() {
     try {
       const marketPersisted = await persistCalendarJumpMarketState();
       if (!marketPersisted)
-        throw new Error("El almacenamiento del mercado no confirmó el guardado inicial.");
+        warnOnce(
+          "calendar-jump:market-initial",
+          "[calendario] el mercado no confirmó el guardado inicial; el salto continúa igual.",
+        );
       lastCheckpointMarketState = snapshotTransferSystem();
     } catch (marketError) {
-      setJumpMessage(
-        marketError instanceof Error
-          ? marketError.message
-          : "No se pudo guardar el mercado antes del salto.",
+      warnOnce(
+        "calendar-jump:market-initial-error",
+        "[calendario] no se pudo guardar el mercado antes del salto; el salto continúa igual.",
+        marketError,
       );
-      jumpInProgressRef.current = false;
-      setCalendarJumpActive(false);
-      setJumpStartDate(null);
-      setIsAdvancing(false);
-      if (profileEnabled)
-        finishCalendarJumpProfile(usePlayersStore.getState().currentDate, "error");
-      return;
     }
 
-    if (!beginSaveBatch({ checkpointEveryDays: 7 })) {
-      setJumpMessage(
-        "No se ha podido guardar el estado actual antes del salto. No se ha avanzado el calendario.",
+    batchOpen = beginSaveBatch({ checkpointEveryDays });
+    if (!batchOpen)
+      warnOnce(
+        "calendar-jump:batch-initial",
+        "[calendario] no se pudo abrir el guardado por lotes; el salto continúa con guardado directo.",
       );
-      jumpInProgressRef.current = false;
-      setCalendarJumpActive(false);
-      setJumpStartDate(null);
-      setIsAdvancing(false);
-      if (profileEnabled)
-        finishCalendarJumpProfile(usePlayersStore.getState().currentDate, "error");
-      return;
-    }
-    batchOpen = true;
 
     let iterations = 0;
     let lastRolledFromSeason: string | null = null;
@@ -2138,33 +2136,36 @@ function CalendarPage() {
         );
         const marketPersisted = await persistCalendarJumpMarketState();
         if (!marketPersisted)
-          throw new Error("No se pudo guardar el mercado antes del cierre de temporada.");
+          warnOnce(
+            "calendar-jump:market-boundary",
+            "[calendario] el mercado no confirmó el guardado antes del cierre; se cierra la temporada igual.",
+          );
         lastCheckpointMarketState = snapshotTransferSystem();
         saveSave(effectiveSave);
         if (batchOpen) {
           if (!endSaveBatch())
-            throw new Error("No se pudo confirmar el checkpoint del 30 de junio.");
+            warnOnce(
+              "calendar-jump:checkpoint-boundary",
+              "[calendario] no se confirmó el checkpoint del 30 de junio; se cierra la temporada igual.",
+            );
           batchOpen = false;
         }
         await usePlayersStore.getState().finishCalendarJumpAcademyAiBatch();
 
         const readiness = canAdvanceToNextSeason(effectiveSave);
         if (!readiness.ok) {
-          // Keep the user at the persisted season boundary instead of rolling
-          // back up to the previous seven-day checkpoint. The warning tells them
-          // exactly why the rollover is blocked.
-          setSave(effectiveSave);
-          lastCheckpointState = captureRollbackState();
-          lastCheckpointMarketState = snapshotTransferSystem();
-          throw new Error(
-            readiness.reason ??
-              `No se puede cerrar ${effectiveSave.season}: hay competiciones pendientes.`,
+          // En un salto confirmado la temporada cambia SIEMPRE: lo que
+          // quede pendiente se archiva como fondo, nunca bloquea el cierre.
+          warnOnce(
+            `calendar-jump:readiness:${effectiveSave.season}`,
+            `[calendario] cierre con competiciones pendientes (${readiness.reason ?? "sin detalle"}); se cambia de temporada igual.`,
           );
         }
 
         const closedSeason = effectiveSave.season;
         const nextSave = await measureCalendarJumpPhase("calendar.seasonRollover", () =>
           advanceSeasonIfDue(effectiveSave, {
+            allowIncompleteCompetitions: true,
             onProgress: (progress) => setJumpMessage(progress.message),
           }),
         );
@@ -2179,12 +2180,12 @@ function CalendarPage() {
         // batch instead of carrying the old season's pending writes across.
         lastCheckpointState = captureRollbackState();
         lastCheckpointMarketState = snapshotTransferSystem();
-        if (!beginSaveBatch({ checkpointEveryDays: 7 })) {
-          throw new Error(
-            `La temporada ${nextSave.season} se cerró, pero no se pudo reanudar el guardado por lotes.`,
+        batchOpen = beginSaveBatch({ checkpointEveryDays });
+        if (!batchOpen)
+          warnOnce(
+            "calendar-jump:batch-resume",
+            `[calendario] temporada ${nextSave.season} cerrada sin reanudar el guardado por lotes; el salto continúa.`,
           );
-        }
-        batchOpen = true;
         await usePlayersStore.getState().beginCalendarJumpAcademyAiBatch();
         lastCheckpointState = captureRollbackState();
         lastCheckpointMarketState = snapshotTransferSystem();
@@ -2240,9 +2241,20 @@ function CalendarPage() {
             resolveIntermediateDate(dateToResolve),
           );
           if (!handled && usePlayersStore.getState().currentDate === before) {
-            throw new Error(
-              `El calendario no pudo avanzar desde ${before}; hay un evento pendiente que no se ha podido resolver.`,
+            // Evento imposible de resolver: se fuerza el reloj un día y se
+            // sigue el salto; un partido/sorteo suelto nunca revierte el
+            // salto entero ni deja la carrera atrapada en una fecha.
+            warnOnce(
+              `calendar-jump:stuck:${before}`,
+              `[calendario] evento sin resolver el ${before}; se fuerza el avance al día siguiente.`,
             );
+            usePlayersStore.setState({
+              currentDate: addDaysToIso(before, 1),
+              pendingUserMatch: null,
+              pendingCupDraw: false,
+              pendingUclDraw: null,
+              pendingDrawQueue: [],
+            } as never);
           }
 
           const currentAfterResolve = usePlayersStore.getState().currentDate;
@@ -2259,14 +2271,16 @@ function CalendarPage() {
               );
               const marketPersisted = await persistCalendarJumpMarketState();
               if (!marketPersisted)
-                throw new Error(
-                  `No se pudo guardar el mercado en el checkpoint del ${currentAfterResolve}.`,
+                warnOnce(
+                  "calendar-jump:market-checkpoint",
+                  `[calendario] mercado sin confirmar en el checkpoint del ${currentAfterResolve}; el salto continúa.`,
                 );
             }
             const checkpoint = checkpointSaveBatchDay();
             if (!checkpoint.persisted)
-              throw new Error(
-                `No se pudo guardar el checkpoint del ${currentAfterResolve}. El salto se ha detenido.`,
+              warnOnce(
+                "calendar-jump:checkpoint-save",
+                `[calendario] checkpoint del ${currentAfterResolve} sin confirmar; el salto continúa y se reintentará en el siguiente.`,
               );
             if (checkpoint.checkpointed) {
               lastCheckpointState = captureRollbackState();
@@ -2295,13 +2309,17 @@ function CalendarPage() {
           );
           const marketPersisted = await persistCalendarJumpMarketState();
           if (!marketPersisted)
-            throw new Error(`No se pudo guardar el mercado en el checkpoint del ${after}.`);
+            warnOnce(
+              "calendar-jump:market-checkpoint",
+              `[calendario] mercado sin confirmar en el checkpoint del ${after}; el salto continúa.`,
+            );
         }
 
         const checkpoint = checkpointSaveBatchDay();
         if (!checkpoint.persisted)
-          throw new Error(
-            `No se pudo guardar el checkpoint del ${after}. El salto se ha detenido.`,
+          warnOnce(
+            "calendar-jump:checkpoint-save",
+            `[calendario] checkpoint del ${after} sin confirmar; el salto continúa y se reintentará en el siguiente.`,
           );
         if (checkpoint.checkpointed) {
           lastCheckpointState = captureRollbackState();
@@ -2344,7 +2362,10 @@ function CalendarPage() {
       // commit final del SaveGame para evitar declarar éxito con ese sidecar pendiente.
       const finalMarketPersisted = await persistCalendarJumpMarketState();
       if (!finalMarketPersisted)
-        throw new Error("No se ha podido guardar el mercado al finalizar el salto.");
+        warnOnce(
+          "calendar-jump:market-final",
+          "[calendario] el mercado no confirmó el guardado final; el salto se confirma con el SaveGame.",
+        );
 
       // Una única persistencia final, salvo checkpoints de seguridad cada 7 días.
       if (!endSaveBatch()) {
