@@ -197,8 +197,12 @@ export function ScoutSeasonStats({ player }: { player: FcPlayer }) {
   const baseOvr = Math.round(num(d?.baseOVR ?? player.OVR));
   const currentOvr = Math.round(num(d?.currentOVR ?? player.OVR));
   const evolution = useMemo(
-    () => buildEvolution(d?.monthlyStats, baseOvr),
-    [d?.monthlyStats, baseOvr],
+    () =>
+      buildEvolution(d?.monthlyStats, baseOvr, {
+        careerSeasons: d?.careerSeasons,
+        monthIndexBase: 0,
+      }),
+    [d?.monthlyStats, d?.careerSeasons, baseOvr],
   );
   const best = Math.round(Math.max(currentOvr, ...evolution.map((p) => p.ovr)));
   const delta = currentOvr - baseOvr;
@@ -303,7 +307,7 @@ export function ScoutSeasonStats({ player }: { player: FcPlayer }) {
         </div>
       </div>
 
-      <Panel title="Evolución de la media" aside="Mes a mes">
+      <Panel title="Evolución de la media" aside="Temporada a temporada">
         <p className="pd-evo">
           <span>
             Inicio <b>{baseOvr}</b>
@@ -325,12 +329,12 @@ export function ScoutSeasonStats({ player }: { player: FcPlayer }) {
             Mejor <b>{best}</b>
           </span>
         </p>
-        {evolution.length >= 3 ? (
+        {evolution.length >= 2 ? (
           <EvolutionChart points={evolution} baseOvr={baseOvr} />
         ) : (
           <div className="pd-empty pd-empty--box">
             <LineChartIcon aria-hidden="true" />
-            <p>La gráfica aparecerá cuando haya al menos tres meses de registros.</p>
+            <p>La gráfica aparecerá cuando haya registros de evolución.</p>
           </div>
         )}
       </Panel>

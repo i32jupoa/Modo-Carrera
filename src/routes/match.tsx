@@ -3380,7 +3380,7 @@ function MatchPage() {
         }
         for (const defender of performance.homeParticipants.filter(
           (p: any) =>
-            p.positions?.some((pos: string) => ["DFC", "LD", "LI"].includes(pos)) &&
+            (p.positions?.[0] === "MCD" || p.positions?.some((pos: string) => ["DFC", "LD", "LI"].includes(pos))) &&
             performance.minutesPlayed[p.id] > 0,
         )) {
           store.recordDefensiveCleanSheet(defender.id);
@@ -3393,7 +3393,7 @@ function MatchPage() {
         }
         for (const defender of performance.awayParticipants.filter(
           (p: any) =>
-            p.positions?.some((pos: string) => ["DFC", "LD", "LI"].includes(pos)) &&
+            (p.positions?.[0] === "MCD" || p.positions?.some((pos: string) => ["DFC", "LD", "LI"].includes(pos))) &&
             performance.minutesPlayed[p.id] > 0,
         )) {
           store.recordDefensiveCleanSheet(defender.id);

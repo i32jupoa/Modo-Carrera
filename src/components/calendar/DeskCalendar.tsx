@@ -97,7 +97,7 @@ const DRAW_LABEL: Record<DrawCompKey, string> = {
   sudamericana: "Sudamericana",
   afc: "AFC",
   concacaf: "Concacaf",
-  supercup: "Supercopa saudí",
+  supercup: "Supercopa",
 };
 
 const COMP_SHORT_LABEL: Partial<Record<CompKey, string>> = {
@@ -172,6 +172,7 @@ interface PageContentProps {
   clubName?: string;
   seasonLabel?: string;
   legendCompetitions?: CompKey[];
+  legendDrawCompetitions?: DrawCompKey[];
 }
 
 function DayCell({
@@ -301,10 +302,29 @@ function DayCell({
 
 export function DeskCalendarLegend({
   competitions = ["league", "cup"],
+  drawCompetitions,
 }: {
   competitions?: CompKey[];
+  drawCompetitions?: DrawCompKey[];
 }) {
   const uniqueCompetitions = [...new Set(competitions)];
+  // Sorteos: solo los de competiciones en las que participa el club del
+  // usuario (p. ej. Madrid: Copa y Champions). Sin lista explícita se
+  // deriva de las competiciones de partidos de la leyenda.
+  const drawOrder: DrawCompKey[] = [
+    "cup",
+    "ucl",
+    "uel",
+    "uecl",
+    "libertadores",
+    "sudamericana",
+    "afc",
+    "concacaf",
+    "supercup",
+  ];
+  const uniqueDrawCompetitions = drawOrder.filter((comp) =>
+    (drawCompetitions ?? uniqueCompetitions).includes(comp),
+  );
   return (
     <div className="dc-legend" aria-label="Leyenda del calendario">
       <div className="dc-legend__group">
@@ -322,19 +342,7 @@ export function DeskCalendarLegend({
       <div className="dc-legend__group">
         <p className="dc-legend__title">Sorteos</p>
         <ul>
-          {(
-            [
-              "cup",
-              "ucl",
-              "uel",
-              "uecl",
-              "libertadores",
-              "sudamericana",
-              "afc",
-              "concacaf",
-              "supercup",
-            ] as DrawCompKey[]
-          ).map((comp) => (
+          {uniqueDrawCompetitions.map((comp) => (
             <li key={comp} data-legend-draw={comp}>
               <span className="dc-stamp" data-comp={comp} aria-hidden="true">
                 <Shuffle aria-hidden="true" />
@@ -343,7 +351,7 @@ export function DeskCalendarLegend({
             </li>
           ))}
         </ul>
-        <p className="dc-legend__hint">El acceso queda aunque tu club no participe</p>
+        <p className="dc-legend__hint">Solo sorteos en los que participa tu club</p>
       </div>
       <div className="dc-legend__group">
         <p className="dc-legend__title">Temporada</p>
@@ -385,6 +393,7 @@ function PageContent({
   clubName,
   seasonLabel,
   legendCompetitions,
+  legendDrawCompetitions,
 }: PageContentProps) {
   const days = monthGrid(year, month);
   return (
@@ -437,7 +446,10 @@ function PageContent({
       </div>
 
       <footer className="dc-page__foot">
-        <DeskCalendarLegend competitions={legendCompetitions} />
+        <DeskCalendarLegend
+          competitions={legendCompetitions}
+          drawCompetitions={legendDrawCompetitions}
+        />
         <p className="dc-page__imprint">
           Modo Carrera <span>·</span> Agenda del entrenador
         </p>
@@ -680,6 +692,7 @@ export interface DeskCalendarProps {
   clubName?: string;
   seasonLabel?: string;
   legendCompetitions?: CompKey[];
+  legendDrawCompetitions?: DrawCompKey[];
 }
 
 export function DeskCalendar({
@@ -697,6 +710,7 @@ export function DeskCalendar({
   clubName,
   seasonLabel,
   legendCompetitions,
+  legendDrawCompetitions,
 }: DeskCalendarProps) {
   const [shown, setShown] = useState({ year, month });
   const [flip, setFlip] = useState<FlipState | null>(null);
@@ -767,6 +781,7 @@ export function DeskCalendar({
         clubName={clubName}
         seasonLabel={seasonLabel}
         legendCompetitions={legendCompetitions}
+        legendDrawCompetitions={legendDrawCompetitions}
       />
     ),
     [
@@ -778,6 +793,7 @@ export function DeskCalendar({
       clubName,
       seasonLabel,
       legendCompetitions,
+      legendDrawCompetitions,
     ],
   );
 

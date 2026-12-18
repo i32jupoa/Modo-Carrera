@@ -27,13 +27,15 @@ function stats({
   return dynamic;
 }
 
+// Buena temporada real de MC (auditoría 2026-12-18): 8g/7a con nota 7,1
+// es élite en el motor de partido, no una buena temporada tipo.
 const goodSeason80 = stats({
   ovr: 80,
   potential: 90,
-  goals: 8,
-  assists: 7,
+  goals: 4,
+  assists: 5,
   cleanSheets: 4,
-  averageRating: 7.1,
+  averageRating: 6.7,
 });
 const goodSeason94 = stats({
   ovr: 94,

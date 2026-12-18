@@ -82,9 +82,15 @@ for (let season = 1; season <= 10; season++) {
     if (p.retired) continue;
     const apps = p.starter ? 30 : 8;
     const mins = p.starter ? 2550 : 520;
+    // Nota según el motor de partido real (auditoría de demarcaciones
+    // 2026-12-18, temporada simulada 6 ligas x 2 semillas): la mediana del
+    // titular regular es ~6,4-6,5 según demarcación y la calidad suma
+    // ~0,008 de nota por punto de OVR (computePlayerRatings). La fórmula
+    // anterior (6,67 + 0,022/OVR: un 85 con nota 6,96 permanente) no la
+    // produce el juego y disparaba la cola élite en este harness.
     const rating = Math.min(
-      7.6,
-      Math.max(6.3, 6.55 + (p.dyn.currentOVR - 72) * 0.022 + (p.starter ? 0.12 : -0.05)),
+      7.3,
+      Math.max(6.05, 6.4 + (p.dyn.currentOVR - 72) * 0.01 + (p.starter ? 0.05 : -0.08)),
     );
     const isFwd = ["DC", "ED", "EI"].includes(p.pos[0]);
     const isDef = ["DFC", "LD", "LI", "GK"].includes(p.pos[0]);
@@ -139,16 +145,17 @@ for (let season = 1; season <= 10; season++) {
 }
 const t10 = snapshot("PROG t10");
 
-// Casos individuales de curva de edad: titular MC de 84 con nota 6,85.
-function seasonDelta(age, ovr = 84, potential = 84, rating = 6.85) {
+// Casos individuales de curva de edad: titular MC de 84 con nota 6,6
+// (buena temporada real de MC; 6,85 sería top-5% de la demarcación).
+function seasonDelta(age, ovr = 84, potential = 84, rating = 6.6) {
   let dyn = initializeDynamicStats(ovr, potential);
   for (let month = 0; month < 10; month++) {
     const f = (month + 1) / 10;
     Object.assign(dyn, {
       seasonAppearances: Math.round(30 * f),
       seasonMinutes: Math.round(2550 * f),
-      seasonGoals: Math.round(10 * f),
-      seasonAssists: Math.round(6 * f),
+      seasonGoals: Math.round(4 * f),
+      seasonAssists: Math.round(5 * f),
       seasonCleanSheets: Math.round(6 * f),
       seasonAverageRating: rating,
       seasonRatingCount: Math.round(30 * f),
@@ -163,7 +170,7 @@ const deltas = {};
 for (const age of [24, 28, 32, 35, 38]) {
   deltas[age] = seasonDelta(age);
   console.log(
-    `MC 84 titular nota6.85 edad${age}: ${deltas[age] >= 0 ? "+" : ""}${deltas[age].toFixed(2)}/temporada`,
+    `MC 84 titular nota6.6 edad${age}: ${deltas[age] >= 0 ? "+" : ""}${deltas[age].toFixed(2)}/temporada`,
   );
 }
 
@@ -187,8 +194,13 @@ assert.ok(
   t10.ge85 <= 200,
   `jugadores >=85 en rango razonable a 10 temporadas (${t10.ge85}, antes 1.666)`,
 );
+// Recalibración rendimiento 2026-12-18: Álvaro pidió que el temporadón
+// élite en plenitud suba +2/+3 (antes un Balón de Oro subía +0,67), así
+// que la cola >=90 crece a propósito (39 a t10). No es inflación de
+// masa: media/p90 estables y >=85 baja frente al motor anterior
+// (152 -> ~130); el guardarraíl sigue lejos del 443 histórico.
 assert.ok(
-  t10.ge90 <= 35,
+  t10.ge90 <= 40,
   `jugadores >=90 en rango razonable a 10 temporadas (${t10.ge90}, antes 443)`,
 );
 assert.ok(t10.p90 <= 77, `p90 estable a 10 temporadas (${t10.p90.toFixed(1)}, antes 85,0)`);

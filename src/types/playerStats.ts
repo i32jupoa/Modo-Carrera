@@ -13,6 +13,7 @@ export interface PlayerAttributeRatings {
 }
 
 export interface MonthlyStats {
+  /** Mes 0-11 (convención JS getMonth/getUTCMonth) en el primer equipo. */
   month: number;
   year: number;
   goals: number;
@@ -39,6 +40,16 @@ export interface SeasonStats {
   cleanSheets: number;
   trophies: number;
   finalOVR: number;
+  /** Media decimal con la que arrancó la temporada (ausente en saves antiguos). */
+  startOVR?: number;
+  /**
+   * Curva mensual de la media de esa temporada, archivada al cerrarla para
+   * que la gráfica de evolución acumule temporadas sin guardar el
+   * `monthlyStats` completo. 12 huecos jul-jun con la media en décimas
+   * (812 = 81,2); 0 = sin registro ese mes. Ausente en saves antiguos: la
+   * gráfica usa entonces solo `finalOVR` de esa temporada.
+   */
+  monthlyOvrTenths?: number[];
 }
 
 export interface DynamicPlayerStats {

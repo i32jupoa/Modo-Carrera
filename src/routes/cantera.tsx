@@ -547,6 +547,7 @@ function AcademyPage() {
         team={team}
         stats={selectedStats ?? (selected ? academyPlayerToStats(selected) : undefined)}
         academyStats={selected?.academyStats}
+        academyCareerSeasons={selected?.academyCareerSeasons}
         privateMode
         myTeamId={myTeamId}
         isMarketOpen={isMarketOpen}

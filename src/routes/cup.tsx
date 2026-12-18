@@ -3,7 +3,13 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useRef } from "react";
 import { Trophy } from "lucide-react";
 
-import { getSurvivingCupTeams, loadSave, SaveGame } from "@/lib/store";
+import {
+  autoDrawForeignCups,
+  getSurvivingCupTeams,
+  loadSave,
+  saveSave,
+  SaveGame,
+} from "@/lib/store";
 import { usePlayersStore } from "@/store/playersStore";
 import { PreDrawPanel } from "@/components/PreDrawPanel";
 import { isDrawRevealed } from "@/lib/drawCeremonies";
@@ -223,7 +229,15 @@ export function CupPage() {
       return;
     }
 
-    setSave(s);
+    // Copa parada en un save antiguo (usuario eliminado y ronda sin
+    // sortear): se reanuda sola; si sigue vivo manda su ceremonia.
+    try {
+      const resumed = autoDrawForeignCups(s, s.currentDate);
+      if (resumed !== s) saveSave(resumed);
+      setSave(resumed);
+    } catch {
+      setSave(s);
+    }
 
     // Set initial country based on user's league
 

@@ -8,6 +8,7 @@
 
 import { applyMonthlyProgression } from "./playerProgression";
 import { applySeasonEndProgression } from "./playerProgression";
+import { archiveSeasonEvolution } from "./playerEvolutionHistory";
 import type { DynamicPlayerStats } from "@/types/playerStats";
 import type { PosCode } from "@/lib/positions";
 import type { Player } from "@/data/players";
@@ -48,13 +49,21 @@ export function applySeasonEndProgressionToPlayer(
   seasonNumber: number,
   context?: { teamAverageOVR?: number; injuryDaysRemaining?: number; dateIso?: string },
 ): { updatedStats: DynamicPlayerStats; newOVR: number } {
-  const updatedStats = applySeasonEndProgression(
+  const progressed = applySeasonEndProgression(
     dynamicStats,
     player.age,
     player.positions,
     seasonNumber,
     player.teamId,
     context,
+  );
+  // El motor vacía monthlyStats al cerrar; antes de perderlo se archiva la
+  // curva de la temporada en careerSeasons para la gráfica acumulada.
+  const updatedStats = archiveSeasonEvolution(
+    dynamicStats,
+    progressed,
+    seasonNumber,
+    player.teamId,
   );
 
   return {

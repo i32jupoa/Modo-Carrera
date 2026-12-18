@@ -125,21 +125,41 @@ describe("cambios 16-12 · leyenda del calendario", () => {
     // Chips de color, sin logos/iconos de competición en Partidos.
     expect(el.querySelectorAll(".dc-legend__chip")).toHaveLength(4);
     expect(el.querySelectorAll("[data-legend-comp] img")).toHaveLength(0);
-    // Acceso a sorteos presente aunque no participe.
+    // Sorteos de la leyenda: solo competiciones del club (18-12-2026).
     const drawComps = [...el.querySelectorAll("[data-legend-draw]")].map((node) =>
       node.getAttribute("data-legend-draw"),
     );
-    expect(drawComps).toEqual([
-      "cup",
-      "ucl",
-      "uel",
-      "uecl",
-      "libertadores",
-      "sudamericana",
-      "afc",
-      "concacaf",
-      "supercup",
-    ]);
+    expect(drawComps).toEqual(["cup", "ucl", "supercup"]);
+  });
+
+  it("Madrid: sorteos solo Copa y Champions; otro club, su continental", () => {
+    const madrid = render(
+      createElement(DeskCalendarLegend, {
+        competitions: ["league", "cup", "ucl"],
+        drawCompetitions: ["cup", "ucl"],
+      }),
+    );
+    expect(
+      [...madrid.querySelectorAll("[data-legend-draw]")].map((node) =>
+        node.getAttribute("data-legend-draw"),
+      ),
+    ).toEqual(["cup", "ucl"]);
+    expect(madrid.textContent).not.toContain("Europa");
+    expect(madrid.textContent).not.toContain("Libertadores");
+  });
+
+  it("otro club: sorteos de Copa y su continental, sin europeas", () => {
+    const flamengo = render(
+      createElement(DeskCalendarLegend, {
+        competitions: ["league", "cup", "libertadores"],
+        drawCompetitions: ["cup", "libertadores"],
+      }),
+    );
+    expect(
+      [...flamengo.querySelectorAll("[data-legend-draw]")].map((node) =>
+        node.getAttribute("data-legend-draw"),
+      ),
+    ).toEqual(["cup", "libertadores"]);
   });
 });
 

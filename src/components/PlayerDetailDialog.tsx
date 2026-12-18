@@ -27,7 +27,13 @@ import { buildPositions } from "@/lib/positions";
 import { getPlayer, getPlayerAnnualWage } from "@/lib/transfers";
 import type { Team } from "@/data/teams";
 import type { DynamicPlayerStats } from "@/types/playerStats";
-import type { AcademySeasonStats } from "@/lib/academy/academyTypes";
+import type { AcademySeasonRecord, AcademySeasonStats } from "@/lib/academy/academyTypes";
+import {
+  buildEvolutionPoints,
+  seasonHistoryRows,
+  type EvolutionChartPoint,
+} from "@/lib/playerEvolutionHistory";
+import type { SeasonStats } from "@/types/playerStats";
 import type { SquadRole } from "@/lib/transfers/types";
 import { leagueNameOf, formatDayMonth } from "@/components/central/centralUtils";
 import { formatMoney, ovrTone, plural, posShort, ratingTone } from "@/components/squad/squadUtils";
@@ -56,13 +62,6 @@ function formatBirthdate(birthdate?: string): string | null {
     month: "long",
     year: "numeric",
   }).format(new Date(Number(year), Number(month) - 1, Number(day)));
-}
-
-function formatMonthLabel(month: number, year: number): string {
-  const label = new Intl.DateTimeFormat("es-ES", { month: "short" }).format(
-    new Date(Date.UTC(year, Math.max(0, month - 1), 1)),
-  );
-  return `${label.replace(".", "")} ${String(year).slice(-2)}`;
 }
 
 const fmt1 = (n: number) =>
@@ -254,36 +253,19 @@ function FormPills({ values, max = 10 }: { values: number[]; max?: number }) {
   );
 }
 
-type ChartPoint = { key: string; label: string; fullLabel: string; ovr: number };
+type ChartPoint = EvolutionChartPoint;
 
+/**
+ * Serie acumulada de la gráfica: temporadas cerradas archivadas en
+ * `careerSeasons` + meses de la actual, sin reinicio entre temporadas.
+ * Primer equipo: meses 0-11. Cantera: meses 1-12 (`monthIndexBase: 1`).
+ */
 export function buildEvolution(
   monthlyStats: DynamicPlayerStats["monthlyStats"] | undefined,
   baseOvr: number,
+  options?: { careerSeasons?: SeasonStats[]; monthIndexBase?: 0 | 1 },
 ): ChartPoint[] {
-  const monthly = [...(monthlyStats ?? [])]
-    .filter((entry) => Number.isFinite(Number(entry.ovr)))
-    .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month))
-    .map((entry) => ({
-      key: `${entry.year}-${entry.month}`,
-      label: formatMonthLabel(entry.month, entry.year),
-      fullLabel: new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" }).format(
-        new Date(Date.UTC(entry.year, Math.max(0, entry.month - 1), 1)),
-      ),
-      ovr: Number(Number(entry.ovr).toFixed(2)),
-    }));
-  const deduped: ChartPoint[] = [];
-  for (const point of monthly) {
-    if (deduped.length && deduped[deduped.length - 1].key === point.key)
-      deduped[deduped.length - 1] = point;
-    else deduped.push(point);
-  }
-  const start = {
-    key: "start",
-    label: "Inicio",
-    fullLabel: "Media inicial",
-    ovr: Number(Number(baseOvr).toFixed(2)),
-  };
-  return deduped.length && deduped[0].ovr === start.ovr ? deduped : [start, ...deduped];
+  return buildEvolutionPoints(monthlyStats, baseOvr, options);
 }
 
 export function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; baseOvr: number }) {
@@ -292,6 +274,18 @@ export function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; base
   const low = Math.min(...values);
   const peak = Math.max(...values);
   const pad = Math.max(0.3, (peak - low) * 0.25);
+  const seasonMarkers = points.filter((point) => point.seasonStart && point.seasonLabel);
+  // Con varias temporadas acumuladas los puntos mensuales se densifican:
+  // se achican (y desaparecen en series muy largas) para seguir legible.
+  const dot =
+    points.length > 72
+      ? false
+      : {
+          r: points.length > 36 ? 2 : 3.5,
+          fill: "var(--card)",
+          stroke: "var(--ct-accent)",
+          strokeWidth: 2,
+        };
   return (
     <div className="pd-chart">
       <ResponsiveContainer width="100%" height="100%">
@@ -320,6 +314,21 @@ export function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; base
             width={44}
           />
           <ReferenceLine y={baseOvr} stroke="rgb(255 255 255 / 0.25)" strokeDasharray="4 4" />
+          {seasonMarkers.map((point) => (
+            <ReferenceLine
+              key={`season-${point.key}`}
+              x={point.label}
+              stroke="rgb(255 255 255 / 0.18)"
+              strokeDasharray="2 4"
+              label={{
+                value: point.seasonLabel,
+                position: "insideTopLeft",
+                fontSize: 10,
+                fontWeight: 700,
+                fill: "var(--muted-foreground)",
+              }}
+            />
+          ))}
           <Tooltip
             cursor={{ stroke: "rgb(255 255 255 / 0.15)" }}
             content={({ active, payload }) => {
@@ -337,6 +346,7 @@ export function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; base
                     {change > 0 ? "+" : ""}
                     {fmt2(change)} desde el inicio
                   </p>
+                  {item.detail && <p className="pd-tooltip__detail">{item.detail}</p>}
                 </div>
               );
             }}
@@ -346,7 +356,7 @@ export function EvolutionChart({ points, baseOvr }: { points: ChartPoint[]; base
             dataKey="ovr"
             stroke={`url(#pd-line-${id})`}
             strokeWidth={2.4}
-            dot={{ r: 3.5, fill: "var(--card)", stroke: "var(--ct-accent)", strokeWidth: 2 }}
+            dot={dot}
             activeDot={{ r: 5.5, fill: "var(--ct-accent)", stroke: "var(--card)", strokeWidth: 2 }}
             isAnimationActive={false}
           />
@@ -391,6 +401,8 @@ export interface PlayerDetailDialogProps {
   academyMode?: boolean;
   academyPotentialEstimate?: { min: number; max: number };
   academyStats?: AcademySeasonStats;
+  /** Temporadas cerradas de cantera, para acumularlas en la gráfica. */
+  academyCareerSeasons?: AcademySeasonRecord[];
   onPromote?: () => void;
   onRelease?: () => void;
   onRenewYouth?: () => void;
@@ -427,6 +439,7 @@ export function PlayerDetailDialog({
   academyMode = false,
   academyPotentialEstimate,
   academyStats,
+  academyCareerSeasons,
   onPromote,
   onRelease,
   onRenewYouth,
@@ -455,15 +468,40 @@ export function PlayerDetailDialog({
         : (selectedStats?.dynamicStats?.baseOVR ?? selected?.OVR),
     ),
   );
+  // Historial acumulado: temporadas cerradas + meses de la actual. En
+  // cantera el registro guarda el año de inicio (2026) en vez del número
+  // de temporada (1 = 2026/27) y los meses van en 1-12.
+  const careerSeasonsForChart = useMemo<SeasonStats[] | undefined>(() => {
+    if (!academyView) return selectedStats?.dynamicStats?.careerSeasons;
+    return (academyCareerSeasons ?? []).map((record) => ({
+      season: record.season - 2025,
+      teamId: "",
+      goals: record.goals,
+      assists: record.assists,
+      appearances: record.appearances,
+      averageRating: record.averageRating,
+      mvpCount: 0,
+      cleanSheets: record.cleanSheets,
+      trophies: 0,
+      finalOVR: record.finalOVR,
+    }));
+  }, [academyView, academyCareerSeasons, selectedStats]);
+  const chartBase =
+    academyView && careerSeasonsForChart?.length ? careerSeasonsForChart[0].finalOVR : baseForChart;
   const evolution = useMemo(
     () =>
       buildEvolution(
         academyView
           ? (academyStats?.monthlyStats ?? []).map((m) => ({ ...m, mvpCount: 0 }))
           : selectedStats?.dynamicStats?.monthlyStats,
-        baseForChart,
+        chartBase,
+        { careerSeasons: careerSeasonsForChart, monthIndexBase: academyView ? 1 : 0 },
       ),
-    [academyView, academyStats, selectedStats, baseForChart],
+    [academyView, academyStats, selectedStats, chartBase, careerSeasonsForChart],
+  );
+  const seasonRows = useMemo(
+    () => seasonHistoryRows(careerSeasonsForChart),
+    [careerSeasonsForChart],
   );
 
   if (!selected) return null;
@@ -997,20 +1035,54 @@ export function PlayerDetailDialog({
                 )}
               </Section>
 
-              <Section title="Evolución mes a mes">
-                {evolution.length >= 3 ? (
+              <Section
+                title={
+                  seasonRows.length ? "Evolución temporada a temporada" : "Evolución mes a mes"
+                }
+              >
+                {evolution.length >= 2 ? (
                   <>
-                    <EvolutionChart points={evolution} baseOvr={baseForChart} />
+                    <EvolutionChart points={evolution} baseOvr={chartBase} />
                     <p className="pd-note">
-                      La línea usa los decimales internos de la media; en el resto del juego se
-                      muestra redondeada.
+                      La línea acumula las temporadas anteriores y usa los decimales internos de la
+                      media; en el resto del juego se muestra redondeada.
                     </p>
                   </>
                 ) : (
                   <div className="pd-empty pd-empty--box">
                     <LineChartIcon aria-hidden="true" />
-                    <p>La gráfica aparecerá cuando haya al menos tres meses de registros.</p>
+                    <p>La gráfica aparecerá cuando haya registros de evolución.</p>
                   </div>
+                )}
+                {seasonRows.length > 0 && (
+                  <table className="pd-season-history">
+                    <thead>
+                      <tr>
+                        <th scope="col">Temporada</th>
+                        <th scope="col">Media</th>
+                        <th scope="col">PJ</th>
+                        <th scope="col">Goles</th>
+                        <th scope="col">Asist.</th>
+                        <th scope="col">Nota</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {seasonRows.map((row) => (
+                        <tr key={row.season}>
+                          <th scope="row">{row.label}</th>
+                          <td>
+                            {row.startOVR !== undefined
+                              ? `${Math.round(row.startOVR)} → ${row.finalOVR}`
+                              : row.finalOVR}
+                          </td>
+                          <td>{row.appearances}</td>
+                          <td>{row.goals}</td>
+                          <td>{row.assists}</td>
+                          <td>{row.averageRating ? fmt2(row.averageRating) : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 )}
               </Section>
             </>

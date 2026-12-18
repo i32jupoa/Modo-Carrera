@@ -68,7 +68,7 @@ export const Route = createFileRoute("/fixtures")({
   component: FixturesPage,
 });
 
-function FixturesPage() {
+export function FixturesPage() {
   const navigate = useNavigate();
 
   const { league: leagueParam, team: focusTeam } = Route.useSearch();
@@ -101,6 +101,17 @@ function FixturesPage() {
 
   if (!save) return null;
 
+  // La jornada visible siempre existe en la liga elegida: al pasar de
+  // Hypermotion (42) a EA Sports (38) se acota a la última de destino, y
+  // entrar con la liga terminada (currentMatchday = total + 1) tampoco
+  // deja una jornada fantasma vacía. El máximo es el generado, no el
+  // planificado: las fases futuras aún no tienen partidos que enseñar.
+  const totalMd = Math.max(
+    1,
+    ...(save.fixtures[league] ?? []).map((fixture) => Number(fixture.matchday) || 0),
+  );
+  const effectiveViewMd = Math.min(Math.max(viewMd, 1), totalMd);
+
   const countryForLeague = leagueCountry(league);
   const leaguePlayoffFixtures = Object.values(save.cupFixtures ?? {})
     .filter((list): list is Fixture[] => Array.isArray(list))
@@ -116,7 +127,7 @@ function FixturesPage() {
           (a, b) =>
             String(a.date ?? "").localeCompare(String(b.date ?? "")) || a.id.localeCompare(b.id),
         )
-    : getMatchdayFixtures(save, league, viewMd);
+    : getMatchdayFixtures(save, league, effectiveViewMd);
 
   // Cuadro de playoffs (mismo que clasificación/Champions): eliminatorias
   // agrupadas por ronda con global y partidos clicables.
@@ -172,8 +183,6 @@ function FixturesPage() {
     };
   })();
 
-  const totalMd = (save.fixtures[league] ?? []).at(-1)?.matchday ?? 1;
-
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto">
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
@@ -221,19 +230,19 @@ function FixturesPage() {
           {!showPlayoffs ? (
             <>
               <button
-                onClick={() => setViewMd((m) => Math.max(1, m - 1))}
-                disabled={viewMd <= 1}
+                onClick={() => setViewMd(Math.max(1, effectiveViewMd - 1))}
+                disabled={effectiveViewMd <= 1}
                 className="px-3 py-1.5 rounded bg-card border border-border text-sm disabled:opacity-30"
               >
                 ←
               </button>
               <h2 className="text-xl md:text-2xl font-bold">
-                Jornada {viewMd}{" "}
+                Jornada {effectiveViewMd}{" "}
                 <span className="text-muted-foreground text-base font-normal">/ {totalMd}</span>
               </h2>
               <button
-                onClick={() => setViewMd((m) => Math.min(totalMd, m + 1))}
-                disabled={viewMd >= totalMd}
+                onClick={() => setViewMd(Math.min(totalMd, effectiveViewMd + 1))}
+                disabled={effectiveViewMd >= totalMd}
                 className="px-3 py-1.5 rounded bg-card border border-border text-sm disabled:opacity-30"
               >
                 →

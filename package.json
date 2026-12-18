@@ -92,7 +92,8 @@
     "test:clasificatorias-supercopa-mercado": "vitest run --maxWorkers=1 src/components/competition/QualifyingRounds.test.tsx src/lib/drawCeremonies.test.ts src/components/FaseLPage.test.tsx src/lib/transfers/__tests__/historyFilters.test.ts src/components/market/MarketFeed.test.tsx",
     "test:acceso-europeo": "node --experimental-strip-types scripts/season-european-qualification-test.mjs && vitest run --maxWorkers=1 src/lib/season/europeanAccess.test.ts src/lib/season/leaguePositionZones.test.ts",
     "test:cronologia-sorteos": "vitest run --maxWorkers=1 src/lib/drawChronology.test.ts src/lib/drawCeremonies.test.ts",
-    "test:rollover-siempre": "node --experimental-strip-types --experimental-loader ./scripts/ts-alias-loader.mjs scripts/rollover-siempre-regression.mjs"
+    "test:rollover-siempre": "node --experimental-strip-types --experimental-loader ./scripts/ts-alias-loader.mjs scripts/rollover-siempre-regression.mjs",
+    "test:jornadas-copas-sorteos": "vitest run --maxWorkers=1 src/routes/-fixtures.test.tsx src/lib/cupProgression.test.ts src/lib/cambios1612.test.tsx src/routes/-cup.test.tsx"
   },
   "overrides": {
     "rolldown": "1.2.1"

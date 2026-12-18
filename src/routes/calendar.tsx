@@ -118,6 +118,7 @@ import {
   DeskCalendar,
   DayDetailCard,
   type CompKey,
+  type DrawCompKey,
   type DayInfo,
   type DayMatch,
   type DayDraw,
@@ -326,6 +327,9 @@ function CalendarPage() {
       // notificación del partido.
       let preparedSave = ensurePromotionPlayoffFixtures(s, s.currentDate);
       preparedSave = fixCupDraws(preparedSave);
+      // Save antiguo con la copa parada tras la eliminación del usuario:
+      // el sorteo siguiente se hace solo al entrar, sin ceremonia ajena.
+      preparedSave = autoDrawForeignCups(preparedSave, s.currentDate);
       if (preparedSave !== s) saveSave(preparedSave);
       setSave(preparedSave);
     } catch (error) {
@@ -778,16 +782,21 @@ function CalendarPage() {
       const myTeamId = save.myTeamId;
 
       let isInPreliminary = false;
+      let isCupEntrant = true;
 
       try {
         const cupData = initCup(userCountry, seasonStartYear);
 
         isInPreliminary = cupData.preliminaryParticipants?.includes(myTeamId) || false;
+        isCupEntrant =
+          isInPreliminary || (cupData.participants?.includes(myTeamId) ?? false);
       } catch {}
 
-      // Acceso siempre, participe o no en la preliminar.
-      void isInPreliminary;
+      // Solo sorteos de tu club: sin entrada en la copa no hay sorteos de
+      // copa, y la preliminar solo si tu club la juega (con bye, no).
+      if (!isCupEntrant) return drawDays;
       for (const s of cupSchedule) {
+        if (String(s.round) === "Preliminar" && !isInPreliminary) continue;
         const drawDate = new Date(cupStart.getTime() + s.drawMatchday * 86400000);
         const iso = toDateOnly(drawDate);
         drawDays.set(iso, [...(drawDays.get(iso) ?? []), String(s.round)]);
@@ -984,9 +993,22 @@ function CalendarPage() {
     const add = (comp: CompKey) => {
       if (!comps.includes(comp)) comps.push(comp);
     };
-    const inEuropean = (comp: "ucl" | "uel" | "uecl") =>
-      (save as any)[comp]?.participants?.includes(mine) ||
-      (save.faseL?.competitions?.[`qualifying-${comp}`]?.participants?.includes(mine) ?? false);
+    const inEuropean = (comp: "ucl" | "uel" | "uecl") => {
+      if ((save as any)[comp]?.participants?.includes(mine)) return true;
+      if (save.faseL?.competitions?.[`qualifying-${comp}`]?.participants?.includes(mine))
+        return true;
+      // Temporada 1: save.ucl/uel/uecl nacen null hasta visitar la página;
+      // sin este respaldo el Madrid perdería el sorteo Champions del
+      // calendario y de la leyenda.
+      if (!(save as any)[comp]) {
+        try {
+          return getEuropeanParticipantsForSave(save as never, comp).includes(mine);
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    };
     if (inEuropean("ucl")) add("ucl");
     if (inEuropean("uel")) add("uel");
     if (inEuropean("uecl")) add("uecl");
@@ -1007,6 +1029,31 @@ function CalendarPage() {
     if (hasPlayoff) add("playoff");
     return comps;
   }, [save, fixtures]);
+
+  // Sorteos del calendario y de la leyenda: solo competiciones en las que
+  // participa el club del usuario (Madrid: Copa y Champions; nada de
+  // Europa/Conference/Libertadores ajenas). La supercopa solo cuenta si es
+  // una de las que sortean semifinales y el club está en ella. Consultar
+  // sorteos ajenos sigue siendo posible desde cada competición.
+  const drawCompetitions = useMemo<DrawCompKey[]>(() => {
+    const withDraw: DrawCompKey[] = [
+      "cup",
+      "ucl",
+      "uel",
+      "uecl",
+      "libertadores",
+      "sudamericana",
+      "afc",
+      "concacaf",
+    ];
+    const comps = withDraw.filter((comp) => legendCompetitions.includes(comp));
+    if (
+      drawCeremonies.some((ceremony) => ceremony.comp === "supercup" && ceremony.userParticipates)
+    ) {
+      comps.push("supercup");
+    }
+    return comps;
+  }, [legendCompetitions, drawCeremonies]);
 
   const seasonSpecials = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -1095,10 +1142,12 @@ function CalendarPage() {
       }
 
       const draws: DayDraw[] = [];
-      for (const round of cupDrawDays.get(iso) ?? []) {
-        draws.push({ comp: "cup", label: `Sorteo de copa · ${round}`, id: `cup:${round}` });
+      if (drawCompetitions.includes("cup")) {
+        for (const round of cupDrawDays.get(iso) ?? []) {
+          draws.push({ comp: "cup", label: `Sorteo de copa · ${round}`, id: `cup:${round}` });
+        }
       }
-      for (const type of uclDrawDays.get(iso) ?? []) {
+      for (const type of drawCompetitions.includes("ucl") ? (uclDrawDays.get(iso) ?? []) : []) {
         draws.push({
           comp: "ucl",
           label: `Sorteo Champions League · ${type === "league" ? "Liga" : type === "playoff" ? "Play-off" : "Octavos"}`,
@@ -1107,6 +1156,7 @@ function CalendarPage() {
         });
       }
       for (const entry of europeanDrawDays.get(iso) ?? []) {
+        if (!drawCompetitions.includes(entry.comp)) continue;
         draws.push({
           comp: entry.comp,
           label: entry.label,
@@ -1116,6 +1166,14 @@ function CalendarPage() {
       }
       for (const ceremony of drawCeremonies) {
         if (ceremony.date !== iso) continue;
+        // Solo sorteos del club: clasificatorias/supercopa/Concacaf exigen
+        // estar en el sorteo; el de octavos continentales se anuncia si el
+        // club juega la competición y aún no se conocen los clasificados.
+        const knockoutPending =
+          ceremony.key.endsWith("-knockout") &&
+          ceremony.participants.length === 0 &&
+          drawCompetitions.includes(ceremony.comp);
+        if (!ceremony.userParticipates && !knockoutPending) continue;
         draws.push({
           comp: ceremony.comp,
           label: ceremony.label,
@@ -1155,6 +1213,7 @@ function CalendarPage() {
       uclDrawDays,
       europeanDrawDays,
       drawCeremonies,
+      drawCompetitions,
       save,
       seasonSpecials,
       currentDateIso,
@@ -2577,6 +2636,7 @@ function CalendarPage() {
             clubName={myTeamId ? teamNameOf(myTeamId) : undefined}
             seasonLabel={`Temporada ${seasonStartYear}/${String((seasonStartYear + 1) % 100).padStart(2, "0")}`}
             legendCompetitions={legendCompetitions}
+            legendDrawCompetitions={drawCompetitions}
           />
 
           <aside className="flex flex-col gap-4 xl:sticky xl:top-4">

@@ -4,6 +4,7 @@
  */
 
 import { applySeasonEndProgression } from "./playerProgression";
+import { archiveSeasonEvolution } from "./playerEvolutionHistory";
 import type { Player } from "@/data/players";
 
 /**
@@ -20,10 +21,15 @@ export function applySeasonEndProgressionToAll(
 
     const playerTeamId = teamId || player.teamId;
 
-    const updatedStats = applySeasonEndProgression(
+    const updatedStats = archiveSeasonEvolution(
       player.dynamicStats,
-      player.age,
-      player.positions,
+      applySeasonEndProgression(
+        player.dynamicStats,
+        player.age,
+        player.positions,
+        seasonNumber,
+        playerTeamId,
+      ),
       seasonNumber,
       playerTeamId,
     );
@@ -51,10 +57,15 @@ export function applySeasonEndProgressionToPlayer(
 
   const playerTeamId = teamId || player.teamId;
 
-  const updatedStats = applySeasonEndProgression(
+  const updatedStats = archiveSeasonEvolution(
     player.dynamicStats,
-    player.age,
-    player.positions,
+    applySeasonEndProgression(
+      player.dynamicStats,
+      player.age,
+      player.positions,
+      seasonNumber,
+      playerTeamId,
+    ),
     seasonNumber,
     playerTeamId,
   );

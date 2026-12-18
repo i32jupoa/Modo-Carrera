@@ -5028,7 +5028,7 @@ function applyMatchToStatsImpl(
         const gk = homeXI.find((p) => p.positions.includes("GK"));
         if (gk && gk.teamId !== skipTeamId) store.recordCleanSheet(gk.id, statsCompetition);
         for (const defender of homeXI.filter((p) =>
-          p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos)),
+          (p.positions[0] === "MCD" || p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos))),
         )) {
           if (defender.teamId !== skipTeamId) store.recordDefensiveCleanSheet(defender.id);
         }
@@ -5037,7 +5037,7 @@ function applyMatchToStatsImpl(
         const gk = awayXI.find((p) => p.positions.includes("GK"));
         if (gk && gk.teamId !== skipTeamId) store.recordCleanSheet(gk.id, statsCompetition);
         for (const defender of awayXI.filter((p) =>
-          p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos)),
+          (p.positions[0] === "MCD" || p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos))),
         )) {
           if (defender.teamId !== skipTeamId) store.recordDefensiveCleanSheet(defender.id);
         }
@@ -8965,7 +8965,7 @@ export function simulateNationalCupsThroughDate(
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
     // Draw foreign rounds whose draw date has arrived; this creates fixtures but
     // deliberately does not simulate them.
-    next = autoDrawForeignCups(next, cutoffDate);
+    next = autoDrawForeignCups(next, cutoffDate, includeUserTeam);
 
     const pendingByDate = new Map<string, Map<string, number>>();
 
@@ -9019,7 +9019,7 @@ export function simulateNationalCupsThroughDate(
 
     // A completed cup round may now unlock the next draw. Re-run the draw gate
     // before looking for the next due date.
-    next = autoDrawForeignCups(next, cutoffDate);
+    next = autoDrawForeignCups(next, cutoffDate, includeUserTeam);
 
     // Avoid an infinite loop on a malformed legacy fixture.
     const remaining = Object.values(next.cupFixtures ?? {})
@@ -9385,7 +9385,7 @@ export function repairCurrentSeasonPlayerStats(save: SaveGame): {
 
 // Shared helper: given a squad of players and a result, record goals/assists/cards/injuries
 
-function recordFakeMatchStats(
+export function recordFakeMatchStats(
   store: ReturnType<typeof usePlayersStore.getState>,
   homePlayers: Player[],
   awayPlayers: Player[],
@@ -9431,6 +9431,18 @@ function recordFakeMatchStats(
       competition,
       minuteMap.has(playerId) ? minuteMap.get(playerId) : 90,
     );
+  }
+
+  // Auditoría de demarcaciones (2026-12-18): las notas de partido solo se
+  // registraban en la liga del usuario (applyMatchToStats) y en vivo. Todo
+  // el resto del mundo (ligas de fondo, copa CPU, Europa de fondo) llegaba
+  // a la progresión con nota neutra silenciosa, y eso congelaba justo a
+  // las demarcaciones que viven de la nota (central 68% de su índice,
+  // MCD 52%): el mejor central de una liga de fondo subía +0,1/+0,2 en su
+  // temporadón frente a +1,5/+1,8 con la nota registrada. El resultado ya
+  // trae las notas; solo faltaba registrarlas aquí igual que allí.
+  for (const pr of result.ratings ?? []) {
+    store.recordMatchRating(pr.playerId, pr.rating);
   }
 
   const isGoalEvent = (event: any) =>
@@ -9585,7 +9597,7 @@ function recordFakeMatchStats(
     if (gk) store.recordCleanSheet(gk.id, competition);
     const homeLineup = result.homeLineup ?? homePlayers;
     for (const defender of homeLineup.filter((p) =>
-      p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos)),
+      (p.positions[0] === "MCD" || p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos))),
     )) {
       store.recordDefensiveCleanSheet(defender.id);
     }
@@ -9595,7 +9607,7 @@ function recordFakeMatchStats(
     if (gk) store.recordCleanSheet(gk.id, competition);
     const awayLineup = result.awayLineup ?? awayPlayers;
     for (const defender of awayLineup.filter((p) =>
-      p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos)),
+      (p.positions[0] === "MCD" || p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos))),
     )) {
       store.recordDefensiveCleanSheet(defender.id);
     }
@@ -11347,7 +11359,13 @@ export function getCurrentCupRound(save: SaveGame, league: LeagueId): string | n
 
  */
 
-export function autoDrawForeignCups(save: SaveGame, currentDate?: string): SaveGame {
+export function autoDrawForeignCups(
+  save: SaveGame,
+  currentDate?: string,
+  // true en simulación completa (salto/simulación de temporada): la copa
+  // del país del usuario también se sortea sola aunque su club siga vivo.
+  drawUserCupEvenIfAlive = false,
+): SaveGame {
   const next: SaveGame = createFastMutationSnapshot(save);
 
   const userLeague = next.myLeague;
@@ -11652,48 +11670,125 @@ export function autoDrawForeignCups(save: SaveGame, currentDate?: string): SaveG
       // Match simulation is intentionally NOT performed here.
       // processScheduledBackgroundSims() handles a small batch each day.
     }
+
+    const foreignFinal = list.find((f) => f.round === "Final" && !f.promotionPlayoff);
+    if (foreignFinal?.result && !next.cupChampion?.[primaryLeague]) {
+      next.cupChampion = { ...(next.cupChampion ?? {}) };
+      next.cupChampion[primaryLeague] =
+        getCupMatchWinner(foreignFinal.result) === "home"
+          ? foreignFinal.homeId
+          : foreignFinal.awayId;
+    }
   }
 
-  // The user's country follows exactly the same preliminary-round lifecycle.
-  // A bye for the controlled team must NOT skip the national cup's preliminary
-  // round for everyone else. Create that round when its draw date arrives, but
-  // do not create the first main round here; that still waits for the global
-  // completion gate and (when relevant) the user's draw UI.
+  // Copa del país del usuario: mismo ciclo que las extranjeras. Si su club
+  // sigue en el sorteo, manda la ceremonia/modal (o el salto, que pasa
+  // drawUserCupEvenIfAlive); si ya cayó o no entra en esa ronda, el sorteo
+  // se hace solo. Antes nadie sorteaba la ronda siguiente tras su
+  // eliminación: la copa se paraba en dieciseisavos y la puerta global
+  // bloqueaba también cuartos del resto de países.
   if (userCountry) {
     const primaryLeague = getPrimaryLeagueForCountry(userCountry) as LeagueId | undefined;
     if (primaryLeague) {
       const country = userCountry;
       const freshCupData = initCup(country, seasonStartYear);
       const freshSchedule = getCupStructureForCountry(country, seasonStartYear).schedule;
-      const firstRound = freshSchedule[0];
-      if (firstRound?.round === "Preliminar") {
-        let list = next.cupFixtures[primaryLeague];
-        if (!Array.isArray(list)) {
-          next.cupFixtures[primaryLeague] = [];
+      if (!Array.isArray(next.cupFixtures[primaryLeague])) {
+        next.cupFixtures[primaryLeague] = [];
+      }
+      let list = next.cupFixtures[primaryLeague];
+      const ensureCloned = () => {
+        if (next.cupFixtures[primaryLeague] === save.cupFixtures[primaryLeague]) {
+          next.cupFixtures[primaryLeague] = [...list];
           list = next.cupFixtures[primaryLeague];
         }
+      };
+      const cupFixturesOf = (round: string) =>
+        list.filter((f) => f.round === round && !f.promotionPlayoff);
+      const winnersOf = (round: string) =>
+        cupFixturesOf(round).map((f) =>
+          getCupMatchWinner(f.result) === "home" ? f.homeId : f.awayId,
+        );
 
-        const prelimFixtures = list.filter((f) => f.round === "Preliminar");
-        if (cupDayOffset >= firstRound.drawMatchday && prelimFixtures.length === 0) {
-          const preliminaryTeams = freshCupData.preliminaryParticipants || [];
-          const clonedList =
-            next.cupFixtures[primaryLeague] === save.cupFixtures[primaryLeague] ? [...list] : list;
-          next.cupFixtures[primaryLeague] = clonedList;
+      // Campeón si la final ya se jugó (save parado incluido).
+      const finalFixture = cupFixturesOf("Final")[0];
+      if (finalFixture?.result && !next.cupChampion?.[primaryLeague]) {
+        next.cupChampion = { ...(next.cupChampion ?? {}) };
+        next.cupChampion[primaryLeague] =
+          getCupMatchWinner(finalFixture.result) === "home"
+            ? finalFixture.homeId
+            : finalFixture.awayId;
+      }
 
-          for (let i = 0; i < preliminaryTeams.length; i += 2) {
-            if (i + 1 >= preliminaryTeams.length) continue;
-            clonedList.push({
-              id: `cup-${primaryLeague}-prelim-${i}`,
+      for (let stepIdx = 0; stepIdx < freshSchedule.length; stepIdx++) {
+        const step = freshSchedule[stepIdx];
+        if (cupDayOffset < step.drawMatchday) break;
+        if (cupFixturesOf(step.round).length > 0) continue;
+
+        // Puerta global: la ronda anterior del calendario común completa.
+        const previousStep = freshSchedule[stepIdx - 1];
+        if (previousStep && !isGlobalNationalCupRoundComplete(next, previousStep.globalSlot)) {
+          break;
+        }
+        if (previousStep && cupFixturesOf(previousStep.round).some((f) => !f.result)) {
+          break;
+        }
+
+        let drawTeams: string[];
+        if (step.round === "Preliminar") {
+          drawTeams = [...(freshCupData.preliminaryParticipants ?? [])];
+        } else if (previousStep?.round === "Preliminar") {
+          const mainBracketTeams = freshCupData.participants.filter(
+            (id) => !freshCupData.preliminaryParticipants?.includes(id),
+          );
+          drawTeams = [...winnersOf("Preliminar"), ...mainBracketTeams];
+        } else if (previousStep) {
+          drawTeams = winnersOf(previousStep.round);
+        } else {
+          drawTeams = [...freshCupData.participants];
+        }
+        if (drawTeams.length < 2 || drawTeams.length % 2 !== 0) break;
+
+        const userInDraw = drawTeams.includes(next.myTeamId);
+        if (userInDraw && !drawUserCupEvenIfAlive && step.round !== "Preliminar") {
+          // Sigue vivo: ceremonia del usuario, no auto-sorteo silencioso.
+          break;
+        }
+
+        ensureCloned();
+        if (step.round === "Preliminar") {
+          for (let i = 0; i + 1 < drawTeams.length; i += 2) {
+            const id = `cup-${primaryLeague}-prelim-${i}`;
+            if (list.some((existing) => existing.id === id)) continue;
+            list.push({
+              id,
               competition: "cup",
               league: primaryLeague,
-              matchday: firstRound.matchday,
+              matchday: step.matchday,
               round: "Preliminar",
-              date: nationalCupDateForSeason(firstRound.matchday, seasonStartYear),
-              homeId: preliminaryTeams[i],
-              awayId: preliminaryTeams[i + 1],
+              date: nationalCupDateForSeason(step.matchday, seasonStartYear),
+              homeId: drawTeams[i],
+              awayId: drawTeams[i + 1],
             });
           }
+        } else {
+          const built = buildNextRound(
+            "cup",
+            primaryLeague,
+            previousStep?.round ?? "",
+            drawTeams,
+            { matchday: step.matchday, round: step.round, drawMatchday: step.drawMatchday },
+            stepIdx,
+            seasonStartYear,
+          );
+          for (const fixture of built) {
+            if (!list.some((existing) => existing.id === fixture.id)) list.push(fixture);
+          }
+          if (next.cupDrawPending?.round === step.round) next.cupDrawPending = null;
         }
+        // Una ronda por llamada: la siguiente espera a que esta se juegue
+        // y a su fecha de sorteo; el avance diario/salto vuelve a entrar.
+        break;
       }
     }
   }
@@ -13697,13 +13792,34 @@ export function recordContinentalMatchStats(
       (store.getSimSquad(teamId) ?? []).find(
         (pl: any) => xi.includes(pl.id) && (pl.positions ?? []).includes("GK"),
       );
+    // Auditoría de demarcaciones (2026-12-18): la ruta continental de
+    // fondo tampoco registraba la portería defensiva (solo la del GK) ni
+    // las notas si el resultado las trae.
+    for (const pr of result.ratings ?? []) {
+      if (pr?.playerId && Number.isFinite(Number(pr.rating))) {
+        store.recordMatchRating(pr.playerId, pr.rating);
+      }
+    }
+    const defensiveClean = (teamId: string, xi: string[]) => {
+      for (const pl of store.getSimSquad(teamId) ?? []) {
+        const pos = (pl as any).positions ?? [];
+        if (
+          xi.includes((pl as any).id) &&
+          (pos[0] === "MCD" || pos.some((x: string) => ["DFC", "LD", "LI"].includes(x)))
+        ) {
+          store.recordDefensiveCleanSheet((pl as any).id);
+        }
+      }
+    };
     if ((result.awayGoals ?? 0) === 0) {
       const gk = gkOf(fixture.homeId, homeXI);
       if (gk) store.recordCleanSheet(gk.id, competition);
+      defensiveClean(fixture.homeId, homeXI);
     }
     if ((result.homeGoals ?? 0) === 0) {
       const gk = gkOf(fixture.awayId, awayXI);
       if (gk) store.recordCleanSheet(gk.id, competition);
+      defensiveClean(fixture.awayId, awayXI);
     }
     const motmId =
       result.mvp?.playerId ??

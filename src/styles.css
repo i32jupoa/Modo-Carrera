@@ -8541,6 +8541,45 @@ html[data-room-backdrop="ready"] .game-ambient-shade {
 .pd-tooltip__delta[data-dir="down"] {
   color: var(--ct-loss);
 }
+.pd-tooltip__detail {
+  margin-top: 0.3rem;
+  max-width: 16rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.pd-season-history {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.pd-season-history th,
+.pd-season-history td {
+  padding: 0.35rem 0.5rem;
+  text-align: right;
+  border-top: 1px solid var(--ct-line-soft);
+}
+.pd-season-history thead th {
+  border-top: 0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.pd-season-history th:first-child,
+.pd-season-history td:first-child {
+  text-align: left;
+}
+.pd-season-history tbody th {
+  font-weight: 700;
+  color: var(--foreground);
+}
+.pd-season-history td {
+  color: var(--muted-foreground);
+}
 
 /* Contrato */
 .pd-alert {

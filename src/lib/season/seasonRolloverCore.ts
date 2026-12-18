@@ -1,4 +1,5 @@
 import { formatSeasonLabel, getSeasonStartYear } from "./calendarFactory.ts";
+import { archivePendingMonthlyEvolution } from "../playerEvolutionHistory.ts";
 
 export type SeasonRolloverDates = {
   fromSeason: string;
@@ -76,6 +77,10 @@ export function resetPlayerSeasonCounters<T extends Record<string, any>>(
     previous.dynamicStats && typeof previous.dynamicStats === "object"
       ? {
           ...previous.dynamicStats,
+          // Si la progresión de fin de temporada no llegó a archivar la
+          // curva de la temporada que termina (etapa anti-bloqueo fallida),
+          // se archiva aquí antes de vaciar monthlyStats. Nunca lanza.
+          careerSeasons: archivePendingMonthlyEvolution(previous.dynamicStats),
           seasonGoals: 0,
           seasonAssists: 0,
           seasonAppearances: 0,
