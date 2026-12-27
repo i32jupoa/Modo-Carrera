@@ -59,7 +59,11 @@ import {
   windowForDate,
   windowKeyForDate,
 } from "./MarketSimulation";
-import { isMarketOpenForIso } from "@/lib/transferWindows";
+import {
+  canPayReleaseClauseOn,
+  isMarketOpenForIso,
+  RELEASE_CLAUSE_SUMMER_ONLY_REASON,
+} from "@/lib/transferWindows";
 import {
   FREE_AGENT_IMPORTANT_OVR,
   MARKET_TIMING,
@@ -1490,6 +1494,9 @@ export function improvePlayerTerms(
   if (!deal || deal.stage !== "player-terms") {
     return { ok: false, reason: "No hay negociación de condiciones del jugador abierta." };
   }
+  if (expireReleaseClauseDealOutsideSummer(deal, date)) {
+    return { ok: false, reason: RELEASE_CLAUSE_SUMMER_ONLY_REASON };
+  }
   const player = getPlayer(deal.playerId);
   if (!player) return { ok: false, reason: "Jugador no encontrado." };
 
@@ -1643,12 +1650,35 @@ function applyAgreedLoanClauses(deal: UserDeal): void {
  * contrato y lo registra en el historial. El store del juego se actualiza
  * fuera (compra/venta real de la plantilla del usuario).
  */
+/**
+ * Clausulazos solo en verano (2026-12-27): una negociación de cláusula que
+ * siga viva fuera del verano caduca sin pagarse, no se arrastra a invierno.
+ * Devuelve true si la ha caducado.
+ */
+function expireReleaseClauseDealOutsideSummer(deal: UserDeal, date: string): boolean {
+  if (!deal.offer.isReleaseClause) return false;
+  if (deal.stage === "completed" || deal.stage === "failed") return false;
+  if (canPayReleaseClauseOn(date)) return false;
+  deal.stage = "failed";
+  deal.finishedOn = date;
+  deal.offer.status = "withdrawn";
+  deal.blockedForWindow = undefined;
+  dropInterest(deal.playerId, deal.userClubId);
+  log(deal, date, `${RELEASE_CLAUSE_SUMMER_ONLY_REASON} La negociación queda anulada.`);
+  return true;
+}
+
 export function finalizeUserDeal(dealId: string, date: string): FinalizeResult {
+  const deal = deals.get(dealId);
+  if (!deal) return { ok: false, reason: "Negociación no encontrada." };
+  // Clausulazos solo en verano: caduca aunque el mercado esté cerrado,
+  // para que nunca quede viva camino del invierno.
+  if (expireReleaseClauseDealOutsideSummer(deal, date)) {
+    return { ok: false, reason: RELEASE_CLAUSE_SUMMER_ONLY_REASON };
+  }
   if (!isMarketOpenForIso(date)) {
     return { ok: false, reason: "El mercado de fichajes está cerrado." };
   }
-  const deal = deals.get(dealId);
-  if (!deal) return { ok: false, reason: "Negociación no encontrada." };
   if (getPlayer(deal.playerId)?.retired) {
     return {
       ok: false,
@@ -1848,6 +1878,18 @@ export function advanceUserDeals(userClubId: string, date: string): UserDealEven
         events,
         deal,
         `${deal.playerName} se ha retirado. La negociación queda anulada.`,
+        "bad",
+      );
+      continue;
+    }
+
+    // Clausulazo vivo fuera de verano (p. ej. salto directo a enero):
+    // caduca sin pagarse y se avisa, no se arrastra al invierno.
+    if (expireReleaseClauseDealOutsideSummer(deal, date)) {
+      pushEvent(
+        events,
+        deal,
+        `${RELEASE_CLAUSE_SUMMER_ONLY_REASON} Se cae la negociación por ${deal.playerName}.`,
         "bad",
       );
       continue;
@@ -3515,8 +3557,13 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
       const typeRoll = seededUnit("loan-type", player.id, borrowerId, date);
       const type: Extract<TransferType, "loan" | "loan-option" | "loan-obligation"> =
         typeRoll < 0.72 ? "loan" : typeRoll < 0.93 ? "loan-option" : "loan-obligation";
+      // buildLoanTerms deja loanDurationMonths a 0; la duración real se
+      // fija aquí una sola vez y es la que usan la oferta y los textos.
+      // Antes la oferta se corregía al crearla pero el mensaje y el
+      // historial seguían diciendo «0 meses» (auditoría 22-12-2026).
       const clauses = {
         ...buildLoanTerms(player.id, type, `${player.id}-${borrowerId}-${date}`),
+        loanDurationMonths: defaultLoanDuration(date),
         squadRole: minimumSquadRole(player.id, borrowerId, cacheKey),
       };
       const fee =
@@ -3539,7 +3586,7 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
         amount: fee,
         wageOffer: player.contract.wage,
         type,
-        clauses: { ...clauses, loanDurationMonths: defaultLoanDuration(date) },
+        clauses,
         date,
       });
       const valuation = valuePlayer(player.id, {

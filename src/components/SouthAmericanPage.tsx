@@ -24,6 +24,8 @@ import {
   saveSave,
   initializeSouthAmericanCompetitions,
   initializeAfcCompetition,
+  grantSouthAmericanParticipation,
+  grantAfcParticipation,
 } from "@/lib/store";
 import { teamById, LEAGUES } from "@/data/teams";
 import type { Fixture, Standing } from "@/lib/season";
@@ -105,8 +107,15 @@ export function SouthAmericanPage({ comp }: { comp: ContinentalKey }) {
       if (!s[comp]) {
         if (comp === "afc") initializeAfcCompetition(s);
         else initializeSouthAmericanCompetitions(s);
-        saveSave(s);
       }
+      // Participación al entrar, idempotente por ledger (auditoría
+      // 23-12-2026): antes la página creaba y persistía el estado sin
+      // conceder, y al avanzar solo se concedía si el estado faltaba,
+      // así que entrar antes de avanzar perdía el premio. Se concede y
+      // se persiste también con estado presente (save heredado).
+      if (comp === "afc") grantAfcParticipation(s);
+      else grantSouthAmericanParticipation(s);
+      saveSave(s);
       setSave({ ...s });
     } else {
       setSave(null);

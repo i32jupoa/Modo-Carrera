@@ -102,6 +102,15 @@ export function windowForDate(date: string): TransferWindowId {
   return "closed";
 }
 
+/** Regla de Álvaro (2026-12-27): clausulazos solo en el mercado de verano. */
+export const RELEASE_CLAUSE_SUMMER_ONLY_REASON =
+  "Los clausulazos solo se pueden hacer en el mercado de verano.";
+
+/** ¿Se puede pagar una cláusula de rescisión en esta fecha? Solo en verano. */
+export function canPayReleaseClauseOn(date: string): boolean {
+  return windowForDate(date) === "summer";
+}
+
 export function activeTransferWindowLabel(d: Date): string | null {
   if (isSummerTransferWindow(d)) return TRANSFER_WINDOWS.summer.label;
   if (isWinterTransferWindow(d)) return TRANSFER_WINDOWS.winter.label;

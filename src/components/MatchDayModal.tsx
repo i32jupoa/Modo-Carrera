@@ -92,7 +92,15 @@ export function MatchDayModal() {
 
           const cupMatchDateIso = getCupFixtureDateIso(f, getSeasonStartYear(save.season));
 
-          if (cupMatchDateIso === currentDate && !dismissedMatchIds.includes(f.id)) {
+          // También un partido de copa vencido sin jugar (sorteo reanudado
+          // tarde en un save parado): se presenta para jugarlo en vez de
+          // quedar invisible porque su fecha ya pasó. Si el usuario lo
+          // descarta y avanza, la puesta al día de copas lo simula.
+          if (
+            cupMatchDateIso &&
+            cupMatchDateIso <= currentDate &&
+            !dismissedMatchIds.includes(f.id)
+          ) {
             usePlayersStore.setState({
               pendingUserMatch: {
                 id: f.id,

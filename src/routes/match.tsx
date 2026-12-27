@@ -36,7 +36,11 @@ import {
   simulateAfcThroughDate,
   simulateFaseLThroughDate,
 } from "@/lib/store";
-import { isContinentalOrFaseLFixture, liveStatsCompetition } from "@/lib/faseL";
+import {
+  faseLFixtureLabel,
+  isContinentalOrFaseLFixture,
+  liveStatsCompetition,
+} from "@/lib/faseL";
 import { uclDayOffset, isUCLLeaguePhaseFixture } from "@/data/ucl";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { applyResult, Fixture } from "@/lib/season";
@@ -155,11 +159,14 @@ import {
   DEFAULT_FORMATION,
   normalizeFormation,
   normalizeStoppageTimes,
-  promotionTieLevelAtScores,
+  aggregateGoalsAtScores,
+  decisiveTieResolution,
   getEuropeanFixtureList,
+  findFixtureAnywhere,
   findFixtureInEuropeanCompetitions,
   findFixtureInContinental,
   isLiveKnockoutFixture,
+  isGoalEventType,
   europeanCompetitionOf,
   isEuropeanFixture,
   normalizeLiveArray,
@@ -221,6 +228,10 @@ function MatchPage() {
   const [returningFromLineupEdit, setReturningFromLineupEdit] = useState(false);
   const [penaltyShootoutIndex, setPenaltyShootoutIndex] = useState(0);
   const [penaltyShootoutData, setPenaltyShootoutData] = useState<any[]>([]);
+  // El reloj de la tanda nace en el mismo handler que fija el estado:
+  // su cierre veía penaltyShootoutData vacío y la tanda se guardaba
+  // sin lanzamientos (solo el marcador). El ref lleva la tanda real.
+  const penaltyShootoutDataRef = useRef<any[]>([]);
   const [penaltyOrderIds, setPenaltyOrderIds] = useState<string[]>([]);
   const [pendingPenaltyShootout, setPendingPenaltyShootout] = useState<{
     homeXI: any[];
@@ -340,6 +351,7 @@ function MatchPage() {
   const isExtraTimeRef = useRef(false);
   const halftimeDoneRef = useRef(false);
   const etHalftimeDoneRef = useRef(false);
+  const extraTimePlayedRef = useRef(false);
   const [liveFormation, setLiveFormation] = useState<string | null>(null);
   const restoredRef = useRef(false);
   // When returning from Dirección de equipo, the live snapshot is hydrated
@@ -407,18 +419,7 @@ function MatchPage() {
       // saves and the different match engines (league/cup/UCL/UEL/UECL) have
       // produced slightly different result payloads over time. A malformed
       // array/object here used to throw before the MatchPage could render again.
-      fx = s.fixtures?.[s.myLeague]?.find((f: any) => f.id === st.fixtureId);
-      if (!fx) {
-        for (const lg of Object.keys(s.cupFixtures || {})) {
-          const list = (s.cupFixtures as any)?.[lg];
-          if (!Array.isArray(list)) continue;
-          fx = list.find((f: any) => f.id === st.fixtureId);
-          if (fx) break;
-        }
-      }
-      if (!fx) fx = (s.uclFixtures || []).find((f: any) => f.id === st.fixtureId);
-      if (!fx) fx = findFixtureInEuropeanCompetitions(s, st.fixtureId);
-      if (!fx) fx = findFixtureInContinental(s, st.fixtureId);
+      fx = findFixtureAnywhere(s, st.fixtureId);
       if (!fx) return;
 
       const restoredResult = normalizeLiveResult(st.result ?? fx.result ?? {});
@@ -758,6 +759,47 @@ function MatchPage() {
         return;
       }
 
+      // Snapshot de la versión interactiva (retirada el 27-12-2026): si el
+      // partido quedó parado en un momento interactivo, su jugada se resuelve
+      // por el camino original (previa de peligro -> resolución) sin ofrecer
+      // la elección retirada y sin perder el evento de ese minuto. Si ya
+      // había elegido, se respeta la jugada transformada que guardó.
+      const legacyInteractive = (st as any).pendingInteractive;
+      if (legacyInteractive?.source) {
+        const legacySource = legacyInteractive.transformedSource ?? legacyInteractive.source;
+        const legacyMinute = Number(legacySource.minute ?? legacyInteractive.minute ?? m);
+        if (legacyMinute === 45 && !st.isExtraTime) halftimePendingAfterMomentRef.current = true;
+        const legacySide =
+          legacyInteractive.kind === "parada-rival" || legacyInteractive.kind === "falta-rival"
+            ? legacyInteractive.mySide === "home"
+              ? "away"
+              : "home"
+            : legacyInteractive.mySide;
+        const legacyMoment = {
+          id: `legacy-interactive-${legacyMinute}`,
+          type: "danger_chance",
+          minute: legacyMinute,
+          kicker: "⚽ Partido en directo",
+          title: "ACCIÓN EN MARCHA",
+          body: `${legacyInteractive.playerName ?? "El equipo"} participa en una acción que acelera el partido. Los dos equipos ajustan sus posiciones.`,
+          playerName: legacyInteractive.playerName,
+          playerId: legacyInteractive.playerId,
+          teamName: teamById(legacySide === "home" ? fx.homeId : fx.awayId)?.name ?? "",
+          teamSide: legacySide,
+          emoji: "⚽",
+          hardPause: true,
+        } as LiveMoment;
+        pendingSceneRef.current = { kind: "prelude", source: legacySource, moment: legacyMoment };
+        setLiveMoment(withCurrentMatchClockContext(legacyMoment) as LiveMoment);
+        pausedRef.current = true;
+        pauseReasonRef.current = "moment";
+        setIsPaused(true);
+        setPauseReason("moment");
+        resumeClockRef.current = null;
+        setResumeClockPending(false);
+        return;
+      }
+
       if (st.coachDecision) {
         pausedRef.current = true;
         pauseReasonRef.current = "coach";
@@ -908,19 +950,6 @@ function MatchPage() {
     }
   }, [routerState]);
 
-  // FAILSAFE: If matchType is not in router state, determine it from the fixture
-  useEffect(() => {
-    const fixture = fixtureRef.current;
-    if (!matchType && fixture) {
-      const determinedMatchType =
-        fixture.competition === "league" ? "LEAGUE" : fixture.competition === "cup" ? "CUP" : "UCL";
-      setMatchType(determinedMatchType);
-      setCupRound(fixture.competition === "cup" ? fixture.round : undefined);
-      setIsCupMatch(determinedMatchType === "CUP");
-      console.log("FAILSAFE: Determined matchType from fixture:", determinedMatchType);
-    }
-  }, [matchType]);
-
   // Store original lineup BEFORE applying temporary changes
   const originalLineupRef = useRef<string[] | null>(null);
   const originalFormationRef = useRef<string | null>(null);
@@ -1040,8 +1069,13 @@ function MatchPage() {
 
     const fixture = fixtureRef.current;
 
-    // Check if fixture already has extra time result - don't allow going to extra time again
-    if (fixture.result?.extraTime) {
+    // Check if fixture already has extra time result - don't allow going to extra time again.
+    // Se mira también la partida guardada: el fixture en memoria puede
+    // venir de antes de registrar la prórroga.
+    const persisted = loadSave();
+    const persistedFixture = persisted ? findFixtureAnywhere(persisted, fixture.id) : null;
+    if (fixture.result?.extraTime || persistedFixture?.result?.extraTime) {
+      if (persistedFixture) fixtureRef.current = persistedFixture;
       console.log("Fixture already has extra time result, cannot go to extra time again");
       return;
     }
@@ -1105,7 +1139,15 @@ function MatchPage() {
       markExtraTimeEvent(event),
     );
 
-    // Reset minute to 90 for extra time playback
+    // Reset minute to 90 for extra time playback. El marcador de la
+    // prórroga también nace a cero: si por cualquier camino se volviera
+    // a entrar, los goles no se acumulan sobre la prórroga anterior.
+    extraTimeHomeScoreRef.current = 0;
+    extraTimeAwayScoreRef.current = 0;
+    setExtraTimeHomeScore(0);
+    setExtraTimeAwayScore(0);
+    etHalftimeDoneRef.current = false;
+    extraTimePlayedRef.current = true;
     setMinute(90);
     minuteRef.current = 90;
     isExtraTimeRef.current = true;
@@ -1183,7 +1225,7 @@ function MatchPage() {
 
         // Update scores using refs for immediate access
         eventsAtMinute.forEach((ev) => {
-          if (ev.type === "goal") {
+          if (isGoalEventType(ev.type)) {
             console.log(`Goal at minute ${m}: ${ev.team} team scores`);
             if (ev.team === "home") {
               extraTimeHomeScoreRef.current += 1;
@@ -1239,32 +1281,15 @@ function MatchPage() {
     // In a promotion/relegation playoff, extra time is adjudicated on the tie aggregate.
     // Fase M: aggregateTied estaba sin declarar (ReferenceError al acabar la
     // prórroga). Inicial = empate del partido; playoff/ida-vuelta recalculan.
-    let aggregateTied = totalHomeScore === totalAwayScore;
     const currentFixture = fixtureRef.current;
-    const isLeg2 = currentFixture?.round?.endsWith("-Leg2");
-    if (currentFixture?.promotionPlayoff) {
-      aggregateTied = promotionTieLevelAtScores(
-        save,
-        currentFixture,
-        totalHomeScore,
-        totalAwayScore,
-      );
-    } else if (isLeg2) {
-      const aggregateFixtures = currentFixture?.europeanCompetition
-        ? getEuropeanFixtureList(save, currentFixture.europeanCompetition)
-        : (save?.uclFixtures ?? []);
-      const leg1 = aggregateFixtures.find(
-        (l) =>
-          l.round === currentFixture!.round!.replace("Leg2", "Leg1") &&
-          ((l.homeId === currentFixture!.awayId && l.awayId === currentFixture!.homeId) ||
-            (l.homeId === currentFixture!.homeId && l.awayId === currentFixture!.awayId)),
-      );
-      if (leg1?.result) {
-        const aggHome = totalHomeScore + leg1.result.awayGoals;
-        const aggAway = totalAwayScore + leg1.result.homeGoals;
-        aggregateTied = aggHome === aggAway;
-      }
-    }
+    // Global por equipo con la ida de cualquier competición a doble
+    // partido (Europa, playoff, fase L/continental): antes solo se
+    // miraba playoff y vuelta europea, y el resto decidía por el
+    // marcador del partido.
+    const aggregate = currentFixture
+      ? aggregateGoalsAtScores(save, currentFixture, totalHomeScore, totalAwayScore)
+      : { home: totalHomeScore, away: totalAwayScore };
+    const aggregateTied = aggregate.home === aggregate.away;
 
     const advantageRule =
       currentFixture?.promotionPlayoff?.tiebreak === "advantage-after-extra-time" ||
@@ -1356,6 +1381,7 @@ function MatchPage() {
       homePenaltyOrderIds: userIsHome ? userOrder : undefined,
       awayPenaltyOrderIds: userIsHome ? undefined : userOrder,
     });
+    penaltyShootoutDataRef.current = penaltyResult.shootout;
     setPenaltyShootoutData(penaltyResult.shootout);
     setPenaltyShootoutIndex(0);
     setPendingPenaltyShootout(null);
@@ -1402,10 +1428,10 @@ function MatchPage() {
       setPenaltyShootoutIndex(idx + 1);
 
       // Check if shootout should end early (traditional format)
-      const homeGoals = penaltyShootoutData
+      const homeGoals = shootout
         .slice(0, idx + 1)
         .filter((s) => s.team === "home" && s.scored).length;
-      const awayGoals = penaltyShootoutData
+      const awayGoals = shootout
         .slice(0, idx + 1)
         .filter((s) => s.team === "away" && s.scored).length;
       const roundsPlayed = Math.ceil((idx + 1) / 2);
@@ -1453,32 +1479,25 @@ function MatchPage() {
       homeScore + extraTimeHomeScoreRef.current,
       awayScore + extraTimeAwayScoreRef.current,
       true,
-      { homeGoals: extraTimeHomeScoreRef.current, awayGoals: extraTimeAwayScoreRef.current },
+      // Penaltis directos (vuelta fase L/continental, playoff sin
+      // prórroga): no registrar una prórroga 0-0 que no se jugó.
+      extraTimePlayedRef.current
+        ? { homeGoals: extraTimeHomeScoreRef.current, awayGoals: extraTimeAwayScoreRef.current }
+        : undefined,
       { homeGoals: finalHomePenaltyScore, awayGoals: finalAwayPenaltyScore },
       matchType === "UCL" || isEuropeanFixture(fixture),
     );
 
-    // Reload the fixture from save to get updated result
+    // Recargar el fixture guardado en TODAS las colecciones: la copia
+    // anterior solo asignaba fixtureRef en la rama de copa, así que en
+    // Champions/Europa/continental el fixture en memoria quedaba sin
+    // prórroga ni tanda, el botón «Ir a la prorroga» reaparecía y la
+    // prórroga se rejuega acumulando goles sin poder salir del partido
+    // (auditoría vuelta 21-12-2026).
     const s = loadSave();
     if (s) {
-      let found = null;
-      if (isEuropeanFixture(fixture)) {
-        found = findFixtureInEuropeanCompetitions(s, fixture.id);
-      } else if (matchType === "UCL" && s.uclFixtures) {
-        found = s.uclFixtures.find((f) => f.id === fixture.id);
-      }
-      // If not found in UCL, check cup fixtures
-      if (!found) {
-        for (const [league, fixtures] of Object.entries(s.cupFixtures)) {
-          if (!Array.isArray(fixtures)) continue;
-          found = fixtures.find((f) => f.id === fixture.id);
-          if (found) {
-            fixtureRef.current = found;
-
-            break;
-          }
-        }
-      }
+      const found = findFixtureAnywhere(s, fixture.id);
+      if (found) fixtureRef.current = found;
 
       // Update the save state with the reloaded save
       setSave(s);
@@ -1531,27 +1550,16 @@ function MatchPage() {
       matchType === "UCL" || isEuropeanFixture(fixture),
     );
 
-    // Reload the fixture from save to get updated result
+    // Recargar el fixture guardado en TODAS las colecciones: la copia
+    // anterior solo asignaba fixtureRef en la rama de copa, así que en
+    // Champions/Europa/continental el fixture en memoria quedaba sin
+    // prórroga ni tanda, el botón «Ir a la prorroga» reaparecía y la
+    // prórroga se rejuega acumulando goles sin poder salir del partido
+    // (auditoría vuelta 21-12-2026).
     const s = loadSave();
     if (s) {
-      let found = null;
-      if (isEuropeanFixture(fixture)) {
-        found = findFixtureInEuropeanCompetitions(s, fixture.id);
-      } else if (matchType === "UCL" && s.uclFixtures) {
-        found = s.uclFixtures.find((f) => f.id === fixture.id);
-      }
-      // If not found in UCL, check cup fixtures
-      if (!found) {
-        for (const [league, fixtures] of Object.entries(s.cupFixtures)) {
-          if (!Array.isArray(fixtures)) continue;
-          found = fixtures.find((f) => f.id === fixture.id);
-          if (found) {
-            fixtureRef.current = found;
-
-            break;
-          }
-        }
-      }
+      const found = findFixtureAnywhere(s, fixture.id);
+      if (found) fixtureRef.current = found;
 
       // Update the save state with the reloaded save
       setSave(s);
@@ -1587,6 +1595,19 @@ function MatchPage() {
             : simulateSouthAmericanThroughDate(currentSave, throughDate);
         saveSaveWithRetry(updatedSave);
         setSave(updatedSave);
+        return;
+      }
+      // Europeo y playoff de liga: el resto de su jornada lo simula la
+      // vuelta a la temporada; simular aquí la copa nacional con ese
+      // matchday era un resto de cuando solo la copa iba a prórroga.
+      if (
+        liveFixture &&
+        (isEuropeanFixture(liveFixture) ||
+          liveFixture.competition === "ucl" ||
+          liveFixture.competition === "uel" ||
+          liveFixture.competition === "uecl" ||
+          liveFixture.leaguePlayoff)
+      ) {
         return;
       }
       const userCountry = LEAGUES[currentSave.myLeague]?.country;
@@ -1740,7 +1761,7 @@ function MatchPage() {
           result.penalties = {
             homeGoals: penaltyData.homeGoals,
             awayGoals: penaltyData.awayGoals,
-            shootout: penaltyShootoutData,
+            shootout: penaltyShootoutDataRef.current,
           };
         }
         commitLiveInjuriesToPlayersStore(fx, result);
@@ -1802,7 +1823,7 @@ function MatchPage() {
           result.penalties = {
             homeGoals: penaltyData.homeGoals,
             awayGoals: penaltyData.awayGoals,
-            shootout: penaltyShootoutData,
+            shootout: penaltyShootoutDataRef.current,
           };
         }
 
@@ -1876,7 +1897,7 @@ function MatchPage() {
           result.penalties = {
             homeGoals: penaltyData.homeGoals,
             awayGoals: penaltyData.awayGoals,
-            shootout: penaltyShootoutData,
+            shootout: penaltyShootoutDataRef.current,
           };
         }
 
@@ -1960,25 +1981,11 @@ function MatchPage() {
       }
       fixtureRef.current = cupFixture || null;
     } else if (returningFromLineup && fixtureId) {
-      // Returning from lineup edit - load the specific fixture by ID
-      // First try league fixtures
-      let foundFixture = s.fixtures?.[s.myLeague]?.find((f) => f.id === fixtureId);
-      if (!foundFixture) {
-        // Try cup fixtures
-        for (const lg of Object.keys(s.cupFixtures || {}) as LeagueId[]) {
-          const cupList = s.cupFixtures[lg];
-          if (!Array.isArray(cupList)) continue;
-          foundFixture = cupList.find((f) => f.id === fixtureId);
-          if (foundFixture) break;
-        }
-      }
-      if (!foundFixture) {
-        const european = findFixtureInEuropeanCompetitions(s, fixtureId);
-        if (european) foundFixture = european as any;
-      }
-      if (!foundFixture) {
-        foundFixture = findFixtureInContinental(s, fixtureId) as any;
-      }
+      // Returning from lineup edit - load the specific fixture by ID.
+      // Misma búsqueda que la entrada directa: la copia anterior no
+      // miraba uclFixtures y editar alineación antes de la prórroga de
+      // Champions te echaba a /season (auditoría 20-12-2026).
+      const foundFixture = findFixtureAnywhere(s, fixtureId);
       fixtureRef.current = foundFixture || null;
 
       // If fixture has a result, load it into the UI
@@ -2055,29 +2062,7 @@ function MatchPage() {
       // Open the fixture explicitly selected from the Season page. Falling
       // back to getMyNextFixtureAny is only for legacy navigation without an id.
       if (fixtureId) {
-        let foundFixture = saveToUse.fixtures?.[saveToUse.myLeague]?.find(
-          (f) => f.id === fixtureId,
-        );
-
-        if (!foundFixture) {
-          for (const list of Object.values(saveToUse.cupFixtures || {})) {
-            if (!Array.isArray(list)) continue;
-            foundFixture = list.find((f: any) => f.id === fixtureId);
-            if (foundFixture) break;
-          }
-        }
-
-        if (!foundFixture) {
-          foundFixture = saveToUse.uclFixtures?.find((f) => f.id === fixtureId);
-        }
-        if (!foundFixture) {
-          foundFixture = findFixtureInEuropeanCompetitions(saveToUse, fixtureId);
-        }
-        if (!foundFixture) {
-          foundFixture = findFixtureInContinental(saveToUse, fixtureId);
-        }
-
-        fixtureRef.current = foundFixture || null;
+        fixtureRef.current = findFixtureAnywhere(saveToUse, fixtureId);
       } else {
         fixtureRef.current = getMyNextFixtureAny(saveToUse);
       }
@@ -2092,6 +2077,34 @@ function MatchPage() {
       console.error("No fixture found, navigating to season");
       navigate({ to: "/season" });
       return;
+    }
+
+    // Sin matchType en el estado del router (refresco o entrada directa a
+    // /match), el tipo se deriva del propio fixture: si no, un partido de
+    // copa se pintaba como liga («Liga · Jornada 92», el matchday de copa
+    // es un offset de días) y al volver a la temporada se simulaba la
+    // jornada de liga en vez de la ronda de copa.
+    if (!routerState?.matchType) {
+      const fixture = fixtureRef.current as any;
+      // Fase L y continental van ANTES que copa: sus fixtures nacen con
+      // competition "cup" (supercopas, Intercontinental, Concacaf y
+      // rondas clasificatorias) y la entrada normal (FaseLPage) pasa
+      // UCL. Derivarlos a CUP pintaba «Copa Nacional» y marcaba
+      // isCupMatch en ida y vuelta, donde un empate en la ida no debe
+      // ir a prórroga (auditoría 20-12-2026).
+      if (
+        fixture.faseLCompetition ||
+        ["libertadores", "sudamericana", "afc"].includes(String(fixture.league ?? ""))
+      ) {
+        setMatchType("UCL");
+        setIsCupMatch(isLiveKnockoutFixture(fixture));
+      } else if (fixture.competition === "cup") {
+        setMatchType("CUP");
+        setCupRound(fixture.round);
+        setIsCupMatch(true);
+      } else if (fixture.competition === "ucl" || fixture.europeanCompetition) {
+        setMatchType("UCL");
+      }
     }
   }, [navigate, matchLineup, matchFormation, pendingUserMatch, returningFromLineup]);
 
@@ -2187,26 +2200,18 @@ function MatchPage() {
     setHomeScore(0);
     setAwayScore(0);
 
-    // Standard cup ties go to extra time on a draw. Promotion playoffs only
-    // use ET after the return leg, and only when their aggregate is level.
-    const isPromotionPlayoff = Boolean(fixture.promotionPlayoff);
-    const playoffTieLevel =
-      isPromotionPlayoff &&
-      promotionTieLevelAtScores(
-        newSave,
-        fixture,
-        fixture.result.homeGoals,
-        fixture.result.awayGoals,
-      );
-    const playoffTiebreak = fixture.promotionPlayoff?.tiebreak ?? "penalties";
-    const isCupDraw =
-      isCupMatch &&
-      (isPromotionPlayoff
-        ? playoffTieLevel &&
-          (playoffTiebreak === "penalties" ||
-            playoffTiebreak === "advantage-after-extra-time" ||
-            playoffTiebreak === "penalties-no-extra-time")
-        : fixture.result.homeGoals === fixture.result.awayGoals);
+    // Eliminatoria decisiva empatada en el global (o partido único
+    // empatado): el resultado queda provisional hasta la prórroga o la
+    // tanda. La regla por competición vive en decisiveTieResolution:
+    // antes solo copa/playoff dejaban el resultado provisional y una
+    // vuelta europea o de fase L se confirmaba al arrancar.
+    const tieResolution = decisiveTieResolution(
+      newSave,
+      fixture,
+      fixture.result.homeGoals,
+      fixture.result.awayGoals,
+    );
+    const isCupDraw = tieResolution !== null && tieResolution !== "advantage";
 
     if (!isCupDraw) {
       // If we used a temporary lineup, restore the original base lineup before saving
@@ -2256,7 +2261,11 @@ function MatchPage() {
       }
 
       // Promotion fixtures must never be folded into the national-cup round engine.
-      if (isCupMatch && !fixture.promotionPlayoff) {
+      // Tampoco fase L/continental: isCupMatch es true en su partido
+      // único eliminatorio (prórroga si empata), pero arrancar una
+      // semifinal de Supercopa no debe simular la ronda de copa nacional
+      // con ese matchday (auditoría 20-12-2026).
+      if (isCupMatch && !fixture.promotionPlayoff && !isContinentalOrFaseLFixture(fixture)) {
         // Simulate remaining cup matches for the matchday
         try {
           const userCountry = LEAGUES[newSave.myLeague]?.country;
@@ -3916,6 +3925,7 @@ function MatchPage() {
       resumeMatch();
     }
   }
+
 
   function showLiveMoment(moment: LiveMoment, _duration = 2200, recordKeyMoment = true) {
     // Key moments are deliberate stops: the manager must acknowledge the scene
@@ -6967,11 +6977,15 @@ function MatchPage() {
 
     // Set final extra time scores based on actual events
     const etHomeGoals = extraTimeEventsRef.current.filter(
-      (e) => e.team === "home" && e.type === "goal",
+      (e) => e.team === "home" && isGoalEventType(e.type),
     ).length;
     const etAwayGoals = extraTimeEventsRef.current.filter(
-      (e) => e.team === "away" && e.type === "goal",
+      (e) => e.team === "away" && isGoalEventType(e.type),
     ).length;
+    // handleExtraTimeFinished lee los refs, no el estado: sin esto el
+    // salto de prórroga decidía con el marcador parcial de antes.
+    extraTimeHomeScoreRef.current = etHomeGoals;
+    extraTimeAwayScoreRef.current = etAwayGoals;
     setExtraTimeHomeScore(etHomeGoals);
     setExtraTimeAwayScore(etAwayGoals);
 
@@ -7207,8 +7221,12 @@ function MatchPage() {
     return rawRound || "Competición europea";
   };
 
+  // Fase L/continental con su nombre real («Supercopa de España»,
+  // «Copa Libertadores»…): sin esto se pintaban «Champions League» en
+  // entrada normal y «Copa Nacional» en entrada directa.
   const headerText =
-    matchType === "CUP"
+    faseLFixtureLabel(fixture) ??
+    (matchType === "CUP"
       ? fixture.promotionPlayoff
         ? `${fixture.promotionPlayoff.stage === "survival" ? "Playoff de permanencia" : "Playoff de ascenso"} · ${fixture.round || (fixture.promotionPlayoff.leg === 1 ? "Ida" : "Vuelta")}`
         : `Copa Nacional · ${cupRound || fixture.round || ""}`
@@ -7218,18 +7236,24 @@ function MatchPage() {
           ? `Champions League · ${europeanRoundLabel(fixture.round, fixture.matchday)}`
           : fixture.phaseLabel && fixture.phaseId !== "regular"
             ? `${fixture.phaseLabel} · Jornada ${fixture.matchday}`
-            : `Liga · Jornada ${fixture.matchday}`;
+            : `Liga · Jornada ${fixture.matchday}`);
 
+  // Marcador original; adaptación imprescindible: las competiciones nuevas
+  // (Libertadores/Sudamericana/AFC/Concacaf/supercopas/Intercontinental) se
+  // nombran con su etiqueta real ya existente en vez de «Liga»/copa nacional.
+  const scorebarFaseLName = faseLFixtureLabel(fixture)?.split(" · ")[0] ?? null;
   const scorebarCompetitionKey = (() => {
     const key = String(currentMatchCompetition() ?? "league").toLowerCase();
     if (matchType === "UCL" || key === "ucl") return "ucl";
     if (key === "uel") return "uel";
     if (key === "uecl") return "uecl";
+    if (["libertadores", "sudamericana", "afc"].includes(key)) return key;
     if (matchType === "CUP" || key === "cup") return "cup";
     return "league";
   })();
   const scorebarCompetitionName =
-    scorebarCompetitionKey === "ucl"
+    scorebarFaseLName ??
+    (scorebarCompetitionKey === "ucl"
       ? "Champions League"
       : scorebarCompetitionKey === "uel"
         ? "Europa League"
@@ -7237,11 +7261,15 @@ function MatchPage() {
           ? "Conference League"
           : scorebarCompetitionKey === "cup"
             ? getNationalCup(LEAGUES[home.league as LeagueId]?.country).name
-            : LEAGUES[home.league as LeagueId]?.name || "Liga";
-  const scorebarCompetitionInfo = getCompetitionLogo(
-    scorebarCompetitionKey,
-    LEAGUES[home.league as LeagueId]?.country,
-  );
+            : LEAGUES[home.league as LeagueId]?.name || "Liga");
+  // Solo logo real si la competición lo tiene mapeado; una supercopa o la
+  // Concacaf no deben heredar el logo de la copa nacional por llevar «copa»
+  // en el nombre: el marcador original cae entonces a su trofeo genérico.
+  const scorebarCompetitionInfo = scorebarFaseLName
+    ? ["libertadores", "sudamericana", "afc"].includes(scorebarCompetitionKey)
+      ? getCompetitionLogo(scorebarCompetitionKey, LEAGUES[home.league as LeagueId]?.country)
+      : null
+    : getCompetitionLogo(scorebarCompetitionKey, LEAGUES[home.league as LeagueId]?.country);
   const scorebarCompetitionLogo = scorebarCompetitionInfo?.logo ?? null;
 
   const getVacantSlots = (
@@ -7399,67 +7427,45 @@ function MatchPage() {
       className={`match-screen match-phase-${phase} w-full max-w-[1680px] mx-auto px-2 py-3 sm:px-4 md:px-5 xl:px-6 ${phase === "playing" ? "pb-24 md:pb-8" : "pb-6"}`}
       data-match-phase={phase}
     >
-      <h1 className="sr-only">Partido en directo</h1>
       {/* Marcador compacto durante el encuentro. El resumen final ocupa su lugar al terminar. */}
-      {phase !== "done" && phase !== "preview" && (
-        <div className="match-scorebar sticky top-2 z-40 mb-3 flex justify-center">
-          <div className="tv-scorebug flex w-full max-w-4xl items-stretch overflow-hidden rounded-xl">
-            <div className="tv-scorebug-comp flex max-w-[2.8rem] shrink-0 items-center gap-2 px-2 sm:max-w-[13rem] sm:px-3">
-              {scorebarCompetitionLogo ? (
-                <img
-                  src={scorebarCompetitionLogo}
-                  alt={scorebarCompetitionName}
-                  className="h-6 w-6 shrink-0 object-contain sm:h-7 sm:w-7"
-                  style={
-                    logoHaloFilter(scorebarCompetitionInfo)
-                      ? { filter: logoHaloFilter(scorebarCompetitionInfo) }
-                      : undefined
-                  }
-                />
-              ) : (
-                <LeagueLogo
-                  league={scorebarCompetitionName}
-                  size="sm"
-                  className="h-6 w-6 shrink-0 sm:h-7 sm:w-7"
-                  fallback={<Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />}
-                />
-              )}
-              <span className="hidden max-w-[9rem] truncate text-[0.58rem] font-black uppercase tracking-[0.1em] sm:block">
-                {scorebarCompetitionName}
-              </span>
-            </div>
-            <div
-              className="match-score-team flex min-w-0 flex-1 items-center justify-end gap-1.5 px-1.5 py-1.5 sm:gap-2 sm:px-3"
-              style={{ boxShadow: `inset 0 -2px 0 ${matchTeamColors.homeColor}` }}
-            >
-              <span className="max-w-[4.2rem] truncate text-[0.62rem] font-extrabold uppercase tracking-wide text-right sm:max-w-[7rem] sm:text-xs">
-                {home.short}
-              </span>
-              <TeamLogo teamName={home.name} leagueName={getLeagueName(home.league)} size={19} />
-            </div>
-            <div
-              className={`tv-scorebug-score scoreline flex shrink-0 items-center whitespace-nowrap px-2 text-sm font-black tabular-nums sm:px-3 sm:text-lg ${phase === "penalties" || (phase === "done" && fixtureRef.current?.result?.penalties) ? "match-score-penalties" : ""}`}
-            >
-              {matchScorebug}
-            </div>
-            <div
-              className="match-score-team flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1.5 sm:gap-2 sm:px-3"
-              style={{ boxShadow: `inset 0 -2px 0 ${matchTeamColors.awayColor}` }}
-            >
-              <TeamLogo teamName={away.name} leagueName={getLeagueName(away.league)} size={19} />
-              <span className="max-w-[4.2rem] truncate text-[0.62rem] font-extrabold uppercase tracking-wide sm:max-w-[7rem] sm:text-xs">
-                {away.short}
-              </span>
-            </div>
-            <div className="tv-scorebug-clock flex shrink-0 items-center gap-1 px-1.5 scoreline text-xs font-black tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-sm">
-              {phase !== "preview" && phase !== "done" && (
-                <span className="tv-live-dot" aria-hidden />
-              )}
-              <span className="w-8 text-right sm:w-10">{liveMinuteLabel}</span>
-            </div>
+      {phase !== "done" && phase !== "preview" && <div className="match-scorebar sticky top-2 z-40 mb-3 flex justify-center">
+        <div className="tv-scorebug flex w-full max-w-4xl items-stretch overflow-hidden rounded-xl">
+          <div className="tv-scorebug-comp flex max-w-[2.8rem] shrink-0 items-center gap-2 px-2 sm:max-w-[13rem] sm:px-3">
+            {scorebarCompetitionLogo ? (
+              <img
+                src={scorebarCompetitionLogo}
+                alt={scorebarCompetitionName}
+                className="h-6 w-6 shrink-0 object-contain sm:h-7 sm:w-7"
+              />
+            ) : (
+              <LeagueLogo
+                league={scorebarCompetitionName}
+                size="sm"
+                className="h-6 w-6 shrink-0 sm:h-7 sm:w-7"
+                fallback={<Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />}
+              />
+            )}
+            <span className="hidden max-w-[9rem] truncate text-[0.58rem] font-black uppercase tracking-[0.1em] sm:block">
+              {scorebarCompetitionName}
+            </span>
+          </div>
+          <div className="match-score-team flex min-w-0 flex-1 items-center justify-end gap-1.5 px-1.5 py-1.5 sm:gap-2 sm:px-3" style={{ boxShadow: `inset 0 -2px 0 ${matchTeamColors.homeColor}` }}>
+            <span className="max-w-[4.2rem] truncate text-[0.62rem] font-extrabold uppercase tracking-wide text-right sm:max-w-[7rem] sm:text-xs">{home.short}</span>
+            <TeamLogo teamName={home.name} leagueName={getLeagueName(home.league)} size={19} />
+          </div>
+          <div className={`tv-scorebug-score scoreline flex shrink-0 items-center whitespace-nowrap px-2 text-sm font-black tabular-nums sm:px-3 sm:text-lg ${phase === "penalties" || (phase === "done" && fixtureRef.current?.result?.penalties) ? "match-score-penalties" : ""}`}>
+            {matchScorebug}
+          </div>
+          <div className="match-score-team flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1.5 sm:gap-2 sm:px-3" style={{ boxShadow: `inset 0 -2px 0 ${matchTeamColors.awayColor}` }}>
+            <TeamLogo teamName={away.name} leagueName={getLeagueName(away.league)} size={19} />
+            <span className="max-w-[4.2rem] truncate text-[0.62rem] font-extrabold uppercase tracking-wide sm:max-w-[7rem] sm:text-xs">{away.short}</span>
+          </div>
+          <div className="tv-scorebug-clock flex shrink-0 items-center gap-1 px-1.5 scoreline text-xs font-black tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-sm">
+            {phase !== "preview" && phase !== "done" && <span className="tv-live-dot" aria-hidden />}
+            <span className="w-8 text-right sm:w-10">{liveMinuteLabel}</span>
           </div>
         </div>
-      )}
+      </div>}
 
       {phase === "preview" && (
         <MatchIntroPanel
@@ -7481,7 +7487,6 @@ function MatchPage() {
           analysis={matchPreviewAnalysis!}
         />
       )}
-
       {phase === "done" && (
         <MatchFinalSummary
           competition={headerText}
@@ -7553,7 +7558,6 @@ function MatchPage() {
           ]}
         />
       )}
-
       {(phase === "playing" || phase === "extra_time" || phase === "penalties") && (
         <div className="match-live-strip mb-3 grid gap-2.5">
           <LiveCommentary
@@ -7935,73 +7939,29 @@ function MatchPage() {
               {phase === "done" && (
                 <>
                   {(() => {
-                    const isUCLKnockout =
-                      (matchType === "UCL" || isEuropeanFixture(fixture)) &&
-                      fixture?.round &&
-                      (fixture.round === "Final" ||
-                        fixture.round.includes("Playoff") ||
-                        fixture.round.includes("R16") ||
-                        fixture.round.includes("QF") ||
-                        fixture.round.includes("SF") ||
-                        fixture.round.endsWith("-Leg2"));
-                    const isLeg2 = fixture?.round?.endsWith("-Leg2");
-                    const isFinal = fixture?.round === "Final";
-
-                    // Check the aggregate for promotion playoffs and UEFA two-legged ties.
-                    let aggregateTied = false;
-                    if (fixtureRef.current?.promotionPlayoff && fixtureRef.current?.result) {
-                      aggregateTied = promotionTieLevelAtScores(
-                        save,
-                        fixtureRef.current,
-                        fixtureRef.current.result.homeGoals,
-                        fixtureRef.current.result.awayGoals,
-                      );
-                    } else if (isLeg2) {
-                      const aggregateFixtures = fixtureRef.current?.europeanCompetition
-                        ? getEuropeanFixtureList(save, fixtureRef.current.europeanCompetition)
-                        : (save?.uclFixtures ?? []);
-                      const leg1 = aggregateFixtures.find(
-                        (l) =>
-                          l.round === fixture.round!.replace("Leg2", "Leg1") &&
-                          ((l.homeId === fixture.awayId && l.awayId === fixture.homeId) ||
-                            (l.homeId === fixture.homeId && l.awayId === fixture.awayId)),
-                      );
-                      if (leg1?.result && fixtureRef.current?.result) {
-                        const aggHome = fixtureRef.current.result.homeGoals + leg1.result.awayGoals;
-                        const aggAway = fixtureRef.current.result.awayGoals + leg1.result.homeGoals;
-                        aggregateTied = aggHome === aggAway;
-                      }
-                    }
-
-                    const isPromotionPlayoff = Boolean(fixtureRef.current?.promotionPlayoff);
-                    const playoffTiebreakRule =
-                      fixtureRef.current?.promotionPlayoff?.tiebreak ?? "penalties";
-                    const shouldShowExtraTimeButtonForCup =
-                      (isCupMatch || fixture?.competition === "cup") &&
-                      (isPromotionPlayoff
-                        ? aggregateTied &&
-                          (playoffTiebreakRule === "penalties" ||
-                            playoffTiebreakRule === "advantage-after-extra-time" ||
-                            playoffTiebreakRule === "penalties-no-extra-time")
-                        : fixtureRef.current?.result?.homeGoals ===
-                          fixtureRef.current?.result?.awayGoals) &&
-                      !fixtureRef.current?.result?.extraTime &&
-                      !fixtureRef.current?.result?.penalties;
-                    const directPenalties =
-                      isPromotionPlayoff && playoffTiebreakRule === "penalties-no-extra-time";
-
-                    // For UCL knockout: show ET button only in leg2 when aggregate is tied, or in final when match is drawn
-                    const shouldShowExtraTimeButtonForUCL =
-                      isUCLKnockout &&
-                      !fixtureRef.current?.result?.extraTime &&
-                      !fixtureRef.current?.result?.penalties &&
-                      ((isFinal &&
-                        fixtureRef.current?.result?.homeGoals ===
-                          fixtureRef.current?.result?.awayGoals) ||
-                        (isLeg2 && aggregateTied));
-
+                    // Una sola regla para todas las eliminatorias: global
+                    // empatado en la vuelta (o empate en partido único)
+                    // según la competición — prórroga en Europa/copa/
+                    // partido único, penaltis directos en vuelta fase
+                    // L/continental, tiebreak en playoffs. Antes la
+                    // vuelta fase L/continental no ofrecía nada y la
+                    // tanda la inventaba la progresión.
+                    const result = fixtureRef.current?.result;
+                    const tieResolution = result
+                      ? decisiveTieResolution(
+                          save,
+                          fixtureRef.current,
+                          Number(result.homeGoals ?? 0) +
+                            Number(result.extraTime?.homeGoals ?? 0),
+                          Number(result.awayGoals ?? 0) +
+                            Number(result.extraTime?.awayGoals ?? 0),
+                        )
+                      : null;
+                    const directPenalties = tieResolution === "direct-penalties";
                     const shouldShowExtraTimeButton =
-                      shouldShowExtraTimeButtonForCup || shouldShowExtraTimeButtonForUCL;
+                      tieResolution === "extra-time" ||
+                      tieResolution === "extra-time-advantage" ||
+                      directPenalties;
 
                     return shouldShowExtraTimeButton ? (
                       // Cup/UCL knockout match ended in draw without extra time/penalties - show edit lineup and extra time buttons

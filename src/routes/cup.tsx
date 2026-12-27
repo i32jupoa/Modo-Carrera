@@ -4,8 +4,8 @@ import { useEffect, useState, useRef } from "react";
 import { Trophy } from "lucide-react";
 
 import {
-  autoDrawForeignCups,
   getSurvivingCupTeams,
+  advanceNationalCupsToDate,
   loadSave,
   saveSave,
   SaveGame,
@@ -229,10 +229,14 @@ export function CupPage() {
       return;
     }
 
-    // Copa parada en un save antiguo (usuario eliminado y ronda sin
-    // sortear): se reanuda sola; si sigue vivo manda su ceremonia.
+    // Copa parada en un save antiguo: se pone al día (sorteo que falte y
+    // partidos vencidos ajenos); el partido del usuario no se toca y si
+    // sigue vivo manda su ceremonia mientras no llegue el día del partido.
     try {
-      const resumed = autoDrawForeignCups(s, s.currentDate);
+      // Fecha del reloj del store, no la atrasada del save tras un salto;
+      // el partido vencido del usuario también se cierra, el de hoy no.
+      const cupCutoff = String(s.currentDate ?? "") > currentDate ? String(s.currentDate) : currentDate;
+      const resumed = advanceNationalCupsToDate(s, cupCutoff);
       if (resumed !== s) saveSave(resumed);
       setSave(resumed);
     } catch {

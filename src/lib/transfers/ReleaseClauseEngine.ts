@@ -19,9 +19,10 @@ import { recordTransfer } from "./TransferHistory";
 import { withUserApproval, canPlayerMoveAgain, isPlayerSettled } from "./MarketLocks";
 import { getMarketPlayerSquadRole } from "./MarketPlayerSignals";
 import {
+  canPayReleaseClauseOn,
   daysIntoTransferWindow,
   isDeadlineWindowDay,
-  isMarketOpenForIso,
+  RELEASE_CLAUSE_SUMMER_ONLY_REASON,
   transferWindowKey,
 } from "@/lib/transferWindows";
 import { bigSigningSpendCapRatio } from "./MarketPacing";
@@ -43,8 +44,9 @@ const userTargetedPlayers = new Set<string>();
  * limitada al primer día, pero sigue su propio disparador aleatorio.
  */
 export function isAiReleaseClauseTimingAllowed(date: string): boolean {
+  // Clausulazos solo en verano (regla 2026-12-27), también para la IA.
   return (
-    isMarketOpenForIso(date) &&
+    canPayReleaseClauseOn(date) &&
     daysIntoTransferWindow(date) >= RELEASE_CLAUSE_RULES.minimumWindowDay
   );
 }
@@ -230,6 +232,7 @@ export function releaseClauseProbability(
   date = "2026-07-01",
   buyerGroupCount?: number,
 ): number {
+  if (!canPayReleaseClauseOn(date)) return 0;
   if (player.transferListed || player.loanListed || player.contract.releaseClause <= 0) return 0;
   const desire = releaseClauseDesire(player, date);
   const wantsToLeave = wantsOut(player.id, date.slice(0, 7));
@@ -264,9 +267,7 @@ export function releaseClauseProbability(
   const need =
     buyer && seller ? Math.max(0.65, Math.min(1.18, 0.76 + buyer.aggression * 0.26)) : 0.76;
   const aggression = 0.72 + (buyer?.aggression ?? 0.5) * 0.5;
-  const windowFactor = transferWindowKey(date).endsWith(":winter")
-    ? RELEASE_CLAUSE_RULES.winterProbabilityFactor
-    : 1;
+  const windowFactor = 1; // fuera de verano la probabilidad ya es 0 (arriba)
   const calculatedChance =
     RELEASE_CLAUSE_RULES.baseProbability *
     motivation *
@@ -348,6 +349,7 @@ export function evaluateClauseContract(
 
 /** Cuota exclusiva de clausulazos IA contra clubes IA. */
 export function releaseClauseAiQuotaReason(buyerClubId: string, date: string): string | null {
+  if (!canPayReleaseClauseOn(date)) return RELEASE_CLAUSE_SUMMER_ONLY_REASON;
   const window = transferWindowKey(date);
   const windowType = window.endsWith(":winter") ? "winter" : "summer";
   const dayKey = `${window}:${date}`;
@@ -365,8 +367,9 @@ export function releaseClauseAiQuotaReason(buyerClubId: string, date: string): s
   return null;
 }
 
-/** Cupo de salidas del club del usuario: 2 en verano y 1 en invierno. */
+/** Cupo de salidas del club del usuario por clausulazo: 2 en verano; en invierno, ninguno. */
 export function releaseClauseUserIncomingQuotaReason(date: string): string | null {
+  if (!canPayReleaseClauseOn(date)) return RELEASE_CLAUSE_SUMMER_ONLY_REASON;
   const window = transferWindowKey(date);
   const windowType = window.endsWith(":winter") ? "winter" : "summer";
   const limit = RELEASE_CLAUSE_RULES.maxUserIncomingByWindow[windowType];
@@ -388,8 +391,8 @@ export function attemptReleaseClause(input: {
   const player = getPlayer(input.playerId);
   if (!player || !player.clubId || player.clubId === input.buyerClubId)
     return { success: false, reason: "Jugador o club de origen no válido." };
-  if (!isMarketOpenForIso(input.date))
-    return { success: false, reason: "La ventana de mercado está cerrada." };
+  if (!canPayReleaseClauseOn(input.date))
+    return { success: false, reason: RELEASE_CLAUSE_SUMMER_ONLY_REASON };
   if (player.contract.releaseClause <= 0)
     return { success: false, reason: "El jugador no tiene cláusula de rescisión." };
   if (player.transferListed || player.loanListed)
@@ -425,7 +428,7 @@ export function attemptReleaseClause(input: {
   const dayKey = `${window}:${input.date}`;
   const timingAllowed =
     isAiReleaseClauseTimingAllowed(input.date) ||
-    (input.allowFirstDay === true && isMarketOpenForIso(input.date));
+    (input.allowFirstDay === true && canPayReleaseClauseOn(input.date));
   if (!input.forceChance && !timingAllowed) {
     return { success: false, reason: "Los clubes no activan cláusulas el primer día de mercado." };
   }
@@ -610,8 +613,8 @@ export function releaseClauseCanBePaid(
 ): ClauseAttemptResult {
   const player = getPlayer(playerId);
   if (!player) return { success: false, reason: "Jugador no encontrado." };
-  if (!isMarketOpenForIso(date))
-    return { success: false, reason: "La ventana de mercado está cerrada." };
+  if (!canPayReleaseClauseOn(date))
+    return { success: false, reason: RELEASE_CLAUSE_SUMMER_ONLY_REASON };
   if (player.clubId === buyerClubId)
     return { success: false, reason: "El jugador ya pertenece a tu club." };
   if (!player.clubId)

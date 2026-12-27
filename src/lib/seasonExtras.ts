@@ -229,7 +229,7 @@ const MERCADO_NEWS = [
     text: "Un club saudí estaría dispuesto a romper el mercado.",
   }),
   () => ({
-    title: "Cláusula activada por un grande europeo",
+    title: "Negociación avanzada por una estrella",
     text: "Movimiento bomba en las próximas horas.",
   }),
 ];

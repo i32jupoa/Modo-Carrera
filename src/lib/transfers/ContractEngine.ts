@@ -123,17 +123,17 @@ export function renewUserPlayer(input: UserRenewalInput): UserRenewalOutcome {
   // La bolsa salarial representa el margen disponible para nuevas obligaciones
   // salariales. En una renovación sólo se añade la diferencia positiva entre
   // la nueva ficha y la actual: 20M -> 25M consume 5M, no 25M.
-  const wageDelta = Math.round(wage - player.contract.wage);
   const wageCommitment = additionalWageCommitment(player.contract.wage, wage);
-  const availableWageRoom = Math.max(0, Math.round(finances.wageBudget));
+  // `wageBudget` es la asignación salarial total, no el margen libre: el
+  // margen es asignación − masa real, igual que en el mercado. Usar la
+  // asignación entera dejaba renovar con subidas muy por encima del margen.
+  const availableWageRoom = Math.max(
+    0,
+    Math.round(finances.wageBudget - finances.wageBill),
+  );
   const transferRoom = Math.max(0, finances.budget - finances.wageBudget);
-  // El salario nuevo no se paga íntegramente al firmar.
-  // Sólo se reserva la diferencia respecto al salario actual. Esa reserva se
-  // resta tanto de la bolsa económica total como de la bolsa salarial, de
-  // modo que el dinero para fichajes sólo se vea afectado por la prima.
-  const nextTotal = Math.max(0, finances.budget - wageDelta - signingBonus);
-  const nextWageBudget = Math.max(0, finances.wageBudget - wageDelta);
-  const nextWageBill = Math.max(0, finances.wageBill + wageDelta);
+  // El salario nuevo no se paga íntegramente al firmar: la subida consume
+  // margen vía masa salarial (registerRenewal) y sólo la prima sale de caja.
 
   if (wageCommitment > availableWageRoom) {
     return {

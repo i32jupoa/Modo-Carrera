@@ -656,11 +656,13 @@ export function getAggregateWinner(
 ): "leg2Home" | "leg2Away" | "extra" {
   if (!leg1.result || !leg2.result) return "extra";
 
-  // leg2 homeId = team that was away in leg1
-
-  const aggHome = (leg2.result.homeGoals ?? 0) + (leg1.result.awayGoals ?? 0);
-
-  const aggAway = (leg2.result.awayGoals ?? 0) + (leg1.result.homeGoals ?? 0);
+  // Global por equipo, no por orientación: la ida puede venir con la
+  // misma orientación en partidas antiguas y el global sigue siendo el
+  // de cada club.
+  const leg1GoalsFor = (teamId: string) =>
+    leg1.homeId === teamId ? (leg1.result!.homeGoals ?? 0) : (leg1.result!.awayGoals ?? 0);
+  const aggHome = (leg2.result.homeGoals ?? 0) + leg1GoalsFor(leg2.homeId);
+  const aggAway = (leg2.result.awayGoals ?? 0) + leg1GoalsFor(leg2.awayId);
 
   // If there are penalties, determine winner from penalty shootout
   if (leg2.result.penalties) {
@@ -675,11 +677,11 @@ export function getAggregateWinner(
     const etHome =
       (leg2.result.homeGoals ?? 0) +
       (leg2.result.extraTime.homeGoals ?? 0) +
-      (leg1.result.awayGoals ?? 0);
+      leg1GoalsFor(leg2.homeId);
     const etAway =
       (leg2.result.awayGoals ?? 0) +
       (leg2.result.extraTime.awayGoals ?? 0) +
-      (leg1.result.homeGoals ?? 0);
+      leg1GoalsFor(leg2.awayId);
     if (etHome > etAway) return "leg2Home";
     if (etAway > etHome) return "leg2Away";
   }
@@ -868,6 +870,12 @@ export function advanceUCLBracket(
 
       const winner = getAggregateWinner(leg1, leg2);
 
+      // Global empatado sin prórroga/tanda registrada: la eliminatoria
+      // no está resuelta; clasificar al visitante por defecto era un
+      // ganador inventado.
+      if (winner === "extra") {
+        return { fixtures, bracket, nextPhase: currentPhase };
+      }
       const winnerId = winner === "leg2Home" ? leg2.homeId : leg2.awayId;
 
       winners.push(winnerId!);
@@ -924,6 +932,12 @@ export function advanceUCLBracket(
 
       const winner = getAggregateWinner(leg1, leg2);
 
+      // Global empatado sin prórroga/tanda registrada: la eliminatoria
+      // no está resuelta; clasificar al visitante por defecto era un
+      // ganador inventado.
+      if (winner === "extra") {
+        return { fixtures, bracket, nextPhase: currentPhase };
+      }
       const winnerId = winner === "leg2Home" ? leg2.homeId : leg2.awayId;
 
       winners.push(winnerId!);
@@ -973,6 +987,12 @@ export function advanceUCLBracket(
 
       const winner = getAggregateWinner(leg1, leg2);
 
+      // Global empatado sin prórroga/tanda registrada: la eliminatoria
+      // no está resuelta; clasificar al visitante por defecto era un
+      // ganador inventado.
+      if (winner === "extra") {
+        return { fixtures, bracket, nextPhase: currentPhase };
+      }
       const winnerId = winner === "leg2Home" ? leg2.homeId : leg2.awayId;
 
       winners.push(winnerId!);

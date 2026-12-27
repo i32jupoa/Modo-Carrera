@@ -1357,10 +1357,21 @@ export function simulateFaseLFixture(fixture: Fixture): SimResult {
   } as SimResult;
 }
 
-function ensurePenalties(fixture: Fixture): string {
+function ensurePenalties(fixture: Fixture, throughDateIso?: string): string | null {
   const existing = (fixture.result as { penalties?: { homeGoals: number; awayGoals: number } })
     ?.penalties;
   if (existing) return existing.homeGoals > existing.awayGoals ? fixture.homeId : fixture.awayId;
+  // Vuelta/partido único jugado en vivo por el usuario y empatado en el
+  // global: la tanda la juega él en la cabina. Inventar aquí unos
+  // penaltis deterministas clasificaba a un equipo antes de la tanda y
+  // generaba la siguiente ronda con ese ganador falso (auditoría vuelta
+  // 21-12-2026). Solo se resuelve así si el calendario ya pasó de su
+  // fecha (salto sin jugar la tanda) o si el resultado no es en vivo
+  // (CPU/legado), para que la competición nunca quede bloqueada.
+  const liveCommitted = Boolean((fixture.result as { liveCommitted?: boolean })?.liveCommitted);
+  if (liveCommitted && (!throughDateIso || !fixture.date || throughDateIso <= fixture.date)) {
+    return null;
+  }
   const rand = seededRandom(`${fixture.id}-pens`);
   const homePens = 3 + Math.floor(rand() * 3);
   let awayPens = 3 + Math.floor(rand() * 3);
@@ -1379,26 +1390,39 @@ export function faseLTieWinner(
   compId: string,
   stage: StageConfig,
   tieIndex: number,
+  throughDateIso?: string,
 ): string | null {
   if (stage.legs === 1) {
     const id =
       stage.stage === "final" ? `${compId}-final` : `${compId}-${stage.stage}-${tieIndex + 1}`;
     const fixture = fixtures.find((item) => item.id === id);
     if (!fixture?.result) return null;
-    if (fixture.result.homeGoals !== fixture.result.awayGoals) {
-      return fixture.result.homeGoals > fixture.result.awayGoals ? fixture.homeId : fixture.awayId;
+    // La prórroga en vivo cuenta: un 0-0 con gol en la prórroga no va a
+    // una tanda inventada.
+    const totalHome =
+      fixture.result.homeGoals + Number((fixture.result as any).extraTime?.homeGoals ?? 0);
+    const totalAway =
+      fixture.result.awayGoals + Number((fixture.result as any).extraTime?.awayGoals ?? 0);
+    if (totalHome !== totalAway) {
+      return totalHome > totalAway ? fixture.homeId : fixture.awayId;
     }
-    return ensurePenalties(fixture);
+    return ensurePenalties(fixture, throughDateIso);
   }
   const leg1 = fixtures.find((item) => item.id === `${compId}-${stage.stage}-${tieIndex + 1}-l1`);
   const leg2 = fixtures.find((item) => item.id === `${compId}-${stage.stage}-${tieIndex + 1}-l2`);
   if (!leg1?.result || !leg2?.result) return null;
-  const goalsHome = leg1.result.homeGoals + leg2.result.awayGoals;
-  const goalsAway = leg1.result.awayGoals + leg2.result.homeGoals;
+  const goalsHome =
+    leg1.result.homeGoals +
+    leg2.result.awayGoals +
+    Number((leg2.result as any).extraTime?.awayGoals ?? 0);
+  const goalsAway =
+    leg1.result.awayGoals +
+    leg2.result.homeGoals +
+    Number((leg2.result as any).extraTime?.homeGoals ?? 0);
   if (goalsHome !== goalsAway) return goalsHome > goalsAway ? leg1.homeId : leg1.awayId;
-  // Global empatado (también si la vuelta la jugó el usuario en vivo y no
-  // hubo tanda): penaltis deterministas registrados en la vuelta.
-  return ensurePenalties(leg2);
+  // Global empatado: penaltis directos. Si la vuelta la jugó el usuario
+  // en vivo, la tanda es suya y esto devuelve null hasta que la juegue.
+  return ensurePenalties(leg2, throughDateIso);
 }
 
 export type AdvanceFaseLOptions = {
@@ -1455,7 +1479,7 @@ export function advanceFaseL(
       const winners: string[] = [];
       let complete = true;
       for (let tie = 0; tie < tieCount; tie++) {
-        const winner = faseLTieWinner(state.fixtures, comp.id, stage, tie);
+        const winner = faseLTieWinner(state.fixtures, comp.id, stage, tie, throughDateIso);
         if (!winner) {
           complete = false;
           break;

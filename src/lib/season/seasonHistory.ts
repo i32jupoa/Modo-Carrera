@@ -402,23 +402,66 @@ export function buildSeasonTeamOfSeason(
     MID: 3,
     FWD: 3,
   };
+  const pick = (candidate: (typeof candidates)[number], slot: SeasonArchiveElevenPlayer["slot"]) => {
+    selected.set(candidate.record.playerId, {
+      playerId: candidate.record.playerId,
+      playerName: candidate.record.playerName,
+      clubId: candidate.record.clubId ?? null,
+      slot,
+      position: (candidate.record.positions ?? []).join("/") || slot,
+      ovr: Math.max(0, Number(candidate.record.ovr) || 0),
+      goals: Math.max(0, Number(candidate.record.goals) || 0),
+      assists: Math.max(0, Number(candidate.record.assists) || 0),
+      appearances: Math.max(0, Number(candidate.record.appearances) || 0),
+    });
+  };
+  // Demarcaciones naturales dentro de cada línea: lateral es lateral y
+  // central es central. Sin esto, la puntuación (goles/asistencias)
+  // llenaba la defensa de laterales ofensivos — tres LI y ningún central
+  // en la auditoría de cierre 22-12-2026. Cada hueco se cubre primero con
+  // su demarcación principal; si no hay candidato, se rellena con el
+  // mejor restante de la línea.
+  const primaryCode = (positions: readonly string[] | undefined): string =>
+    String(positions?.[0] ?? "")
+      .split(/[/,|;]/g)[0]
+      .trim()
+      .toUpperCase();
+  const lineBuckets: Record<SeasonArchiveElevenPlayer["slot"], string[][]> = {
+    GK: [["GK", "POR", "GOALKEEPER", "PT"]],
+    DEF: [
+      ["LD", "RB", "RWB", "RFB"],
+      ["DFC", "CB", "CD", "LCB", "RCB", "DEF"],
+      ["DFC", "CB", "CD", "LCB", "RCB", "DEF"],
+      ["LI", "LB", "LWB", "LFB"],
+    ],
+    MID: [
+      ["MCD", "CDM", "DM"],
+      ["MC", "CM", "CMF", "MD", "MI", "RM", "LM", "MID"],
+      ["MCO", "CAM", "AM"],
+    ],
+    FWD: [
+      ["EI", "LW", "LF", "LS"],
+      ["DC", "ST", "CF", "SS", "CS", "FWD", "ATT"],
+      ["ED", "RW", "RF", "RS"],
+    ],
+  };
   for (const slot of roleOrder) {
+    for (const bucket of lineBuckets[slot]) {
+      const candidate = candidates.find(
+        (entry) =>
+          entry.slot === slot &&
+          !selected.has(entry.record.playerId) &&
+          bucket.includes(primaryCode(entry.record.positions)),
+      );
+      if (candidate) pick(candidate, slot);
+    }
+    // Relleno de la línea si alguna demarcación no tenía candidato.
     for (const candidate of candidates) {
       if (selected.size >= 11 || selected.has(candidate.record.playerId) || candidate.slot !== slot)
         continue;
       const count = [...selected.values()].filter((player) => player.slot === slot).length;
       if (count >= roleCounts[slot]) break;
-      selected.set(candidate.record.playerId, {
-        playerId: candidate.record.playerId,
-        playerName: candidate.record.playerName,
-        clubId: candidate.record.clubId ?? null,
-        slot,
-        position: (candidate.record.positions ?? []).join("/") || slot,
-        ovr: Math.max(0, Number(candidate.record.ovr) || 0),
-        goals: Math.max(0, Number(candidate.record.goals) || 0),
-        assists: Math.max(0, Number(candidate.record.assists) || 0),
-        appearances: Math.max(0, Number(candidate.record.appearances) || 0),
-      });
+      pick(candidate, slot);
     }
   }
   // Some imported player databases have incomplete position codes. Fill any

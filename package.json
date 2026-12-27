@@ -93,7 +93,18 @@
     "test:acceso-europeo": "node --experimental-strip-types scripts/season-european-qualification-test.mjs && vitest run --maxWorkers=1 src/lib/season/europeanAccess.test.ts src/lib/season/leaguePositionZones.test.ts",
     "test:cronologia-sorteos": "vitest run --maxWorkers=1 src/lib/drawChronology.test.ts src/lib/drawCeremonies.test.ts",
     "test:rollover-siempre": "node --experimental-strip-types --experimental-loader ./scripts/ts-alias-loader.mjs scripts/rollover-siempre-regression.mjs",
-    "test:jornadas-copas-sorteos": "vitest run --maxWorkers=1 src/routes/-fixtures.test.tsx src/lib/cupProgression.test.ts src/lib/cambios1612.test.tsx src/routes/-cup.test.tsx"
+    "test:jornadas-copas-sorteos": "vitest run --maxWorkers=1 src/routes/-fixtures.test.tsx src/lib/cupProgression.test.ts src/lib/cambios1612.test.tsx src/routes/-cup.test.tsx",
+    "test:partido-entero": "vitest run --maxWorkers=1 src/routes/-partido-entero.test.tsx",
+    "test:sin-nombres-no-definidos": "eslint --quiet --rule '{\"prettier/prettier\":\"off\"}' src/lib/store.ts src/routes/match.tsx",
+    "test:entrada-rutas": "vitest run --maxWorkers=1 src/routes/-entrada-rutas.test.tsx",
+    "test:cierre-temporada": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vitest run --maxWorkers=1 src/routes/-cierre-temporada.test.tsx",
+    "test:mercado-entero": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vitest run --maxWorkers=1 src/routes/-mercado-entero.test.tsx",
+    "test:mercado-entero-2": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vitest run --maxWorkers=1 src/routes/-mercado-entero-2.test.tsx",
+    "test:renovaciones-entero": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vitest run --maxWorkers=1 src/routes/-renovaciones-entero.test.tsx",
+    "test:premios-europeos": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vitest run --maxWorkers=1 src/lib/europeanPrizesAudit.test.ts",
+    "test:premios-continentales": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vitest run --maxWorkers=1 src/lib/continentalPrizesAudit.test.ts",
+    "test:clausulazos-verano": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vitest run --maxWorkers=1 src/lib/transfers/__tests__/clausulazosVerano.test.ts src/lib/transfers/__tests__/ReleaseClauseEngine.test.ts",
+    "test:partidos-original": "vitest run --maxWorkers=1 src/routes/-match.test.tsx"
   },
   "overrides": {
     "rolldown": "1.2.1"

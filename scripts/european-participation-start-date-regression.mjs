@@ -46,7 +46,7 @@ const newSaveEnd = store.indexOf(
 const newSave = store.slice(newSaveStart, newSaveEnd);
 assert.match(
   newSave,
-  /return grantEuropeanParticipationAtSeasonStart\(initialSave\)/,
+  /grantEuropeanParticipationAtSeasonStart\(\s*initializeAfcCompetition\(initializeSouthAmericanCompetitions\(initialSave\)\)/,
   "una carrera nueva debe recibir el premio inmediatamente",
 );
 
@@ -61,7 +61,7 @@ assert.doesNotMatch(
 
 assert.match(
   rollover,
-  /nextSave = grantEuropeanParticipationAtSeasonStart\(nextSave\)/,
+  /grantEuropeanParticipationAtSeasonStart\(nextSave\)/,
   "el cambio de temporada debe dar el premio al preparar la nueva campaña",
 );
 assert.match(

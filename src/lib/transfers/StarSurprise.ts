@@ -3,7 +3,8 @@
  * fichada por un gigante o le pagan una cláusula alcanzable. No es una
  * lotería diaria por club (eso desmantelaría plantillas o no pasaría nunca):
  * es un plan de ventana calibrado en `STAR_SURPRISE` — verano típico 0-1
- * bombazos, alguna ventana 2, muchas 0; invierno casi siempre 0.
+ * bombazos, alguna ventana 2, muchas 0; invierno casi siempre 0 y, si sale,
+ * solo negociado: los clausulazos son solo de verano (2026-12-27).
  *
  * La protagonista se elige por inquietud real (ambición, contrato en sus
  * últimos 2 años, club por debajo de su nivel, lealtad baja, deseo de salir)
@@ -25,6 +26,7 @@ import { decideOnMove, desireToLeave, wageDemand } from "./PlayerDecision";
 import { getClubPlayers, getMarketIndex, getPlayer } from "./PlayerIndex";
 import { completeTransfer } from "./TransferEngine";
 import { clamp, seededUnit } from "./random";
+import { canPayReleaseClauseOn } from "../transferWindows";
 import type { MarketPlayer, MarketWindow, TransferRecord } from "./types";
 
 /** Bombazo planificado para una ventana (serializable con la simulación). */
@@ -140,7 +142,10 @@ function buyerOptionsFor(
     if (groupCount > IDEAL_SQUAD_SHAPE[player.group].max) continue;
 
     const clause = Math.round(player.contract.releaseClause);
+    // Clausulazos solo en verano: en invierno la sorpresa solo puede
+    // cerrarse negociando precio pleno con el vendedor.
     const clauseAttainable =
+      canPayReleaseClauseOn(date) &&
       clause > 0 &&
       clause <= maxSpend(buyerId) * 0.98 &&
       clause <= player.value * STAR_SURPRISE.maxClauseValueRatio &&
@@ -315,6 +320,21 @@ export function executeStarSurprise(
   );
 
   for (const option of options.slice(0, 4)) {
+    // Un plan guardado de antes (o creado en verano y ejecutado fuera de él)
+    // nunca paga cláusula fuera del verano: cae a la vía negociada.
+    if (option.route === "clause" && !canPayReleaseClauseOn(date)) {
+      option.route = "negotiated";
+      option.fee = valuePlayer(player.id, {
+        cacheKey: date,
+        deadlineDay: false,
+        buyerClubId: option.buyerClubId,
+      }).idealPrice;
+      option.wage = Math.min(
+        maxWageOffer(option.buyerClubId),
+        Math.round(wageDemand(player.id, option.buyerClubId) * 1.35),
+      );
+      if (!canAfford(option.buyerClubId, option.fee, option.wage)) continue;
+    }
     if (option.route === "clause") {
       // Pago íntegro de la cláusula con acuerdo previo del jugador (la saga):
       // el vendedor no puede bloquearlo y el precio es exactamente la

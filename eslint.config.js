@@ -62,5 +62,22 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "off",
     },
   },
+  {
+    // Los dos gigantes con @ts-nocheck (store/match): typecheck no ve los
+    // nombres no definidos ahí dentro, y así se escapó el 2026-12-19 el
+    // `buildMatchPreviewStory is not defined` que tumbó la página del
+    // partido al darle a jugar. no-undef sí los ve sin exigir tipar los
+    // ficheros enteros; medido limpio (0) tras la corrección. El paso
+    // `test:sin-nombres-no-definidos` de verify lo corre siempre.
+    files: ["src/lib/store.ts", "src/routes/match.tsx"],
+    languageOptions: {
+      // `process.env.NODE_ENV` en store: lo define Vite en el navegador
+      // y existe en los tests de Node; es el único global no-browser.
+      globals: { process: "readonly" },
+    },
+    rules: {
+      "no-undef": "error",
+    },
+  },
   eslintPluginPrettier,
 );

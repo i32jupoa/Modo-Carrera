@@ -242,6 +242,7 @@ export function ContractNegotiationModal({
 
   const budget = usePlayersStore((state) => state.budget);
   const wageBudget = usePlayersStore((state) => state.wageBudget);
+  const wageBill = usePlayersStore((state) => state.wageBill);
 
   const contextRef = useRef(context);
   const persistRef = useRef(onPersist);
@@ -318,7 +319,10 @@ export function ContractNegotiationModal({
     kind === "youth-renewal"
       ? 0
       : additionalWageCommitment(kind === "renewal" ? currentWage : 0, offer.wage);
-  const availableRoom = Math.max(0, normalizedWageBudget);
+  // `wageBudget` es la asignación salarial total; el margen libre es
+  // asignación − masa real, como muestra Mercado. Mostrar la asignación
+  // entera como margen (p. ej. 227 M€ con 25 M€ libres) engañaba al renovar.
+  const availableRoom = Math.max(0, normalizedWageBudget - Math.max(0, Math.round(wageBill)));
   const wageOver = kind !== "youth-renewal" && wageCommitment > availableRoom;
   const transferBudget = Math.max(0, budget - normalizedWageBudget);
   const bonusOver = signingImpact > transferBudget;

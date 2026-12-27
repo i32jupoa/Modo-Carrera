@@ -5,6 +5,7 @@ import { getCurrentSaveId } from "@/lib/savedGames";
 import { loadSave, saveSave } from "@/lib/store";
 import { teamById, LEAGUES } from "@/data/teams";
 import {
+  getClubWageBill,
   registerDynamicMarketPlayer,
   unregisterDynamicMarketPlayer,
 } from "@/lib/transfers/PlayerIndex";
@@ -496,7 +497,11 @@ export const useAcademyStore = create<AcademyState>((set, get) => ({
       ),
     );
     const wageCommitment = additionalWageCommitment(0, professionalWage);
-    const availableWage = Math.max(0, Math.round(effectiveWageBudget));
+    // Margen libre = asignación − masa real, igual que en Mercado/renovaciones.
+    const availableWage = Math.max(
+      0,
+      Math.round(effectiveWageBudget - Math.max(0, playersState.wageBill)),
+    );
     if (wageCommitment > availableWage) {
       return {
         ok: false,
@@ -599,12 +604,14 @@ export const useAcademyStore = create<AcademyState>((set, get) => ({
     const rosterIds = playersState.rosterIds.includes(String(fc.ID))
       ? playersState.rosterIds
       : [...playersState.rosterIds, String(fc.ID)];
-    const wageBill = playersState.wageBill + professionalWage;
+    const wageBill = getClubWageBill(team.id);
     // Un profesional que parte de 0 € de ficha consume el salario completo
-    // como nueva obligación salarial. La prima sale exclusivamente del
-    // presupuesto de fichajes.
-    const budget = Math.max(0, playersState.budget - professionalWage - signingBonus);
-    const wageBudget = Math.max(0, Math.round(playersState.wageBudget - professionalWage));
+    // como margen salarial vía masa real; no se paga por adelantado. Sólo
+    // la prima sale del presupuesto total/de fichajes y la asignación
+    // salarial no se reduce (restar también la ficha contaba el margen
+    // dos veces, igual que en la renovación de un jugador propio).
+    const budget = Math.max(0, playersState.budget - signingBonus);
+    const wageBudget = Math.min(effectiveWageBudget, budget);
     usePlayersStore.setState({
       rosterIds,
       squad: playersState.squad.concat(fc),

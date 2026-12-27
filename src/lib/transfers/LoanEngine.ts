@@ -396,6 +396,8 @@ function executeLoanObligation(
   updatePlayer(player.id, {
     loanClubId: null,
     loanOwnerClubId: null,
+    loanEndDate: null,
+    loanWageShare: null,
     loanListed: false,
     minutesShare: 0,
     contract: {
@@ -487,6 +489,7 @@ export function resolveLoansDue(
       loanClubId: null,
       loanOwnerClubId: null,
       loanEndDate: null,
+      loanWageShare: null,
       loanListed: false,
       minutesShare: 0,
       ...(player.academyParentClubId ? { academyStatus: "academy" as const } : {}),

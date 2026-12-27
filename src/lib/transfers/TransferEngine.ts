@@ -14,6 +14,7 @@
 import { teamById } from "@/data/teams";
 import {
   addDaysToIso,
+  canPayReleaseClauseOn,
   isDeadlineWindowDay,
   transferWindowKey,
   windowForDate,
@@ -1475,6 +1476,9 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
   const player = getPlayer(offer.playerId);
   // Última barrera: una oferta antigua no puede fichar ni reactivar a un retirado.
   if (!player || player.retired) return null;
+  // Clausulazos solo en verano (2026-12-27): barrera final del cierre común,
+  // sea cual sea la vía que traiga la oferta (usuario, IA o sorpresa).
+  if (offer.isReleaseClause && !canPayReleaseClauseOn(date)) return null;
 
   const buyerId = offer.buyerClubId;
   // El vendedor SIEMPRE se toma del club actual del jugador en el índice,
@@ -1570,6 +1574,7 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
       loanClubId: buyerId,
       loanOwnerClubId: sellerId,
       loanEndDate: baseDate.toISOString().slice(0, 10),
+      loanWageShare: clamp(offer.clauses.wageShare, 0, 1),
       loanListed: false,
       minutesShare: 0,
     });
@@ -1578,6 +1583,9 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
     updatePlayer(player.id, {
       minutesShare: 0,
       loanClubId: null,
+      loanOwnerClubId: null,
+      loanEndDate: null,
+      loanWageShare: null,
       loanListed: false,
       contract: {
         yearsLeft: Math.max(

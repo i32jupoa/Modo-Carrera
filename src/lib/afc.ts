@@ -335,7 +335,19 @@ export function simulateAfcFixture(fixture: Fixture): SimResult {
   } as SimResult;
 }
 
-function pensWinner(fixture: Fixture): string {
+function pensWinner(fixture: Fixture, throughDateIso?: string): string | null {
+  const existing = (fixture.result as any)?.penalties;
+  if (existing) {
+    return existing.homeGoals > existing.awayGoals ? fixture.homeId : fixture.awayId;
+  }
+  // Partido decisivo en vivo empatado: la tanda/prórroga es del usuario;
+  // no inventarla el mismo día (auditoría vuelta 21-12-2026).
+  if (
+    (fixture.result as any)?.liveCommitted &&
+    (!throughDateIso || !fixture.date || throughDateIso <= fixture.date)
+  ) {
+    return null;
+  }
   const rand = seededRandom(`${fixture.id}-pens`);
   const hp = 3 + Math.floor(rand() * 3);
   let ap = 3 + Math.floor(rand() * 3);
@@ -431,12 +443,12 @@ export function advanceAfc(
   const singleLegWinner = (id: string): string | null => {
     const f = fixtures.find((x) => x.id === id);
     if (!f?.result) return null;
-    if (f.result.homeGoals !== f.result.awayGoals) {
-      return f.result.homeGoals > f.result.awayGoals ? f.homeId : f.awayId;
+    const totalHome = f.result.homeGoals + Number((f.result as any).extraTime?.homeGoals ?? 0);
+    const totalAway = f.result.awayGoals + Number((f.result as any).extraTime?.awayGoals ?? 0);
+    if (totalHome !== totalAway) {
+      return totalHome > totalAway ? f.homeId : f.awayId;
     }
-    const pens = (f.result as any).penalties;
-    if (pens) return pens.homeGoals > pens.awayGoals ? f.homeId : f.awayId;
-    return pensWinner(f);
+    return pensWinner(f, throughDateIso);
   };
 
   if (state.phase === "r16") {
@@ -451,14 +463,22 @@ export function advanceAfc(
       }
       const a = l1.homeId;
       const b = l1.awayId;
-      const goalsA = l1.result.homeGoals + l2.result.awayGoals;
-      const goalsB = l1.result.awayGoals + l2.result.homeGoals;
+      const goalsA =
+        l1.result.homeGoals +
+        l2.result.awayGoals +
+        Number((l2.result as any).extraTime?.awayGoals ?? 0);
+      const goalsB =
+        l1.result.awayGoals +
+        l2.result.homeGoals +
+        Number((l2.result as any).extraTime?.homeGoals ?? 0);
       if (goalsA !== goalsB) winners.push(goalsA > goalsB ? a : b);
       else {
-        const pens = (l2.result as any).penalties;
-        winners.push(
-          pens ? (pens.homeGoals > pens.awayGoals ? l2.homeId : l2.awayId) : pensWinner(l2),
-        );
+        const winner = pensWinner(l2, throughDateIso);
+        if (!winner) {
+          complete = false;
+          break;
+        }
+        winners.push(winner);
       }
     }
     if (complete) {

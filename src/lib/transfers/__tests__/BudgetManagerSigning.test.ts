@@ -6,6 +6,8 @@ const { playersByClub } = vi.hoisted(() => ({
 
 vi.mock("../PlayerIndex", () => ({
   getClubPlayers: (clubId: string) => playersByClub.get(clubId) ?? [],
+  getClubWageBill: (clubId: string) =>
+    (playersByClub.get(clubId) ?? []).reduce((sum, player) => sum + player.contract.wage, 0),
 }));
 vi.mock("../ClubStrategy", () => ({
   SAUDI_LEAGUE_ID: "saudi",

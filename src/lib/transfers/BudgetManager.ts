@@ -14,7 +14,7 @@ import {
   wageReserveForBill,
 } from "./SalaryBudget";
 import { getClubProfile, SAUDI_LEAGUE_ID } from "./ClubStrategy";
-import { getClubPlayers } from "./PlayerIndex";
+import { getClubWageBill } from "./PlayerIndex";
 import { clamp } from "./random";
 import { getProtectedClubId, setProtectedClubId } from "./MarketLocks";
 import type { ClubFinances, ClubProfile } from "./types";
@@ -345,7 +345,8 @@ export function initialBudget(profile: ClubProfile): number {
 
 /** Masa salarial comprometida hoy por el club. */
 function currentWageBill(clubId: string): number {
-  return getClubPlayers(clubId).reduce((sum, player) => sum + player.contract.wage, 0);
+  // Misma masa que ve la partida: en cesión cada club paga solo su parte.
+  return getClubWageBill(clubId);
 }
 
 /**
@@ -722,25 +723,31 @@ export function creditUserTransferBudget(clubId: string, amount: number): void {
   bridge.setWageBudget(nextWageBudget);
 }
 
-/** Registra el ahorro salarial de una cesión con reparto de sueldo. */
+/**
+ * Registra el ahorro salarial de una cesión con reparto de sueldo.
+ * El sueldo que asume el cesionario libera margen salarial del
+ * propietario, pero NO es un ingreso en caja: la única caja de la
+ * cesión es la prima (registerSale). Sumarlo también al presupuesto
+ * ingresaba esa parte dos veces en la liquidación automática al
+ * avanzar días, mientras el cierre manual solo ingresaba la prima
+ * (auditoría 22-12-2026 noche: prima 700.000 €, presupuesto
+ * +2.579.558 € al sumar la mitad cubierta de la ficha).
+ */
 export function registerLoanOut(clubId: string, wage: number, wageShareCovered: number): void {
   const entry = getFinances(clubId);
   const bridge = bridgeFor(clubId);
   const savedWage = Math.max(0, Math.round(wage * clamp(wageShareCovered, 0, 1)));
 
-  entry.wageBill = Math.max(0, entry.wageBill - savedWage);
-
   if (bridge) {
-    // Si el otro club asume una parte del sueldo, esa cantidad deja de salir
-    // de nuestra caja y, por tanto, pasa a formar parte del presupuesto total.
-    const nextTotal = entry.budget + savedWage;
-    const nextWageBudget = preserveUserWageBudget(nextTotal, entry.wageBill, entry.wageBudget);
-    entry.budget = nextTotal;
-    entry.wageBudget = nextWageBudget;
-    entry.totalBudget = nextTotal;
-    bridge.setBudget(nextTotal);
-    bridge.setWageBudget(nextWageBudget);
+    // La masa real ya refleja el reparto (getClubWageBill): solo se
+    // resincroniza, sin mover la caja ni la bolsa salarial asignada.
+    entry.wageBill = currentWageBill(clubId);
+    entry.wageBudget = preserveUserWageBudget(entry.budget, entry.wageBill, entry.wageBudget);
+    entry.totalBudget = entry.budget;
+    bridge.setWageBudget(entry.wageBudget);
+    return;
   }
+  entry.wageBill = Math.max(0, entry.wageBill - savedWage);
 }
 
 /** Recalcula la masa salarial del club desde los contratos reales del mercado. */

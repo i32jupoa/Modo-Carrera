@@ -392,6 +392,13 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
     if (raw) {
       initializeFaseLCompetitions(raw);
       normalizeFaseLNames(raw.faseL);
+      // Persistir siempre tras inicializar Fase L (auditoría 23-12-2026):
+      // inicializar concede premios (participación/victoria/campeón) y el
+      // presupuesto persiste aparte en playersStore; si el ledger de la
+      // partida no se guardaba —solo se guardaba si faltaba el estado
+      // europeo o el sorteo ya estaba hecho—, al reentrar con la partida
+      // recargada se cobraba otra vez. Como en FaseLPage.
+      saveSave(raw);
     }
     setSaveChecked(true);
     if (!raw) {

@@ -13,6 +13,7 @@ import { bidsFor, competitionFor } from "./BidWar";
 import { getPlayer } from "./PlayerIndex";
 import { getUserClubId } from "./BudgetManager";
 import { seededUnit } from "./random";
+import { canPayReleaseClauseOn } from "../transferWindows";
 import type { PositionGroup, Rumor, RumorKind, TransferType } from "./types";
 
 /** Rumores publicados, del más antiguo al más reciente. */
@@ -376,6 +377,8 @@ export function rumorTransferSaga(
   date: string,
   options: ConfirmedTransferRumorOptions = {},
 ): Rumor | null {
+  // Rumores de clausulazo solo en verano (2026-12-27).
+  if (options.isReleaseClause && !canPayReleaseClauseOn(date)) return null;
   const player = getPlayer(playerId);
   const name = options.playerName ?? player?.name;
   if (!name) return null;
@@ -429,6 +432,8 @@ export function rumorConfirmedTransfer(
   date: string,
   options: ConfirmedTransferRumorOptions = {},
 ): Rumor | null {
+  // Noticias de clausulazo solo en verano (2026-12-27).
+  if (options.isReleaseClause && !canPayReleaseClauseOn(date)) return null;
   const player = getPlayer(playerId);
   const name = options.playerName ?? player?.name;
   if (!name) return null;

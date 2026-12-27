@@ -33,6 +33,14 @@ import {
 /**
  * Refleja en el estado jugable una liquidación que el mercado ha ejecutado
  * automáticamente al avanzar el calendario.
+ *
+ * El dinero NO se vuelve a mover aquí: `completeTransfer()` ya registra la
+ * operación en el presupuesto de la partida a través del puente del club
+ * usuario (`registerSale`/`registerSigning` en BudgetManager), igual que en
+ * el cierre manual de `useUserMarket.confirmDeal`. Reaplicar el importe en
+ * este punto ingresaba cada venta automática dos veces (auditoría
+ * 22-12-2026: venta de 60,7M€, presupuesto +121,4M€). Solo queda
+ * resincronizar la masa salarial con los contratos reales tras la salida.
  */
 function applyAutomaticSettlement(
   events: Array<{
@@ -40,43 +48,7 @@ function applyAutomaticSettlement(
     direction: "in" | "out";
   }>,
 ): void {
-  const settlementEvents = events.filter((event) => event.settlement);
-  if (settlementEvents.length === 0) return;
-
-  const store = usePlayersStore.getState();
-  let budget = Math.max(0, store.budget);
-  let wageBill = Math.max(0, store.wageBill);
-
-  for (const event of settlementEvents) {
-    const settlement = event.settlement!;
-    const isLoan =
-      settlement.type === "loan" ||
-      settlement.type === "loan-option" ||
-      settlement.type === "loan-obligation";
-
-    if (isLoan) {
-      const destinationShare = Math.max(0, Math.min(1, settlement.wageShare ?? 0));
-      if (event.direction === "in") {
-        // El usuario es el destino: asume la parte pactada de la ficha.
-        const paidByUser = settlement.wage * destinationShare;
-        budget = Math.max(0, budget - settlement.fee);
-        wageBill += paidByUser;
-      } else {
-        // El usuario es el propietario: el destino aporta su parte y reduce
-        // nuestra masa salarial en esa cuantía.
-        const coveredByBorrower = settlement.wage * destinationShare;
-        budget += settlement.fee;
-        wageBill = Math.max(0, wageBill - coveredByBorrower);
-      }
-    } else if (event.direction === "out") {
-      // Venta definitiva: el ingreso y el salario liberado se hacen efectivos
-      // sólo cuando termina el día de cierre administrativo.
-      budget += settlement.fee;
-      wageBill = Math.max(0, wageBill - Math.max(0, settlement.wage));
-    }
-  }
-
-  usePlayersStore.setState({ budget, wageBill });
+  if (!events.some((event) => event.settlement)) return;
   usePlayersStore.getState().syncWageStateFromMarket();
 }
 

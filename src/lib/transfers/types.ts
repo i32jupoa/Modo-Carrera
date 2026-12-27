@@ -84,6 +84,13 @@ export interface MarketPlayer {
   loanOwnerClubId: string | null;
   /** Fecha exacta de finalización de la cesión (YYYY-MM-DD). */
   loanEndDate: string | null;
+  /**
+   * Parte de la ficha que paga el club cesionario durante la cesión
+   * (0..1). El propietario sigue pagando el resto: la masa salarial de
+   * cada club solo cuenta su parte. Null fuera de cesión (o cesión de
+   * una partida anterior a este campo: se asume reparto al 50%).
+   */
+  loanWageShare?: number | null;
   /** Minutos acumulados en la temporada (aproximación para decisiones). */
   minutesShare: number;
   /**

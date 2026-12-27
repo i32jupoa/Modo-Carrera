@@ -25,6 +25,7 @@ import {
 } from "./constants";
 import {
   TRANSFER_WINDOWS,
+  canPayReleaseClauseOn,
   isSummerTransferWindow,
   isWinterTransferWindow,
   parseDateOnly,
@@ -452,7 +453,8 @@ function resolveAiReleaseClauseAgainstUser(
   date: string,
   result: MarketDayResult,
 ): void {
-  if (!protectedClubId || windowForDate(date) === "closed") return;
+  // Clausulazos solo en verano: ni siquiera se abre la ronda contra el usuario.
+  if (!protectedClubId || !canPayReleaseClauseOn(date)) return;
   if (!claimUserReleaseClauseOpportunity(date)) return;
   if (releaseClauseUserIncomingQuotaReason(date)) return;
 
@@ -1306,7 +1308,9 @@ function runStarSurpriseTick(date: string, result: MarketDayResult): void {
       const saga = rumorTransferSaga(plan.buyerClubId, plan.playerId, plan.sellerClubId, date, {
         fee: plan.feeEstimate,
         type: "permanent",
-        isReleaseClause: plan.route === "clause",
+        // Rumor de clausulazo solo en verano; un plan viejo en invierno
+        // se anuncia como negociación normal.
+        isReleaseClause: plan.route === "clause" && canPayReleaseClauseOn(date),
         playerName: player.name,
         ovr: player.ovr,
         age: player.age,

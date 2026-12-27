@@ -16,7 +16,8 @@ const mock = vi.hoisted(() => ({
 vi.mock("@/lib/store", () => ({
   loadSave: () => mock.save,
   saveSave: () => true,
-  autoDrawForeignCups: (save: unknown) => save,
+  simulateNationalCupsThroughDate: (save: unknown) => save,
+  advanceNationalCupsToDate: (save: unknown) => save,
   getSurvivingCupTeams: () => [],
 }));
 

@@ -299,6 +299,7 @@ function buildIndex(): MarketIndex {
       loanClubId: null,
       loanOwnerClubId: null,
       loanEndDate: null,
+      loanWageShare: null,
       minutesShare: 0,
       ...(isRetired ? { retired: true } : {}),
       attributes: {
@@ -319,6 +320,7 @@ function buildIndex(): MarketIndex {
       player.loanClubId = null;
       player.loanOwnerClubId = null;
       player.loanEndDate = null;
+      player.loanWageShare = null;
       player.minutesShare = 0;
       touched.add(id);
       continue;
@@ -389,6 +391,7 @@ function deactivateRetiredPlayer(index: MarketIndex, player: MarketPlayer): void
   player.loanClubId = null;
   player.loanOwnerClubId = null;
   player.loanEndDate = null;
+  player.loanWageShare = null;
   player.minutesShare = 0;
   touched.add(id);
   invalidateGroupSortedCache();
@@ -446,6 +449,7 @@ function insertDynamicMarketPlayer(index: MarketIndex, player: MarketPlayer): vo
       loanClubId: null,
       loanOwnerClubId: null,
       loanEndDate: null,
+      loanWageShare: null,
       minutesShare: 0,
     };
     index.byId.set(id, retired);
@@ -541,9 +545,38 @@ export function getPlayerAnnualWage(playerId: string): number {
   return getMarketIndex().byId.get(String(playerId))?.contract.wage ?? 0;
 }
 
-/** Masa salarial anual estimada de una plantilla. */
+/** Parte de la ficha que paga el cesionario (50% en cesiones antiguas sin dato). */
+export function loanWageShareOf(player: MarketPlayer): number {
+  const share = player.loanWageShare;
+  return share === null || share === undefined ? 0.5 : Math.max(0, Math.min(1, share));
+}
+
+/**
+ * Masa salarial anual que paga de verdad un club: su plantilla cuenta la
+ * ficha entera, un cedido que juega en él solo la parte pactada, y un
+ * jugador propio cedido fuera sigue costándole la parte no cubierta por
+ * el cesionario. Contar la ficha entera en el cesionario y cero en el
+ * propietario liberaba dos veces la parte retenida (auditoría
+ * 22-12-2026: cesión de Huijsen, ficha 3.759.116 € al 50%, la masa del
+ * Madrid bajó la ficha entera en vez de la mitad cubierta).
+ */
 export function getClubWageBill(clubId: string): number {
-  return getClubPlayers(clubId).reduce((sum, player) => sum + player.contract.wage, 0);
+  let total = 0;
+  for (const player of getClubPlayers(clubId)) {
+    const onLoanHere =
+      player.loanClubId === clubId &&
+      player.loanOwnerClubId &&
+      player.loanOwnerClubId !== clubId;
+    total += onLoanHere
+      ? Math.round(player.contract.wage * loanWageShareOf(player))
+      : player.contract.wage;
+  }
+  for (const player of getMarketIndex().byId.values()) {
+    if (player.retired || player.clubId === clubId) continue;
+    if (player.loanOwnerClubId !== clubId || !player.loanClubId) continue;
+    total += Math.round(player.contract.wage * (1 - loanWageShareOf(player)));
+  }
+  return total;
 }
 /** Jugadores de una liga. */
 export function getLeaguePlayers(leagueId: string): MarketPlayer[] {
@@ -680,7 +713,9 @@ export function reassignPlayerClub(
   player.transferListed = false;
   player.listReason = null;
   player.loanClubId = null;
+  player.loanOwnerClubId = null;
   player.loanEndDate = null;
+  player.loanWageShare = null;
 
   if (clubId) addTo(index.byClub, clubId, playerId);
   else index.freeAgents.add(playerId);
@@ -752,6 +787,7 @@ export interface PlayerDelta {
   loanClubId: string | null;
   loanOwnerClubId: string | null;
   loanEndDate: string | null;
+  loanWageShare?: number | null;
   minutesShare: number;
   age?: number;
   retired?: boolean;
@@ -769,6 +805,7 @@ function deltaOf(player: MarketPlayer): PlayerDelta {
     loanClubId: player.loanClubId,
     loanOwnerClubId: player.loanOwnerClubId,
     loanEndDate: player.loanEndDate,
+    loanWageShare: player.loanWageShare ?? null,
     minutesShare: player.minutesShare,
     // Age and retirement are career-scoped mutable fields, not static FC data.
     ...(player.age !== undefined ? { age: player.age } : {}),
@@ -885,6 +922,7 @@ export function restorePlayerDeltas(deltas: readonly PlayerDelta[]): void {
       loanClubId: delta.loanClubId,
       loanOwnerClubId: delta.loanOwnerClubId ?? (legacyLoan ? delta.clubId : null),
       loanEndDate: delta.loanEndDate ?? null,
+      loanWageShare: delta.loanWageShare ?? null,
       minutesShare: delta.minutesShare,
       ...(delta.age !== undefined ? { age: delta.age } : {}),
       ...(delta.retired !== undefined ? { retired: delta.retired } : {}),

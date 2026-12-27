@@ -44,6 +44,13 @@ export type SeasonEconomyClubInput = {
   europeanChampion?: EuropeanCompetitionId | null;
   /** The user's UCL milestone system already pays their European prizes. */
   userUclPrizeLedgerAlreadyPaid?: boolean;
+  /**
+   * El motor ya pagó en vivo los premios europeos del usuario en su
+   * competición (Champions, Europa o Conference, ledger de esa
+   * competición con la participación registrada). Solo un `false`
+   * explícito deja la participación como respaldo en la liquidación.
+   */
+  userEuropeanPrizeLedgerAlreadyPaid?: boolean;
   /** Competición continental (LIB/SUD/AFC) jugada esta temporada, si alguna. */
   continentalCompetition?: ContinentalCompetitionId | null;
   /** Victorias en esa competición continental (premio por victoria). */
@@ -248,9 +255,13 @@ function calculateRevenue(input: SeasonEconomyClubInput, baseline: number): Seas
   const leaguePositionPrize = Math.round(profile.positionPool * positionShare);
   const domesticCupPrize = input.wonDomesticCup ? profile.cupPrize : 0;
 
-  // AI clubs receive centralised end-of-season UEFA income here. The user's
-  // Champions League milestones are already paid by the match engine, so UCL
-  // payments are not duplicated for that club.
+  // Los clubes IA reciben aquí su ingreso UEFA centralizado de fin de
+  // temporada (simplificado: participación + título). El usuario ya
+  // cobra participación, victoria/empate y cada ronda en vivo con la
+  // tabla UEFA de su competición (EUROPEAN_PRIZES en store.ts), en
+  // Champions, Europa y Conference por igual: no se le duplica aquí.
+  // Antes solo se excluía Champions, así que Europa/Conference cobraban
+  // la participación dos veces (y el título, si ganaban).
   const euParticipation = input.currentEuropeanCompetition;
   let europeanParticipationRevenue =
     euParticipation === "ucl"
@@ -260,11 +271,9 @@ function calculateRevenue(input: SeasonEconomyClubInput, baseline: number): Seas
         : euParticipation === "uecl"
           ? 3_500_000
           : 0;
-  if (
-    input.mode === "user" &&
-    euParticipation === "ucl" &&
-    input.userUclPrizeLedgerAlreadyPaid !== false
-  ) {
+  const userEuropeanAlreadyPaid =
+    input.userEuropeanPrizeLedgerAlreadyPaid ?? input.userUclPrizeLedgerAlreadyPaid;
+  if (input.mode === "user" && euParticipation && userEuropeanAlreadyPaid !== false) {
     europeanParticipationRevenue = 0;
   }
 
@@ -274,8 +283,8 @@ function calculateRevenue(input: SeasonEconomyClubInput, baseline: number): Seas
     uecl: 4_500_000,
   };
   let europeanChampionPrize = input.europeanChampion ? euroChampions[input.europeanChampion] : 0;
-  if (input.mode === "user" && input.europeanChampion === "ucl") {
-    // UCL title prize is granted at the final by store.ts.
+  if (input.mode === "user" && input.europeanChampion) {
+    // El extra de campeón lo otorga el motor al procesar la final.
     europeanChampionPrize = 0;
   }
 

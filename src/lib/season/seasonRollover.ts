@@ -1794,6 +1794,21 @@ async function runAdvanceToNextSeason(
           nextEuropeanCompetition: nextEuropeanFor(team.id),
           europeanChampion: euroChampion,
           userUclPrizeLedgerAlreadyPaid: (current.uclPrizesAwarded ?? []).includes("participation"),
+          // Ledger de la competición europea que jugó el usuario: si ya
+          // cobró la participación en vivo, la liquidación no la repite
+          // (vale para Champions, Europa y Conference).
+          userEuropeanPrizeLedgerAlreadyPaid: (() => {
+            const comp = currentEuropeanFor(team.id);
+            const ledger =
+              comp === "ucl"
+                ? current.uclPrizesAwarded
+                : comp === "uel"
+                  ? current.uelPrizesAwarded
+                  : comp === "uecl"
+                    ? current.ueclPrizesAwarded
+                    : null;
+            return comp ? (ledger ?? []).includes("participation") : true;
+          })(),
           continentalCompetition: continentalByTeam.get(team.id)?.competition ?? null,
           continentalWins: continentalByTeam.get(team.id)?.wins ?? 0,
           continentalChampion: continentalChampionFor(team.id),

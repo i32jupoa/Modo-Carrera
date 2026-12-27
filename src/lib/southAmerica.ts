@@ -457,18 +457,33 @@ export function simulateSouthAmericanFixture(fixture: Fixture): SimResult {
   } as SimResult;
 }
 
-function tieWinner(fixtures: Fixture[], legIds: [string, string]): string | null {
+function tieWinner(
+  fixtures: Fixture[],
+  legIds: [string, string],
+  throughDateIso?: string,
+): string | null {
   const [l1, l2] = legIds.map((id) => fixtures.find((f) => f.id === id));
   if (!l1?.result || !l2?.result) return null;
   const a = l1.homeId;
   const b = l1.awayId;
-  const goalsA = l1.result.homeGoals + l2.result.awayGoals;
-  const goalsB = l1.result.awayGoals + l2.result.homeGoals;
+  const goalsA =
+    l1.result.homeGoals + l2.result.awayGoals + Number((l2.result as any).extraTime?.awayGoals ?? 0);
+  const goalsB =
+    l1.result.awayGoals + l2.result.homeGoals + Number((l2.result as any).extraTime?.homeGoals ?? 0);
   if (goalsA !== goalsB) return goalsA > goalsB ? a : b;
   const pens = (l2.result as any).penalties;
   if (pens) return pens.homeGoals > pens.awayGoals ? l2.homeId : l2.awayId;
-  // Vuelta jugada en vivo con global empatado y sin tanda registrada:
-  // penaltis deterministas para que la llave nunca quede bloqueada.
+  // Vuelta jugada en vivo con global empatado: la tanda la juega el
+  // usuario en la cabina (penaltis directos, como en CPU). Inventarla
+  // aquí clasificaba antes de la tanda. Solo se resuelve con penaltis
+  // deterministas si el calendario ya pasó de su fecha o el resultado
+  // no es en vivo, para que la llave nunca quede bloqueada.
+  if (
+    (l2.result as any).liveCommitted &&
+    (!throughDateIso || !l2.date || throughDateIso <= l2.date)
+  ) {
+    return null;
+  }
   const rand = seededRandom(`${l2.id}-pens`);
   const hp = 3 + Math.floor(rand() * 3);
   let ap = 3 + Math.floor(rand() * 3);
@@ -584,10 +599,11 @@ export function advanceSouthAmerican(
     const winners: string[] = [];
     let complete = true;
     for (let i = 1; i <= round.ties; i++) {
-      const w = tieWinner(fixtures, [
-        `${comp}-${round.phase}-${i}-l1`,
-        `${comp}-${round.phase}-${i}-l2`,
-      ]);
+      const w = tieWinner(
+        fixtures,
+        [`${comp}-${round.phase}-${i}-l1`, `${comp}-${round.phase}-${i}-l2`],
+        throughDateIso,
+      );
       if (!w) {
         complete = false;
         break;
@@ -656,8 +672,22 @@ export function advanceSouthAmerican(
     const final = fixtures.find((f) => f.id === `${comp}-final`);
     if (final?.result && !state.champion) {
       let winner: string | null = null;
-      if (final.result.homeGoals !== final.result.awayGoals) {
-        winner = final.result.homeGoals > final.result.awayGoals ? final.homeId : final.awayId;
+      const totalHome =
+        final.result.homeGoals + Number((final.result as any).extraTime?.homeGoals ?? 0);
+      const totalAway =
+        final.result.awayGoals + Number((final.result as any).extraTime?.awayGoals ?? 0);
+      const finalPens = (final.result as any).penalties;
+      if (totalHome !== totalAway) {
+        winner = totalHome > totalAway ? final.homeId : final.awayId;
+      } else if (finalPens) {
+        winner = finalPens.homeGoals > finalPens.awayGoals ? final.homeId : final.awayId;
+      } else if (
+        (final.result as any).liveCommitted &&
+        (!throughDateIso || !final.date || throughDateIso <= final.date)
+      ) {
+        // Final en vivo empatada: prórroga/tanda del usuario pendientes;
+        // no coronar a nadie con una tanda inventada.
+        winner = null;
       } else {
         const rand = seededRandom(`${final.id}-pens`);
         const hp = 3 + Math.floor(rand() * 3);
@@ -666,9 +696,11 @@ export function advanceSouthAmerican(
         (final.result as any).penalties = { homeGoals: hp, awayGoals: ap, shootout: [] };
         winner = hp > ap ? final.homeId : final.awayId;
       }
-      state.champion = winner;
-      state.phase = "done";
-      changed = true;
+      if (winner) {
+        state.champion = winner;
+        state.phase = "done";
+        changed = true;
+      }
     }
   }
   return changed;

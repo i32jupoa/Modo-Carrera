@@ -15,6 +15,7 @@ import {
   getMyUpcomingFixturesAny,
   getTeamRecentResults,
   simulateCupMatchday,
+  completeCompetitionsThroughDate,
   simulateNationalCupsThroughDate,
   simulateUCLMatchday,
   simulateEuropeanLeagueMatchday,
@@ -598,6 +599,18 @@ function SeasonPage() {
         if (safety % 5 === 0) {
           await new Promise((r) => setTimeout(r, 0));
         }
+      }
+
+      // Garantía: aunque la liga ya estuviera completa, TODAS las
+      // competiciones quedan cerradas con campeón en la simulación de
+      // temporada completa: copas, Champions/Europa/Conference (sorteos
+      // incluidos aunque el club siga vivo), previas, supercopas,
+      // Concacaf, Intercontinental, Libertadores/Sudamericana/AFC y
+      // playoffs de ascenso/descenso. Antes solo se cerraban las copas y
+      // el resto ni siquiera se sorteaba (auditoría 19-12-2026).
+      const seasonYear = Number(String(cur.season).slice(0, 4));
+      if (Number.isFinite(seasonYear)) {
+        cur = completeCompetitionsThroughDate(cur, `${seasonYear + 1}-06-25`);
       }
 
       if (!saveSaveWithRetry(cur)) {

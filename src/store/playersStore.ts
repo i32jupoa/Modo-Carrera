@@ -128,7 +128,9 @@ import {
 import {
   loadSave,
   saveSave,
+  advanceNationalCupsToDate,
   autoDrawForeignCups,
+  completeNationalCupsThroughDate,
   simulateCupMatchdayLayered,
   simulateBackgroundLeaguesOnly,
   scheduleBackgroundCupsOnly,
@@ -158,7 +160,11 @@ import {
   simulatePromotionPlayoffsThroughDate,
 } from "@/lib/store";
 import { loadTactics } from "@/lib/teamTactics";
-import { autoResolveNonUserDrawCeremonies, type DrawCeremonyKey } from "@/lib/drawCeremonies";
+import {
+  autoResolveNonUserDrawCeremonies,
+  markDrawCeremony,
+  type DrawCeremonyKey,
+} from "@/lib/drawCeremonies";
 import { isEuropeanQualifyingComplete } from "@/lib/drawChronology";
 
 import { getCupStructureForCountry, initCup } from "@/lib/cups";
@@ -2642,13 +2648,43 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           return 0;
         }
 
-        if (get().pendingUserMatch) return 0;
+        if (get().pendingUserMatch && options?.mode !== "jump") return 0;
 
-        if (get().pendingCupDraw) return 0;
+        // En un salto confirmado la ceremonia de copa no detiene el reloj
+        // antes del pipeline: el propio pipeline la resuelve sola (sorteo
+        // automático) y el calendario limpia la cola al cerrar el día. Antes
+        // este return 0 dejaba el salto forzando el reloj día a día sin
+        // pasar nunca por la puesta al día de copas, y ninguna copa se
+        // jugaba aunque el resto de la temporada sí se simulaba.
+        if (get().pendingCupDraw && options?.mode !== "jump") {
+          // Una ceremonia ya resuelta u obsoleta en el save (ronda sorteada
+          // o club fuera de ella) no puede bloquear el avance para siempre;
+          // la ceremonia legítima sigue bloqueando hasta celebrarla/cerrarla.
+          try {
+            const pendingSave = loadSave();
+            const pending = pendingSave?.cupDrawPending;
+            const pendingLeague = pending?.league;
+            const roundAlreadyDrawn = Boolean(
+              pending &&
+                pendingLeague &&
+                (pendingSave?.cupFixtures?.[pendingLeague] ?? []).some(
+                  (fixture: any) => fixture.round === pending.round && !fixture.promotionPlayoff,
+                ),
+            );
+            if (pending && (roundAlreadyDrawn || !state.myTeamId || !pending.teams?.includes(state.myTeamId))) {
+              if (pendingSave) saveSave({ ...pendingSave, cupDrawPending: null });
+              get().finishPendingDraw();
+            } else {
+              return 0;
+            }
+          } catch {
+            return 0;
+          }
+        }
 
-        if (get().pendingUclDraw) return 0;
+        if (get().pendingUclDraw && options?.mode !== "jump") return 0;
 
-        if ((get().pendingDrawQueue ?? []).length > 0) return 0;
+        if ((get().pendingDrawQueue ?? []).length > 0 && options?.mode !== "jump") return 0;
 
         const nextDate = addDaysToIso(state.currentDate, 1);
         const isJumpTargetDate = options?.mode === "jump" && options.targetDate === nextDate;
@@ -2667,77 +2703,34 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           }
 
           if (rawSave) {
-            // 1. Procesar copas extranjeras solo en temporada de copa (julio-mayo)
-
+            // 1. Puesta al día de todas las copas nacionales al avanzar.
+            // Antes solo se encolaban los partidos con fecha exactamente
+            // igual al día siguiente: una ronda sorteada tarde (save parado
+            // reanudado al entrar en Calendario/Copa, ceremonia cerrada,
+            // salto que se comía la fecha) nacía con fecha ya pasada y no
+            // se jugaba nunca, bloqueando también la puerta global. Ahora
+            // advanceNationalCupsToDate sortea lo que falte, programa los
+            // partidos que falten y juega todo lo vencido en cadena; solo
+            // respeta el partido del usuario en la fecha destino y su
+            // ceremonia mientras no llegue el día del partido. Sin filtro
+            // de mes: una final vencida también se cierra en junio.
             let currentSave = rawSave;
 
-            const nextDateObj = new Date(nextDate + "T00:00:00Z");
-
-            const month = nextDateObj.getMonth() + 1; // 1-12
-
-            const isCupSeason = month >= 7 || month <= 5; // Julio-Diciembre o Enero-Mayo
-
-            if (isCupSeason && !isJumpTargetDate) {
+            if (!isJumpTargetDate) {
               try {
-                currentSave = measureCalendarJumpPhase("simulation.foreignCups.draw", () =>
-                  autoDrawForeignCups(fixCupDraws(rawSave), nextDate),
-                );
-
-                // National cups use the fixture's actual date as the only source
-                // of truth. Queue every round fixture scheduled for today, while
-                // excluding the user's own match so MatchDayModal can open it.
-                const pending = [...(currentSave.pendingBackgroundSims ?? [])];
-                const scheduledKeys = new Set(
-                  pending
-                    .filter((entry) => entry.isCup)
-                    .map((entry) => `${entry.league}:${entry.matchday}:${entry.date}`),
-                );
-                for (const lg of Object.keys(currentSave.cupFixtures ?? {}) as LeagueId[]) {
-                  const list = currentSave.cupFixtures[lg];
-                  if (!Array.isArray(list)) continue;
-                  const dueDates = new Set<string>();
-                  for (const fixture of list) {
-                    if (fixture.promotionPlayoff || fixture.result) continue;
-                    if (
-                      fixture.homeId === currentSave.myTeamId ||
-                      fixture.awayId === currentSave.myTeamId
-                    )
-                      continue;
-                    const fixtureDate = getCupFixtureDateIso(
-                      fixture,
-                      getSeasonStartYear(currentSave.season),
-                    );
-                    if (fixtureDate !== nextDate) continue;
-                    dueDates.add(fixtureDate);
-                  }
-                  for (const date of dueDates) {
-                    const matchdays = new Set(
-                      list
-                        .filter((fixture) => !fixture.promotionPlayoff && !fixture.result)
-                        .filter(
-                          (fixture) =>
-                            getCupFixtureDateIso(
-                              fixture,
-                              getSeasonStartYear(currentSave.season),
-                            ) === date,
-                        )
-                        .map((fixture) => Number(fixture.matchday)),
-                    );
-                    for (const matchday of matchdays) {
-                      const key = `${lg}:${matchday}:${date}`;
-                      if (!scheduledKeys.has(key)) {
-                        pending.push({ league: lg, matchday, isCup: true, date });
-                        scheduledKeys.add(key);
-                      }
-                    }
-                  }
-                }
+                // Día intermedio de un salto confirmado: la ceremonia no
+                // retiene el sorteo y el partido del usuario de ese día se
+                // simula como el resto; solo la fecha destino la cierra el
+                // calendario. En avance normal manda la ceremonia hasta el
+                // día del partido.
+                const jumpIntermediate =
+                  options?.mode === "jump" &&
+                  typeof options.targetDate === "string" &&
+                  options.targetDate > nextDate;
                 currentSave = measureCalendarJumpPhase("simulation.foreignCups.matches", () =>
-                  processScheduledBackgroundSims(
-                    { ...currentSave, pendingBackgroundSims: pending },
-                    nextDate,
-                    currentSave.myTeamId,
-                  ),
+                  jumpIntermediate
+                    ? completeNationalCupsThroughDate(fixCupDraws(rawSave), nextDate)
+                    : advanceNationalCupsToDate(fixCupDraws(rawSave), nextDate),
                 );
                 saveSave(currentSave);
               } catch (err) {
@@ -2794,10 +2787,17 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
             // Promotion/relegation playoffs are real saved fixtures, but are not
             // national-cup rounds. They use the same match engine and stay pending
-            // for the user club; every other playoff match is simulated on its date.
+            // for the user club in normal advance; in a confirmed calendar jump
+            // the user's tie is simulated like the rest (auditoría 19-12-2026:
+            // saltando al 25 de junio se jugaban 50/52 partidos de playoff y
+            // solo quedaban parados, con fecha pasada, los 2 del Ceuta).
             try {
               currentSave = measureCalendarJumpPhase("simulation.promotionPlayoffs", () =>
-                simulatePromotionPlayoffsThroughDate(currentSave, nextDate, false),
+                simulatePromotionPlayoffsThroughDate(
+                  currentSave,
+                  nextDate,
+                  options?.mode === "jump",
+                ),
               );
               saveSave(currentSave);
             } catch (err) {
@@ -2891,73 +2891,32 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                         userCountry || "",
                         getSeasonStartYear(currentSave.season),
                       ).participants?.includes(currentSave.myTeamId));
-                  if (userAlive) {
+                  const jumpBeyondDraw =
+                    options?.mode === "jump" &&
+                    typeof options.targetDate === "string" &&
+                    options.targetDate > nextDate;
+                  if (userAlive && !jumpBeyondDraw) {
                     saveSave(currentSave);
                     drawQueue.push("cup");
                   } else {
-                    currentSave = autoDrawForeignCups(fixCupDraws(currentSave), nextDate);
+                    // Salto confirmado más allá de este día: el sorteo se
+                    // hace solo aunque el club siga vivo, sin encolar una
+                    // ceremonia que nadie va a celebrar en mitad del salto.
+                    currentSave = autoDrawForeignCups(
+                      fixCupDraws(currentSave),
+                      nextDate,
+                      jumpBeyondDraw,
+                    );
                     saveSave(currentSave);
                   }
                 }
               }
 
-              // 3. Las copas del país del usuario deben utilizar exactamente el
-              // mismo motor de simulación que las copas extranjeras. La única
-              // excepción es el partido del propio equipo, que queda intacto
-              // para que pueda jugarse desde la pantalla de partido.
-              //
-              // El calendario puede tener una fecha real distinta del offset
-              // teórico de la ronda, así que priorizamos fixture.date y usamos
-              // el matchday del fixture para alimentar el motor común.
-              const dueUserCupMatchdays = new Set<number>();
-              for (const f of cupFixtures) {
-                if (f.promotionPlayoff || f.result) continue;
-                const fixtureDate = f.date ? String(f.date).slice(0, 10) : null;
-                if (fixtureDate === nextDate) {
-                  dueUserCupMatchdays.add(Number(f.matchday));
-                }
-              }
-
-              // Compatibility with old saves without persisted cup dates.
-              // The canonical round schedule remains the only source of truth.
-              if (dueUserCupMatchdays.size === 0) {
-                for (const f of cupFixtures) {
-                  if (f.promotionPlayoff || f.result) continue;
-                  if (f.homeId !== currentSave.myTeamId && f.awayId !== currentSave.myTeamId)
-                    continue;
-                  if (
-                    getCupFixtureDateIso(f, getSeasonStartYear(currentSave.season)) === nextDate
-                  ) {
-                    dueUserCupMatchdays.add(Number(f.matchday));
-                  }
-                }
-              }
-
-              if (!isJumpTargetDate)
-                for (const dueMatchday of dueUserCupMatchdays) {
-                  const pending = [...(currentSave.pendingBackgroundSims ?? [])].filter(
-                    (entry) =>
-                      !(entry.isCup && entry.league === cupKey && entry.matchday === dueMatchday),
-                  );
-
-                  pending.push({
-                    league: cupKey,
-                    matchday: dueMatchday,
-                    isCup: true,
-                    date: nextDate,
-                  });
-
-                  const queuedSave: SaveGame = {
-                    ...currentSave,
-                    pendingBackgroundSims: pending,
-                  };
-
-                  currentSave = processScheduledBackgroundSims(
-                    queuedSave,
-                    nextDate,
-                    currentSave.myTeamId,
-                  );
-                }
+              // 3. Los partidos de la copa del usuario ya los resolvió la
+              // puesta al día del paso 1 (advanceNationalCupsToDate): los
+              // ajenos de hoy y cualquier vencido, incluido el suyo si la
+              // fecha ya pasó. Su partido de la fecha destino queda intacto
+              // para jugarlo desde la pantalla de partido.
 
               if (!isJumpTargetDate) saveSave(currentSave);
             } catch (e) {
@@ -3004,6 +2963,15 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               const userRank = sortedIds.indexOf(rawSave.myTeamId);
               const userInPlayoff = userInUcl && userRank >= 8 && userRank < 24;
               const userInKnockout = userInUcl && userRank >= 0 && userRank < 24;
+              // Salto confirmado más allá de hoy: el sorteo se hace solo
+              // aunque el club siga vivo, igual que la copa nacional. Sin
+              // esto, advanceTime re-encolaba el sorteo cada día del salto
+              // sin aplicarlo nunca y la competición dependía de que el
+              // resolvedor del calendario lo rescatara ese mismo día.
+              const jumpBeyondDraw =
+                options?.mode === "jump" &&
+                typeof options.targetDate === "string" &&
+                options.targetDate > nextDate;
 
               // Sorteos sin el usuario: se hacen solos, sin bloquear avance.
               // El iconito/acceso del calendario sigue presente para verlos.
@@ -3013,7 +2981,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                 !ucl.drawState.leagueDone &&
                 isEuropeanQualifyingComplete(rawSave as never, "ucl")
               ) {
-                if (userInUcl) {
+                if (userInUcl && !jumpBeyondDraw) {
                   saveSave(rawSave);
                   drawQueue.push("league");
                 } else {
@@ -3029,7 +2997,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                 rawSave.ucl!.drawState.leagueDone &&
                 !rawSave.ucl!.drawState.playoffDone
               ) {
-                if (userInPlayoff) drawQueue.push("playoff");
+                if (userInPlayoff && !jumpBeyondDraw) drawQueue.push("playoff");
                 else {
                   const drawn = applyUCLPlayoffDraw(rawSave);
                   rawSave.ucl = drawn.ucl;
@@ -3039,7 +3007,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               }
 
               if (offset >= uclCalendar.knockoutDraw && !rawSave.ucl!.drawState.knockoutDone) {
-                if (userInKnockout) drawQueue.push("knockout");
+                if (userInKnockout && !jumpBeyondDraw) drawQueue.push("knockout");
                 else {
                   const drawn = applyUCLKnockoutDraw(rawSave);
                   rawSave.ucl = drawn.ucl;
@@ -3117,7 +3085,13 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                   : needsPlayoffDraw
                     ? userInComp && userRank >= 8 && userRank < 24
                     : userInComp && userRank >= 0 && userRank < 24;
-                if (userAlive) {
+                // Salto confirmado más allá de hoy: sorteo automático
+                // aunque el club siga vivo, como copa y Champions.
+                const jumpBeyondDraw =
+                  options?.mode === "jump" &&
+                  typeof options.targetDate === "string" &&
+                  options.targetDate > nextDate;
+                if (userAlive && !jumpBeyondDraw) {
                   if (needsLeagueDraw) drawQueue.push(`${comp}-league` as PendingDrawEvent);
                   else if (needsPlayoffDraw) drawQueue.push(`${comp}-playoff` as PendingDrawEvent);
                   else drawQueue.push(`${comp}-knockout` as PendingDrawEvent);
@@ -3174,8 +3148,25 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               getSeasonStartYear(synced.season),
               nextDate,
             );
+            // Salto confirmado más allá de hoy: la ceremonia del usuario
+            // (previas, grupos/octavos continentales, Concacaf, semis de
+            // supercopa) se marca celebrada en automático en vez de
+            // encolarse cada día sin que nadie la celebre.
+            const jumpBeyondCeremony =
+              options?.mode === "jump" &&
+              typeof options.targetDate === "string" &&
+              options.targetDate > nextDate;
             for (const ceremony of pendingCeremonies) {
-              drawQueue.push(`ceremony:${ceremony.key}` as PendingDrawEvent);
+              if (jumpBeyondCeremony) {
+                markDrawCeremony(
+                  synced as never,
+                  ceremony,
+                  getSeasonStartYear(synced.season),
+                  true,
+                );
+              } else {
+                drawQueue.push(`ceremony:${ceremony.key}` as PendingDrawEvent);
+              }
             }
             saveSave(synced);
           }
@@ -3741,19 +3732,22 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           };
         }
         const beforeBudget = Math.max(0, Math.round(state.budget));
-        const beforeWageBudget = Math.max(0, Math.round(state.wageBudget));
-        const beforeWageBill = Math.max(0, Math.round(state.wageBill));
         const result = renewUserPlayer({ ...input, clubId: state.myTeamId });
         if (result.renewed) {
-          const wageDelta = Math.max(0, Math.round(result.wage) - Math.round(result.previousWage));
           const signingBonus = Math.max(0, Math.round(result.signingBonus));
-          const salaryDelta = Math.round(result.wage) - Math.round(result.previousWage);
-          const expectedBudget = Math.max(0, beforeBudget - salaryDelta - signingBonus);
-          const expectedWageBudget = Math.max(0, beforeWageBudget - salaryDelta);
+          // Mismo modelo que registerRenewal y que un fichaje: sólo la prima
+          // sale del presupuesto total/de fichajes; la subida salarial
+          // consume margen al subir la masa real, sin reducir además la
+          // asignación. Restar también la subida de total y asignación
+          // contaba el margen dos veces (y con bajada de ficha lo inflaba).
+          const expectedBudget = Math.max(0, beforeBudget - signingBonus);
           const live = get();
-          const bridgeAlreadyApplied =
-            Math.round(live.budget) === expectedBudget &&
-            Math.round(live.wageBudget) === expectedWageBudget;
+          const postWageBill = getClubWageBill(state.myTeamId);
+          const expectedWageBudget = preserveUserWageBudget(
+            expectedBudget,
+            postWageBill,
+            live.wageBudget,
+          );
           const rosterIds = [...live.rosterIds];
           const currentStats = live.stats[String(result.playerId)];
           const baseStats = currentStats ?? defaultStats();
@@ -3768,15 +3762,15 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
               }
             : live.stats;
           set({
-            budget: bridgeAlreadyApplied ? live.budget : expectedBudget,
-            wageBudget: bridgeAlreadyApplied ? live.wageBudget : expectedWageBudget,
-            wageBill: Math.max(0, beforeWageBill + salaryDelta),
+            budget: expectedBudget,
+            wageBudget: expectedWageBudget,
+            wageBill: postWageBill,
             stats: nextStats,
             squad: syncSquadFromRoster(rosterIds),
           });
-          // No recalculamos la proporción del mercado después de renovar: el
-          // incremento salarial ya se ha descontado de la bolsa de salarios y
-          // la prima de la bolsa de fichajes.
+          // No recalculamos la proporción del mercado después de renovar: la
+          // subida ya consume margen vía masa salarial y la prima ya salió
+          // de la bolsa de fichajes.
           void saveTransferSystem();
         }
         return result;

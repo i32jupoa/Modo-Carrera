@@ -291,6 +291,8 @@ export function NegotiationModal({
                       type="button"
                       role="radio"
                       aria-checked={operation === "release-clause"}
+                      disabled={!!clauseDisabledReason}
+                      title={clauseDisabledReason ?? undefined}
                       onClick={() => setOperation("release-clause")}
                     >
                       Pagar cláusula
@@ -298,6 +300,13 @@ export function NegotiationModal({
                   )}
                 </div>
               </div>
+            )}
+
+            {releaseClause > 0 && clauseDisabledReason && operation !== "release-clause" && (
+              <p className="rn-alert">
+                <AlertTriangle aria-hidden="true" />
+                {clauseDisabledReason}
+              </p>
             )}
 
             {/* Traspaso */}

@@ -137,7 +137,7 @@ assert.match(
 );
 assert.match(
   players,
-  /simulatePromotionPlayoffsThroughDate\(currentSave, nextDate, false\)/,
+  /simulatePromotionPlayoffsThroughDate\(\s*currentSave,\s*nextDate,\s*options\?\.mode === "jump",?\s*\)/,
   "Los playoffs de ascenso deben seguir procesándose automáticamente tras completar la liga regular.",
 );
 assert.doesNotMatch(

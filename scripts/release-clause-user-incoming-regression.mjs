@@ -6,10 +6,11 @@ const market = await readFile(new URL("MarketSimulation.ts", base), "utf8");
 const engine = await readFile(new URL("ReleaseClauseEngine.ts", base), "utf8");
 const constants = await readFile(new URL("constants.ts", base), "utf8");
 
-// The user-club round is independent from the AI-vs-AI second-day gate.
+// Clausulazos solo en verano (2026-12-27): la ronda contra el usuario ni
+// siquiera se abre fuera del verano; dentro, es independiente del gate IA-IA.
 assert.match(
   market,
-  /function resolveAiReleaseClauseAgainstUser\([\s\S]*?windowForDate\(date\) === "closed"/,
+  /function resolveAiReleaseClauseAgainstUser\([\s\S]*?!canPayReleaseClauseOn\(date\)/,
 );
 assert.match(market, /allowFirstDay:\s*true/);
 assert.match(market, /const buyers = allClubIds\(\)\.filter/);
@@ -25,9 +26,9 @@ assert.match(engine, /export function isReleaseClauseBargain/);
 assert.match(engine, /!isReleaseClauseBargain\(player\)/);
 
 for (const [field, expected] of [
-  ["userIncomingDailyOpportunityChance: { summer: 0.4, winter: 0.28 }", true],
-  ["userIncomingBuyerAttemptsPerOpportunity: { summer: 8, winter: 5 }", true],
-  ["userIncomingPlayerAttemptsPerBuyer: { summer: 4, winter: 3 }", true],
+  ["userIncomingDailyOpportunityChance: { summer: 0.4, winter: 0 }", true],
+  ["userIncomingBuyerAttemptsPerOpportunity: { summer: 8, winter: 0 }", true],
+  ["userIncomingPlayerAttemptsPerBuyer: { summer: 4, winter: 0 }", true],
   [
     "happyPlayerMinimumAttemptChance: {\n    star: 0.02,\n    starter: 0.03,\n    rotation: 0.04,\n    secondary: 0.045,\n    prospect: 0.015,\n  }",
     true,

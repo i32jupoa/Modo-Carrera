@@ -111,7 +111,11 @@ import { nationalCupDateForSeason, nationalCupStartForSeason } from "@/lib/calen
 
 import { addDaysToIso, transferWindowKey } from "@/lib/transferWindows";
 import { lineupEntryId, participantIdsOf, resultRatings, slimSaveFixtures } from "@/lib/saveSlim";
-import { isDrawFixtureRevealed } from "@/lib/drawCeremonies";
+import {
+  dueDrawCeremonies,
+  isDrawFixtureRevealed,
+  markDrawCeremony,
+} from "@/lib/drawCeremonies";
 import {
   europeanQualifyingWindow,
   GROUP_DRAW_DATES,
@@ -165,6 +169,7 @@ import {
 
 import {
   uclCalendarForSeason,
+  uclDayOffset,
   uclStartForSeason,
   emptyTableEntry,
   sortUCLTable,
@@ -1012,6 +1017,44 @@ function generateCPUXI(
     return { ids: preferred.ids, formation: preferred.formation, missingPositions: [] };
   }
   return { ids: best.ids, formation: best.formation, missingPositions: [] };
+}
+
+/**
+ * Ganador de una final/eliminatoria a partido único solo si el
+ * resultado ya está decidido: tanda decisiva o marcador total
+ * (90' + prórroga) no empatado. Una final en vivo empatada con la
+ * prórroga/tanda pendientes devuelve null: coronar al local por
+ * defecto era un campeón inventado (auditoría finales 21-12-2026).
+ */
+function decisiveKnockoutWinner(result: any): "home" | "away" | null {
+  if (!result) return null;
+  const pens = result.penalties;
+  if (pens && Number(pens.homeGoals) !== Number(pens.awayGoals)) {
+    return Number(pens.homeGoals) > Number(pens.awayGoals) ? "home" : "away";
+  }
+  const totalHome = Number(result.homeGoals ?? 0) + Number(result.extraTime?.homeGoals ?? 0);
+  const totalAway = Number(result.awayGoals ?? 0) + Number(result.extraTime?.awayGoals ?? 0);
+  if (totalHome === totalAway) return null;
+  return totalHome > totalAway ? "home" : "away";
+}
+
+/**
+ * Registra el campeón de copa en cuanto la final está decidida. Antes
+ * solo lo hacían el avance de días y autoDrawForeignCups: ganar la
+ * final en la cabina y volver a la temporada dejaba la página de copa
+ * sin campeón hasta avanzar un día (auditoría finales 21-12-2026).
+ */
+function recordCupChampionIfFinalDecided(save: SaveGame, lg: LeagueId) {
+  if (!lg || save.cupChampion?.[lg]) return;
+  const final = (save.cupFixtures?.[lg] ?? []).find(
+    (f) => f.round === "Final" && !f.promotionPlayoff,
+  );
+  const winner = decisiveKnockoutWinner(final?.result);
+  if (!final || !winner) return;
+  save.cupChampion = {
+    ...(save.cupChampion ?? {}),
+    [lg]: winner === "home" ? final.homeId : final.awayId,
+  };
 }
 
 // Helper to determine winner of a cup match (considering extra time and penalties)
@@ -4703,7 +4746,11 @@ function applyMatchToStatsImpl(
         });
   const homeXI = homeData.players;
   const awayXI = awayData.players;
-  if (process.env.NODE_ENV !== "production" && (homeXI.length !== 11 || awayXI.length !== 11)) {
+  if (
+    typeof process !== "undefined" &&
+    process.env.NODE_ENV !== "production" &&
+    (homeXI.length !== 11 || awayXI.length !== 11)
+  ) {
     console.warn(`[match-stats] Fixture ${fixture.id} llegó con XI incompleto`, {
       home: `${fixture.homeId}: ${homeXI.length}/11`,
       away: `${fixture.awayId}: ${awayXI.length}/11`,
@@ -6863,6 +6910,7 @@ export function simulateCupMatchday(save: SaveGame, league: LeagueId, matchday: 
   // Process cup draws after simulating matches
 
   processCupDrawsOnly(next, league);
+  recordCupChampionIfFinalDecided(next, league);
 
   return next;
 }
@@ -7231,6 +7279,10 @@ export async function simulateCupMatchdayLayered(
 
     onProgress?.(processed, totalMatches);
   }
+
+  // Si esta jornada era la final, el campeón queda registrado al
+  // volver a la temporada, no al avanzar el siguiente día.
+  for (const lg of vipCupLeagueSet) recordCupChampionIfFinalDecided(next, lg);
 
   return next;
 }
@@ -7636,20 +7688,59 @@ export async function simulateRemainingCupMatches(
  */
 
 /**
- * UEFA Champions League prize money (approx. 2024/25 in EUR).
- * Only credited to the user's team. Milestone prizes use `uclPrizesAwarded`
- * as an idempotency key so re-simulation never double-pays.
+ * Premios UEFA por rendimiento 2024/25 (circular de distribución del
+ * ciclo 2024-27), por competición. Solo se acreditan al equipo del
+ * usuario; los hitos usan el ledger de cada competición
+ * (`uclPrizesAwarded`/`uelPrizesAwarded`/`ueclPrizesAwarded`) como clave
+ * de idempotencia para que re-simular nunca pague dos veces.
+ *
+ * `champion` es el extra por ganar la final sobre el premio de
+ * finalista (Champions 18,5 + 6,5 = 25 M€ en total por la final;
+ * Europa 7 + 6 = 13 M€; Conference 4 + 3 = 7 M€), no un segundo premio
+ * completo encima del de finalista.
+ *
+ * No se modelan el bonus por posición en la fase liga, el extra
+ * top-8/9º-16º ni el premio por disputar el playoff: nunca estuvieron
+ * en el juego y quedan fuera de esta tabla.
  */
-export const UCL_PRIZES = {
-  participation: 18_600_000,
-  leagueWin: 2_100_000,
-  leagueDraw: 700_000,
-  advanceR16: 11_000_000,
-  advanceQF: 12_500_000,
-  advanceSF: 15_000_000,
-  finalist: 18_500_000,
-  champion: 25_000_000,
+export const EUROPEAN_PRIZES = {
+  ucl: {
+    participation: 18_620_000,
+    leagueWin: 2_100_000,
+    leagueDraw: 700_000,
+    advanceR16: 11_000_000,
+    advanceQF: 12_500_000,
+    advanceSF: 15_000_000,
+    finalist: 18_500_000,
+    champion: 6_500_000,
+  },
+  uel: {
+    participation: 4_310_000,
+    leagueWin: 450_000,
+    leagueDraw: 150_000,
+    advanceR16: 1_750_000,
+    advanceQF: 2_500_000,
+    advanceSF: 4_200_000,
+    finalist: 7_000_000,
+    champion: 6_000_000,
+  },
+  uecl: {
+    participation: 3_170_000,
+    leagueWin: 400_000,
+    leagueDraw: 133_000,
+    advanceR16: 800_000,
+    advanceQF: 1_300_000,
+    advanceSF: 2_500_000,
+    finalist: 4_000_000,
+    champion: 3_000_000,
+  },
 } as const;
+
+export type EuropeanPrizeCompetition = keyof typeof EUROPEAN_PRIZES;
+export type EuropeanPrizeKey = keyof (typeof EUROPEAN_PRIZES)["ucl"];
+
+/** Alias histórico: la tabla de Champions. */
+export const UCL_PRIZES = EUROPEAN_PRIZES.ucl;
 
 function addToUserBudget(
   save: SaveGame,
@@ -7687,13 +7778,21 @@ function addToUserBudget(
   });
 }
 
-function europeanCompetitionLabel(save: SaveGame): { id: "ucl" | "uel" | "uecl"; name: string } {
-  const competition = save.uclFixtures?.find(
-    (fixture) => fixture.europeanCompetition,
-  )?.europeanCompetition;
+function europeanCompetitionLabelById(
+  competition: string | undefined,
+): { id: EuropeanPrizeCompetition; name: string } {
   if (competition === "uel") return { id: "uel", name: "Europa League" };
   if (competition === "uecl") return { id: "uecl", name: "Conference League" };
   return { id: "ucl", name: "Champions League" };
+}
+
+function europeanCompetitionLabel(save: SaveGame): { id: EuropeanPrizeCompetition; name: string } {
+  // En el motor compartido, los fixtures de Europa/Conference viajan
+  // mapeados a `uclFixtures` con su `europeanCompetition` de origen.
+  const competition = save.uclFixtures?.find(
+    (fixture) => fixture.europeanCompetition,
+  )?.europeanCompetition;
+  return europeanCompetitionLabelById(competition);
 }
 
 function uefaPrizeDescription(key: string, competitionName: string): string {
@@ -7712,13 +7811,18 @@ function uefaPrizeDescription(key: string, competitionName: string): string {
   return `El club ha recibido un premio deportivo de la ${competitionName}.`;
 }
 
-function grantUCLPrizeOnce(save: SaveGame, key: string, teamId: string, amount: number) {
+function grantUCLPrizeOnce(
+  save: SaveGame,
+  key: string,
+  teamId: string,
+  prizeKey: EuropeanPrizeKey,
+) {
   if (teamId !== save.myTeamId) return;
   const progressionKeys = Array.isArray(save.uclPrizesAwarded) ? save.uclPrizesAwarded : [];
   if (progressionKeys.includes(key)) return;
   save.uclPrizesAwarded = [...progressionKeys, key];
   const competition = europeanCompetitionLabel(save);
-  addToUserBudget(save, teamId, amount, {
+  addToUserBudget(save, teamId, EUROPEAN_PRIZES[competition.id][prizeKey], {
     key: `${competition.id}:${key}`,
     category: `Premio deportivo · ${competition.name}`,
     description: uefaPrizeDescription(key, competition.name),
@@ -7779,7 +7883,7 @@ export function grantEuropeanParticipationAtSeasonStart(save: SaveGame): SaveGam
           season: save.season,
           date: seasonStartDate,
           teamId: save.myTeamId,
-          amount: UCL_PRIZES.participation,
+          amount: EUROPEAN_PRIZES[competition.id].participation,
           category: `Premio deportivo · ${competition.name}`,
           message: `El club ha recibido un premio por participar en la fase liga de la ${competition.name}.`,
         });
@@ -7787,7 +7891,7 @@ export function grantEuropeanParticipationAtSeasonStart(save: SaveGame): SaveGam
       continue;
     }
 
-    addToUserBudget(save, save.myTeamId, UCL_PRIZES.participation, {
+    addToUserBudget(save, save.myTeamId, EUROPEAN_PRIZES[competition.id].participation, {
       key: `${competition.id}:participation`,
       category: `Premio deportivo · ${competition.name}`,
       description: `El club ha recibido un premio por participar en la fase liga de la ${competition.name}.`,
@@ -7835,20 +7939,22 @@ function applyUCLMatchAftermath(save: SaveGame, homeId: string, awayId: string):
       (f) =>
         f.homeId === homeId && f.awayId === awayId && f.result && f.round?.startsWith("Jornada"),
     );
-    const competition = europeanCompetitionLabel(next);
+    const competition = fx?.europeanCompetition
+      ? europeanCompetitionLabelById(fx.europeanCompetition)
+      : europeanCompetitionLabel(next);
     if (fx?.result) {
       const isHome = next.myTeamId === homeId;
       const gf = isHome ? fx.result.homeGoals : fx.result.awayGoals;
       const ga = isHome ? fx.result.awayGoals : fx.result.homeGoals;
       if (gf > ga) {
-        addToUserBudget(next, next.myTeamId, UCL_PRIZES.leagueWin, {
+        addToUserBudget(next, next.myTeamId, EUROPEAN_PRIZES[competition.id].leagueWin, {
           key: `${competition.id}:match:${fx.id}:win`,
           category: `Premio por partido · ${competition.name}`,
           description: `El club ha recibido un premio por ganar su partido de la fase liga de la ${competition.name}.`,
           date: fx.date ?? next.currentDate,
         });
       } else if (gf === ga) {
-        addToUserBudget(next, next.myTeamId, UCL_PRIZES.leagueDraw, {
+        addToUserBudget(next, next.myTeamId, EUROPEAN_PRIZES[competition.id].leagueDraw, {
           key: `${competition.id}:match:${fx.id}:draw`,
           category: `Premio por partido · ${competition.name}`,
           description: `El club ha recibido un premio por empatar su partido de la fase liga de la ${competition.name}.`,
@@ -8116,6 +8222,7 @@ export function commitLiveFixtureResult(save: SaveGame, fixtureId: string, resul
   let competition: "league" | "cup" | "ucl" | "european" | "continental" | undefined;
   let continentalKey: "libertadores" | "sudamericana" | "afc" | "faseL" | undefined;
   let europeanCompetition: "uel" | "uecl" | undefined;
+  let cupLeague: LeagueId | undefined;
 
   const leagueList = next.fixtures?.[next.myLeague] ?? [];
   const leagueIndex = leagueList.findIndex((f) => f.id === fixtureId);
@@ -8139,6 +8246,7 @@ export function commitLiveFixtureResult(save: SaveGame, fixtureId: string, resul
         const mutableCupList = next.cupFixtures[lg as LeagueId];
         fixture = mutableCupList[index];
         competition = "cup";
+        cupLeague = lg as LeagueId;
         mutableCupList[index] = {
           ...fixture,
           result: { ...result, liveCommitted: true },
@@ -8271,6 +8379,11 @@ export function commitLiveFixtureResult(save: SaveGame, fixtureId: string, resul
       next = applyUCLMatchAftermath(next, officialFixture.homeId, officialFixture.awayId);
     }
   }
+
+  // Final de copa decidida en la cabina: campeón registrado al
+  // confirmar, también si el resultado ya venía liveCommitted del 90'
+  // y la prórroga/tanda llegaron en un segundo commit.
+  if (competition === "cup" && cupLeague) recordCupChampionIfFinalDecided(next, cupLeague);
 
   ensureAllLeaguePhaseFixtures(next, [next.myLeague]);
   next = ensurePromotionPlayoffFixtures(next, next.currentDate);
@@ -8945,6 +9058,161 @@ function simulateBackgroundLeaguesOnlyImpl(
 }
 
 /**
+ * Repara rondas de copa ya sorteadas pero incompletas o malformadas en un
+ * save antiguo (p. ej. octavos con 7 de 8 partidos, un cruce sin rival o un
+ * duplicado sin jugar). Sin esto, los ganadores salen en número impar y la
+ * siguiente ronda nunca se sortea: la copa se queda parada en esa ronda.
+ * Solo actúa cuando los equipos elegibles se conocen con certeza (ronda
+ * anterior completa) y los que faltan cuadran exactamente con los partidos
+ * que faltan; nunca toca un resultado ya jugado ni inventa una ronda que
+ * aún no se ha sorteado (eso lo hace autoDrawForeignCups / la ceremonia).
+ */
+function repairNationalCupRounds(save: SaveGame, cutoffDate: string): SaveGame {
+  const seasonStartYear = getSeasonStartYear(save.season);
+  const cupStart = nationalCupStartForSeason(seasonStartYear);
+  const cutoffOffset = Math.floor(
+    (new Date(`${cutoffDate}T00:00:00Z`).getTime() -
+      new Date(`${cupStart}T00:00:00Z`).getTime()) /
+      86400000,
+  );
+  let next = save;
+  const countries = [
+    ...new Set(
+      (Object.values(LEAGUES) as Array<{ country?: string }>)
+        .map((league) => league.country)
+        .filter((country): country is string => Boolean(country)),
+    ),
+  ];
+
+  for (const country of countries) {
+    const primaryLeague = getPrimaryLeagueForCountry(country) as LeagueId | undefined;
+    if (!primaryLeague) continue;
+    const schedule = getCupStructureForCountry(country, seasonStartYear).schedule;
+    let list = next.cupFixtures?.[primaryLeague];
+    if (!Array.isArray(list) || list.length === 0) continue;
+    let cupData: ReturnType<typeof initCup> | null = null;
+    const roundFixturesOf = (round: string) =>
+      list.filter((fixture) => fixture.round === round && !fixture.promotionPlayoff);
+    const winnersOf = (round: string): string[] | null => {
+      const fixtures = roundFixturesOf(round);
+      if (fixtures.length === 0 || fixtures.some((fixture) => !fixture.result)) return null;
+      return fixtures.map((fixture) =>
+        getCupMatchWinner(fixture.result) === "home" ? fixture.homeId : fixture.awayId,
+      );
+    };
+
+    for (let stepIdx = 0; stepIdx < schedule.length; stepIdx++) {
+      const step = schedule[stepIdx];
+      if (cutoffOffset < step.drawMatchday) continue;
+      const fixtures = roundFixturesOf(step.round);
+      if (fixtures.length === 0) continue;
+      // Vía rápida del avance diario: ronda completa y sana, nada que reparar.
+      if (fixtures.length * 2 === step.size) {
+        const teams = new Set<string>();
+        let healthy = true;
+        for (const fixture of fixtures) {
+          if (
+            !fixture.homeId ||
+            !fixture.awayId ||
+            fixture.homeId === fixture.awayId ||
+            teams.has(fixture.homeId) ||
+            teams.has(fixture.awayId)
+          ) {
+            healthy = false;
+            break;
+          }
+          teams.add(fixture.homeId);
+          teams.add(fixture.awayId);
+        }
+        if (healthy) continue;
+      }
+      cupData ??= initCup(country, seasonStartYear);
+
+      const previousStep = schedule[stepIdx - 1];
+      let eligible: string[] | null;
+      if (step.round === "Preliminar") {
+        eligible = [...(cupData.preliminaryParticipants ?? [])];
+      } else if (previousStep?.round === "Preliminar") {
+        const prelimWinners = winnersOf("Preliminar");
+        eligible = prelimWinners ? [...prelimWinners, ...cupData.participants] : null;
+      } else if (previousStep) {
+        eligible = winnersOf(previousStep.round);
+      } else {
+        eligible = [...cupData.participants];
+      }
+      if (!eligible || eligible.length < 2 || eligible.length % 2 !== 0) continue;
+      const expectedFixtures = eligible.length / 2;
+
+      // Cruces malformados sin jugar (sin rival, equipo desconocido o equipo
+      // repetido en la ronda) se retiran para poder reprogramar a sus
+      // equipos; un duplicado ya jugado solo se retira si sobra en la ronda.
+      const seenTeams = new Set<string>();
+      const kept: Fixture[] = [];
+      let dropped = false;
+      for (const fixture of fixtures) {
+        const malformed =
+          !fixture.homeId ||
+          !fixture.awayId ||
+          fixture.homeId === fixture.awayId ||
+          !teamById(fixture.homeId) ||
+          !teamById(fixture.awayId) ||
+          seenTeams.has(fixture.homeId) ||
+          seenTeams.has(fixture.awayId);
+        if (malformed && (!fixture.result || fixtures.length > expectedFixtures)) {
+          dropped = true;
+          continue;
+        }
+        seenTeams.add(fixture.homeId);
+        seenTeams.add(fixture.awayId);
+        kept.push(fixture);
+      }
+
+      const missingTeams = eligible.filter((teamId) => !seenTeams.has(teamId));
+      const missingFixtures = expectedFixtures - kept.length;
+      const canComplete =
+        missingFixtures > 0 && missingTeams.length === missingFixtures * 2;
+      if (!dropped && !canComplete) continue;
+      if (missingFixtures > 0 && !canComplete) continue;
+
+      if (next === save) next = createFastMutationSnapshot(save);
+      if (next.cupFixtures[primaryLeague] === save.cupFixtures[primaryLeague]) {
+        next.cupFixtures[primaryLeague] = [...list];
+        list = next.cupFixtures[primaryLeague];
+      }
+      if (dropped) {
+        const keptIds = new Set(kept.map((fixture) => fixture.id));
+        const fixtureIds = new Set(fixtures.map((fixture) => fixture.id));
+        list = list.filter(
+          (fixture) => !fixtureIds.has(fixture.id) || keptIds.has(fixture.id),
+        );
+        next.cupFixtures[primaryLeague] = list;
+      }
+      if (canComplete) {
+        for (let i = 0; i + 1 < missingTeams.length; i += 2) {
+          let id = `cup-${primaryLeague}-${step.round}-repair-${i}`;
+          let suffix = 0;
+          while (list.some((fixture) => fixture.id === id)) {
+            suffix += 1;
+            id = `cup-${primaryLeague}-${step.round}-repair-${i}-${suffix}`;
+          }
+          list.push({
+            id,
+            competition: "cup",
+            league: primaryLeague,
+            matchday: step.matchday,
+            round: step.round,
+            date: nationalCupDateForSeason(step.matchday, seasonStartYear),
+            homeId: missingTeams[i],
+            awayId: missingTeams[i + 1],
+          });
+        }
+      }
+    }
+  }
+  return next;
+}
+
+/**
  * Resolve every already-drawn national-cup fixture up to a calendar date.
  *
  * Cup fixtures keep their fixed date; this helper never moves them. It is used
@@ -8952,20 +9220,43 @@ function simulateBackgroundLeaguesOnlyImpl(
  * matches but only processed cup draws, leaving cup results permanently empty.
  * Set includeUserTeam=false to leave the controlled club's own cup fixture for
  * the normal match screen.
+ *
+ * Con `dailyAdvance` (avance día a día) el partido del usuario de HOY se
+ * respeta para que lo juegue, pero uno ya vencido (fecha pasada sin jugar,
+ * p. ej. sorteo reanudado tarde en un save parado) se simula al avanzar:
+ * antes el avance diario solo encolaba partidos con fecha exactamente
+ * igual al día siguiente, así que una ronda sorteada tarde nacía con fecha
+ * pasada y no se jugaba nunca.
  */
 export function simulateNationalCupsThroughDate(
   save: SaveGame,
   cutoffDate: string,
   includeUserTeam = false,
+  options?: { dailyAdvance?: boolean; forceUserCupDraw?: boolean },
 ): SaveGame {
+  const dailyAdvance = options?.dailyAdvance === true;
+  // En un salto confirmado que pasa del día del partido, la ceremonia del
+  // usuario no puede retener el sorteo: se sortea solo aunque su club siga
+  // vivo (includeUserTeam ya lo implicaba; forceUserCupDraw lo separa de
+  // proteger su partido de hoy en el avance diario).
+  const drawUserCupEvenIfAlive = includeUserTeam || options?.forceUserCupDraw === true;
   let next = fixCupDraws(save);
   const userTeamId = next.myTeamId;
   const MAX_ITERATIONS = 64;
+  const isUserFixture = (fixture: Fixture) =>
+    Boolean(userTeamId) && (fixture.homeId === userTeamId || fixture.awayId === userTeamId);
+  // En avance diario solo se protege el partido del usuario de la fecha
+  // destino; el vencido se juega. En el resto de vías manda includeUserTeam.
+  const protectsUserFixture = (fixture: Fixture, date: string) =>
+    isUserFixture(fixture) &&
+    !includeUserTeam &&
+    (!dailyAdvance || date >= cutoffDate);
 
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+    next = repairNationalCupRounds(next, cutoffDate);
     // Draw foreign rounds whose draw date has arrived; this creates fixtures but
     // deliberately does not simulate them.
-    next = autoDrawForeignCups(next, cutoffDate, includeUserTeam);
+    next = autoDrawForeignCups(next, cutoffDate, drawUserCupEvenIfAlive);
 
     const pendingByDate = new Map<string, Map<string, number>>();
 
@@ -8974,16 +9265,10 @@ export function simulateNationalCupsThroughDate(
       for (const fixture of rawList as Fixture[]) {
         if (fixture.promotionPlayoff) continue;
         if (fixture.result) continue;
-        if (
-          !includeUserTeam &&
-          userTeamId &&
-          (fixture.homeId === userTeamId || fixture.awayId === userTeamId)
-        ) {
-          continue;
-        }
 
         const date = getCupFixtureDateIso(fixture, getSeasonStartYear(next.season));
         if (!date || date > cutoffDate) continue;
+        if (protectsUserFixture(fixture, date)) continue;
 
         const byLeague = pendingByDate.get(date) ?? new Map<string, number>();
         byLeague.set(`${league}:${Number(fixture.matchday)}`, Number(fixture.matchday));
@@ -9014,31 +9299,279 @@ export function simulateNationalCupsThroughDate(
     next = processScheduledBackgroundSims(
       { ...next, pendingBackgroundSims: pending },
       date,
-      includeUserTeam ? undefined : userTeamId,
+      // Solo se protege al usuario en la fecha destino del avance diario
+      // (su partido de hoy); un partido vencido se resuelve en esta pasada.
+      includeUserTeam || (dailyAdvance && date < cutoffDate) ? undefined : userTeamId,
     );
 
     // A completed cup round may now unlock the next draw. Re-run the draw gate
     // before looking for the next due date.
-    next = autoDrawForeignCups(next, cutoffDate, includeUserTeam);
+    next = repairNationalCupRounds(next, cutoffDate);
+    next = autoDrawForeignCups(next, cutoffDate, drawUserCupEvenIfAlive);
 
     // Avoid an infinite loop on a malformed legacy fixture.
-    const remaining = Object.values(next.cupFixtures ?? {})
-      .flatMap((list: any) =>
-        Array.isArray(list)
-          ? list
-              .filter((f: any) => !f.promotionPlayoff && !f.result)
-              .filter((f: any) => {
-                const d = getCupFixtureDateIso(f, getSeasonStartYear(next.season));
-                return !!d && d <= cutoffDate;
-              })
-              .map((f: any) => `${f.league}:${Number(f.matchday)}`)
-          : [],
-      )
+    const remaining = [
+      ...new Set(
+        Object.entries(next.cupFixtures ?? {}).flatMap(([league, list]: [string, any]) =>
+          Array.isArray(list)
+            ? list
+                .filter((f: any) => !f.promotionPlayoff && !f.result)
+                .filter((f: any) => {
+                  const d = getCupFixtureDateIso(f, getSeasonStartYear(next.season));
+                  return !!d && d <= cutoffDate && !protectsUserFixture(f, d);
+                })
+                .map((f: any) => `${league}:${Number(f.matchday)}`)
+            : [],
+        ),
+      ),
+    ]
       .sort()
       .join("|");
 
     if (remaining && remaining === before) break;
   }
+
+  return next;
+}
+
+/**
+ * Puesta al día de las copas nacionales al avanzar un día hasta `date`.
+ *
+ * Garantía: ninguna copa se queda parada en una ronda porque su fecha ya
+ * pasó. Si falta el sorteo se hace (respetando la ceremonia del usuario
+ * solo mientras no llegue el día del partido), si faltan partidos de una
+ * ronda sorteada se programan, y todo partido vencido se juega en esta
+ * pasada, en cadena ronda a ronda, hasta dejar cada copa al día o con
+ * campeón. El único partido que no se simula es el del usuario en la
+ * propia fecha destino, que queda para que lo juegue ese día.
+ */
+export function advanceNationalCupsToDate(save: SaveGame, date: string): SaveGame {
+  return simulateNationalCupsThroughDate(save, date, false, { dailyAdvance: true });
+}
+
+/**
+ * Garantía de cierre de un salto/simulación hasta `date`: todas las copas
+ * nacionales quedan sorteadas y jugadas hasta esa fecha, esté el club del
+ * usuario vivo o eliminado y hubiera ceremonia pendiente o no. Si la fecha
+ * pasa de la final, cada copa termina con campeón. La ceremonia solo se
+ * respeta en el avance normal que se detiene en su ventana; un salto
+ * confirmado más allá del partido la resuelve sola.
+ */
+export function completeNationalCupsThroughDate(save: SaveGame, date: string): SaveGame {
+  return simulateNationalCupsThroughDate(save, date, true, { forceUserCupDraw: true });
+}
+
+/**
+ * Garantía de cierre de un salto confirmado / «saltar al final» hasta
+ * `date` para TODAS las competiciones con sorteo, ceremonia o eliminatoria,
+ * no solo las copas nacionales (auditoría 19-12-2026, misma clase de fallo
+ * que la copa parada en octavos):
+ *
+ * - Previas europeas, supercopas (incl. semis sorteadas de España/Arabia),
+ *   Concacaf e Intercontinental (fase L), Libertadores, Sudamericana y AFC:
+ *   se juegan hasta la fecha incluido el club del usuario y también el
+ *   partido de la propia fecha destino, que el pipeline diario del salto
+ *   dejaba sin resolver (`isJumpTargetDate` lo saltaba y el resolvedor del
+ *   calendario no conoce estas competiciones).
+ * - Champions/Europa/Conference: si el sorteo de fase liga, playoff o
+ *   eliminatorias está pendiente con el usuario vivo, se hace solo y se
+ *   juegan todos los partidos vencidos, también los del usuario que
+ *   hubieran quedado con fecha pasada (el motor de fondo solo simula a la
+ *   IA y el resolvedor del calendario solo mira la fecha exacta del día).
+ * - Playoffs de ascenso/descenso y de liga en cuadro de copa: incluido el
+ *   club del usuario, que en modo salto quedaba como único sin jugar con
+ *   fecha pasada (50/52 jugados y los 2 del Ceuta parados al saltar al
+ *   25 de junio).
+ * - Copas nacionales: la garantía ya existente.
+ * - Ceremonias de sorteo vencidas: quedan marcadas como celebradas en
+ *   automático, para que ninguna cola resucite al terminar el salto.
+ *
+ * Cada subsistema va aislado: si uno falla se registra y los demás cierran
+ * igual. En avance normal no se usa: la ceremonia y el partido de hoy del
+ * usuario se respetan allí.
+ */
+export function completeCompetitionsThroughDate(save: SaveGame, date: string): SaveGame {
+  let next = save;
+  const seasonStartYear = getSeasonStartYear(next.season);
+  const isolated = (label: string, run: (current: SaveGame) => SaveGame) => {
+    try {
+      next = run(next);
+    } catch (error) {
+      warnOnce(
+        `complete-competitions:${label}:${date}`,
+        `[salto] no se pudo cerrar ${label} hasta ${date}; el resto de competiciones sigue y se reintentará al avanzar.`,
+        error,
+      );
+    }
+  };
+
+  // Fase L primero: cierra previas (puerta del sorteo de fase liga),
+  // supercopas, Concacaf e Intercontinental hasta la fecha destino.
+  isolated("fase L (previas/supercopas/Concacaf/Intercontinental)", (current) =>
+    simulateFaseLThroughDate(current, date),
+  );
+  isolated("Libertadores/Sudamericana", (current) =>
+    simulateSouthAmericanThroughDate(current, date),
+  );
+  isolated("AFC Champions", (current) => simulateAfcThroughDate(current, date));
+
+  isolated("Champions/Europa/Conference", (current) => {
+    let european = current;
+    const offset = uclDayOffset(date, seasonStartYear);
+    const uclCalendar = uclCalendarForSeason(seasonStartYear);
+    const euCalendar = europeanCalendar(seasonStartYear);
+    if (offset >= uclCalendar.leagueDraw) {
+      european = initializeChampionsCompetition(european);
+    }
+    for (const comp of ["uel", "uecl"] as const) {
+      if (offset >= euCalendar.leagueDraw) {
+        european = initializeEuropeanCompetition(european, comp);
+      }
+    }
+
+    const snapshot = () =>
+      JSON.stringify([
+        european.ucl?.drawState,
+        european.uel?.drawState,
+        european.uecl?.drawState,
+        european.uclChampion ?? null,
+        (european as any).uelChampion ?? null,
+        (european as any).ueclChampion ?? null,
+        (european.uclFixtures ?? []).filter((f) => f.result).length,
+        (european.uelFixtures ?? []).filter((f) => f.result).length,
+        (european.ueclFixtures ?? []).filter((f) => f.result).length,
+        (european.uclFixtures ?? []).length,
+        (european.uelFixtures ?? []).length,
+        (european.ueclFixtures ?? []).length,
+      ]);
+
+    // Varias pasadas: cerrar la fase liga desbloquea el sorteo de playoff,
+    // cerrar el playoff cablea octavos, etc., todo hasta la misma fecha.
+    for (let pass = 0; pass < 10; pass += 1) {
+      const before = snapshot();
+
+      if (european.ucl) {
+        if (
+          offset >= uclCalendar.leagueDraw &&
+          !european.ucl.drawState.leagueDone &&
+          isEuropeanQualifyingComplete(european as never, "ucl")
+        ) {
+          european = applyUCLLeagueDraw(
+            european,
+            runSwissDraw(european.ucl.participants),
+          );
+        }
+        if (european.ucl?.drawState.leagueDone) {
+          const pendingDays = [
+            ...new Set(
+              (european.uclFixtures ?? [])
+                .filter((f) => !f.result && f.matchday <= offset)
+                .map((f) => f.matchday),
+            ),
+          ].sort((a, b) => a - b);
+          for (const matchday of pendingDays) {
+            const dayFixtures = (european.uclFixtures ?? []).filter(
+              (f) => f.matchday === matchday && !f.result,
+            );
+            european = dayFixtures.some((f) => /^Jornada\s+\d+$/i.test(String(f.round ?? "")))
+              ? simulateUCLLeagueMatchday(european, matchday)
+              : simulateUCLKnockoutMatchday(european, matchday);
+          }
+          european = processUCLKnockoutProgress(european, offset);
+        }
+        if (
+          european.ucl?.drawState.leagueDone &&
+          !european.ucl.drawState.playoffDone &&
+          offset >= uclCalendar.playoffDraw &&
+          !(european.uclFixtures ?? []).some(
+            (f) => /^Jornada\s+\d+$/i.test(String(f.round ?? "")) && !f.result,
+          )
+        ) {
+          european = applyUCLPlayoffDraw(european);
+        }
+        if (
+          european.ucl?.drawState.playoffDone &&
+          !european.ucl.drawState.knockoutDone &&
+          offset >= uclCalendar.knockoutDraw
+        ) {
+          european = applyUCLKnockoutDraw(european);
+        }
+      }
+
+      for (const comp of ["uel", "uecl"] as const) {
+        const state = european[comp];
+        if (!state) continue;
+        const fixtureKey = comp === "uel" ? "uelFixtures" : "ueclFixtures";
+        if (
+          offset >= euCalendar.leagueDraw &&
+          !state.drawState.leagueDone &&
+          isEuropeanQualifyingComplete(european as never, comp)
+        ) {
+          european = applyEuropeanLeagueDraw(
+            european,
+            comp,
+            runSwissDraw(european[comp]!.participants),
+          );
+        }
+        if (european[comp]?.drawState.leagueDone) {
+          // Los fixtures de Europa/Conference llevan matchday = offset + 1.
+          const pendingDays = [
+            ...new Set(
+              ((european[fixtureKey] ?? []) as Fixture[])
+                .filter((f) => !f.result && f.matchday <= offset + 1)
+                .map((f) => f.matchday),
+            ),
+          ].sort((a, b) => a - b);
+          for (const matchday of pendingDays) {
+            const dayFixtures = ((european[fixtureKey] ?? []) as Fixture[]).filter(
+              (f) => f.matchday === matchday && !f.result,
+            );
+            european = dayFixtures.some((f) => /^Jornada\s+\d+$/i.test(String(f.round ?? "")))
+              ? simulateEuropeanLeagueMatchday(european, comp, matchday)
+              : simulateEuropeanKnockoutMatchday(european, comp, matchday);
+          }
+          european = processEuropeanKnockoutProgress(european, comp, offset);
+        }
+        if (
+          european[comp]?.drawState.leagueDone &&
+          !european[comp]!.drawState.playoffDone &&
+          offset >= euCalendar.playoffDraw &&
+          !((european[fixtureKey] ?? []) as Fixture[]).some(
+            (f) => /^Jornada\s+\d+$/i.test(String(f.round ?? "")) && !f.result,
+          )
+        ) {
+          european = applyEuropeanPlayoffDraw(european, comp);
+        }
+        if (
+          european[comp]?.drawState.playoffDone &&
+          !european[comp]!.drawState.knockoutDone &&
+          offset >= euCalendar.knockoutDraw
+        ) {
+          european = applyEuropeanKnockoutDraw(european, comp);
+        }
+      }
+
+      if (snapshot() === before) break;
+    }
+    return european;
+  });
+
+  isolated("playoffs de ascenso/descenso", (current) =>
+    simulatePromotionPlayoffsThroughDate(current, date, true),
+  );
+  isolated("copas nacionales", (current) => completeNationalCupsThroughDate(current, date));
+  // La copa completa puede desbloquear la final de un playoff generado tarde.
+  isolated("playoffs de ascenso/descenso (cierre)", (current) =>
+    simulatePromotionPlayoffsThroughDate(current, date, true),
+  );
+
+  isolated("ceremonias de sorteo", (current) => {
+    for (const ceremony of dueDrawCeremonies(current as never, seasonStartYear, date)) {
+      markDrawCeremony(current as never, ceremony, seasonStartYear, true);
+    }
+    if (current.cupDrawPending) current = { ...current, cupDrawPending: null };
+    return current;
+  });
 
   return next;
 }
@@ -9130,7 +9663,9 @@ export function isGlobalNationalCupRoundComplete(save: SaveGame, globalSlot: num
     // the common draw for the following slot is allowed.
     if (!Array.isArray(fixtures)) return false;
 
-    const roundFixtures = fixtures.filter((f: any) => f.round === step.round);
+    const roundFixtures = fixtures.filter(
+      (f: any) => f.round === step.round && !f.promotionPlayoff,
+    );
     if (roundFixtures.length === 0) return false;
 
     if (!roundFixtures.every((f: any) => !!f.result)) return false;
@@ -10967,13 +11502,7 @@ function advanceCupForLeague(save: SaveGame, lg: LeagueId) {
       if (!nextStep) {
         // final winner
 
-        const final = list.find((f) => f.round === "Final");
-
-        if (final?.result && !save.cupChampion[lg]) {
-          const champ = getCupMatchWinner(final.result) === "home" ? final.homeId : final.awayId;
-
-          save.cupChampion[lg] = champ;
-        }
+        recordCupChampionIfFinalDecided(save, lg);
 
         continue;
       }
@@ -11051,10 +11580,10 @@ function advanceUCL(save: SaveGame) {
 
       if (!next) {
         const final = list.find((f) => f.round === "Final");
+        const finalWinner = decisiveKnockoutWinner(final?.result);
 
-        if (final?.result && !save.uclChampion) {
-          save.uclChampion =
-            getCupMatchWinner(final.result) === "home" ? final.homeId : final.awayId;
+        if (final && finalWinner && !save.uclChampion) {
+          save.uclChampion = finalWinner === "home" ? final.homeId : final.awayId;
         }
 
         continue;
@@ -11380,6 +11909,19 @@ export function autoDrawForeignCups(
 
   const cupDayOffset = Math.floor((todayDate.getTime() - CUP_START.getTime()) / 86400000);
 
+  // Un save antiguo puede no traer la lista de alguna copa (país nuevo o
+  // migración): sin lista, esa copa nunca sorteaba y la puerta global de
+  // ronda bloqueaba el sorteo siguiente de todos los países para siempre.
+  for (const league of Object.values(LEAGUES) as Array<{ country?: string }>) {
+    if (!league.country) continue;
+    const primaryLeague = getPrimaryLeagueForCountry(league.country) as
+      | LeagueId
+      | undefined;
+    if (primaryLeague && !Array.isArray(next.cupFixtures[primaryLeague])) {
+      next.cupFixtures[primaryLeague] = [];
+    }
+  }
+
   // All foreign national cups are now managed by the background scheduler.
   // This function is responsible only for creating/drawing the brackets so
   // that match simulation itself can be spread across several days.
@@ -11436,7 +11978,9 @@ export function autoDrawForeignCups(
         expectedPrelimMatches > 1 &&
         prelimFixtures.length < expectedPrelimMatches * 0.8
       ) {
-        next.cupFixtures[primaryLeague] = [];
+        // Los playoffs de ascenso viven en esta misma lista: resetear la
+        // copa no puede borrarlos.
+        next.cupFixtures[primaryLeague] = list.filter((f) => f.promotionPlayoff);
 
         delete (next.cupFixtures as any)[`${primaryLeague}_structure`];
 
@@ -11460,7 +12004,7 @@ export function autoDrawForeignCups(
             expectedMainMatches > 1 &&
             mainFixtures.length < expectedMainMatches * 0.8
           ) {
-            next.cupFixtures[primaryLeague] = [];
+            next.cupFixtures[primaryLeague] = list.filter((f) => f.promotionPlayoff);
 
             delete (next.cupFixtures as any)[`${primaryLeague}_structure`];
 
@@ -11474,9 +12018,14 @@ export function autoDrawForeignCups(
 
     const cupSchedule = freshSchedule;
 
-    // Special case: if no fixtures exist yet, trigger first round draw
-
-    if (list.length === 0) {
+    // Special case: if no cup fixtures exist yet, trigger first round draw.
+    // Ojo: la lista también guarda playoffs de ascenso; en las ligas pool
+    // con playoff (Turquía, Arabia, Polonia, Japón) ese cuadro se crea al
+    // arrancar la temporada, antes del sorteo de copa. Contar solo los
+    // partidos de copa: con list.length la preliminar no se sorteaba
+    // nunca y la puerta global de ronda paraba octavos en TODOS los
+    // países (auditoría cierre de temporada 22-12-2026).
+    if (!list.some((f) => !f.promotionPlayoff)) {
       const firstRound = cupSchedule[0];
 
       if (firstRound && cupDayOffset >= firstRound.drawMatchday) {
@@ -11562,7 +12111,14 @@ export function autoDrawForeignCups(
 
     const roundOrder = cupSchedule.map((s) => s.round);
 
-    const existingRounds = [...new Set(list.map((f) => f.round).filter((r): r is string => !!r))];
+    const existingRounds = [
+      ...new Set(
+        list
+          .filter((f) => !f.promotionPlayoff)
+          .map((f) => f.round)
+          .filter((r): r is string => !!r),
+      ),
+    ];
 
     const sortedRounds = existingRounds.sort(
       (a, b) => roundOrder.indexOf(a) - roundOrder.indexOf(b),
@@ -11596,7 +12152,7 @@ export function autoDrawForeignCups(
 
       const step = dynamicSchedule[roundIdx];
 
-      const roundFixtures = list.filter((f) => f.round === step.round);
+      const roundFixtures = list.filter((f) => f.round === step.round && !f.promotionPlayoff);
 
       if (roundFixtures.length === 0) continue;
 
@@ -11613,7 +12169,7 @@ export function autoDrawForeignCups(
       // Check next round doesn't already have fixtures
 
       const nextRoundAlreadyExists = nextStepFull
-        ? list.some((f) => f.round === nextStepFull.round)
+        ? list.some((f) => f.round === nextStepFull.round && !f.promotionPlayoff)
         : false;
 
       if (
@@ -11671,14 +12227,7 @@ export function autoDrawForeignCups(
       // processScheduledBackgroundSims() handles a small batch each day.
     }
 
-    const foreignFinal = list.find((f) => f.round === "Final" && !f.promotionPlayoff);
-    if (foreignFinal?.result && !next.cupChampion?.[primaryLeague]) {
-      next.cupChampion = { ...(next.cupChampion ?? {}) };
-      next.cupChampion[primaryLeague] =
-        getCupMatchWinner(foreignFinal.result) === "home"
-          ? foreignFinal.homeId
-          : foreignFinal.awayId;
-    }
+    recordCupChampionIfFinalDecided(next, primaryLeague);
   }
 
   // Copa del país del usuario: mismo ciclo que las extranjeras. Si su club
@@ -11710,15 +12259,20 @@ export function autoDrawForeignCups(
           getCupMatchWinner(f.result) === "home" ? f.homeId : f.awayId,
         );
 
-      // Campeón si la final ya se jugó (save parado incluido).
-      const finalFixture = cupFixturesOf("Final")[0];
-      if (finalFixture?.result && !next.cupChampion?.[primaryLeague]) {
-        next.cupChampion = { ...(next.cupChampion ?? {}) };
-        next.cupChampion[primaryLeague] =
-          getCupMatchWinner(finalFixture.result) === "home"
-            ? finalFixture.homeId
-            : finalFixture.awayId;
+      // Una ceremonia pendiente obsoleta (ronda ya sorteada o club ya fuera
+      // de ella) no puede resucitar el modal ni bloquear el avance.
+      if (
+        next.cupDrawPending &&
+        (next.cupDrawPending.league !== primaryLeague ||
+          cupFixturesOf(next.cupDrawPending.round).length > 0 ||
+          !next.cupDrawPending.teams?.includes(next.myTeamId))
+      ) {
+        next.cupDrawPending = null;
       }
+
+      // Campeón si la final ya se decidió (save parado incluido); una
+      // final en vivo empatada sin prórroga/tanda no corona a nadie.
+      recordCupChampionIfFinalDecided(next, primaryLeague);
 
       for (let stepIdx = 0; stepIdx < freshSchedule.length; stepIdx++) {
         const step = freshSchedule[stepIdx];
@@ -11750,8 +12304,17 @@ export function autoDrawForeignCups(
         if (drawTeams.length < 2 || drawTeams.length % 2 !== 0) break;
 
         const userInDraw = drawTeams.includes(next.myTeamId);
-        if (userInDraw && !drawUserCupEvenIfAlive && step.round !== "Preliminar") {
-          // Sigue vivo: ceremonia del usuario, no auto-sorteo silencioso.
+        if (
+          userInDraw &&
+          !drawUserCupEvenIfAlive &&
+          step.round !== "Preliminar" &&
+          cupDayOffset < step.matchday
+        ) {
+          // Sigue vivo y aún no es el día del partido: ceremonia del
+          // usuario, no auto-sorteo silencioso. Llegado el día del partido
+          // la ceremonia caduca y el sorteo se hace solo: cerrar el modal,
+          // no entrar en Calendario o un save parado con la fecha pasada
+          // ya no pueden dejar la copa sin sortear indefinidamente.
           break;
         }
 
@@ -11856,10 +12419,19 @@ export function applyCupDraw(
     `Creating ${matchups.length} fixtures for day offset ${matchDayOffset} from July 7th (round: ${round})`,
   );
 
+  // Una ronda ya sorteada no se vuelve a crear: repetir la ceremonia (doble
+  // clic, modal reabierto) duplicaba los cruces y los ganadores salían
+  // duplicados, dejando la siguiente ronda sin sorteo válido.
+  if (list.some((fixture) => fixture.round === round && !fixture.promotionPlayoff)) {
+    next.cupDrawPending = null;
+    return next;
+  }
+
   // Create fixtures from matchups
 
   for (let i = 0; i < matchups.length; i++) {
     const [home, away] = matchups[i];
+    if (!home || !away || home === away) continue;
 
     const fixture = {
       id: `cup-${league}-${round}-${i}`,
@@ -12766,11 +13338,23 @@ export function processUCLKnockoutProgress(save: SaveGame, throughOffset: number
       const leg2 = fixtures.find((f) => f.id === `ucl-playoff-${i}-leg2`);
       if (!leg1?.result || !leg2?.result) continue;
       const winner = getAggregateWinner(leg1, leg2);
-      const winnerId = winner === "leg2Home" ? leg2.homeId : leg2.awayId;
+      const winnerId =
+        winner === "extra" ? null : winner === "leg2Home" ? leg2.homeId : leg2.awayId;
       inheritEliminatedPriority(winnerId, leg2);
       if (winnerId) {
         next.uclFixtures = propagatePlayoffWinnerToR16Fixtures(next.uclFixtures, i, winnerId);
-        grantUCLPrizeOnce(next, `advanceR16-${winnerId}`, winnerId, UCL_PRIZES.advanceR16);
+        grantUCLPrizeOnce(next, `advanceR16-${winnerId}`, winnerId, "advanceR16");
+      }
+    }
+    // Los 8 primeros de la fase liga entran directos a octavos y cobran
+    // el mismo premio de octavos que los ganadores del playoff (UEFA lo
+    // paga al cerrarse el playoff). Antes solo lo cobraban los del
+    // playoff. El ledger impide duplicarlo y, en una partida antigua
+    // que ya pasó el playoff sin cobrarlo, entra al siguiente avance.
+    const topEight = sortUCLTable(frozenTable ?? []).slice(0, 8);
+    if (topEight.length === 8 && topEight.every((entry) => Number(entry.played) > 0)) {
+      for (const entry of topEight) {
+        grantUCLPrizeOnce(next, `advanceR16-${entry.teamId}`, entry.teamId, "advanceR16");
       }
     }
     fixtures = next.uclFixtures;
@@ -12790,11 +13374,12 @@ export function processUCLKnockoutProgress(save: SaveGame, throughOffset: number
         continue;
       }
       const winner = getAggregateWinner(leg1, leg2);
-      const winnerId = winner === "leg2Home" ? leg2.homeId : leg2.awayId;
+      const winnerId =
+        winner === "extra" ? null : winner === "leg2Home" ? leg2.homeId : leg2.awayId;
       r16Winners.push(winnerId ?? null);
       inheritEliminatedPriority(winnerId, leg2);
       if (winnerId)
-        grantUCLPrizeOnce(next, `advanceQF-${winnerId}`, winnerId, UCL_PRIZES.advanceQF);
+        grantUCLPrizeOnce(next, `advanceQF-${winnerId}`, winnerId, "advanceQF");
     }
 
     // Fixed tree pairing remains unchanged; only the venues are selected by
@@ -12826,11 +13411,12 @@ export function processUCLKnockoutProgress(save: SaveGame, throughOffset: number
         continue;
       }
       const winner = getAggregateWinner(leg1, leg2);
-      const winnerId = winner === "leg2Home" ? leg2.homeId : leg2.awayId;
+      const winnerId =
+        winner === "extra" ? null : winner === "leg2Home" ? leg2.homeId : leg2.awayId;
       qfWinners.push(winnerId ?? null);
       inheritEliminatedPriority(winnerId, leg2);
       if (winnerId)
-        grantUCLPrizeOnce(next, `advanceSF-${winnerId}`, winnerId, UCL_PRIZES.advanceSF);
+        grantUCLPrizeOnce(next, `advanceSF-${winnerId}`, winnerId, "advanceSF");
     }
 
     // The two semi-final pairings follow the fixed bracket paths, while the
@@ -12858,14 +13444,15 @@ export function processUCLKnockoutProgress(save: SaveGame, throughOffset: number
       const leg2 = fixtures.find((f) => f.id === `ucl-sf-${i}-leg2`);
       if (!leg1?.result || !leg2?.result) continue;
       const winner = getAggregateWinner(leg1, leg2);
-      const winnerId = winner === "leg2Home" ? leg2.homeId : leg2.awayId;
+      const winnerId =
+        winner === "extra" ? null : winner === "leg2Home" ? leg2.homeId : leg2.awayId;
       inheritEliminatedPriority(winnerId, leg2);
       const finalFixture = next.uclFixtures.find((f) => f.id === "ucl-final");
       if (finalFixture && winnerId) {
         if (i === 0) finalFixture.homeId = winnerId;
         else finalFixture.awayId = winnerId;
       }
-      if (winnerId) grantUCLPrizeOnce(next, `finalist-${winnerId}`, winnerId, UCL_PRIZES.finalist);
+      if (winnerId) grantUCLPrizeOnce(next, `finalist-${winnerId}`, winnerId, "finalist");
     }
     if (["playoff", "r16", "qf", "sf"].includes(next.ucl.phase)) {
       next.ucl.phase = "final";
@@ -12875,16 +13462,36 @@ export function processUCLKnockoutProgress(save: SaveGame, throughOffset: number
   next.ucl.knockoutSeedRanks = seedRanks;
   const final = next.uclFixtures.find((f) => f.id === "ucl-final");
   if (throughOffset >= calendar.final && final?.result) {
-    next.ucl.phase = "done";
-    next.uclChampion =
-      final.result.homeGoals >= final.result.awayGoals ? final.homeId : final.awayId;
-    if (next.uclChampion) {
-      // Champion gets champion bonus on top of the finalist bonus already granted at SF completion.
+    // Campeón con prórroga y tanda: un empate en los 90' no corona al
+    // local por defecto, y una final en vivo empatada sin resolver no
+    // corona a nadie todavía.
+    const finalHome =
+      final.result.homeGoals + Number((final.result as any).extraTime?.homeGoals ?? 0);
+    const finalAway =
+      final.result.awayGoals + Number((final.result as any).extraTime?.awayGoals ?? 0);
+    const finalPens = (final.result as any).penalties;
+    const champion =
+      finalHome !== finalAway
+        ? finalHome > finalAway
+          ? final.homeId
+          : final.awayId
+        : finalPens
+          ? finalPens.homeGoals > finalPens.awayGoals
+            ? final.homeId
+            : final.awayId
+          : null;
+    if (champion) {
+      next.ucl.phase = "done";
+      next.uclChampion = champion;
+    }
+    if (champion && next.uclChampion) {
+      // Extra de campeón sobre el premio de finalista ya otorgado al
+      // cerrar las semifinales (no un segundo premio completo).
       grantUCLPrizeOnce(
         next,
         `champion-${next.uclChampion}`,
         next.uclChampion,
-        UCL_PRIZES.champion,
+        "champion",
       );
     }
 
@@ -13535,6 +14142,29 @@ export function initializeSouthAmericanCompetitions(save: SaveGame): SaveGame {
   return save;
 }
 
+/**
+ * ¿Ganó el usuario el partido a goles, contando la prórroga? Criterio
+ * único de premio por victoria continental/Fase L (auditoría
+ * 23-12-2026): el campeón ya se decidía con goles+prórroga, pero el
+ * premio por victoria solo miraba los 90' y una final ganada en la
+ * prórroga cobraba título sin victoria. Ganar en penaltis sin prórroga
+ * sigue sin premio por victoria: la tanda no suma goles.
+ */
+function userWonFixtureOnGoals(fixture: Fixture, myTeamId: string): boolean {
+  if (!fixture.result) return false;
+  const result = fixture.result as {
+    homeGoals?: number;
+    awayGoals?: number;
+    extraTime?: { homeGoals?: number; awayGoals?: number } | null;
+  };
+  const homeGoals = Number(result.homeGoals ?? 0) + Number(result.extraTime?.homeGoals ?? 0);
+  const awayGoals = Number(result.awayGoals ?? 0) + Number(result.extraTime?.awayGoals ?? 0);
+  return (
+    (fixture.homeId === myTeamId && homeGoals > awayGoals) ||
+    (fixture.awayId === myTeamId && awayGoals > homeGoals)
+  );
+}
+
 export function grantSouthAmericanParticipation(save: SaveGame): SaveGame {
   if (!save?.myTeamId) return save;
   const seasonStartDate = `${getSeasonStartYear(save.season)}-07-01`;
@@ -13601,8 +14231,12 @@ function simulateSouthAmericanThroughDateImpl(
   // en curso sin tocar su calendario doméstico.
   if (!save.libertadores || save.libertadores.seasonStartYear !== seasonStartYear) {
     initializeSouthAmericanCompetitions(save);
-    grantSouthAmericanParticipation(save);
   }
+  // Participación incondicional e idempotente (ledger): si el estado ya
+  // existía porque se entró a la página continental antes de avanzar,
+  // antes no se concedía nunca y el premio se perdía (auditoría
+  // 23-12-2026). Cubre también saves heredados con el ledger vacío.
+  grantSouthAmericanParticipation(save);
   for (const comp of SOUTH_AMERICAN_KEYS) {
     const state = save[comp];
     const fixturesKey = comp === "libertadores" ? "libertadoresFixtures" : "sudamericanaFixtures";
@@ -13647,9 +14281,7 @@ function simulateSouthAmericanThroughDateImpl(
     const ledger = new Set(Array.isArray(save[ledgerKey]) ? save[ledgerKey]! : []);
     for (const f of fixtures) {
       if (!f.result) continue;
-      const userWon =
-        (f.homeId === save.myTeamId && f.result.homeGoals > f.result.awayGoals) ||
-        (f.awayId === save.myTeamId && f.result.awayGoals > f.result.homeGoals);
+      const userWon = userWonFixtureOnGoals(f, save.myTeamId);
       const key = `win:${f.id}`;
       if (userWon && !ledger.has(key)) {
         ledger.add(key);
@@ -13882,8 +14514,10 @@ function simulateAfcThroughDateImpl(
   const seasonStartYear = getSeasonStartYear(save.season);
   if (!save.afc || save.afc.seasonStartYear !== seasonStartYear) {
     initializeAfcCompetition(save);
-    grantAfcParticipation(save);
   }
+  // Como en Libertadores/Sudamericana: participación incondicional e
+  // idempotente, también si la página AFC ya creó el estado.
+  grantAfcParticipation(save);
   const state = save.afc;
   const fixtures = save.afcFixtures ?? [];
   if (!state) return save;
@@ -13918,9 +14552,7 @@ function simulateAfcThroughDateImpl(
   const ledger = new Set(Array.isArray(save.afcPrizesAwarded) ? save.afcPrizesAwarded : []);
   for (const f of fixtures) {
     if (!f.result) continue;
-    const userWon =
-      (f.homeId === save.myTeamId && f.result.homeGoals > f.result.awayGoals) ||
-      (f.awayId === save.myTeamId && f.result.awayGoals > f.result.homeGoals);
+    const userWon = userWonFixtureOnGoals(f, save.myTeamId);
     const key = `win:${f.id}`;
     if (userWon && !ledger.has(key)) {
       ledger.add(key);
@@ -14363,6 +14995,10 @@ export function initializeFaseLCompetitions(save: SaveGame): SaveGame {
     } catch (error) {
       console.warn("[cronologia-sorteos] Migración no aplicada; la partida sigue:", error);
     }
+    // Premios de participación idempotentes (ledger): una partida antigua
+    // que aún no los cobró los recibe al inicializar, no de golpe y sin
+    // explicación al avanzar el primer día.
+    grantFaseLPrizes(save);
     return save;
   }
   const hasQualification = save.faseLQualification?.seasonStartYear === seasonStartYear;
@@ -14370,6 +15006,11 @@ export function initializeFaseLCompetitions(save: SaveGame): SaveGame {
   const earlySeason = !currentDate || currentDate <= `${seasonStartYear}-08-01`;
   if (!hasQualification && !earlySeason) return save;
   save.faseL = createFaseLState(save as never, seasonStartYear, buildBusyDates(save));
+  // Como el premio de participación europeo: se acredita al arrancar la
+  // campaña (aviso fechado el 1 de julio), no al avanzar el primer día.
+  // Antes la Supercopa ingresaba 250.000 € en el primer avance, con el
+  // aviso fechado semanas atrás.
+  grantFaseLPrizes(save);
   return save;
 }
 
@@ -14410,9 +15051,7 @@ function grantFaseLPrizes(save: SaveGame): void {
     if (!comp) continue;
     const prizes = FASE_L_PRIZES[comp.kind];
     if (!prizes || prizes.win <= 0) continue;
-    const userWon =
-      (fixture.homeId === save.myTeamId && fixture.result.homeGoals > fixture.result.awayGoals) ||
-      (fixture.awayId === save.myTeamId && fixture.result.awayGoals > fixture.result.homeGoals);
+    const userWon = userWonFixtureOnGoals(fixture, save.myTeamId);
     const key = `${comp.id}:win:${fixture.id}`;
     if (userWon && !ledger.has(key)) {
       ledger.add(key);

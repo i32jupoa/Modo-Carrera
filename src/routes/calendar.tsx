@@ -18,6 +18,8 @@ import {
   autoDrawForeignCups,
   simulateRemainingCupMatches,
   simulateNationalCupsThroughDate,
+  advanceNationalCupsToDate,
+  completeCompetitionsThroughDate,
   getCurrentCupRound,
   getRoundNameByTeamCount,
   getSurvivingCupTeams,
@@ -327,9 +329,14 @@ function CalendarPage() {
       // notificación del partido.
       let preparedSave = ensurePromotionPlayoffFixtures(s, s.currentDate);
       preparedSave = fixCupDraws(preparedSave);
-      // Save antiguo con la copa parada tras la eliminación del usuario:
-      // el sorteo siguiente se hace solo al entrar, sin ceremonia ajena.
-      preparedSave = autoDrawForeignCups(preparedSave, s.currentDate);
+      // Save antiguo con la copa parada: puesta al día al entrar (sorteo
+      // que falte y partidos vencidos ajenos, sin tocar el del usuario);
+      // si sigue vivo manda su ceremonia hasta el día del partido.
+      // La fecha buena es la del reloj del store: save.currentDate puede
+      // quedarse atrás tras un salto y la puesta al día no llegaba nunca.
+      const cupCutoff =
+        String(s.currentDate ?? "") > currentDateIso ? String(s.currentDate) : currentDateIso;
+      preparedSave = advanceNationalCupsToDate(preparedSave, cupCutoff);
       if (preparedSave !== s) saveSave(preparedSave);
       setSave(preparedSave);
     } catch (error) {
@@ -1790,9 +1797,10 @@ function CalendarPage() {
     let currentSave = persistedSave ?? loadSave();
     if (currentSave) {
       const beforePlayoffs = currentSave;
-      // Los playoffs de la IA se simulan al avanzar la fecha, pero nunca el
-      // encuentro del usuario: debe permanecer pendiente para abrirlo y jugarlo.
-      currentSave = simulatePromotionPlayoffsThroughDate(currentSave, date, false);
+      // Esto solo corre dentro de un salto confirmado: el playoff del
+      // usuario se simula como el resto, también en la fecha destino.
+      // En avance normal sigue pendiente para abrirlo y jugarlo.
+      currentSave = simulatePromotionPlayoffsThroughDate(currentSave, date, true);
       if (currentSave !== beforePlayoffs) {
         saveSave(currentSave);
         handled = true;
@@ -2400,6 +2408,41 @@ function CalendarPage() {
         targetDate === getSeasonRolloverDates(lastRolledFromSeason).endDate &&
         finalLoopDate === addDaysToIso(targetDate, 1),
       );
+      // Garantía de cierre del salto: ninguna competición con sorteo,
+      // ceremonia o eliminatoria puede quedar parada aunque un día
+      // intermedio se hubiera forzado o una ceremonia hubiera quedado en
+      // cola: copas nacionales, Champions/Europa/Conference (sorteo y
+      // partidos del usuario incluidos), previas, supercopas, Concacaf,
+      // Intercontinental, Libertadores/Sudamericana/AFC y playoffs de
+      // ascenso/descenso con el club vivo. Si el salto cruzó de temporada,
+      // lo viejo ya se archivó en el rollover y no se toca la temporada
+      // nueva con la fecha antigua.
+      try {
+        const cupSave = loadSave();
+        if (cupSave) {
+          const seasonYear = getSeasonStartYear(cupSave.season);
+          const cupDate = finalLoopDate < targetDate ? finalLoopDate : targetDate;
+          if (cupDate >= `${seasonYear}-07-01` && cupDate <= `${seasonYear + 1}-06-30`) {
+            const completed = measureCalendarJumpPhase("simulation.cups.finalGuarantee", () =>
+              completeCompetitionsThroughDate(cupSave, cupDate),
+            );
+            saveSave(completed);
+            usePlayersStore.setState({
+              pendingCupDraw: false,
+              pendingUclDraw: null,
+              pendingDrawQueue: [],
+            } as never);
+            setSave(completed);
+          }
+        }
+      } catch (cupError) {
+        warnOnce(
+          `calendar-jump:cups-final:${targetDate}`,
+          "[calendario] no se pudo cerrar la puesta al día de competiciones al terminar el salto; se reintentará al avanzar.",
+          cupError,
+        );
+      }
+
       const cancelledByUser = cancelJumpRequestedRef.current;
       if (!cancelledByUser && finalLoopDate !== targetDate && !targetWasRolloverDay) {
         throw new Error(

@@ -19,6 +19,7 @@ import { getPlayer } from "@/lib/transfers/PlayerIndex";
 import { listRenewals } from "@/lib/transfers/RenewalLog";
 import { describeTransfer, listTransfers } from "@/lib/transfers/TransferHistory";
 import { listRumors } from "@/lib/transfers/RumorEngine";
+import { canPayReleaseClauseOn } from "@/lib/transferWindows";
 import { filterStoriesByEntityCooldown, isWithinNewsWindow } from "./newsRules";
 import {
   ClubRef,
@@ -1479,6 +1480,8 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
     const rng = rngFor(`news:tr:${t.id}`);
     const isLoan = t.type.startsWith("loan");
     const isFree = t.type === "free" || (!fromName && !isLoan);
+    // Clausulazo solo se anuncia como tal si se pagó en verano.
+    const isClause = Boolean(t.isReleaseClause && t.date && canPayReleaseClauseOn(t.date));
     const fee = t.fee;
 
     // relevancia
@@ -1497,7 +1500,7 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
     facts.push({ label: "Destino", value: toName });
     if (!isFree && fee > 0)
       facts.push({
-        label: t.isReleaseClause ? "Cláusula de rescisión" : isLoan ? "Cesión" : "Traspaso",
+        label: isClause ? "Cláusula de rescisión" : isLoan ? "Cesión" : "Traspaso",
         value: formatM(fee),
       });
     if (wageTxt) facts.push({ label: "Salario", value: wageTxt });
@@ -1528,7 +1531,7 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
       body.push(
         `${The(toName)} incorpora sin pagar traspaso a ${t.playerName}${age ? `, de ${age}` : ""}.`,
       );
-    } else if (t.isReleaseClause && fromName) {
+    } else if (isClause && fromName) {
       icon = "🔓";
       title = describeTransfer(t as Parameters<typeof describeTransfer>[0]);
       body.push(title);
@@ -1570,13 +1573,13 @@ function marketNews(ctx: Ctx, refDay: number): NewsItem[] {
       score: clamp(score, 5, 100),
       when: t.date ? `Mercado · ${t.date}` : "Mercado",
       mine,
-      theme: t.isReleaseClause ? "clausula" : isLoan ? "cesion" : "fichaje",
+      theme: isClause ? "clausula" : isLoan ? "cesion" : "fichaje",
       transfer: {
         fromId: t.fromClubId ?? undefined,
         toId: t.toClubId,
         kind: isLoan ? "loan" : isFree ? "free" : "permanent",
         fee: isFree ? 0 : fee,
-        isReleaseClause: !!t.isReleaseClause,
+        isReleaseClause: isClause,
       },
     });
   }
@@ -1646,9 +1649,13 @@ function rumorNews(ctx: Ctx, referenceDate: string): NewsItem[] {
       // noticia de feed de mercado, no portada: aquí sólo entran las
       // operaciones relevantes y los clausulazos.
       .filter((rumor) =>
-        rumor.kind !== "confirmed" && rumor.kind !== "loan"
-          ? true
-          : (rumor.fee ?? 0) >= 15_000_000 || (rumor.ovr ?? 0) >= 80,
+        // Noticias de clausulazo solo en verano (2026-12-27): un rumor de
+        // cláusula fechado fuera de verano (save antiguo) no se anuncia.
+        rumor.kind === "clause" && !canPayReleaseClauseOn(rumor.date)
+          ? false
+          : rumor.kind !== "confirmed" && rumor.kind !== "loan"
+            ? true
+            : (rumor.fee ?? 0) >= 15_000_000 || (rumor.ovr ?? 0) >= 80,
       )
       .map((rumor) => ({
         ...rumor,

@@ -910,8 +910,8 @@ export const RELEASE_CLAUSE_RULES = {
   },
   /** Las cláusulas IA-IA empiezan el segundo día; las rondas contra el usuario tienen su propio calendario aleatorio. */
   minimumWindowDay: 2,
-  /** En invierno la actividad de cláusulas es mucho menos frecuente. */
-  winterProbabilityFactor: 0.42,
+  /** Clausulazos solo en verano (2026-12-27): en invierno, probabilidad cero. */
+  winterProbabilityFactor: 0,
   acceptanceThreshold: 0.52,
   minimumWageRatio: 0.98,
   discontentWageDiscount: 0.12,
@@ -954,29 +954,29 @@ export const RELEASE_CLAUSE_RULES = {
    * Las oportunidades prueban varios compradores y jugadores para que el
    * riesgo no desaparezca por reducir demasiado el volumen del muestreo.
    */
-  userIncomingQuietWindowChance: { summer: 0.1, winter: 0.18 },
+  userIncomingQuietWindowChance: { summer: 0.1, winter: 0 },
   userIncomingQuietWindowMultiplier: 0.55,
-  userIncomingDailyOpportunityChance: { summer: 0.4, winter: 0.28 },
+  userIncomingDailyOpportunityChance: { summer: 0.4, winter: 0 },
   userIncomingStartDay: { summer: 1, winter: 1 },
-  userIncomingBuyerAttemptsPerOpportunity: { summer: 8, winter: 5 },
-  userIncomingPlayerAttemptsPerBuyer: { summer: 4, winter: 3 },
+  userIncomingBuyerAttemptsPerOpportunity: { summer: 8, winter: 0 },
+  userIncomingPlayerAttemptsPerBuyer: { summer: 4, winter: 0 },
   /** Resistencia contractual adicional de jugadores felices y leales. */
   contentmentAcceptancePremium: 0.5,
   loyaltyAcceptancePremium: 0.45,
   loyaltyPenalty: 0.3,
-  /** Máximos específicos de salidas del club del usuario: 2 en verano y 1 en invierno. */
-  maxUserIncomingByWindow: { summer: 2, winter: 1 },
+  /** Máximos de salidas del club del usuario por clausulazo: 2 en verano; en invierno, ninguna. */
+  maxUserIncomingByWindow: { summer: 2, winter: 0 } as Record<"summer" | "winter", number>,
   /**
    * Volumen IA-IA: pagar una cláusula es noticia, no rutina. Antes el
    * cupo era 280/verano y se agotaba siempre (280 clausulazos a 1,3 M€ de
    * media en simulación): ahora el techo es 90 y manda la probabilidad. No se garantiza una cifra fija: presupuesto,
    * plantilla mínima, necesidad, cláusula y aceptación siguen siendo filtros.
    */
-  maxPerClubPerWindow: { summer: 2, winter: 1 },
-  maxAiGlobalByWindow: { summer: 60, winter: 12 },
-  maxGlobalPerDay: { summer: 4, winter: 2 },
+  maxPerClubPerWindow: { summer: 2, winter: 0 } as Record<"summer" | "winter", number>,
+  maxAiGlobalByWindow: { summer: 60, winter: 0 } as Record<"summer" | "winter", number>,
+  maxGlobalPerDay: { summer: 4, winter: 0 } as Record<"summer" | "winter", number>,
   /** Candidatos distintos evaluados por comprador y día activo de mercado. */
-  aiAttemptsPerClubDay: { summer: 3, winter: 2 },
+  aiAttemptsPerClubDay: { summer: 3, winter: 0 } as Record<"summer" | "winter", number>,
   /** Universo vendedor muestreado por comprador y día para encontrar objetivos diversos. */
   aiSellerSampleSize: 28,
   /** Oferta máxima de salario de la IA como múltiplo de la demanda calculada. */

@@ -137,7 +137,10 @@ describe("ReleaseClauseEngine", () => {
     expect(RELEASE_CLAUSE_RULES.maxAiGlobalByWindow.summer).toBeGreaterThanOrEqual(40);
     expect(RELEASE_CLAUSE_RULES.aiAttemptsPerClubDay.summer).toBeGreaterThan(1);
     expect(RELEASE_CLAUSE_RULES.maxPerClubPerWindow.summer).toBeGreaterThan(1);
-    expect(RELEASE_CLAUSE_RULES.maxAiGlobalByWindow.winter).toBeLessThan(50);
+    // Clausulazos solo en verano (2026-12-27): cupo de invierno a cero.
+    expect(RELEASE_CLAUSE_RULES.maxAiGlobalByWindow.winter).toBe(0);
+    expect(RELEASE_CLAUSE_RULES.maxPerClubPerWindow.winter).toBe(0);
+    expect(RELEASE_CLAUSE_RULES.maxGlobalPerDay.winter).toBe(0);
   });
 
   it("usa los multiplicadores de rol acordados", () => {
@@ -181,7 +184,7 @@ describe("ReleaseClauseEngine", () => {
       0.35,
     );
     expect(RELEASE_CLAUSE_RULES.maxUserIncomingByWindow.summer).toBe(2);
-    expect(RELEASE_CLAUSE_RULES.maxUserIncomingByWindow.winter).toBe(1);
+    expect(RELEASE_CLAUSE_RULES.maxUserIncomingByWindow.winter).toBe(0);
   });
 
   it("migra las listas antiguas de jugadores tanteados que podían bloquear la ventana", () => {
@@ -236,19 +239,23 @@ describe("ReleaseClauseEngine", () => {
     expect(isAiReleaseClauseTimingAllowed("2026-07-03")).toBe(true);
     expect(isAiReleaseClauseTimingAllowed("2026-09-02")).toBe(false);
     expect(isAiReleaseClauseTimingAllowed("2027-01-01")).toBe(false);
-    expect(isAiReleaseClauseTimingAllowed("2027-01-02")).toBe(true);
+    // Clausulazos solo en verano: en invierno nunca.
+    expect(isAiReleaseClauseTimingAllowed("2027-01-02")).toBe(false);
+    expect(isAiReleaseClauseTimingAllowed("2027-01-15")).toBe(false);
     expect(RELEASE_CLAUSE_RULES.userIncomingStartDay.summer).toBe(1);
     expect(RELEASE_CLAUSE_RULES.userIncomingDailyOpportunityChance.summer).toBeLessThan(1);
     expect(RELEASE_CLAUSE_RULES.userIncomingDailyOpportunityChance.winter).toBeLessThan(1);
     expect(RELEASE_CLAUSE_RULES.userIncomingQuietWindowMultiplier).toBeGreaterThan(0);
   });
 
-  it("reduce todavía más la probabilidad durante el mercado de invierno", () => {
+  it("probabilidad cero fuera del verano: clausulazos solo en verano", () => {
     desire.mockReturnValue(0.72);
     const summer = releaseClauseProbability(player, "buyer", "2026-07-10");
-    const winter = releaseClauseProbability(player, "buyer", "2027-01-10");
-    expect(winter).toBeGreaterThan(0);
-    expect(winter).toBeLessThan(summer);
+    expect(summer).toBeGreaterThan(0);
+    expect(releaseClauseProbability(player, "buyer", "2027-01-10")).toBe(0);
+    expect(releaseClauseProbability(player, "buyer", "2026-10-10")).toBe(0);
+    expect(releaseClauseProbability(player, "buyer", "2026-09-01")).toBeGreaterThan(0);
+    expect(releaseClauseProbability(player, "buyer", "2026-09-02")).toBe(0);
   });
 
   it("no permite clausular jugadores transferibles o cedibles", () => {
@@ -302,10 +309,12 @@ describe("ReleaseClauseEngine", () => {
       globalCounts: [["2027:winter", 24]],
       dailyCounts: [],
     });
-    expect(releaseClauseAiQuotaReason("buyer", "2027-01-10")).toContain("límite global");
+    expect(releaseClauseAiQuotaReason("buyer", "2027-01-10")).toContain(
+      "solo se pueden hacer en el mercado de verano",
+    );
   });
 
-  it("limita las salidas del club del usuario a dos en verano y una en invierno", () => {
+  it("limita las salidas del club del usuario a dos en verano y ninguna en invierno", () => {
     restoreReleaseClauseState({
       windowCounts: [],
       globalCounts: [],
@@ -315,7 +324,9 @@ describe("ReleaseClauseEngine", () => {
       ],
     });
     expect(releaseClauseUserIncomingQuotaReason("2026-07-12")).toContain("máximo de 2 clausulazos");
-    expect(releaseClauseUserIncomingQuotaReason("2027-01-12")).toContain("máximo de 1 clausulazo");
+    expect(releaseClauseUserIncomingQuotaReason("2027-01-12")).toContain(
+      "solo se pueden hacer en el mercado de verano",
+    );
     expect(releaseClauseUserIncomingQuotaReason("2027-07-12")).toBeNull();
   });
 
