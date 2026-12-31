@@ -133,8 +133,6 @@ export function AppSidebar() {
   const chatNotificationCount = useNotificationsStore((s) => s.counts.mailbox);
   const markChatRead = useNotificationsStore((s) => s.markMailboxRead);
   const [seasonInboxUnreadCount, setSeasonInboxUnreadCount] = useState(0);
-  // Aviso de prensa pendiente; nunca despido ni ofertas de otro club.
-  const [clubLifeAlert, setClubLifeAlert] = useState<string | null>(null);
   const currentDate = usePlayersStore((s) => s.currentDate);
   // Avisa tanto de los informes del ojeador estándar como de los de cantera.
   const scoutingHasNotifications =
@@ -174,8 +172,6 @@ export function AppSidebar() {
       setSeasonInboxUnreadCount(
         (activeSave?.seasonNotifications ?? []).filter((item) => !item.read).length,
       );
-      const clubLife = activeSave?.clubLife;
-      setClubLifeAlert(clubLife?.pressPending ? "La prensa espera tu respuesta" : null);
     };
     refreshSeasonInboxCount();
     window.addEventListener("career-season-notifications-updated", refreshSeasonInboxCount);
@@ -238,7 +234,6 @@ export function AppSidebar() {
                 "/scouting": pathname !== "/scouting" && scoutingHasNotifications,
                 "/chat": pathname !== "/chat" && chatNotificationCount > 0,
                 "/mailbox": pathname !== "/mailbox" && seasonInboxUnreadCount > 0,
-                "/season": pathname !== "/season" && clubLifeAlert !== null,
               }}
               badgeCounts={{
                 "/chat": chatNotificationCount,
@@ -270,14 +265,6 @@ export function AppSidebar() {
 
       {hasSave && (
         <SidebarFooter className="border-t border-border/60 px-4 py-3">
-          {!collapsed && clubLifeAlert && pathname !== "/season" && (
-            <Link
-              to="/season"
-              className="mb-2 block rounded-md border border-amber-400/40 bg-amber-500/10 px-2.5 py-2 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {clubLifeAlert} · Central
-            </Link>
-          )}
           {!collapsed && season && (
             <div className="mb-2">
               <div className="text-[0.65rem] uppercase tracking-wider text-muted-foreground">

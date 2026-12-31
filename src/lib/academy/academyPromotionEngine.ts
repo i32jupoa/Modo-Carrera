@@ -461,11 +461,19 @@ export function promoteAcademyPlayersForClub(
     // senior, diluía la calidad media del mundo y bloqueaba fichajes y
     // cesiones por plantilla llena en la segunda década.
     const minOvr = Math.max(57, report.startingRating - 14);
+    // Hueco real de plantilla: promocionar sin tope por tamaño llenaba
+    // plantillas hasta 34 y bloqueaba fichajes/cesiones en la segunda
+    // década. Solo un potencial élite (≥85) salta el hueco.
+    const room = Math.max(0, 30 - report.size);
     ready
-      .filter((player) => player.ovr >= minOvr || player.potential >= 80)
+      .filter(
+        (player) =>
+          (player.ovr >= minOvr || player.potential >= 80) &&
+          (room > 0 || player.potential >= 85),
+      )
       .slice()
       .sort((a, b) => b.ovr + b.potential * 0.15 - (a.ovr + a.potential * 0.15))
-      .slice(0, limit)
+      .slice(0, Math.min(limit, Math.max(room, 1)))
       .forEach((player) => {
         chosen.push(player);
         reasons[String(player.id)] = "Promoción planificada de pretemporada";

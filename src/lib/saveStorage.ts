@@ -346,7 +346,18 @@ async function flushPending(): Promise<boolean> {
         const entries = [...pendingWrites.entries()];
         pendingWrites.clear();
         const failed: Array<[string, string]> = [];
+        const writeBlocked = isSaveWriteBlocked();
         for (const [key, value] of entries) {
+          // Multi-pestaña: si esta pestaña perdió el lock con escrituras
+          // en cola, el flush no las saca (divergiría de la propietaria);
+          // quedan en cola y el resultado es honesto: false. La
+          // cuarentena sigue permitida, como en setSaveItem.
+          if (writeBlocked && !key.startsWith(QUARANTINE_PREFIX)) {
+            allOk = false;
+            if (value !== null) failed.push([key, value]);
+            else if (!pendingWrites.has(key)) pendingWrites.set(key, null);
+            continue;
+          }
           if (value === null) {
             if (usingFallback) safeRemoveItem(key);
             else await idbDelete(key);

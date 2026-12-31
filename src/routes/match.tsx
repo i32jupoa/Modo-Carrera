@@ -68,6 +68,7 @@ import { MatchPlayerDetailsModal } from "@/components/match/MatchPlayerDetailsMo
 import { HalftimeOverlay } from "@/components/match/HalftimeOverlay";
 import { MatchTimeline } from "@/components/match/MatchTimeline";
 import { markExtraTimeEvent } from "@/lib/matchTime";
+import { matchContextForFixture } from "@/lib/matchContext";
 import { resolveMatchTeamColors } from "@/lib/matchPresentation";
 import { PlayerRatingsPanel } from "@/components/match/PlayerRatingsPanel";
 import {
@@ -83,6 +84,8 @@ import {
   loadLive,
   LIVE_VERSION,
   clearLive,
+  liveEntryAction,
+  isLiveResultCommitted,
   subLimits,
   isFreeWindow,
   canSubstitute,
@@ -388,7 +391,7 @@ function MatchPage() {
   const playedEventsRef = useRef<any[]>([]);
   const playedCardsRef = useRef<any[]>([]);
   const playedHighlightsRef = useRef<any[]>([]);
-  const resumeLive = (location.state as any)?.resumeLive === true;
+  const routerResumeLive = (location.state as any)?.resumeLive === true;
 
   // Extract temporary lineup from router state (if passed from lineup page).
   // Returning from the live lineup editor during a break should behave exactly
@@ -400,6 +403,29 @@ function MatchPage() {
   const matchFormation = routerState?.matchFormation as string | undefined;
   const returningFromLineup = routerState?.returningFromLineupEdit === true;
   const fixtureId = routerState?.fixtureId as string | undefined;
+
+  // Entrada a /match, refresco incluido (29-12-2026): al refrescar, el
+  // estado del router es el de temporada, sin resumeLive (eso solo lo pasa
+  // la vuelta de Cambios), y antes se volvía al previo perdiendo el minuto
+  // y los cambios, o rejugar tras el final sumando goles otra vez. La
+  // decisión se toma una vez al montar, del snapshot vivo y de si el
+  // fixture ya está confirmado en la partida: reanudar / final / previo.
+  const [entryDecision] = useState(() => {
+    const snapshot = loadLive(fixtureId);
+    const entrySave = loadSave();
+    const entryFixtureId = fixtureId ?? snapshot?.fixtureId;
+    const entryFixture =
+      entrySave && entryFixtureId ? findFixtureAnywhere(entrySave, entryFixtureId) : null;
+    const action = liveEntryAction({
+      snapshot,
+      fixtureId: entryFixtureId,
+      fixture: entryFixture,
+      season: entrySave?.season,
+      saveId: (entrySave as any)?.saveId,
+    });
+    return { action, fixtureId: entryFixtureId };
+  });
+  const resumeLive = entryDecision.action === "resume";
 
   // Resume a paused match after editing the lineup / tactics: same minute, same
   // score, same feed, same substitutions and same energy levels.
@@ -522,8 +548,10 @@ function MatchPage() {
         "cornerTakerId",
         "aiManaged",
       ] as const;
+      // Solo la vuelta de Cambios puede traer una táctica nueva; al
+      // refrescar manda la del snapshot, sin coste de ajuste otra vez.
       const lineupEditorChangedTactic =
-        resumeLive &&
+        routerResumeLive &&
         (tacticalFields.some((field) => snapshotTactics[field] !== savedTactics[field]) ||
           snapshotTactics.secondaryInstructions.join("|") !==
             savedTactics.secondaryInstructions.join("|"));
@@ -617,7 +645,11 @@ function MatchPage() {
         .filter(Boolean)
         .slice(0, 11);
       initialMyXIRef.current = storedInitialXI.length > 0 ? storedInitialXI : finalXI.slice(0, 11);
-      finalPerformanceRecordedRef.current = false;
+      // Prórroga reanudada: los 90' ya registraron goles/rendimiento y el
+      // marcador persistido lo dice; no se vuelve a sumar al cerrar.
+      const regularStatsCommitted = (fx.result as any)?.liveStatsCommitted === true;
+      finalPerformanceRecordedRef.current = regularStatsCommitted;
+      playerScoringStatsRecordedRef.current = regularStatsCommitted;
       myXIRef.current = finalXI;
       setMyXI(finalXI);
       myBenchRef.current = finalBench;
@@ -700,6 +732,13 @@ function MatchPage() {
         m > 45 || st.phase === "halftime" || st.phase === "et_halftime" || st.phase === "et_break";
       etHalftimeDoneRef.current = m > 105 || st.phase === "et_halftime" || st.phase === "et_break";
       isExtraTimeRef.current = !!st.isExtraTime;
+      extraTimePlayedRef.current = !!st.isExtraTime;
+      extraTimeEventsRef.current = normalizeLiveArray((st as any).extraTimeEvents);
+      extraTimeSubsRef.current = normalizeLiveArray((st as any).extraTimeSubs);
+      extraTimeHomeScoreRef.current = Number((st as any).extraTimeHomeScore) || 0;
+      extraTimeAwayScoreRef.current = Number((st as any).extraTimeAwayScore) || 0;
+      setExtraTimeHomeScore(extraTimeHomeScoreRef.current);
+      setExtraTimeAwayScore(extraTimeAwayScoreRef.current);
       setMatchType(st.matchType === "CUP" ? "CUP" : st.matchType === "UCL" ? "UCL" : "LEAGUE");
       setCupRound(st.cupRound);
       setLiveFormation(st.formation || "Táctica 4-4-2");
@@ -861,7 +900,7 @@ function MatchPage() {
       };
       setResumeClockPending(true);
     }
-  }, [resumeLive, fixtureId, dismissHalftimeOverlayOnReturn]);
+  }, [resumeLive, routerResumeLive, fixtureId, dismissHalftimeOverlayOnReturn]);
 
   // Start a restored live match only after the restored save/fixture has made
   // it through a React render. Starting it from the hydration effect above can
@@ -1127,6 +1166,9 @@ function MatchPage() {
       awayBench,
       regularSubstitutions,
       regularCards,
+      homeFormation: (fixture.result as any)?.homeFormation,
+      awayFormation: (fixture.result as any)?.awayFormation,
+      matchContext: matchContextForFixture(fixture, home, away),
     });
 
     // Store only the CPU side's preplanned extra-time substitutions. The user
@@ -1155,6 +1197,9 @@ function MatchPage() {
     setIsPaused(false);
     setPauseReason(null);
     setPhase("extra_time");
+    // Snapshot de prórroga desde el 90': refrescar en la prórroga la
+    // reanuda con sus eventos, no la regenera ni vuelve al previo.
+    persistLive();
 
     // Start the clock for extra time (90-120)
     runExtraTimeClock();
@@ -1244,6 +1289,7 @@ function MatchPage() {
         });
       }
 
+      persistLive();
       if (m < 120) {
         if (m === 105 && !etHalftimeDoneRef.current) {
           runAddedTimeTicks("extraFirstHalf");
@@ -1487,6 +1533,8 @@ function MatchPage() {
       { homeGoals: finalHomePenaltyScore, awayGoals: finalAwayPenaltyScore },
       matchType === "UCL" || isEuropeanFixture(fixture),
     );
+    clearMatchSnapshot();
+    clearLive();
 
     // Recargar el fixture guardado en TODAS las colecciones: la copia
     // anterior solo asignaba fixtureRef en la rama de copa, así que en
@@ -1549,6 +1597,8 @@ function MatchPage() {
       undefined,
       matchType === "UCL" || isEuropeanFixture(fixture),
     );
+    clearMatchSnapshot();
+    clearLive();
 
     // Recargar el fixture guardado en TODAS las colecciones: la copia
     // anterior solo asignaba fixtureRef en la rama de copa, así que en
@@ -1723,6 +1773,44 @@ function MatchPage() {
       .filter((sub: any) => sub.matchPeriod === "extraTime")
       .map((sub: any) => markExtraTimeEvent(sub));
 
+    // Esta función se llama al saque inicial (resultado provisional, sin
+    // prórroga ni tanda) y al cerrar prórroga/tanda. Solo el cierre es
+    // oficial: registra los goles/asistencias de la prórroga una sola vez
+    // (marcador persistido) y marca el resultado como confirmado. Antes
+    // continental se confirmaba ya al saque inicial y los goles de la
+    // prórroga no se registraban en ninguna competición.
+    const isFinalUpdate = Boolean(extraTimeData || penaltyData);
+    const persistedAtUpdate = (() => {
+      const s = loadSave();
+      return s ? findFixtureAnywhere(s, fixtureId) : null;
+    })();
+    if (
+      extraTimeData &&
+      (persistedAtUpdate?.result as any)?.liveExtraTimeStatsCommitted !== true &&
+      fixtureRef.current
+    ) {
+      const statsCompetition = liveStatsCompetition(fixtureRef.current);
+      const store = usePlayersStore.getState();
+      const scoringEvents = extraTimeEventsRef.current.filter(
+        (ev: any) =>
+          ev && ["goal", "penalty_goal", "free_kick_goal"].includes(ev.type) && ev.scorerId,
+      );
+      withPlayerStatsBatch(() => {
+        for (const ev of scoringEvents) {
+          store.recordGoal(ev.scorerId, statsCompetition);
+          if (ev.assistId) store.recordAssist(ev.assistId, statsCompetition);
+        }
+      });
+    }
+    const applyUpdateFlags = (result: any) => {
+      if (isFinalUpdate) {
+        result.liveCommitted = true;
+        result.liveStatsCommitted = true;
+        if (extraTimeData) result.liveExtraTimeStatsCommitted = true;
+      }
+      return result;
+    };
+
     if (fixtureRef.current && isContinentalOrFaseLFixture(fixtureRef.current)) {
       const s = loadSave();
       const fx = s ? findFixtureInContinental(s, fixtureId) : null;
@@ -1764,8 +1852,32 @@ function MatchPage() {
             shootout: penaltyShootoutDataRef.current,
           };
         }
-        commitLiveInjuriesToPlayersStore(fx, result);
-        persistResultToSave(fixtureId, result);
+        applyUpdateFlags(result);
+        if (isFinalUpdate) {
+          commitLiveInjuriesToPlayersStore(fx, result);
+          persistResultToSave(fixtureId, result);
+        } else {
+          // Saque inicial: resultado provisional guardado sin confirmar.
+          // Confirmarlo aquí hacía que un refresco pareciera final y que
+          // el registro de goles quedara a medias.
+          const lists: Array<[string, any[]]> = [
+            ["libertadoresFixtures", s.libertadoresFixtures ?? []],
+            ["sudamericanaFixtures", s.sudamericanaFixtures ?? []],
+            ["afcFixtures", s.afcFixtures ?? []],
+            ["faseLFixtures", s.faseL?.fixtures ?? []],
+          ];
+          let nextSave: any = s;
+          for (const [key, list] of lists) {
+            if (!list.some((f: any) => f.id === fixtureId)) continue;
+            const updated = list.map((f: any) => (f.id === fixtureId ? { ...f, result } : f));
+            nextSave =
+              key === "faseLFixtures" && s.faseL
+                ? { ...s, faseL: { ...s.faseL, fixtures: updated } }
+                : { ...s, [key]: updated };
+            break;
+          }
+          saveSaveWithRetry(nextSave);
+        }
       }
     } else if (isUCL) {
       const s = loadSave();
@@ -1827,7 +1939,8 @@ function MatchPage() {
           };
         }
 
-        commitLiveInjuriesToPlayersStore(fx, result);
+        applyUpdateFlags(result);
+        if (isFinalUpdate) commitLiveInjuriesToPlayersStore(fx, result);
 
         const updated = fixtureList.map((f) =>
           f.id === fixtureId
@@ -1855,25 +1968,32 @@ function MatchPage() {
           if (cupFx) break;
         }
 
+        // Playoff de liga (MLS/liguilla): el fixture vive en la lista de
+        // liga, no en cupFixtures, pero el cierre de prórroga/tanda entra
+        // por esta rama isCup. Sin este fallback el resultado con la tanda
+        // no se guardaba en ningún sitio y la cabina volvía a ofrecer
+        // «Ir a penaltis» en bucle acumulando lanzamientos (cazado al
+        // aplicar moral/forma: el playoff sembrado pasó a empatar).
+        const fallbackFx = cupFx ?? findFixtureAnywhere(s, fixtureId);
         // For cup matches, homeGoals and awayGoals should be regular time only
         // extraTime.homeGoals and extraTime.awayGoals are the additional goals in extra time
         const result: any = {
-          ...(cupFx?.result ?? {}),
+          ...(fallbackFx?.result ?? {}),
           homeGoals: homeScore - (extraTimeData?.homeGoals || 0),
           awayGoals: awayScore - (extraTimeData?.awayGoals || 0),
           events: allEventsRef.current,
           cards: allCardsRef.current,
-          injuries: cupFx?.result?.injuries ?? [],
-          xgHome: Number.isFinite(cupFx?.result?.xgHome) ? cupFx.result.xgHome : 0,
-          xgAway: Number.isFinite(cupFx?.result?.xgAway) ? cupFx.result.xgAway : 0,
+          injuries: fallbackFx?.result?.injuries ?? [],
+          xgHome: Number.isFinite(fallbackFx?.result?.xgHome) ? fallbackFx.result.xgHome : 0,
+          xgAway: Number.isFinite(fallbackFx?.result?.xgAway) ? fallbackFx.result.xgAway : 0,
           substitutions: liveSubstitutions.length
             ? liveSubstitutions
-            : mergeMatchSubstitutions(cupFx?.result),
+            : mergeMatchSubstitutions(fallbackFx?.result),
         };
 
-        if (cupFx) {
+        if (fallbackFx) {
           try {
-            const extras = buildLiveMatchExtras(s, cupFx.homeId, cupFx.awayId);
+            const extras = buildLiveMatchExtras(s, fallbackFx.homeId, fallbackFx.awayId);
             Object.assign(result, extras);
           } catch (err) {
             console.error("Error building live match extras (Cup):", err);
@@ -1901,7 +2021,34 @@ function MatchPage() {
           };
         }
 
-        commitLiveInjuriesToPlayersStore(cupFx, result);
+        applyUpdateFlags(result);
+        if (isFinalUpdate) commitLiveInjuriesToPlayersStore(fallbackFx, result);
+
+        if (!cupFx) {
+          if (isFinalUpdate) {
+            // No es copa: commit por la ruta única que busca en todas las
+            // colecciones (liga incluida) y registra estadísticas una vez.
+            persistResultToSave(fixtureId, result);
+          } else {
+            // Saque inicial de playoff: provisional sin confirmar, igual
+            // que copa/Europa/continental; confirmar aquí hacía que un
+            // refresco pareciera final.
+            const leagueList = s.fixtures?.[s.myLeague] ?? [];
+            if (leagueList.some((f: any) => f.id === fixtureId)) {
+              saveSaveWithRetry({
+                ...s,
+                fixtures: {
+                  ...s.fixtures,
+                  [s.myLeague]: leagueList.map((f: any) =>
+                    f.id === fixtureId ? { ...f, result } : f,
+                  ),
+                },
+              });
+            }
+          }
+          console.log("Result saved successfully (non-cup knockout)");
+          return;
+        }
 
         // Find the fixture to determine which league it belongs to
         let fixtureLeague = s.myLeague;
@@ -1963,8 +2110,9 @@ function MatchPage() {
 
     setSave(saveToUse);
 
-    // Get the fixture based on match type
-    if (isCup && pendingUserMatch && !returningFromLineup) {
+    // Get the fixture based on match type. Un fixture ya confirmado
+    // (refresco tras el final) entra directo al final, nunca al previo.
+    if (isCup && pendingUserMatch && !returningFromLineup && entryDecision.action !== "done") {
       // Find cup fixture (only if not returning from lineup edit)
       let cupFixture: any = null;
       for (const list of Object.values(s.cupFixtures || {})) {
@@ -1980,12 +2128,13 @@ function MatchPage() {
         if (cupFixture) break;
       }
       fixtureRef.current = cupFixture || null;
-    } else if (returningFromLineup && fixtureId) {
-      // Returning from lineup edit - load the specific fixture by ID.
+    } else if ((returningFromLineup || entryDecision.action === "done") && entryDecision.fixtureId) {
+      // Returning from lineup edit, o refresco tras el final con el fixture
+      // ya confirmado: load the specific fixture by ID y pintar el final.
       // Misma búsqueda que la entrada directa: la copia anterior no
       // miraba uclFixtures y editar alineación antes de la prórroga de
       // Champions te echaba a /season (auditoría 20-12-2026).
-      const foundFixture = findFixtureAnywhere(s, fixtureId);
+      const foundFixture = findFixtureAnywhere(s, entryDecision.fixtureId);
       fixtureRef.current = foundFixture || null;
 
       // If fixture has a result, load it into the UI
@@ -2054,6 +2203,57 @@ function MatchPage() {
           setPenaltyShootoutData(foundFixture.result.penalties.shootout || []);
         }
 
+        // Ya registrado: ningún cierre posterior vuelve a sumar goles,
+        // asistencias ni rendimiento de este partido.
+        playerScoringStatsRecordedRef.current = true;
+        finalPerformanceRecordedRef.current = true;
+        minuteRef.current = foundFixture.result.extraTime ? 120 : 90;
+        playedEventsRef.current = storedEvents;
+        playedCardsRef.current = foundFixture.result.cards || [];
+        playedHighlightsRef.current = foundFixture.result.highlights || [];
+        // Once al final de los 90' y cambios hechos, por si tras refrescar
+        // en el final toca ir a la prórroga: no se regenera otro once.
+        const doneMySide = foundFixture.homeId === s.myTeamId ? "home" : "away";
+        const doneLineupRaw =
+          foundFixture.result[doneMySide === "home" ? "homeFinalLineup" : "awayFinalLineup"] ??
+          foundFixture.result[doneMySide === "home" ? "homeStartingLineup" : "awayStartingLineup"] ??
+          foundFixture.result[doneMySide === "home" ? "homeLineup" : "awayLineup"];
+        const doneXI = normalizeLiveArray(doneLineupRaw)
+          .map((p: any) => (typeof p === "string" ? p : p?.id))
+          .filter(Boolean)
+          .slice(0, 11);
+        if (doneXI.length > 0) {
+          myXIRef.current = doneXI;
+          setMyXI(doneXI);
+          initialMyXIRef.current = doneXI;
+        }
+        const doneSubs = storedSubstitutions.filter((sb: any) => sb.team === doneMySide);
+        subsRef.current = doneSubs.map((sb: any) => ({
+          minute: Number(sb.minute) || 0,
+          outId: sb.playerOutId ?? sb.outId,
+          outName: sb.playerOutName ?? sb.outName ?? "",
+          inId: sb.playerInId ?? sb.inId,
+          inName: sb.playerInName ?? sb.inName ?? "",
+        }));
+        subsUsedRef.current = subsRef.current.length;
+        setSubsUsed(subsUsedRef.current);
+        setSubsMade(subsRef.current);
+        oppSubsDoneRef.current = storedSubstitutions.filter(
+          (sb: any) => sb.team !== doneMySide,
+        );
+        myTeamIdRef.current = s.myTeamId;
+        const doneBench = normalizeLiveArray(s.substitutes?.[s.myTeamId])
+          .map((id: any) => String(id))
+          .filter((id: string) => id && !doneXI.includes(id))
+          .slice(0, 12);
+        myBenchRef.current = doneBench;
+        setMyBench(doneBench);
+        setLiveFormation(
+          foundFixture.result[doneMySide === "home" ? "homeFormation" : "awayFormation"] ||
+            s.formations?.[s.myTeamId] ||
+            null,
+        );
+
         setPhase("done");
         setIsCupMatch(isLiveKnockoutFixture(foundFixture));
         console.log("Phase set to done, isCupMatch:", isLiveKnockoutFixture(foundFixture));
@@ -2106,7 +2306,7 @@ function MatchPage() {
         setMatchType("UCL");
       }
     }
-  }, [navigate, matchLineup, matchFormation, pendingUserMatch, returningFromLineup]);
+  }, [navigate, matchLineup, matchFormation, pendingUserMatch, returningFromLineup, entryDecision]);
 
   async function startMatch(shouldSkipToEnd = false) {
     if (!save) return;
@@ -2125,6 +2325,17 @@ function MatchPage() {
     // actually receives. A one-off lineup passed through router state remains
     // authoritative for this match only.
     let simulationSave = loadSave() ?? save;
+    // Ya confirmado en la partida (refresco tras el final o doble entrada):
+    // nunca se rejuega, se pinta el final. Rejugar sumaba goles otra vez.
+    const alreadyConfirmed = findFixtureAnywhere(simulationSave, fixtureRef.current.id);
+    if (isLiveResultCommitted(alreadyConfirmed?.result)) {
+      fixtureRef.current = alreadyConfirmed;
+      playerScoringStatsRecordedRef.current = true;
+      finalPerformanceRecordedRef.current = true;
+      setSave(simulationSave);
+      setPhase("done");
+      return;
+    }
     if (usedTemporaryLineup && matchLineup?.length && matchFormation) {
       simulationSave = setLineup(simulationSave, simulationSave.myTeamId, matchLineup);
       simulationSave = setFormation(simulationSave, simulationSave.myTeamId, matchFormation);
@@ -2161,7 +2372,7 @@ function MatchPage() {
       const oppId = oppSide === "home" ? fixture.homeId : fixture.awayId;
       const planned = (fixture.result.substitutions || [])
         .filter((sb: any) => sb.team === oppSide)
-        .map((sb: any) => ({ minute: sb.minute, outId: sb.playerOutId, inId: sb.playerInId }))
+        .map((sb: any) => ({ minute: sb.minute, outId: sb.playerOutId, inId: sb.playerInId, reason: sb.reason }))
         .sort((a: any, b: any) => a.minute - b.minute);
 
       const simLineup: any[] =
@@ -2180,7 +2391,7 @@ function MatchPage() {
               !plannedIn.some((q: any) => q.id === p.id),
           )
           .sort((a: any, b: any) => b.rating - a.rating)
-          .slice(0, 7);
+          .slice(0, Math.max(0, 12 - plannedIn.length));
         oppXIRef.current = simLineup;
         oppBenchRef.current = [...plannedIn, ...rest];
         oppCacheRef.current = {
@@ -2304,6 +2515,10 @@ function MatchPage() {
 
     initLiveMatch();
     if (oppPlanRef.current.length === 0) planOpponentSubs();
+    // Snapshot desde el saque inicial: refrescar en la espera del primer
+    // minuto también reanuda el partido, no vuelve al previo.
+    minuteRef.current = 0;
+    persistLive();
 
     if (shouldSkipToEnd) {
       // Do NOT start the real-time clock before fast-forwarding. Starting a
@@ -2322,6 +2537,8 @@ function MatchPage() {
         if (current?.result) {
           persistResultToSave(current.id, current.result);
         }
+        clearMatchSnapshot();
+        clearLive();
         setMinute(90);
         minuteRef.current = 90;
         setPhase("done");
@@ -2397,16 +2614,14 @@ function MatchPage() {
     // players explicitly saved in `substitutes[myTeamId]` can appear on the
     // match bench and enter the field.
     const st: Record<string, number> = {};
-    const startingSet = new Set(ids);
     squad.forEach((p) => {
-      // Starters carry their persisted physical energy into the match.
-      // Everyone who begins on the bench/reserves is fresh at 100 for this match.
-      st[p.id] = startingSet.has(p.id)
-        ? Math.max(0, Math.min(100, Number(p.energy ?? STAMINA_START)))
-        : STAMINA_START;
+      // Toda la plantilla arrastra su energía persistente: el suplente que
+      // entra no parte de 100 si venía cansado (energía real, 29-12-2026).
+      st[p.id] = Math.max(0, Math.min(100, Number(p.energy ?? STAMINA_START)));
     });
     initialMyXIRef.current = ids.slice();
     finalPerformanceRecordedRef.current = false;
+    playerScoringStatsRecordedRef.current = false;
     myXIRef.current = ids;
     setMyXI(ids);
     myBenchRef.current = benchIds;
@@ -2577,6 +2792,9 @@ function MatchPage() {
     saveLive({
       v: LIVE_VERSION,
       fixtureId: fx.id,
+      fixtureDate: fx.date,
+      season: save?.season,
+      saveId: (save as any)?.saveId,
       minute: minuteRef.current,
       phase: currentLivePhase(),
       homeScore: homeScoreRef.current,
@@ -2597,6 +2815,10 @@ function MatchPage() {
       subsUsed: subsUsedRef.current,
       windowsUsed: windowsUsedRef.current,
       subs: subsRef.current,
+      extraTimeEvents: extraTimeEventsRef.current.slice(),
+      extraTimeSubs: extraTimeSubsRef.current.slice(),
+      extraTimeHomeScore: extraTimeHomeScoreRef.current,
+      extraTimeAwayScore: extraTimeAwayScoreRef.current,
       stamina: staminaRef.current,
       isExtraTime: isExtraTimeRef.current,
       matchType,
@@ -3356,6 +3578,14 @@ function MatchPage() {
     if (finalPerformanceRecordedRef.current) return null;
     const fx = fixtureRef.current;
     if (!fx) return null;
+    // Marcador persistido, no solo el ref: apariciones/notas/porterías a
+    // cero/MVP se registran una sola vez aunque se refresque y se reentre.
+    const persistedSave = loadSave();
+    const persistedFixture = persistedSave ? findFixtureAnywhere(persistedSave, fx.id) : null;
+    if ((persistedFixture?.result as any)?.liveStatsCommitted === true) {
+      finalPerformanceRecordedRef.current = true;
+      return null;
+    }
     const statsCompetition = liveStatsCompetition(fx);
 
     const performance = buildActualLivePerformance(result);
@@ -3492,6 +3722,18 @@ function MatchPage() {
     const statsCompetition = liveStatsCompetition(fx);
     const store = usePlayersStore.getState();
 
+    // Idempotencia persistida (29-12-2026): el guardián ya no es solo un
+    // ref en memoria, que un refresco reiniciaba. Si la partida ya marca
+    // este partido como registrado, no se suma nada otra vez.
+    const persistedSave = loadSave();
+    const persistedFixture = persistedSave ? findFixtureAnywhere(persistedSave, fx.id) : null;
+    if ((persistedFixture?.result as any)?.liveStatsCommitted === true) {
+      playerScoringStatsRecordedRef.current = true;
+      finalPerformanceRecordedRef.current = true;
+      fixtureRef.current = persistedFixture;
+      return;
+    }
+
     // The live match is provisional until it ends, so its goals/assists must
     // be committed exactly once from the final chronicle. Previously we only
     // reconciled changed scorers against an imaginary provisional stat, which
@@ -3560,6 +3802,9 @@ function MatchPage() {
 
     const nextResult = {
       ...fx.result,
+      // Goles/asistencias/rendimiento de la crónica ya registrados: el
+      // marcador viaja en el resultado guardado y frena cualquier rejuego.
+      liveStatsCommitted: true,
       homeGoals: liveHomeGoals,
       awayGoals: liveAwayGoals,
       events,
@@ -3835,6 +4080,7 @@ function MatchPage() {
         outName: out.name,
         playerInId: inn.id,
         playerOutId: out.id,
+        reason: (s as any).reason,
       });
     }
     if (made.length === 0) return;
@@ -6320,7 +6566,10 @@ function MatchPage() {
       new Set([...myBenchRef.current.filter((id) => id !== playerIn.id), injury.playerId]),
     );
     setMyBench(myBenchRef.current);
-    staminaRef.current = { ...staminaRef.current, [playerIn.id]: STAMINA_START };
+    staminaRef.current = {
+      ...staminaRef.current,
+      [playerIn.id]: staminaRef.current[playerIn.id] ?? STAMINA_START,
+    };
     setStamina(staminaRef.current);
 
     // The forced injury substitution uses one of the normal substitution
@@ -6518,7 +6767,10 @@ function MatchPage() {
     setMyBench(myBenchRef.current);
     goneRef.current = Array.from(new Set([...goneRef.current, worst.id]));
     setGoneIds(goneRef.current);
-    staminaRef.current = { ...staminaRef.current, [playerIn.id]: STAMINA_START };
+    staminaRef.current = {
+      ...staminaRef.current,
+      [playerIn.id]: staminaRef.current[playerIn.id] ?? STAMINA_START,
+    };
     setStamina(staminaRef.current);
     subsUsedRef.current += 1;
     setSubsUsed(subsUsedRef.current);
@@ -6799,7 +7051,7 @@ function MatchPage() {
       const incoming = playerCache.get(sub.inId) ?? playerById(sub.inId);
       if (incoming) {
         currentPlayers.set(sub.inId, incoming);
-        stamina[sub.inId] = STAMINA_START;
+        stamina[sub.inId] = stamina[sub.inId] ?? STAMINA_START;
       }
     }
     drainPlayers(94 - staminaMinute);
@@ -7096,7 +7348,7 @@ function MatchPage() {
           !onPitchIds.has(p.id) && (!currentDate || !isPlayerInjuredAtDate(p, currentDate)),
       )
       .sort((a: any, b: any) => b.rating - a.rating)
-      .slice(0, 7);
+      .slice(0, 12);
     oppCacheRef.current = { key: `${fixture.id}:${oppId}`, formation: oppFmt };
     const storedOppSubs = mergeMatchSubstitutions(fixture.result)
       .filter((sb: any) => sb.team === (fixture.homeId === oppId ? "home" : "away"))

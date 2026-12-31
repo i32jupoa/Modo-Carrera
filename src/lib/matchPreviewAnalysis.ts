@@ -11,6 +11,7 @@ import {
   TACTICAL_SYSTEMS,
 } from "@/lib/teamTactics";
 import { lineupEntryId, resultRatings } from "@/lib/saveSlim";
+import { effectiveDerbyFor } from "@/lib/matchContext";
 
 type ResultChip = {
   code: TeamFormResult;
@@ -95,124 +96,17 @@ function teamMatches(team: Team, aliases: string[]): boolean {
   });
 }
 
-const DERBIES: Array<{ a: string[]; b: string[]; title: string; description: string }> = [
-  {
-    a: ["Real Madrid"],
-    b: ["Atlético de Madrid", "Atletico Madrid"],
-    title: "Derbi madrileño",
-    description:
-      "La rivalidad de la capital añade tensión competitiva: se espera un partido intenso en los duelos, con máxima atención a las segundas jugadas y a cada pérdida cerca del área. El equipo que mantenga la cabeza fría y gestione mejor las transiciones puede inclinar el derbi.",
-  },
-  {
-    a: ["Real Madrid"],
-    b: ["FC Barcelona", "Barcelona"],
-    title: "El Clásico",
-    description:
-      "El Clásico convierte cada fase en una batalla de control y ritmo. La presión tras pérdida, la ocupación de los pasillos interiores y la capacidad para atacar el espacio a la espalda de la defensa pueden ser decisivas; los errores en salida se pagan especialmente caros.",
-  },
-  {
-    a: ["Sevilla FC", "Sevilla"],
-    b: ["Real Betis", "Real Betis Seville"],
-    title: "El Gran Derbi",
-    description:
-      "El derbi sevillano invita a un partido emocional y de duelos fuertes. La gestión de la presión, las faltas cerca del área y la elección de cuándo acelerar serán tan importantes como la calidad con balón.",
-  },
-  {
-    a: ["Manchester United"],
-    b: ["Manchester City"],
-    title: "Derbi de Manchester",
-    description:
-      "La batalla de Manchester suele enfrentar dos planes muy distintos para ocupar el campo. La salida bajo presión, las coberturas a la espalda de los laterales y el control de las transiciones serán puntos críticos.",
-  },
-  {
-    a: ["Arsenal"],
-    b: ["Tottenham Hotspur", "Tottenham"],
-    title: "Derbi del norte de Londres",
-    description:
-      "El derbi del norte de Londres suele premiar al equipo que combina agresividad con precisión. La presión alta puede generar ocasiones, pero también dejar espacios que el rival tratará de atacar con verticalidad.",
-  },
-  {
-    a: ["Liverpool"],
-    b: ["Everton"],
-    title: "Derbi de Merseyside",
-    description:
-      "La cercanía y la rivalidad elevan el ritmo de los duelos. Ganar las segundas jugadas, defender centros laterales y no conceder pérdidas en la salida puede tener tanto peso como la creación de ocasiones.",
-  },
-  {
-    a: ["Inter", "Internazionale"],
-    b: ["AC Milan", "Milan"],
-    title: "Derby della Madonnina",
-    description:
-      "El derbi milanés plantea un pulso táctico por los carriles interiores y las bandas. Los movimientos entre líneas y la defensa de las llegadas desde segunda línea pueden romper un encuentro muy equilibrado.",
-  },
-  {
-    a: ["AS Roma", "Roma"],
-    b: ["Lazio"],
-    title: "Derbi della Capitale",
-    description:
-      "El derbi romano suele exigir concentración en cada duelo y precisión cuando se recupera el balón. Evitar pérdidas en zonas centrales y aprovechar los espacios tras los laterales puede marcar la diferencia.",
-  },
-  {
-    a: ["Bayern München", "Bayern Munich"],
-    b: ["Borussia Dortmund", "Dortmund"],
-    title: "Der Klassiker",
-    description:
-      "El clásico alemán suele ofrecer un choque de ritmo alto. La altura de la línea defensiva, la presión sobre el primer pase y las carreras al espacio detrás de los centrales serán claves para controlar las transiciones.",
-  },
-  {
-    a: ["Celtic"],
-    b: ["Rangers"],
-    title: "Old Firm",
-    description:
-      "La intensidad del Old Firm hace especialmente importante protegerse tras perder el balón y evitar que la emoción desordene al equipo. Los duelos individuales y la eficacia en las áreas pueden decidirlo.",
-  },
-  {
-    a: ["Ajax"],
-    b: ["Feyenoord"],
-    title: "De Klassieker",
-    description:
-      "El clásico neerlandés invita a un duelo abierto, con presión y ataques rápidos. Será clave proteger el espacio a la espalda de los laterales y no conceder transiciones en superioridad.",
-  },
-  {
-    a: ["Boca Juniors"],
-    b: ["River Plate"],
-    title: "Superclásico argentino",
-    description:
-      "El Superclásico suele mezclar máxima tensión con un alto valor de cada detalle. La disciplina, la gestión de las tarjetas y la eficacia en las áreas pueden resultar determinantes.",
-  },
-  {
-    a: ["Benfica"],
-    b: ["Porto"],
-    title: "O Clássico",
-    description:
-      "El duelo entre Benfica y Porto suele resolverse en los detalles de la presión y las transiciones. El equipo que salga limpio de la primera presión y ocupe mejor el área rival tendrá una ventaja importante.",
-  },
-  {
-    a: ["Paris Saint-Germain", "PSG"],
-    b: ["Olympique de Marseille", "Marseille"],
-    title: "Le Classique",
-    description:
-      "La rivalidad francesa añade intensidad a un encuentro en el que el ritmo de circulación y las transiciones pueden dispararse. La vigilancia sobre los jugadores que reciben entre líneas será fundamental.",
-  },
-  {
-    a: ["Athletic Club", "Athletic Bilbao"],
-    b: ["Real Sociedad"],
-    title: "Derbi vasco",
-    description:
-      "El derbi vasco suele ser un partido de ritmo alto, disputas y presión coordinada. La precisión en la salida y la capacidad para ganar segundas jugadas pueden decidir quién logra instalarse en campo rival.",
-  },
-];
-
+// Derbi/rivalidad: misma fuente que el motor (matchContext), para que lo
+// que anuncia la previa sea exactamente lo que luego mueve el partido.
 function knownRivalry(home: Team, away: Team): MatchPreviewAnalysis["rivalry"] {
-  for (const derby of DERBIES) {
-    if (
-      (teamMatches(home, derby.a) && teamMatches(away, derby.b)) ||
-      (teamMatches(home, derby.b) && teamMatches(away, derby.a))
-    ) {
-      return { title: derby.title, body: derby.description };
-    }
-  }
-  return null;
+  const derby = effectiveDerbyFor(home, away);
+  if (!derby) return null;
+  return {
+    title: derby.title,
+    body:
+      (derby.dynamic ? `Rivalidad nacida en tu partida: ${derby.dynamic.reason}. ` : "") +
+      `En el campo se nota: más intensidad y tarjetas, ambiente que empuja al local y un favorito que sufre más presión, así que la diferencia de calidad se estrecha.`,
+  };
 }
 
 function competitionName(fixture: Fixture): string {

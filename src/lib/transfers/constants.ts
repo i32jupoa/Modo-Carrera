@@ -232,15 +232,15 @@ export const ELITE_EXIT = {
  */
 export const STAR_SURPRISE = {
   /** Media mínima para ser protagonista del bombazo. */
-  minOvr: 86,
+  minOvr: 85,
   /** Edad máxima: una leyenda de 36 no protagoniza un clausulazo. */
   maxAge: 32,
   /** Oportunidades por ventana de verano según tirada sembrada [0, 1, 2]. */
-  summerOpportunities: [0.38, 0.44, 0.18] as readonly number[],
+  summerOpportunities: [0.25, 0.5, 0.25] as readonly number[],
   /** Invierno: casi siempre sin bombazo. */
   winterOpportunities: [0.85, 0.15, 0] as readonly number[],
   /** Poder financiero mínimo del comprador gigante. */
-  minBuyerFinancialPower: 0.72,
+  minBuyerFinancialPower: 0.68,
   /** El comprador puede estar algo por debajo en reputación si paga. */
   maxReputationGap: 0.32,
   /** Cláusula alcanzable: múltiplo máximo sobre el valor para pagarla. */
@@ -613,6 +613,17 @@ export const WAGE_RULES = {
   /** Tope salarial como múltiplo del presupuesto inicial de fichajes. */
   wageBudgetFactor: 1.1,
   /**
+   * Suelo salarial por identidad (segunda década): el tope IA no baja del
+   * 75% de su presupuesto de referencia aunque su masa actual se haya
+   * degradado. Sin suelo, el margen se encogía con la plantilla degradada
+   * (mediana top-5 t20: masa 15,3 M€, margen 3,4 M€ y caja acumulada de
+   * 45 M€ sin poder pagar la ficha de una estrella) y el mercado de pago
+   * se apagaba aunque hubiera dinero. En la ventana 1 la reserva sobre la
+   * masa real ya supera este suelo en la mediana, así que no infla el
+   * arranque.
+   */
+  wageIdentityFloorShare: 0.75,
+  /**
    * Fase B (P1-1): Arabia conserva ventaja salarial pero con tope: su
    * reserva es la masa x headroom x este factor, y un solo jugador no
    * puede superar `saudiMaxShareSingle` de la reserva. Antes el resto de
@@ -766,6 +777,12 @@ export const LOAN_RULES = {
   optionChance: 0.35,
   /** Probabilidad de que la opción sea obligatoria. */
   obligationChance: 0.15,
+  /**
+   * Valor esperado de una opción de compra al valorar una cesión: no es una
+   * venta segura (el receptor puede no ejercerla), así que no cuenta el
+   * optionFee íntegro como hacía `offerWorth`; la obligación sí cuenta entera.
+   */
+  optionExerciseProbability: 0.55,
 } as const;
 
 // ============================================================================

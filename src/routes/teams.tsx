@@ -41,7 +41,7 @@ import { formatPositionLabel, sortByPositionGroupAndOvr } from "@/lib/positions"
 import { TypicalElevenPitch } from "@/components/TypicalElevenPitch";
 import { getPlayerForm } from "@/lib/playerForm";
 import { getAllPlayedFixtures } from "@/lib/teamForm";
-import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
+import { PlayerDetailDialog } from "@/components/PlayerDetailDialogLazy";
 import { useAcademyStore } from "@/lib/academy/academyStore";
 import { loadAcademyAiClub } from "@/lib/academy/academyAiPersistence";
 import {

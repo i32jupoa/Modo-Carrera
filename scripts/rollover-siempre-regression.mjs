@@ -283,7 +283,7 @@ assert.match(rollover, /commit-retry/, "persistencia esencial con reintento");
 assert.match(rollover, /journal:committed/, "journal posterior sin revertir");
 assert.match(calendar, /allowIncompleteCompetitions: true/, "salto cierra siempre");
 assert.match(calendar, /calendar-jump:stuck:/, "evento atascado fuerza el reloj");
-assert.match(calendar, /checkpointEveryDays = jumpDays > 180 \? 14/, "cadencia adaptativa");
+assert.match(calendar, /checkpointEveryDays = jumpDays > 270 \? 120/, "cadencia adaptativa");
 
 console.log(
   `rollover-siempre OK · Championship europeo x12 en ${champMs.toFixed(0)} ms · ` +

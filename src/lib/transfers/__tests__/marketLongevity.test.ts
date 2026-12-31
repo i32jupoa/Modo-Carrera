@@ -50,6 +50,9 @@ import {
   initialBudget,
   resetRumors,
   resetTransferHistory,
+  refreshMarketValues,
+  getPlayer,
+  wageDemand,
 } from "../index";
 import { getAllTeams, teamById } from "@/data/teams";
 import { calculateSeasonEconomyForClub } from "@/lib/season/seasonEconomyCore";
@@ -265,6 +268,73 @@ describe("fase H: invariantes de recalibración (rápido)", () => {
   }, 120_000);
 });
 
+describe("mercado largo plazo: palancas (rápido)", () => {
+  it("el valor vivo sigue a OVR/edad: crecido sube y veterano baja", () => {
+    const index = getMarketIndex();
+    const player = [...index.byId.values()].find((p) => p.clubId && !p.retired)!;
+    const original = {
+      ovr: player.ovr,
+      age: player.age,
+      potential: player.potential,
+      value: player.value,
+      freeSeasons: player.freeSeasons,
+    };
+    try {
+      updatePlayer(player.id, { ovr: 85, age: 24, potential: 88, value: 1 * M });
+      refreshMarketValues(2027);
+      expect(getPlayer(player.id)!.value).toBeGreaterThan(10 * M);
+      updatePlayer(player.id, { ovr: 78, age: 34, potential: 78, value: 80 * M });
+      refreshMarketValues(2028);
+      expect(getPlayer(player.id)!.value).toBeLessThan(40 * M);
+    } finally {
+      updatePlayer(player.id, original);
+    }
+  });
+
+  it("la ficha pedida por un libre decae con las temporadas sin club", () => {
+    const index = getMarketIndex();
+    const player = [...index.byId.values()].find((p) => p.clubId && !p.retired)!;
+    const original = {
+      clubId: player.clubId,
+      value: player.value,
+      contract: player.contract,
+      freeSeasons: player.freeSeasons,
+    };
+    try {
+      updatePlayer(player.id, {
+        clubId: null,
+        value: 5 * M,
+        contract: { ...player.contract, wage: 6 * M },
+        freeSeasons: 0,
+      });
+      const fresh = wageDemand(player.id, null);
+      updatePlayer(player.id, { freeSeasons: 3 });
+      const stale = wageDemand(player.id, null);
+      expect(stale).toBeLessThan(fresh * 0.75);
+    } finally {
+      updatePlayer(player.id, original);
+    }
+  });
+
+  it("el presupuesto de referencia IA se indexa +1,5% y el del usuario no", () => {
+    const base = {
+      clubId: "x",
+      currentBudget: 50 * M,
+      initialBudget: 100 * M,
+      wageBudget: 50 * M,
+      wageBill: 40 * M,
+      spent: 0,
+      earned: 0,
+      previousLeagueId: "laliga",
+      nextLeagueId: "laliga",
+      finalPosition: 10,
+      leagueSize: 20,
+    };
+    expect(calculateSeasonEconomyForClub({ ...base, mode: "ai" }).initialBudget).toBe(101_500_000);
+    expect(calculateSeasonEconomyForClub({ ...base, mode: "user" }).initialBudget).toBe(100 * M);
+  });
+});
+
 function dateRange(from: string, to: string, step: number): string[] {
   const out: string[] = [];
   const d = new Date(`${from}T00:00:00Z`);
@@ -315,16 +385,36 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
       const academyBorn = new Set<string>();
       const seasons: Array<Record<string, unknown>> = [];
 
+      const initialStars = new Set(
+        [...index.byId.values()].filter((p) => !p.retired && p.ovr >= 85).map((p) => p.id),
+      );
+      const initialStarClub = new Map(
+        [...initialStars].map((id) => [id, index.byId.get(id)?.clubId ?? null]),
+      );
+      const movedInitialStars = new Set<string>();
       const populationSnap = () => {
         const act = [...index.byId.values()].filter((p) => !p.retired && p.clubId);
         const ov = act.map((p) => p.ovr);
+        const free = [...index.byId.values()].filter((p) => !p.retired && !p.clubId);
         return {
           seniorN: act.length,
           ge85: ov.filter((x) => x >= 85).length,
+          ge88: ov.filter((x) => x >= 88).length,
           ge80: ov.filter((x) => x >= 80).length,
           meanOvr: +(ov.reduce((s, x) => s + x, 0) / Math.max(1, ov.length)).toFixed(2),
           meanAge: +(act.reduce((s, p) => s + p.age, 0) / Math.max(1, act.length)).toFixed(1),
-          freeAgents: [...index.byId.values()].filter((p) => !p.retired && !p.clubId).length,
+          freeAgents: free.length,
+          freeGe70: free.filter((p) => p.ovr >= 70).length,
+          free60to69: free.filter((p) => p.ovr >= 60 && p.ovr < 70).length,
+          freeLt60: free.filter((p) => p.ovr < 60).length,
+          freeGe75: free.filter((p) => p.ovr >= 75).length,
+          freeGe80: free.filter((p) => p.ovr >= 80).length,
+          freeGe85: free.filter((p) => p.ovr >= 85).length,
+          freeMeanAge: +(
+            free.reduce((sum, p) => sum + p.age, 0) / Math.max(1, free.length)
+          ).toFixed(1),
+          initialStarsMoved: movedInitialStars.size,
+          initialStarsTotal: initialStars.size,
           academyGe70: act.filter((p) => academyBorn.has(p.id) && p.ovr >= 70).length,
           academyGe80: act.filter((p) => academyBorn.has(p.id) && p.ovr >= 80).length,
         };
@@ -333,6 +423,7 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
       initializeSimulation(`${START_YEAR}-07-01`);
       for (let s = 0; s < SEASONS; s += 1) {
         const year = START_YEAR + s;
+        const phaseT0 = Date.now();
         const summer: TransferRecord[] = [];
         let renewals = 0;
         for (const date of dateRange(`${year}-07-01`, `${year}-09-01`, STEP)) {
@@ -347,8 +438,49 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
           renewals += r.renewals;
         }
         renewals += simulateDay(`${year + 1}-04-15`).renewals;
+        const marketMs = Date.now() - phaseT0;
 
         const perm = summer.filter((t) => t.type === "permanent" && t.fee > 0);
+        for (const t of [...summer, ...winter]) {
+          if (
+            initialStars.has(t.playerId) &&
+            t.fromClubId &&
+            t.toClubId !== initialStarClub.get(t.playerId)
+          ) {
+            movedInitialStars.add(t.playerId);
+          }
+        }
+        const starMoves = perm.filter((t) => (index.byId.get(t.playerId)?.ovr ?? 0) >= 85);
+        const tierOf = (league: string) =>
+          ["premier", "laliga", "seriea", "bundesliga", "ligue1"].includes(league)
+            ? "top5"
+            : ["championship", "laliga2", "ligaportugal", "eredivisie", "brasileirao"].includes(
+                  league,
+                )
+              ? "media"
+              : "resto";
+        const tierStats: Record<
+          string,
+          { budget: number; wage: number; initial: number; wageBudget: number; xi: number }
+        > = {};
+        for (const tier of ["top5", "media", "resto"]) {
+          const members = teams.filter((t) => t.id !== "rma" && tierOf(t.league) === tier);
+          tierStats[tier] = {
+            budget: +median(members.map((t) => getFinances(t.id).budget / M)).toFixed(2),
+            wage: +median(members.map((t) => getFinances(t.id).wageBill / M)).toFixed(2),
+            initial: +median(members.map((t) => getFinances(t.id).initialBudget / M)).toFixed(2),
+            wageBudget: +median(members.map((t) => getFinances(t.id).wageBudget / M)).toFixed(2),
+            xi: +median(
+              members.map((t) => {
+                const sq = getClubPlayers(t.id)
+                  .map((pl) => pl.ovr)
+                  .sort((a, b) => b - a)
+                  .slice(0, 11);
+                return sq.reduce((sum, x) => sum + x, 0) / Math.max(1, sq.length);
+              }),
+            ).toFixed(1),
+          };
+        }
         const budgets = teams
           .filter((t) => t.id !== "rma")
           .map((t) => getFinances(t.id).budget / M);
@@ -365,6 +497,15 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
           permanent: perm.length,
           spendM: +(perm.reduce((sum, t) => sum + t.fee, 0) / M).toFixed(0),
           maxFeeM: perm.length ? +(Math.max(...perm.map((t) => t.fee)) / M).toFixed(1) : 0,
+          over50: perm.filter((t) => t.fee > 50 * M).length,
+          over80: perm.filter((t) => t.fee > 80 * M).length,
+          over100: perm.filter((t) => t.fee > 100 * M).length,
+          clausePayments: perm.filter((t) => t.isReleaseClause).length,
+          star85Moves: starMoves.length,
+          star85MeanFeeM: starMoves.length
+            ? +(starMoves.reduce((sum, t) => sum + t.fee, 0) / starMoves.length / M).toFixed(1)
+            : 0,
+          tierStats,
           loans: summer.filter((t) => t.type.startsWith("loan")).length,
           free: summer.filter((t) => t.type === "free").length,
           winterPermanent: winter.filter((t) => t.type === "permanent" && t.fee > 0).length,
@@ -391,8 +532,10 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
         // acumulan decenas de miles de entradas por temporada.
         resetRumors();
         resetTransferHistory();
+        (globalThis as { gc?: () => void }).gc?.();
         if (s === SEASONS - 1) break;
 
+        const closeT0 = Date.now();
         // --- Liquidación económica real (sin recarga artificial) ---
         // Posición aproximada por fuerza de plantilla dentro de la liga.
         const byLeague = new Map<string, typeof teams>();
@@ -445,6 +588,8 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
           });
         }
 
+        const economyMs = Date.now() - closeT0;
+        const progT0 = Date.now();
         // --- Progresión real + envejecimiento + retiradas ---
         const starterIds = new Set<string>();
         const rotationIds = new Set<string>();
@@ -453,8 +598,32 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
           sq.slice(0, 11).forEach((p) => starterIds.add(p.id));
           sq.slice(11, 18).forEach((p) => rotationIds.add(p.id));
         }
+        // Media real de plantilla por club, como en producción
+        // (applyMonthlyProgressionToAllPlayers), no un 72 fijo para todos:
+        // el fijo hacía progresar igual a la estrella de un grande y a la
+        // de un modesto.
+        const clubAvgOvr = new Map<string, number>();
+        for (const t of teams) {
+          const sq = getClubPlayers(t.id);
+          if (sq.length) {
+            clubAvgOvr.set(t.id, sq.reduce((sum, p) => sum + p.ovr, 0) / sq.length);
+          }
+        }
         for (const p of [...index.byId.values()]) {
-          if (p.retired || !p.clubId) continue;
+          if (p.retired) continue;
+          if (!p.clubId) {
+            // En producción el libre también envejece, pierde nivel sin
+            // competir y puede retirarse (antes el harness lo congelaba y
+            // el pool de libres crecía como artefacto de medición).
+            const decline = p.age >= 33 ? 2 : p.age >= 30 ? 1 : 0;
+            updatePlayer(p.id, {
+              age: p.age + 1,
+              ovr: Math.max(40, p.ovr - decline),
+              potential: Math.max(40, p.potential - decline),
+              freeSinceYear: p.freeSinceYear ?? year,
+            });
+            continue;
+          }
           let d = dyn.get(p.id);
           if (!d) {
             d = initializeDynamicStats(p.ovr, p.potential);
@@ -462,9 +631,15 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
           }
           const apps = starterIds.has(p.id) ? 30 : rotationIds.has(p.id) ? 16 : 6;
           const mins = starterIds.has(p.id) ? 2550 : rotationIds.has(p.id) ? 1100 : 350;
+          // Nota según el motor de partido real (misma fórmula auditada que
+          // player-population-balance-test): la anterior (6,55 + 0,022/OVR,
+          // un 85 titular con 6,96 permanente) no la produce el juego e
+          // inflaba la cola élite del harness a 425-505 jugadores ≥85
+          // (producción fase H: 132 a t15), estrangulando masas salariales
+          // que en la partida real no se estrangulan igual.
           const rating = Math.min(
-            7.6,
-            Math.max(6.3, 6.55 + (p.ovr - 72) * 0.022 + (starterIds.has(p.id) ? 0.12 : -0.05)),
+            7.3,
+            Math.max(6.05, 6.4 + (p.ovr - 72) * 0.01 + (starterIds.has(p.id) ? 0.05 : -0.08)),
           );
           const pos = buildPositions(p.position, "");
           const isFwd = ["DC", "ED", "EI"].includes(pos[0]);
@@ -491,34 +666,43 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
               seasonRatingCount: Math.round(apps * f),
               seasonRatingTotal: rating * Math.round(apps * f),
             });
-            d = applyMonthlyProgression(d, p.age, pos, month, year + 1, { teamAverageOVR: 72 });
+            d = applyMonthlyProgression(d, p.age, pos, month, year + 1, {
+              teamAverageOVR: clubAvgOvr.get(p.clubId) ?? 72,
+            });
           }
-          d = applySeasonEndProgression(d, p.age, pos, s + 1, "fase-h", { teamAverageOVR: 72 });
+          d = applySeasonEndProgression(d, p.age, pos, s + 1, "fase-h", {
+            teamAverageOVR: clubAvgOvr.get(p.clubId) ?? 72,
+          });
           // Recorte de memoria del harness: la serie mensual completa de
           // 25.000 jugadores x 150 meses no aporta a la medición.
           d.monthlyStats = (d.monthlyStats ?? []).slice(-2);
           d.careerSeasons = (d.careerSeasons ?? []).slice(-2);
           dyn.set(p.id, d);
           const newOvr = Math.round(Math.max(40, Math.min(99, d.currentOVR)));
-          const delta = newOvr - p.ovr;
-          const ageFactor = p.age >= 32 ? 0.88 : p.age >= 30 ? 0.94 : 1;
           updatePlayer(p.id, {
             age: p.age + 1,
             ovr: newOvr,
             potential: Math.max(newOvr, Math.round(d.potentialOVR)),
-            value: Math.max(50_000, Math.round(p.value * Math.pow(1.16, delta) * ageFactor)),
+            freeSinceYear: null,
           });
         }
+        // Valor vivo: solo con la palanca activada (medición antes/después
+        // con el mismo harness; antes el valor quedaba congelado como en
+        // producción, sin la actualización inventada que tenía el harness).
+        if (process.env.MARKET_LONGEVITY_REFRESH_VALUES === "1") {
+          refreshMarketValues(year + 1);
+        }
         const cands = [...index.byId.values()]
-          .filter((p) => !p.retired && p.clubId)
+          .filter((p) => !p.retired)
           .map((p) => ({
             id: p.id,
             name: p.name,
             age: p.age,
             ovr: p.ovr,
-            clubId: p.clubId as string,
+            clubId: p.clubId,
             isGoalkeeper: p.group === "GK",
             contractYearsLeft: p.contract.yearsLeft,
+            freeSeasons: p.freeSeasons ?? 0,
           }));
         const rets = selectSeasonRetirements(cands, {
           seed: 99,
@@ -527,6 +711,8 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
         });
         for (const r of rets) updatePlayer(r.playerId, { retired: true, clubId: null });
 
+        const progMs = Date.now() - progT0;
+        const acadT0 = Date.now();
         // --- Cantera real: crecimiento, intake y promociones ---
         let promoted = 0;
         for (const t of teams) {
@@ -554,20 +740,29 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
                       cleanSheets: 0,
                       yellowCards: 0,
                       redCards: 0,
-                      ratingTotal: 21,
+                      // Nota de cantera de producción (~6,5 de media en
+                      // simulateParticipant), no 7,0 fijo para todos.
+                      ratingTotal: (minutes >= 270 ? 6.6 : minutes >= 150 ? 6.45 : 6.3) * 3,
                       ratingCount: 3,
-                      averageRating: 7.0,
+                      averageRating: minutes >= 270 ? 6.6 : minutes >= 150 ? 6.45 : 6.3,
                       ovr: p.ovr,
                     },
                   ],
                 },
               };
-              return applyMonthlyYouthGrowth(
+              const grown = applyMonthlyYouthGrowth(
                 withStats,
                 state,
                 `${year + 1}-${String(month).padStart(2, "0")}-01`,
                 "fase-h",
               );
+              if (grown.academyStats?.monthlyStats) {
+                grown.academyStats = {
+                  ...grown.academyStats,
+                  monthlyStats: grown.academyStats.monthlyStats.slice(-2),
+                };
+              }
+              return grown;
             });
           }
           players = players
@@ -646,7 +841,11 @@ describe.skipIf(!RUN)("fase H: harness acoplado mercado+economía+progresión+ca
             players: players.filter((p) => !readyIds.has(p.id)),
           });
         }
-        console.log(`  cierre t${s + 1}: retiradas=${rets.length} promociones=${promoted}`);
+        console.log(
+          `  cierre t${s + 1}: retiradas=${rets.length} promociones=${promoted} ` +
+            `mercado=${Math.round(marketMs / 1000)}s economia=${Math.round(economyMs / 1000)}s ` +
+            `progresion=${Math.round(progMs / 1000)}s cantera=${Math.round((Date.now() - acadT0) / 1000)}s`,
+        );
       }
 
       const first = seasons[0];

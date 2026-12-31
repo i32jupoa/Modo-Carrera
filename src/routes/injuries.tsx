@@ -9,6 +9,7 @@ import { getLeagueLogoUrl } from "@/components/LeagueLogo";
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
 import { injuryRemainingDays, selectInjuredPlayers, usePlayersStore } from "@/store/playersStore";
 import type { Player } from "@/data/players";
+import { injurySeverityLabel, recoveryState } from "@/lib/injuryRecovery";
 import {
   Activity,
   CalendarDays,
@@ -66,8 +67,17 @@ function PublicLeagueLogo({
       width={size}
       height={size}
       className={`shrink-0 object-contain ${className}`}
+      // Caja contenida size×size como TeamLogo: sin ella, el preflight
+      // (height:auto) dejaba que un logo alto desbordara su hueco.
       // Sin caja blanca: halo suave como LeagueLogo.
-      style={{ filter: "drop-shadow(0 0 1.5px rgba(255,255,255,0.45))" }}
+      style={{
+        width: size,
+        height: size,
+        maxWidth: "100%",
+        maxHeight: "100%",
+        objectFit: "contain",
+        filter: "drop-shadow(0 0 1.5px rgba(255,255,255,0.45))",
+      }}
       onError={() => setFailed(true)}
     />
   );
@@ -114,6 +124,15 @@ function PublicTeamLogo({
       width={size}
       height={size}
       className={`shrink-0 object-contain ${className}`}
+      // Caja contenida size×size como TeamLogo: un escudo alto y
+      // estrecho (Granada, Las Palmas) no desborda su hueco.
+      style={{
+        width: size,
+        height: size,
+        maxWidth: "100%",
+        maxHeight: "100%",
+        objectFit: "contain",
+      }}
       onError={() => setFailed(true)}
     />
   );
@@ -590,7 +609,7 @@ function InjuriesPage() {
                         <span
                           className={`rounded-full border px-2.5 py-1 text-[0.58rem] font-black uppercase tracking-wider ${tone}`}
                         >
-                          {player.injuryType || "Lesión"}
+                          {player.injuryType || "Lesión"} · {injurySeverityLabel(total)}
                         </span>
                       </div>
 
@@ -696,7 +715,10 @@ function InjuriesPage() {
                     <ShieldAlert className="h-3.5 w-3.5 text-destructive" />
                     Jugador bloqueado hasta su recuperación
                   </span>
-                  <span className="font-semibold">No disponible para ninguna competición</span>
+                  <span className="font-semibold">
+                    {recoveryState(player, currentDate).advice ||
+                      "No disponible para ninguna competición"}
+                  </span>
                 </div>
               </article>
             );

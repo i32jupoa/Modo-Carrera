@@ -3,6 +3,7 @@
 
 import type { Player } from "@/data/players";
 import { type PosCode } from "@/lib/positions";
+import { moraleFormDelta } from "@/lib/moraleForm";
 
 // Funciones auxiliares para determinar tipo de jugador basado en posiciones específicas
 function isGoalkeeper(positions: PosCode[]): boolean {
@@ -114,6 +115,13 @@ export type StatsInput = {
   awayStrength: number;
   firstMinute?: number;
   lastMinute?: number;
+  /** Clima/árbitro/derbi: faltas y precisión de pase (neutro = 1 / 0). */
+  foulMultiplier?: number;
+  passAccuracyDelta?: number;
+  /** Formación: puntos de posesión por superioridad en medio campo. */
+  possessionDelta?: number;
+  /** Fondo de liga: la timeline se descarta al guardar; no generarla. */
+  skipTimeline?: boolean;
 };
 
 /**
@@ -134,7 +142,7 @@ export function buildMatchStats(input: StatsInput): MatchStats {
   // Possession derives from relative strength + relative xG, with noise.
   const strengthShare = input.homeStrength / Math.max(1, input.homeStrength + input.awayStrength);
   const xgShare = input.xgHome / Math.max(0.1, input.xgHome + input.xgAway);
-  const rawPossession = (strengthShare * 0.55 + xgShare * 0.45) * 100 + between(-6, 6);
+  const rawPossession = (strengthShare * 0.55 + xgShare * 0.45) * 100 + between(-6, 6) + (input.possessionDelta ?? 0);
   home.possession = Math.round(clamp(rawPossession, 28, 72));
   away.possession = 100 - home.possession;
 
@@ -158,8 +166,9 @@ export function buildMatchStats(input: StatsInput): MatchStats {
   home.corners = clamp(Math.round(home.shots * between(0.35, 0.75)), 0, 18);
   away.corners = clamp(Math.round(away.shots * between(0.35, 0.75)), 0, 18);
 
-  home.fouls = Math.round(between(6, 16) * (span / 90));
-  away.fouls = Math.round(between(6, 16) * (span / 90));
+  const foulMultiplier = input.foulMultiplier ?? 1;
+  home.fouls = Math.round(between(6, 16) * (span / 90) * foulMultiplier);
+  away.fouls = Math.round(between(6, 16) * (span / 90) * foulMultiplier);
   home.offsides = Math.round(between(0, 4) * (span / 90));
   away.offsides = Math.round(between(0, 4) * (span / 90));
 
@@ -171,7 +180,8 @@ export function buildMatchStats(input: StatsInput): MatchStats {
   const totalPasses = Math.round(between(780, 1080) * (span / 90));
   home.passes = Math.round((totalPasses * home.possession) / 100);
   away.passes = totalPasses - home.passes;
-  const accFor = (strength: number) => clamp(58 + (strength - 60) * 0.75 + between(-4, 4), 62, 93);
+  const accFor = (strength: number) =>
+    clamp(58 + (strength - 60) * 0.75 + between(-4, 4) + (input.passAccuracyDelta ?? 0), 58, 93);
   const homeAcc = accFor(input.homeStrength);
   const awayAcc = accFor(input.awayStrength);
   home.passesCompleted = Math.round((home.passes * homeAcc) / 100);
@@ -180,6 +190,7 @@ export function buildMatchStats(input: StatsInput): MatchStats {
   away.passAccuracy = Math.round(awayAcc);
 
   // ---- Minute-by-minute distribution -------------------------------------
+  if (input.skipTimeline) return { home, away, timeline: [] };
   const timeline: MinuteDelta[] = [];
   const buckets = new Map<string, MinuteDelta>();
   const getBucket = (minute: number, team: "home" | "away") => {
@@ -320,6 +331,28 @@ export function computePlayerRatings(input: RatingInput): {
 } {
   const ratings: PlayerRating[] = [];
 
+  // Conteos por jugador una sola vez (antes: filter por participante).
+  const goalsBy = new Map<string, number>();
+  const ownGoalsBy = new Map<string, number>();
+  const assistsBy = new Map<string, number>();
+  for (const g of input.goals) {
+    if (g.scorerId) {
+      if (g.ownGoal) ownGoalsBy.set(g.scorerId, (ownGoalsBy.get(g.scorerId) ?? 0) + 1);
+      else goalsBy.set(`${g.team}:${g.scorerId}`, (goalsBy.get(`${g.team}:${g.scorerId}`) ?? 0) + 1);
+    }
+    if (g.assistId) assistsBy.set(g.assistId, (assistsBy.get(g.assistId) ?? 0) + 1);
+  }
+  const yellowBy = new Map<string, number>();
+  const redBy = new Set<string>();
+  for (const c of input.cards) {
+    if (c.cardType === "yellow" || c.isSecondYellow)
+      yellowBy.set(c.playerId, (yellowBy.get(c.playerId) ?? 0) + 1);
+    if (c.cardType === "red" || c.isSecondYellow) redBy.add(c.playerId);
+  }
+  const missedPenBy = new Map<string, number>();
+  for (const x of input.penaltiesMissed ?? [])
+    missedPenBy.set(x.playerId, (missedPenBy.get(x.playerId) ?? 0) + 1);
+
   const build = (xi: Player[], team: "home" | "away") => {
     const scored = team === "home" ? input.homeGoals : input.awayGoals;
     const conceded = team === "home" ? input.awayGoals : input.homeGoals;
@@ -328,19 +361,13 @@ export function computePlayerRatings(input: RatingInput): {
 
     for (const p of xi) {
       const minutes = input.minutesPlayed[p.id] ?? 90;
-      const goals = input.goals.filter(
-        (g) => g.team === team && g.scorerId === p.id && !g.ownGoal,
-      ).length;
-      const ownGoals = input.goals.filter((g) => g.ownGoal && g.scorerId === p.id).length;
-      const assists = input.goals.filter((g) => g.assistId === p.id).length;
-      const yellow = input.cards.filter(
-        (c) => c.playerId === p.id && (c.cardType === "yellow" || c.isSecondYellow),
-      ).length;
-      const red = input.cards.some(
-        (c) => c.playerId === p.id && (c.cardType === "red" || c.isSecondYellow),
-      );
+      const goals = goalsBy.get(`${team}:${p.id}`) ?? 0;
+      const ownGoals = ownGoalsBy.get(p.id) ?? 0;
+      const assists = assistsBy.get(p.id) ?? 0;
+      const yellow = yellowBy.get(p.id) ?? 0;
+      const red = redBy.has(p.id);
       const saves = isGoalkeeper(p.positions) ? teamSaves : 0;
-      const missedPen = (input.penaltiesMissed ?? []).filter((x) => x.playerId === p.id).length;
+      const missedPen = missedPenBy.get(p.id) ?? 0;
 
       // Positional baseline is deliberately moderate so defenders and midfielders
       // can earn strong ratings from team performance, not only goal contributions.
@@ -348,6 +375,11 @@ export function computePlayerRatings(input: RatingInput): {
 
       // Quality influences consistency, but must not dominate match performance.
       r += ((p.rating - 72) / 100) * 0.8;
+      // Moral/forma: en racha se juega suelto y la nota lo refleja un poco
+      // (±0,29 máx.); acotado para que la forma no se autoalimente sin fin.
+      r += moraleFormDelta(p) * 0.18;
+      // Vuelta gradual: sin ritmo, la nota también lo nota un poco.
+      r += (p.recoveryDelta ?? 0) * 0.12;
 
       // Attacking contributions.
       const goalBonus = isAttacking(p.positions)

@@ -178,6 +178,12 @@ export type Player = {
   injuryType?: string;
   injuryArea?: string;
   injuryReason?: string;
+  /** Minutos jugados desde el alta de la última lesión (vuelta gradual). */
+  recoveryMinutes?: number;
+  /** Penalización de media efectiva por vuelta gradual (<=0), precalculada. */
+  recoveryDelta?: number;
+  /** Riesgo de recaída si juega ~90' en su estado actual (0..0,22). */
+  relapseRisk?: number;
   morale: number;
   formHistory: number[];
   /** Energía física actual (0-100). La forma no participa en la simulación. */

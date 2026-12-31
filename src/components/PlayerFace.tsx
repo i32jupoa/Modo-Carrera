@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { faceFrameStyle, normalizeFaceUrl, realFaceByName } from "@/lib/playerFaces";
 import { ensurePhotoCacheRegistered, isFaceUrlFailed, markFaceUrlFailed } from "@/lib/photoCache";
 
@@ -60,7 +60,7 @@ interface PlayerFaceProps {
  * Recorta la parte superior de la carta (donde está el retrato) y cae en
  * las iniciales si no hay imagen o falla la carga.
  */
-export function PlayerFace({
+export const PlayerFace = memo(function PlayerFace({
   name,
   image,
   role = "MID",
@@ -137,4 +137,4 @@ export function PlayerFace({
       )}
     </span>
   );
-}
+});

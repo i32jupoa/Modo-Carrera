@@ -14,7 +14,7 @@ import { LeagueLogo } from "@/components/LeagueLogo";
 import { teamById, LEAGUES } from "@/data/teams";
 import type { Fixture } from "@/lib/season";
 import { getTeamRecentResults, type SaveGame } from "@/lib/store";
-import { refereeFor, weatherFor } from "@/lib/seasonExtras";
+import { describeMatchContext, matchContextForFixture } from "@/lib/matchContext";
 import { addDaysToIso } from "@/lib/transferWindows";
 import { usePlayersStore } from "@/store/playersStore";
 import { FormGuide } from "./CentralCard";
@@ -121,10 +121,17 @@ export function MatchPoster({
     )
     .sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")))[0];
 
-  const referee = refereeFor(fixture.id, fixture);
-  const weather = weatherFor(fixture.id);
-  const refereeLabel =
-    referee.strictness >= 70 ? "Estricto" : referee.strictness <= 35 ? "Permisivo" : "Equilibrado";
+  // Mismo contexto determinista que mueve el motor: lo que anuncia el
+  // cartel es exactamente el clima/árbitro/derbi que se jugará.
+  const matchContext = matchContextForFixture(
+    { ...fixture, date: matchIso },
+    teamById(fixture.homeId),
+    teamById(fixture.awayId),
+  );
+  const referee = matchContext.referee;
+  const weather = matchContext.weather;
+  const refereeLabel = referee.label;
+  const contextDescription = describeMatchContext(matchContext).join(" ") || "Sin condiciones especiales.";
   const leagueName = LEAGUES[save.myLeague]?.name ?? "Liga";
   const compLogoName =
     comp === "league" ? leagueName : comp === "cup" ? "" : competitionTitle(fixture, save);
@@ -206,18 +213,24 @@ export function MatchPoster({
       </div>
 
       <ul className="ct-poster__chips" aria-label="Detalles del partido">
-        <li title={`Severidad disciplinaria estimada: ${referee.strictness}/100`}>
+        <li title={contextDescription}>
           <Flag className="h-3.5 w-3.5" aria-hidden="true" />
           <span>
             {referee.name} <em data-strict={refereeLabel}>{refereeLabel}</em>
           </span>
         </li>
-        <li>
+        <li title={contextDescription}>
           <span aria-hidden="true">{weather.icon}</span>
           <span>{weather.label}</span>
           <Thermometer className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
           <span>{weather.temp}°C</span>
         </li>
+        {matchContext.derby && (
+          <li title={contextDescription}>
+            <span className="ct-poster__chip-label">Derbi</span>
+            <span>{matchContext.derby.title}</span>
+          </li>
+        )}
         {lastMeeting?.result && (
           <li>
             <span className="ct-poster__chip-label">Último duelo</span>

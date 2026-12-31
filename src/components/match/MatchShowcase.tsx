@@ -820,7 +820,7 @@ function normalizeFinalTimelineEvents(
         ? `${playerName || "Un jugador"} fue expulsado${teamName ? ` (${teamName})` : ""}; su equipo tuvo que jugar en inferioridad.`
         : `${playerName || "Un jugador"} vio tarjeta amarilla${teamName ? ` (${teamName})` : ""}.`;
     } else if (kind === "substitution") {
-      description = `${teamName ? `${teamName}: ` : ""}${playerInName || "Un suplente"} entró${playerOutName ? ` por ${playerOutName}` : ""}.`;
+      description = `${teamName ? `${teamName}: ` : ""}${playerInName || "Un suplente"} entró${playerOutName ? ` por ${playerOutName}` : ""}${eventText ? `. ${eventText}` : ""}.`;
     } else if (kind === "highlight") {
       switch (normalizedType) {
         case "save":

@@ -191,6 +191,16 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
       .map((event) => event.scorerId as string),
   );
   const mvpId = input.result.mvp?.playerId;
+  const assistIds = new Set(
+    (input.result.events ?? [])
+      .map((event: any) => event.assistId)
+      .filter((id: unknown): id is string => typeof id === "string" && id.length > 0),
+  );
+  const ratingById = new Map(
+    (input.result.ratings ?? [])
+      .filter((rating) => !rating.team || rating.team === side)
+      .map((rating) => [rating.playerId, Number(rating.rating)]),
+  );
   const nextStats: Record<string, PlayerStats> = { ...input.stats };
   const changes: SatisfactionChange[] = [];
 
@@ -323,9 +333,21 @@ export function computePostMatchSatisfaction(input: SatisfactionInput): {
     }
 
     if (scorerIds.has(player.id)) delta += SATISFACTION_CONFIG.goalBonus;
+    if (assistIds.has(player.id)) delta += 1;
     if (mvpId === player.id) delta += SATISFACTION_CONFIG.mvpBonus;
     if (minutesPlayed > 0 && outcome === "win") delta += SATISFACTION_CONFIG.winBonus;
     if (minutesPlayed > 0 && outcome === "loss") delta += SATISFACTION_CONFIG.lossPenalty;
+    // Rendimiento y decaimiento (2026-12-27): la nota mueve la confianza y
+    // la moral se acerca un 10 % a neutro cada partido, para que ni la
+    // euforia ni el hundimiento sean permanentes. Tope conjunto por partido.
+    const matchRating = ratingById.get(player.id);
+    if (minutesPlayed > 0 && Number.isFinite(matchRating) && (matchRating as number) > 0) {
+      const minuteShare = Math.min(1, minutesPlayed / 90);
+      delta +=
+        Math.max(-2.5, Math.min(3.5, ((matchRating as number) - 6.5) * 1.4)) * minuteShare;
+    }
+    delta += (SATISFACTION_CONFIG.initialMorale - clampMorale(previous.morale)) * 0.1;
+    delta = Math.max(-12, Math.min(8, delta));
 
     const before = clampMorale(previous.morale);
     const negativeDelta = Math.min(0, delta);

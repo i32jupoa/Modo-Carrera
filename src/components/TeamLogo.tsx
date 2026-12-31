@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { memo, useState, useMemo, useEffect } from "react";
 import { POOL_TEAMS } from "@/lib/leagueFormats/poolClubs";
 import { normalizeTeamLogoName, teamLogoUrl } from "@/lib/teamLogos";
 
@@ -9,7 +9,7 @@ interface TeamLogoProps {
   className?: string;
 }
 
-export function TeamLogo({ teamName, leagueName, size = 32, className = "" }: TeamLogoProps) {
+export const TeamLogo = memo(function TeamLogo({ teamName, leagueName, size = 32, className = "" }: TeamLogoProps) {
   const [failed, setFailed] = useState(false);
 
   // Fase I-C: resolución directa por manifiesto (sin probar ~150 URL ni
@@ -95,9 +95,11 @@ export function TeamLogo({ teamName, leagueName, size = 32, className = "" }: Te
       alt={teamName}
       width={size}
       height={size}
+      loading="lazy"
+      decoding="async"
       className={`team-logo object-contain ${className}`}
       onError={() => setFailed(true)}
       style={{ ...boxStyle, objectFit: "contain" }}
     />
   );
-}
+});

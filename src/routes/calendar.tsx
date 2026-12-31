@@ -57,6 +57,7 @@ import {
   measureCalendarJumpPhase,
 } from "@/lib/calendarJumpProfiler";
 import { setCalendarJumpActive } from "@/lib/calendarJumpState";
+import { maxJumpIterations, planCalendarJump } from "@/lib/calendarJumpPlan";
 import {
   advanceSeasonIfDue,
   canAdvanceToNextSeason,
@@ -187,7 +188,7 @@ type CalendarSearch = {
   ver?: string;
 };
 
-const ISO_DAY = /^d{4}-d{2}-d{2}$/;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export const Route = createFileRoute("/calendar")({
   component: CalendarPage,
@@ -2011,15 +2012,24 @@ function CalendarPage() {
     }
 
     cancelJumpRequestedRef.current = false;
-    // Cadencia de checkpoint adaptativa: serializar el save (~20 MB) cada
-    // 7 días dominaba el salto largo (359 días = 51 checkpoints). En
-    // saltos largos se espacian a 10/14 días; el commit final y la
-    // recuperación al último checkpoint no cambian.
+    // Cadencia de checkpoint adaptativa: serializar el save (~20 MB)
+    // dominaba el salto largo (perfil 29-12-2026: 15 flushes = 22,6 s de
+    // 188 s en harness). En saltos de más de 270 días se espacian a 120 (90 si pasan de 180);
+    // cancelar sigue guardando el estado final en la fecha alcanzada,
+    // cerrar la pestaña fuerza flush por pagehide y la frontera de
+    // temporada guarda el suyo. Solo un crash/kill pierde hasta el
+    // último checkpoint, con la partida intacta en ese punto y el
+    // mercado/academias persistidos a la misma cadencia.
     const jumpDays = Math.max(
       0,
       Math.round((Date.parse(`${targetDate}T00:00:00Z`) - Date.parse(`${initialDate}T00:00:00Z`)) / 86_400_000),
     );
-    const checkpointEveryDays = jumpDays > 180 ? 14 : jumpDays > 90 ? 10 : 7;
+    const checkpointEveryDays = jumpDays > 270 ? 120 : jumpDays > 180 ? 90 : jumpDays > 90 ? 30 : 7;
+    // Salto largo (>800 días): se encadena solo en tramos seguros de
+    // ≤700 días guardando al cerrar cada uno, en vez del antiguo límite
+    // fijo de 800 iteraciones que revertía al checkpoint perdiendo días
+    // en silencio. La interfaz ya avisó antes de confirmar.
+    const jumpPlan = planCalendarJump(initialDate, targetDate);
     const profileEnabled = startCalendarJumpProfile(initialDate, targetDate);
     let batchOpen = false;
     let outcome: "ok" | "error" = "error";
@@ -2259,9 +2269,51 @@ function CalendarPage() {
         return true;
       };
 
+      // Cierre de tramo en saltos largos: fuerza un checkpoint completo
+      // (partida + mercado + academias) para que un fallo posterior solo
+      // pueda revertir hasta aquí, nunca perder el tramo entero.
+      let jumpSegmentIndex = 0;
+      const commitJumpSegmentIfDue = async () => {
+        if (jumpPlan.segments.length < 2) return;
+        const segment = jumpPlan.segments[jumpSegmentIndex];
+        if (!segment) return;
+        const now = usePlayersStore.getState().currentDate;
+        if (now < segment.to || now >= targetDate) return;
+        await measureCalendarJumpPhase("calendar.awaitSegmentBackgroundTasks", () =>
+          usePlayersStore.getState().waitForCalendarBackgroundTasks(),
+        );
+        await measureCalendarJumpPhase("calendar.flushAcademyAiSegment", () =>
+          usePlayersStore.getState().flushCalendarJumpAcademyAiChanges(),
+        );
+        const marketPersisted = await persistCalendarJumpMarketState();
+        if (!marketPersisted)
+          warnOnce(
+            "calendar-jump:market-segment",
+            `[calendario] mercado sin confirmar al cerrar el tramo ${segment.index}; el salto continúa.`,
+          );
+        let checkpoint = checkpointSaveBatchDay();
+        let guard = 0;
+        while (!checkpoint.checkpointed && guard++ < checkpointEveryDays) {
+          checkpoint = checkpointSaveBatchDay();
+        }
+        if (!checkpoint.persisted) {
+          warnOnce(
+            "calendar-jump:segment-save",
+            `[calendario] tramo ${segment.index} sin confirmar; se reintentará al día siguiente.`,
+          );
+          return;
+        }
+        lastCheckpointState = captureRollbackState();
+        lastCheckpointMarketState = snapshotTransferSystem();
+        jumpSegmentIndex += 1;
+        setJumpMessage(
+          `Tramo ${segment.index} de ${jumpPlan.segments.length} guardado hasta el ${parseDateOnly(now).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}; continuando el salto…`,
+        );
+      };
+
       while (
         usePlayersStore.getState().currentDate < targetDate &&
-        iterations < 800 &&
+        iterations < maxJumpIterations(jumpDays) &&
         !cancelJumpRequestedRef.current
       ) {
         // This also handles a legacy save that entered the loop already at 30 June.
@@ -2287,7 +2339,7 @@ function CalendarPage() {
         recordCalendarJumpCounter("calendar.loopIterations");
         const before = usePlayersStore.getState().currentDate;
         setJumpMessage(
-          `Procesando ${parseDateOnly(before).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}…`,
+          `${jumpPlan.segments.length > 1 ? `Tramo ${Math.min(jumpSegmentIndex + 1, jumpPlan.segments.length)} de ${jumpPlan.segments.length} · ` : ""}Procesando ${parseDateOnly(before).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}…`,
         );
 
         // Modo jump avanza día a día. advanceTime actualiza el reloj y sus tareas
@@ -2354,6 +2406,7 @@ function CalendarPage() {
               lastCheckpointMarketState = snapshotTransferSystem();
             }
           }
+          await commitJumpSegmentIfDue();
           continue;
         }
 
@@ -2392,6 +2445,7 @@ function CalendarPage() {
           lastCheckpointState = captureRollbackState();
           lastCheckpointMarketState = snapshotTransferSystem();
         }
+        await commitJumpSegmentIfDue();
       }
 
       // If the selected target itself is 30 June, the loop exits on that day;
@@ -2446,8 +2500,8 @@ function CalendarPage() {
       const cancelledByUser = cancelJumpRequestedRef.current;
       if (!cancelledByUser && finalLoopDate !== targetDate && !targetWasRolloverDay) {
         throw new Error(
-          iterations >= 800
-            ? "El salto supera el límite de seguridad de días procesables."
+          iterations >= maxJumpIterations(jumpDays)
+            ? `El salto se detuvo por seguridad en ${finalLoopDate}, antes de la fecha solicitada ${targetDate}.`
             : `El calendario se detuvo en ${finalLoopDate}, antes de la fecha solicitada ${targetDate}.`,
         );
       }
@@ -2538,6 +2592,7 @@ function CalendarPage() {
         );
       }
       clearCalendarJumpBackgroundErrors();
+      let restoredDate: string | null = null;
       if (batchOpen) {
         const checkpointSave = abortSaveBatch();
         batchOpen = false;
@@ -2547,14 +2602,23 @@ function CalendarPage() {
         }
         if (checkpointSave) setSave(checkpointSave);
         else setSave(loadSave());
+        restoredDate =
+          lastCheckpointState?.currentDate ??
+          checkpointSave?.currentDate ??
+          usePlayersStore.getState().currentDate;
       }
       await restoreCheckpointMarketState();
-      setJumpMessage(
+      const baseMessage =
         error instanceof Error && error.message
           ? error.message
           : typeof error === "string" && error
             ? error
-            : "No se ha podido completar el salto de calendario. Consulta la consola para ver el error exacto.",
+            : "No se ha podido completar el salto de calendario. Consulta la consola para ver el error exacto.";
+      // Ninguna reversión en silencio: se dice la fecha exacta restaurada.
+      setJumpMessage(
+        restoredDate
+          ? `${baseMessage} Se ha restaurado el último tramo guardado, con la carrera en el ${parseDateOnly(restoredDate).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}.`
+          : baseMessage,
       );
     } finally {
       const finalDate = usePlayersStore.getState().currentDate;
@@ -2732,6 +2796,25 @@ function CalendarPage() {
                             propio día seleccionado quedarán pendientes como de costumbre.
                           </p>
                         )}
+                        {(() => {
+                          const plan = planCalendarJump(currentDateIso, selectedJumpDate);
+                          if (!plan.needsNotice) return null;
+                          return (
+                            <p
+                              className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold"
+                              role="alert"
+                            >
+                              Salto largo de {plan.days} días: se hará en {plan.segments.length}{" "}
+                              tramos seguros, guardando al terminar cada uno, hasta llegar al{" "}
+                              {parseDateOnly(selectedJumpDate).toLocaleDateString("es-ES", {
+                                day: "numeric",
+                                month: "long",
+                                year: "numeric",
+                              })}
+                              . Tardará un buen rato; si lo detienes, se guardará lo avanzado.
+                            </p>
+                          );
+                        })()}
                         {isAdvancing && jumpStartDate && (
                           <div
                             className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted"
@@ -2772,7 +2855,9 @@ function CalendarPage() {
                         >
                           {isAdvancing
                             ? `Simulando ${Math.max(0, Math.round((parseDateOnly(selectedJumpDate).getTime() - parseDateOnly(currentDateIso).getTime()) / 86400000))} días…`
-                            : "Confirmar salto"}
+                            : planCalendarJump(currentDateIso, selectedJumpDate).needsNotice
+                              ? `Confirmar salto en ${planCalendarJump(currentDateIso, selectedJumpDate).segments.length} tramos`
+                              : "Confirmar salto"}
                         </button>
                       </div>
                     </div>

@@ -33,6 +33,9 @@ import {
   transferTypeLabel,
 } from "./HistoryPrimitives";
 import { CompetitionLogo } from "@/components/CompetitionLogo";
+import { CountryFlag } from "@/components/CountryFlag";
+import { buildCareerHistory } from "@/lib/season/careerHistory";
+import { buildDynamicRivalries } from "@/lib/dynamicRivalries";
 
 function seasonYear(season: string) {
   return Number.parseInt(season.slice(0, 4), 10) || 0;
@@ -1560,6 +1563,269 @@ export function TeamOfSeasonPanel({ archive }: { archive: SeasonArchive }) {
             <HistoryEmpty>
               Esta temporada se archivó sin datos suficientes de posición y participación para
               formar un once.
+            </HistoryEmpty>
+          </div>
+        )}
+      </HistoryPanel>
+    </div>
+  );
+}
+
+/** Tu carrera: palmarés temporada a temporada, récords de tu era, once
+ *  histórico y partidos memorables, todo de los archivos reales. */
+export function CareerHistoryTab({ archives }: { archives: SeasonArchive[] }) {
+  const career = useMemo(() => buildCareerHistory(archives), [archives]);
+  const myRivalries = useMemo(() => {
+    if (!career.teamId || !archives.length) return [];
+    const latestYear = Math.max(...archives.map((a) => seasonYear(a.season)));
+    const all = buildDynamicRivalries(archives, `${latestYear + 1}/${String(latestYear + 2).slice(2)}`);
+    return [...all.values()]
+      .filter((r) => r.a === career.teamId || r.b === career.teamId)
+      .sort((x, y) => y.score - x.score)
+      .slice(0, 8);
+  }, [archives, career.teamId]);
+  if (!career.teamId) {
+    return (
+      <HistoryPanel className="p-8">
+        <HistoryEmpty>El archivo no identifica tu club todavía.</HistoryEmpty>
+      </HistoryPanel>
+    );
+  }
+  const roleLabel = { GK: "Portero", DEF: "Defensa", MID: "Centrocampista", FWD: "Delantero" } as const;
+  return (
+    <div className="space-y-5">
+      <HistoryPanel className="p-4 md:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <ClubLabel teamId={career.teamId} size={42} />
+            <div>
+              <h2 className="text-xl font-black">Tu carrera</h2>
+              <p className="text-xs text-muted-foreground">
+                {career.seasons.length} temporada(s) cerradas · {career.totalTitles} título(s)
+              </p>
+            </div>
+          </div>
+          <span className="rounded-lg bg-primary/10 px-3 py-2 text-xs font-black text-primary">
+            {career.totalTitles} 🏆
+          </span>
+        </div>
+        {career.hasLegacySeasons && (
+          <p className="mt-3 rounded-lg border border-border/50 bg-background/40 p-3 text-xs text-muted-foreground">
+            Las temporadas cerradas antes de esta versión no guardaban los partidos de tu club:
+            rachas, goleadas y partidos memorables cuentan desde la primera temporada que cierres
+            ahora. El resto se reconstruye de lo ya archivado.
+          </p>
+        )}
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="bg-secondary/20 text-[0.62rem] uppercase text-muted-foreground">
+              <tr>
+                <th className="px-3 py-2 text-left">Temporada</th>
+                <th className="px-3 py-2 text-center">Pos.</th>
+                <th className="px-3 py-2 text-center">Pts</th>
+                <th className="px-3 py-2 text-center">G-E-P</th>
+                <th className="px-3 py-2 text-center">Goles</th>
+                <th className="px-3 py-2 text-left">Títulos</th>
+                <th className="px-3 py-2 text-left">Máximo goleador</th>
+                <th className="px-3 py-2 text-left">Mejor jugador</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...career.seasons].reverse().map((row) => (
+                <tr key={row.season} className="border-t border-border/30">
+                  <td className="px-3 py-2 font-black">{row.season}</td>
+                  <td className="px-3 py-2 text-center font-black">{row.position ?? "—"}º</td>
+                  <td className="px-3 py-2 text-center">{row.points ?? "—"}</td>
+                  <td className="px-3 py-2 text-center">
+                    {row.won != null ? `${row.won}-${row.drawn}-${row.lost}` : "—"}
+                  </td>
+                  <td className="px-3 py-2 text-center">
+                    {row.gf != null ? `${row.gf}-${row.ga}` : "—"}
+                  </td>
+                  <td className="px-3 py-2">
+                    {row.titles.length ? (
+                      <span className="flex flex-wrap gap-1">
+                        {row.titles.map((title) => (
+                          <span key={title} className="rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-[0.65rem] font-black text-primary">
+                            🏆 {title}
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    {row.topScorer ? `${row.topScorer.playerName} (${row.topScorer.goals})` : "—"}
+                  </td>
+                  <td className="px-3 py-2">
+                    {row.bestPlayer ? (
+                      <span>
+                        <span className="font-bold">{row.bestPlayer.playerName}</span>
+                        <span className="block text-[0.65rem] text-muted-foreground">{row.bestPlayer.detail}</span>
+                      </span>
+                    ) : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </HistoryPanel>
+
+      <div>
+        <h3 className="mb-3 text-lg font-black">Récords de tu era</h3>
+        {career.records.length ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {career.records.map((record) => (
+              <HistoryPanel key={record.label} className="p-4">
+                <div className="text-[0.65rem] font-black uppercase tracking-wider text-muted-foreground">
+                  {record.label}
+                </div>
+                <div className="mt-2 flex min-w-0 items-center gap-3">
+                  {record.playerId && faceUrl(record.playerId) ? (
+                    <PlayerFace name={record.value} image={faceUrl(record.playerId)} size={48} />
+                  ) : null}
+                  <div className="min-w-0">
+                    <div className="truncate text-xl font-black">{record.value}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">{record.detail}</div>
+                  </div>
+                </div>
+              </HistoryPanel>
+            ))}
+          </div>
+        ) : (
+          <HistoryPanel className="p-6">
+            <HistoryEmpty>Todavía no hay récords archivados de tu club.</HistoryEmpty>
+          </HistoryPanel>
+        )}
+      </div>
+
+      <HistoryPanel className="p-4 md:p-5">
+        <h3 className="text-lg font-black">Once de tu era</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Por rendimiento acumulado en tu club, cada uno en su demarcación natural.
+        </p>
+        {career.eraEleven.length ? (
+          <div className="mt-4 grid gap-2 md:grid-cols-2">
+            {career.eraEleven.map((player) => (
+              <div key={player.playerId} className="flex items-center gap-3 rounded-xl border border-border/40 bg-background/40 p-2.5">
+                {faceUrl(player.playerId) ? (
+                  <PlayerFace name={player.playerName} image={faceUrl(player.playerId)} size={44} />
+                ) : (
+                  <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-black text-primary">
+                    {player.playerName.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-black">{player.playerName}</span>
+                    {player.nationality ? <CountryFlag country={player.nationality} size="sm" /> : null}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {roleLabel[player.slot]} · {player.position.split("/")[0]} · {player.appearances} partidos ·{" "}
+                    {player.goals} goles · {player.assists} asistencias · {player.seasons} temp.
+                  </div>
+                </div>
+                <span className="rounded-md bg-secondary/60 px-2 py-1 text-xs font-black">{player.ovr}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-4">
+            <HistoryEmpty>Sin registros de jugadores de tu club todavía.</HistoryEmpty>
+          </div>
+        )}
+      </HistoryPanel>
+
+
+      <HistoryPanel className="p-4 md:p-5">
+        <h3 className="text-lg font-black">Tus rivalidades</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Las que han nacido en tu partida por jugaros la liga, finales o el ascenso varias
+          veces. Se notan en el campo como un derbi y se enfrían si dejáis de cruzaros en
+          partidos grandes.
+        </p>
+        {myRivalries.length ? (
+          <div className="mt-4 space-y-2">
+            {myRivalries.map((rivalry) => {
+              const otherId = rivalry.a === career.teamId ? rivalry.b : rivalry.a;
+              return (
+                <div
+                  key={`${rivalry.a}-${rivalry.b}`}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border/40 bg-background/40 p-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-[0.65rem] font-black text-primary">
+                        {rivalry.level}
+                      </span>
+                      <ClubLabel teamId={otherId} size={24} />
+                    </div>
+                    <div className="mt-1 text-xs capitalize text-muted-foreground">
+                      {rivalry.reason} · último duelo grande: {rivalry.lastSeason}
+                    </div>
+                  </div>
+                  <span className="rounded-md bg-secondary/60 px-2 py-1 text-xs font-black">
+                    {Math.round(rivalry.intensity * 100)}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="mt-4">
+            <HistoryEmpty>
+              Todavía ninguna: nace cuando te juegas la liga, una final o el ascenso contra el
+              mismo equipo varias veces en pocos años.
+            </HistoryEmpty>
+          </div>
+        )}
+      </HistoryPanel>
+
+      <HistoryPanel className="p-4 md:p-5">
+        <h3 className="text-lg font-black">Partidos que marcaron tu carrera</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Finales, derbis y clásicos, remontadas probadas por la secuencia de goles y goleadas.
+        </p>
+        {career.memorable.length ? (
+          <div className="mt-4 space-y-2">
+            {career.memorable.map((item) => (
+              <div
+                key={`${item.season}-${item.match.id}-${item.match.homeId}-${item.match.awayId}`}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border/40 bg-background/40 p-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-[0.65rem] font-black text-primary">
+                      {item.tag}
+                    </span>
+                    <span className="text-xs font-bold">
+                      {historicalTeam(item.match.homeId)?.name ?? item.match.homeId}{" "}
+                      {item.match.homeGoals}-{item.match.awayGoals}{" "}
+                      {historicalTeam(item.match.awayId)?.name ?? item.match.awayId}
+                      {item.match.homePenalties != null
+                        ? ` (${item.match.homePenalties}-${item.match.awayPenalties} pen.)`
+                        : ""}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[0.65rem] text-muted-foreground">
+                    {item.match.competitionLabel ?? item.match.leagueId}
+                    {item.match.round ? ` · ${item.match.round}` : ""} · {item.season}
+                    {item.match.date ? ` · ${item.match.date}` : ""}
+                  </div>
+                </div>
+                <span className={`rounded-md px-2 py-1 text-xs font-black ${item.myGoals > item.theirGoals ? "bg-emerald-500/15 text-emerald-500" : item.myGoals === item.theirGoals ? "bg-secondary/60" : "bg-red-500/15 text-red-500"}`}>
+                  {item.myGoals > item.theirGoals ? "Victoria" : item.myGoals === item.theirGoals ? "Empate" : "Derrota"}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-4">
+            <HistoryEmpty>
+              Aún no hay finales, derbis ni goleadas archivados. Empiezan a contar al cerrar la
+              próxima temporada.
             </HistoryEmpty>
           </div>
         )}

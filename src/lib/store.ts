@@ -6,7 +6,12 @@
 // (forma de Fixture/SaveGame, process sin tipos de Node, globalSlot...).
 // Retirar el nocheck exige tipar SaveGame/fixtures; no se hizo a ciegas en
 // un fichero de 13k líneas compartido por varias zonas de la fase M.
-import { persistCurrentSave, getCurrentSaveId, flushPendingPersist } from "./savedGames";
+import {
+  persistCurrentSave,
+  persistCurrentSaveWithRaw,
+  getCurrentSaveId,
+  flushPendingPersist,
+} from "./savedGames";
 import {
   measureCalendarJumpPhase,
   recordCalendarJumpCounter,
@@ -45,6 +50,7 @@ import {
   LEAGUES,
   LEAGUES_BY_COUNTRY,
   getPrimaryLeagueForCountry,
+  getTeamLeagueId,
   setActiveTeamLeagueOverrides,
   Team,
 } from "@/data/teams";
@@ -81,6 +87,7 @@ import {
   withPlayerStatsBatchAsync,
   isPlayerInjuredAtDate,
   daysRemainingForInjury,
+  getTeamMembershipVersion,
 } from "@/store/playersStore";
 import {
   assignFixtureDates,
@@ -134,7 +141,7 @@ import { invalidateSquadsCache } from "@/data/players";
 
 import {
   simulateMatch,
-  simulateMatchFast,
+  simulateMatchFast as simulateMatchFastRaw,
   simulateCupMatch,
   SimResult,
   MatchEvent,
@@ -152,7 +159,24 @@ import {
   MATCH_ENGINE_PARAMS,
   sampleScoreline,
 } from "@/lib/simulation";
+// Perfilado opt-in del salto (calendarJumpProfiler): sin activar, coste ~0.
+// Fondo de liga sin el usuario (sin perfil de copa/Europa): no generar el
+// detalle que slimSave descarta al guardar. Tu equipo y copa/Europa van
+// siempre con detalle completo.
+const simulateMatchFast: typeof simulateMatchFastRaw = (...args: any[]) =>
+  measureCalendarJumpPhase("simulation.matchFast", () => {
+    const [home, away, , , opts] = args;
+    if (!opts?.detail && !opts?.competitionProfile) {
+      const myTeamId = usePlayersStore.getState().myTeamId;
+      if (myTeamId && home?.id !== myTeamId && away?.id !== myTeamId) {
+        args[4] = { ...(opts ?? {}), detail: "background" };
+      }
+    }
+    return (simulateMatchFastRaw as any)(...args);
+  });
 import { resolveMatchProfile } from "@/lib/leagueMatchProfiles";
+import { matchContextForFixture } from "@/lib/matchContext";
+import { refreshDynamicRivalries } from "@/lib/dynamicRivalries";
 import { loadTactics } from "@/lib/teamTactics";
 import { drainPerMinute, fatigueInjuryRisk } from "@/lib/liveMatch";
 
@@ -270,6 +294,8 @@ import {
   injuryWasActiveBeforeMatch,
   wasSuspendedBeforeMatch,
 } from "@/lib/satisfaction";
+import { moraleFormDelta, nextMoraleAfterMatch } from "@/lib/moraleForm";
+import { relapseDurationDays, recoveryState } from "@/lib/injuryRecovery";
 import {
   createEmptyMailbox,
   generateMailboxMessages,
@@ -284,8 +310,6 @@ import {
   removeHatTrickInboxNotifications,
   type SeasonInboxNotification as SeasonInboxNotice,
 } from "@/lib/seasonInbox";
-import { createClubLife, normalizeClubLife, type ClubLifeState } from "@/lib/clubLife";
-import { applyClubLifeDaily } from "@/lib/clubLifeRuntime";
 
 import {
   ALL_FORMATIONS,
@@ -387,6 +411,12 @@ export function applySeasonEndProgressionToAllPlayers(seasonNumber: number): voi
     teamTotals.set(teamId, entry);
   }
 
+  const leagueByTeamId = new Map<string, string | null>();
+  const leagueForTeam = (teamId: string | null | undefined): string | null => {
+    if (!teamId) return null;
+    if (!leagueByTeamId.has(teamId)) leagueByTeamId.set(teamId, getTeamLeagueId(teamId));
+    return leagueByTeamId.get(teamId) ?? null;
+  };
   for (const raw of rawPlayers) {
     const playerId = String(raw.ID);
     const player = resolveProgressionPlayer(raw, playerId);
@@ -406,6 +436,9 @@ export function applySeasonEndProgressionToAllPlayers(seasonNumber: number): voi
       teamAverageOVR,
       injuryDaysRemaining: daysRemainingForInjury(stats, store.currentDate),
       dateIso: store.currentDate,
+      // Liga del club al cierre (con overrides de ascenso/descenso):
+      // escala solo la subida por rendimiento.
+      leagueId: leagueForTeam(actualTeamId),
     });
     nextStats[playerId] = { ...stats, dynamicStats: updatedStats };
     changed = true;
@@ -439,6 +472,12 @@ function applyMonthlyProgressionToAllPlayers(currentMonth: number, currentYear: 
     teamTotals.set(teamId, entry);
   }
 
+  const leagueByTeamId = new Map<string, string | null>();
+  const leagueForTeam = (teamId: string | null | undefined): string | null => {
+    if (!teamId) return null;
+    if (!leagueByTeamId.has(teamId)) leagueByTeamId.set(teamId, getTeamLeagueId(teamId));
+    return leagueByTeamId.get(teamId) ?? null;
+  };
   for (const raw of rawPlayers) {
     const playerId = String(raw.ID);
     const player = store.getSimPlayer(playerId);
@@ -472,6 +511,7 @@ function applyMonthlyProgressionToAllPlayers(currentMonth: number, currentYear: 
           teamAverageOVR,
           injuryDaysRemaining,
           dateIso: progressionDate,
+          leagueId: leagueForTeam(player.teamId),
         },
       );
       nextStats[playerId] = { ...stats, dynamicStats: updatedStats };
@@ -605,14 +645,26 @@ function findNextCpuFixture(save: SaveGame, teamId: string): CpuFixtureContext |
   };
 }
 
+const SQUAD_STRENGTH_CACHE = new WeakMap<Player[], number>();
 function squadStrengthForSelection(squad: Player[]): number {
-  return (
-    squad
-      .slice()
-      .sort((a, b) => b.rating - a.rating)
-      .slice(0, 11)
-      .reduce((sum, p) => sum + p.rating, 0) / Math.max(1, Math.min(11, squad.length))
-  );
+  const cached = SQUAD_STRENGTH_CACHE.get(squad);
+  if (cached !== undefined) return cached;
+  // Top-11 sin ordenar toda la plantilla (se llama por equipo-partido).
+  const top: number[] = [];
+  for (const player of squad) {
+    const rating = player.rating;
+    if (top.length < 11) {
+      top.push(rating);
+      if (top.length === 11) top.sort((a, b) => a - b);
+    } else if (rating > top[0]) {
+      top[0] = rating;
+      top.sort((a, b) => a - b);
+    }
+  }
+  const strength =
+    top.reduce((sum, rating) => sum + rating, 0) / Math.max(1, Math.min(11, squad.length));
+  SQUAD_STRENGTH_CACHE.set(squad, strength);
+  return strength;
 }
 
 /**
@@ -692,7 +744,7 @@ function maximumWeightAssignment(weights: number[][]): number[] {
   return assignment;
 }
 
-function positionalAssignmentScore(player: Player, required: PosCode): number {
+function positionalAssignmentScore(player: Player, required: PosCode, base?: number): number {
   const positions = Array.isArray(player.positions) ? player.positions : [];
   const primary = positions[0] === required;
   const secondary = !primary && positions.includes(required);
@@ -708,7 +760,11 @@ function positionalAssignmentScore(player: Player, required: PosCode): number {
   // se usa para valorar, no para inventar elegibilidad en el XI de la IA.
   if (!positions.includes(required)) return -10000;
 
-  let score = rating;
+  // Entre dos jugadores parecidos, la CPU pone al que llega en racha y con
+  // confianza; no basta para sentar a una estrella por un suplente caliente.
+  // La CPU también gestiona la vuelta gradual: entre parecidos, no
+  // mete de golpe a quien viene de una lesión larga.
+  let score = base ?? rating + moraleFormDelta(player) * 0.8 + (player.recoveryDelta ?? 0) * 0.9;
   if (primary) score += 4;
   else if (secondary) score += 2;
 
@@ -728,26 +784,66 @@ function positionalAssignmentScore(player: Player, required: PosCode): number {
 interface XiPickContext {
   available: Player[];
   rankMap: Map<string, number>;
+  /** Base por jugador (media + moral/forma + recuperación), una sola vez. */
+  base: number[];
   scoreByPosition: Map<PosCode, number[]>;
   /** Puntuaciones por posición ordenadas desc, para la cota de poda. */
   sortedScoresByPosition: Map<PosCode, number[]>;
+  /** Índices elegibles ordenados por posición, compartidos entre formaciones. */
+  eligibleByPosition: Map<PosCode, number[]>;
 }
 
-function createXiPickContext(squad: Player[], unavailable: Set<string>): XiPickContext {
+function createXiPickContext(
+  squad: Player[],
+  unavailable: Set<string>,
+  needRank = false,
+): XiPickContext {
   const available = squad.filter((player) => !unavailable.has(player.id));
-  const rankMap = new Map(
-    [...available].sort((a, b) => b.rating - a.rating).map((player, index) => [player.id, index]),
+  // rankMap solo lo usa la penalización de descanso con rotación; en fondo
+  // la rotación es 0 y ordenar la plantilla por partido era trabajo tirado.
+  const rankMap = needRank
+    ? new Map(
+        [...available]
+          .sort((a, b) => b.rating - a.rating)
+          .map((player, index) => [player.id, index]),
+      )
+    : new Map<string, number>();
+  const base = available.map(
+    (player) =>
+      (Number(player.rating) || 0) +
+      moraleFormDelta(player) * 0.8 +
+      (player.recoveryDelta ?? 0) * 0.9,
   );
-  return { available, rankMap, scoreByPosition: new Map(), sortedScoresByPosition: new Map() };
+  return {
+    available,
+    rankMap,
+    base,
+    scoreByPosition: new Map(),
+    sortedScoresByPosition: new Map(),
+    eligibleByPosition: new Map(),
+  };
 }
 
 function xiScoresForPosition(ctx: XiPickContext, required: PosCode): number[] {
   let scores = ctx.scoreByPosition.get(required);
   if (!scores) {
-    scores = ctx.available.map((player) => positionalAssignmentScore(player, required));
+    scores = ctx.available.map((player, index) =>
+      positionalAssignmentScore(player, required, ctx.base[index]),
+    );
     ctx.scoreByPosition.set(required, scores);
   }
   return scores;
+}
+
+const FORMATION_SLOTS = new Map<FormationName, { keys: string[]; positions: PosCode[] }>();
+function formationSlots(formation: FormationName): { keys: string[]; positions: PosCode[] } {
+  let cached = FORMATION_SLOTS.get(formation);
+  if (!cached) {
+    const keys = Object.keys(FORMATION_COORDINATES[formation] ?? {});
+    cached = { keys, positions: keys.map(slotPosCode) };
+    FORMATION_SLOTS.set(formation, cached);
+  }
+  return cached;
 }
 
 function pickXIForFormationWithRotation(
@@ -756,13 +852,12 @@ function pickXIForFormationWithRotation(
   formation: FormationName,
   rotationLevel = 0,
   seed = "",
-  ctx: XiPickContext = createXiPickContext(squad, unavailable),
+  ctx: XiPickContext = createXiPickContext(squad, unavailable, rotationLevel > 0),
 ): { ids: string[]; score: number; assignedSlots: number; missingPositions: PosCode[] } {
-  const coordinates = FORMATION_COORDINATES[formation];
-  const slotKeys = Object.keys(coordinates ?? {});
+  const { keys: slotKeys, positions: slotPositions } = formationSlots(formation);
   const available = ctx.available;
   if (!slotKeys.length || !available.length) {
-    return { ids: [], score: 0, assignedSlots: 0, missingPositions: slotKeys.map(slotPosCode) };
+    return { ids: [], score: 0, assignedSlots: 0, missingPositions: [...slotPositions] };
   }
 
   // Penalización de descanso por jugador (solo top-8 y con rotación); la
@@ -778,18 +873,52 @@ function pickXIForFormationWithRotation(
       if (restChance < rotationLevel * 0.65) restPenaltyByIndex[index] = rotationLevel * 28;
     }
   }
+  // Poda exacta de columnas sin rotación (perfil 28-12-2026: elegir once
+  // era 56,6 s del salto de 359 días). En una asignación óptima ningún
+  // titular puede quedar fuera de los 11 mejores elegibles de su puesto:
+  // si lo estuviera, uno de esos 11 estaría libre y cambiarlo mejoraría
+  // el once. Se conservan los 13 mejores por posición distinta más los
+  // empatados en el corte, así el óptimo y su puntuación no cambian y el
+  // húngaro trabaja sobre ~20 columnas en vez de toda la plantilla.
+  // Con rotación el ruido depende del hueco y no se poda.
+  let columnIndices: number[] | null = null;
+  if (rotationLevel === 0 && available.length > 22) {
+    const keep = new Set<number>();
+    for (const required of new Set(slotPositions)) {
+      const scores = xiScoresForPosition(ctx, required);
+      let eligible = ctx.eligibleByPosition.get(required);
+      if (!eligible) {
+        eligible = available
+          .map((_, index) => index)
+          .filter((index) => scores[index] > -9000)
+          .sort((a, b) => scores[b] - scores[a] || a - b);
+        ctx.eligibleByPosition.set(required, eligible);
+      }
+      const cutoff = eligible.length > 13 ? scores[eligible[12]] : -Infinity;
+      for (let rank = 0; rank < eligible.length; rank++) {
+        const index = eligible[rank];
+        if (rank < 13 || scores[index] === cutoff) keep.add(index);
+        else break;
+      }
+    }
+    if (keep.size >= slotKeys.length && keep.size < available.length) {
+      columnIndices = [...keep].sort((a, b) => a - b);
+    }
+  }
+  const columns = columnIndices ?? available.map((_, index) => index);
   // Añadir columnas ficticias solo cuando la plantilla disponible es más
   // pequeña que once; así no se inventan IDs ni se duplica ningún jugador.
-  const columnCount = Math.max(slotKeys.length, available.length);
-  const weights = slotKeys.map((key) => {
-    const required = slotPosCode(key);
+  const columnCount = Math.max(slotKeys.length, columns.length);
+  const weights = slotKeys.map((key, slotIndex) => {
+    const required = slotPositions[slotIndex];
     const scores = xiScoresForPosition(ctx, required);
     const row = new Array<number>(columnCount);
-    for (let index = 0; index < columnCount; index++) {
-      if (index >= available.length) {
-        row[index] = -10000;
+    for (let column = 0; column < columnCount; column++) {
+      if (column >= columns.length) {
+        row[column] = -10000;
         continue;
       }
+      const index = columns[column];
       // Con rotación 0 el ruido es exactamente 0: no hashear 330 celdas.
       const noise =
         rotationLevel > 0
@@ -797,12 +926,14 @@ function pickXIForFormationWithRotation(
             rotationLevel *
             4
           : 0;
-      row[index] = scores[index] - restPenaltyByIndex[index] + noise;
+      row[column] = scores[index] - restPenaltyByIndex[index] + noise;
     }
     return row;
   });
 
-  const assignment = maximumWeightAssignment(weights);
+  const assignment = maximumWeightAssignment(weights).map((column) =>
+    column >= 0 && column < columns.length ? columns[column] : -1,
+  );
   // Keep one array entry per formation slot. Compacting a partial assignment
   // shifts every player after the first empty slot and can turn a CB into a ST.
   const ids = new Array<string>(slotKeys.length).fill("");
@@ -811,16 +942,18 @@ function pickXIForFormationWithRotation(
   let assignedSlots = 0;
   for (let slotIndex = 0; slotIndex < assignment.length; slotIndex++) {
     const playerIndex = assignment[slotIndex];
+    const column = playerIndex >= 0 ? columns.indexOf(playerIndex) : -1;
     if (
       playerIndex < 0 ||
       playerIndex >= available.length ||
-      weights[slotIndex][playerIndex] <= -9000
+      column < 0 ||
+      weights[slotIndex][column] <= -9000
     ) {
-      missingPositions.push(slotPosCode(slotKeys[slotIndex]));
+      missingPositions.push(slotPositions[slotIndex]);
       continue;
     }
     ids[slotIndex] = available[playerIndex].id;
-    score += weights[slotIndex][playerIndex];
+    score += weights[slotIndex][column];
     assignedSlots++;
   }
   // A CPU XI is accepted only when every slot has a distinct, positionally
@@ -872,6 +1005,275 @@ function isHighPriorityCpuFixture(
   return false;
 }
 
+const CANDIDATE_FORMATIONS_CACHE = new Map<string, FormationName[]>();
+function candidateFormationsFor(
+  team: Team,
+  preferredFormation?: FormationName,
+): FormationName[] {
+  const key = `${team.id}:${preferredFormation ?? ""}`;
+  let cached = CANDIDATE_FORMATIONS_CACHE.get(key);
+  if (!cached) {
+    const style = getTeamStyle(team).style;
+    const styleFormations = formationsForStyle(style).filter(isSensibleAiFormation);
+    const candidates = Array.from(
+      new Set([
+        ...styleFormations,
+        ...ALL_FORMATIONS.filter(isSensibleAiFormation),
+        ...(preferredFormation && isSensibleAiFormation(preferredFormation)
+          ? [preferredFormation]
+          : []),
+      ]),
+    );
+    cached = candidates.length ? candidates : ALL_FORMATIONS.filter(isSensibleAiFormation);
+    CANDIDATE_FORMATIONS_CACHE.set(key, cached);
+  }
+  return cached;
+}
+
+/**
+ * Plan de once CPU reutilizable en la temporada (salto largo 29-12-2026).
+ * Elegir once era 57,6 s del salto de 359 días y materializar la
+ * plantilla otros ~10 s por equipo-partido. La firma cuantizada acertaba
+ * el 1% y la reutilización exacta con las mismas bajas el 15%: casi cada
+ * jornada hay una baja nueva. En su lugar se guarda el plan completo del
+ * mes (once, formación y foto de la plantilla con puntuación base) y en
+ * los partidos siguientes del mismo mes se sirve reparando solo los
+ * huecos de los que hoy están de baja, con el mejor recambio de la foto.
+ * Nunca sirve un
+ * lesionado/sancionado/fichado fuera (pertenencia y bajas se comprueban
+ * en cada servicio) y si vuelve un jugador que estaba de baja al crear
+ * el plan y podría ser titular, el plan se rehace. Lo único que puede ir
+ * con días de retraso es el ajuste fino de moral/forma/recuperación
+ * entre jugadores parecidos, acotado por su propio tope (±1,6). La
+ * importancia va en la clave (copa no se sirve en liga ni al revés) y con
+ * rotación por congestión no se usa.
+ */
+type CpuXiPlan = {
+  ids: string[];
+  formation: FormationName;
+  date: string;
+  membershipVersion: number;
+  unavailableAtCreation: string[];
+  pool: Array<{ id: string; positions: PosCode[]; base: number; rating: number; ovrBase: number; slots: number[]; statsRef?: unknown; baseDate?: string }>;
+};
+const CPU_XI_PLANS = new Map<string, CpuXiPlan>();
+const TEAM_STRENGTH_BY_MONTH = new Map<string, number>();
+
+function cpuXiPlanKey(teamId: string, important: boolean, preferredFormation?: FormationName) {
+  return `${teamId}|${important ? 1 : 0}|${important ? "" : (preferredFormation ?? "")}`;
+}
+
+function rememberTeamStrength(teamId: string, squad: Player[], date: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) return;
+  if (TEAM_STRENGTH_BY_MONTH.size > 6000) TEAM_STRENGTH_BY_MONTH.clear();
+  TEAM_STRENGTH_BY_MONTH.set(
+    `${teamId}|${date.slice(0, 7)}|${getTeamMembershipVersion(teamId)}`,
+    squadStrengthForSelection(squad),
+  );
+}
+
+function cachedTeamStrength(teamId: string, date: string): number | undefined {
+  return TEAM_STRENGTH_BY_MONTH.get(
+    `${teamId}|${date.slice(0, 7)}|${getTeamMembershipVersion(teamId)}`,
+  );
+}
+
+/** Sirve el plan del mes reparando bajas; null si toca resolver de cero. */
+function serveCpuXiPlan(
+  teamId: string,
+  important: boolean,
+  preferredFormation: FormationName | undefined,
+  unavailable: Set<string>,
+  xiDate: string,
+): { ids: string[]; formation: FormationName } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(xiDate ?? "")) return null;
+  const key = cpuXiPlanKey(teamId, important, preferredFormation);
+  const plan = CPU_XI_PLANS.get(key);
+  if (!plan) {
+    recordCalendarJumpCounter("simulation.starters.xiMissNoPlan");
+    return null;
+  }
+  if (xiDate < plan.date) return null;
+  if (plan.membershipVersion !== getTeamMembershipVersion(teamId)) {
+    recordCalendarJumpCounter("simulation.starters.xiMissMembership");
+    return null;
+  }
+  // Refresco barato de la foto: media dinámica, moral/forma y recuperación
+  // actuales desde stats, sin materializar la plantilla. Así el plan puede
+  // vivir toda la temporada sin que la puntuación quede congelada.
+  const stats = usePlayersStore.getState().stats;
+  const recoveryThreshold = addDaysToIso(xiDate, -49);
+  // Lesionados de la foto desde stats: el llamante temprano solo pasa
+  // sancionados y no materializa la plantilla para buscar bajas.
+  const effectiveUnavailable = new Set(unavailable);
+  for (const entry of plan.pool) {
+    const entryStats = stats[entry.id];
+    if (!entryStats) continue;
+    if (
+      (entryStats.injuredUntilDate && entryStats.injuredUntilDate > xiDate) ||
+      (!entryStats.injuredUntilDate && (entryStats.injuredUntil ?? 0) > 0)
+    ) {
+      effectiveUnavailable.add(entry.id);
+    }
+  }
+  unavailable = effectiveUnavailable;
+  for (const entry of plan.pool) {
+    const entryStats = stats[entry.id];
+    if (!entryStats) continue;
+    const recovering =
+      entryStats.injuredUntilDate && entryStats.injuredUntilDate >= recoveryThreshold;
+    if (entry.statsRef === entryStats && (!recovering || entry.baseDate === xiDate)) continue;
+    const dynamic = entryStats.dynamicStats;
+    entry.rating = Number.isFinite(Number(dynamic?.currentOVR))
+      ? Math.round(Number(dynamic?.currentOVR))
+      : entry.ovrBase;
+    entry.base =
+      entry.rating +
+      moraleFormDelta(entryStats as never) * 0.8 +
+      (recovering ? recoveryState(entryStats, xiDate).delta * 0.9 : 0);
+    entry.statsRef = entryStats;
+    entry.baseDate = xiDate;
+  }
+  const poolById = new Map(plan.pool.map((entry) => [entry.id, entry]));
+  const slotPositions = formationSlots(plan.formation).positions;
+  // Comparaciones por demarcación: un delantero suplente no "explota"
+  // frente al portero titular; solo frente a un titular de su puesto.
+  // Si vuelve un baja de nivel titular o un suplente ha explotado, entra
+  // directamente por el titular de su puesto al que supera, sin rehacer
+  // el plan con el solver completo.
+  const returningIds = new Set(plan.unavailableAtCreation);
+  for (let swap = 0; swap < 3; swap += 1) {
+    const xiSet = new Set(plan.ids);
+    let bestGain = 0;
+    let bestEntry: CpuXiPlan["pool"][number] | null = null;
+    let bestSlot = -1;
+    for (const entry of plan.pool) {
+      if (xiSet.has(entry.id) || unavailable.has(entry.id)) continue;
+      const threshold = returningIds.has(entry.id) ? 0 : 3;
+      for (const index of entry.slots) {
+        const starter = poolById.get(plan.ids[index]);
+        if (!starter) continue;
+        const gain = entry.base - starter.base - threshold;
+        if (gain > bestGain) {
+          bestGain = gain;
+          bestEntry = entry;
+          bestSlot = index;
+        }
+      }
+    }
+    if (!bestEntry || bestSlot < 0) break;
+    plan.ids[bestSlot] = bestEntry.id;
+    recordCalendarJumpCounter("simulation.starters.xiPlanSwapIn");
+  }
+  const ids = [...plan.ids];
+  const used = new Set(ids.filter((id) => !unavailable.has(id) && poolById.has(id)));
+  let repaired = 0;
+  for (let index = 0; index < ids.length; index += 1) {
+    const id = ids[index];
+    const entry = poolById.get(id);
+    if (entry && !unavailable.has(id) && entry.positions.includes(slotPositions[index])) continue;
+    let best: CpuXiPlan["pool"][number] | null = null;
+    let bestScore = -Infinity;
+    for (const candidate of plan.pool) {
+      if (used.has(candidate.id) || unavailable.has(candidate.id)) continue;
+      if (!candidate.positions.includes(slotPositions[index])) continue;
+      const score =
+        candidate.base +
+        (candidate.positions[0] === slotPositions[index]
+          ? 4
+          : candidate.positions.includes(slotPositions[index])
+            ? 2
+            : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = candidate;
+      }
+    }
+    if (!best) {
+      recordCalendarJumpCounter("simulation.starters.xiMissRepair");
+      return null;
+    }
+    ids[index] = best.id;
+    used.add(best.id);
+    repaired += 1;
+  }
+  if (new Set(ids).size !== 11) return null;
+  plan.ids = [...ids];
+  recordCalendarJumpCounter(
+    repaired > 0 ? "simulation.starters.xiPlanRepaired" : "simulation.starters.xiCacheHit",
+  );
+  return { ids, formation: plan.formation };
+}
+
+function storeCpuXiPlan(
+  teamId: string,
+  important: boolean,
+  preferredFormation: FormationName | undefined,
+  ids: string[],
+  formation: FormationName,
+  squad: Player[],
+  unavailable: Set<string>,
+  xiDate: string,
+) {
+  if (ids.length !== 11 || !/^\d{4}-\d{2}-\d{2}$/.test(xiDate ?? "")) return;
+  if (CPU_XI_PLANS.size > 4000) CPU_XI_PLANS.clear();
+  CPU_XI_PLANS.set(cpuXiPlanKey(teamId, important, preferredFormation), {
+    ids: [...ids],
+    formation,
+    date: xiDate,
+    membershipVersion: getTeamMembershipVersion(teamId),
+    unavailableAtCreation: [...unavailable],
+    pool: squad.map((player) => ({
+      id: player.id,
+      positions: player.positions ?? [],
+      base:
+        player.rating + moraleFormDelta(player) * 0.8 + (player.recoveryDelta ?? 0) * 0.9,
+      rating: player.rating,
+      ovrBase: player.rating,
+      slots: formationSlots(formation)
+        .positions.map((position, index) =>
+          (player.positions ?? []).includes(position) ? index : -1,
+        )
+        .filter((index) => index >= 0),
+    })),
+  });
+}
+
+
+/** Importancia sin materializar plantillas; null = no se sabe, camino completo. */
+function classifyImportantCheap(
+  team: Team,
+  context: CpuFixtureContext | null,
+  xiDate: string,
+): boolean | null {
+  if (!context) return null;
+  const competition = context.europeanCompetition ?? context.competition;
+  if (competition !== "league") return true;
+  if (
+    /final|semi.?final|quarter.?final|round of 16|r16|octavos|cuartos|semifinal|play.?off|knockout/i.test(
+      String(context.round ?? ""),
+    )
+  )
+    return true;
+  const opponentId =
+    context.opponentId ??
+    (context.homeId && context.awayId
+      ? context.homeId === team.id
+        ? context.awayId
+        : context.homeId
+      : undefined);
+  if (!opponentId) return false;
+  const opponent = teamById(opponentId);
+  if (opponent && getRivals(team).some((rival) => rival.id === opponent.id)) return true;
+  const own = cachedTeamStrength(team.id, xiDate);
+  const opp = cachedTeamStrength(opponentId, xiDate);
+  if (own !== undefined && own < 78) return false;
+  if (opp !== undefined && opp < 78) return false;
+  if (own !== undefined && opp !== undefined)
+    return own >= 78 && opp >= 78 && Math.abs(own - opp) <= 12;
+  return null;
+}
+
 // Genera el once de un equipo CPU. La formación favorita orienta la elección,
 // pero nunca se impone si una alternativa encaja claramente mejor con los
 // mejores jugadores disponibles (por ejemplo, dos extremos de élite).
@@ -883,20 +1285,9 @@ function generateCPUXI(
   rotationSeed = "",
   context: CpuFixtureContext | null = null,
 ): { ids: string[]; formation: FormationName; missingPositions: PosCode[] } {
-  const style = getTeamStyle(team).style;
-  const styleFormations = formationsForStyle(style).filter(isSensibleAiFormation);
-  const candidateFormations = Array.from(
-    new Set([
-      ...styleFormations,
-      ...ALL_FORMATIONS.filter(isSensibleAiFormation),
-      ...(preferredFormation && isSensibleAiFormation(preferredFormation)
-        ? [preferredFormation]
-        : []),
-    ]),
-  );
-  const formations = candidateFormations.length
-    ? candidateFormations
-    : ALL_FORMATIONS.filter(isSensibleAiFormation);
+  // Formaciones candidatas estáticas por equipo/preferida: recalcularlas
+  // (estilo + filtro de todas) en cada equipo-partido era trabajo tirado.
+  const formations = candidateFormationsFor(team, preferredFormation);
   const important = isHighPriorityCpuFixture(squad, team, context);
   const available = squad.filter((player) => !unavailable.has(player.id));
   // La CPU no arrastra fatiga entre partidos: sus jugadores recuperan el
@@ -910,7 +1301,21 @@ function generateCPUXI(
     if (context?.isHome) rotationLevel *= 0.9;
   }
 
-  const ctx = createXiPickContext(squad, unavailable);
+  const xiDate =
+    context?.date && /^\d{4}-\d{2}-\d{2}$/.test(context.date)
+      ? context.date
+      : usePlayersStore.getState().currentDate;
+  rememberTeamStrength(team.id, squad, xiDate);
+  if (rotationLevel === 0 && available.length >= 11) {
+    const served = serveCpuXiPlan(team.id, important, preferredFormation, unavailable, xiDate);
+    if (served) return { ...served, missingPositions: [] };
+    recordCalendarJumpCounter("simulation.starters.xiCacheMiss");
+  }
+  const cacheXi = (ids: string[], formation: FormationName) => {
+    if (rotationLevel !== 0) return;
+    storeCpuXiPlan(team.id, important, preferredFormation, ids, formation, squad, unavailable, xiDate);
+  };
+  const ctx = createXiPickContext(squad, unavailable, rotationLevel > 0);
   const fiveBackBonusFor = (formation: FormationName) =>
     FIVE_DEFENDER_TEAMS.has(team.name) && formation.includes("5-") ? 4 : 0;
   // Cota superior exacta por formación: por posición, suma de las mejores
@@ -920,17 +1325,28 @@ function generateCPUXI(
   // ser la preferida dentro del margen de 4 puntos, sin cambiar el XI
   // elegido (mismo criterio de ranking y desempate que antes).
   const boundFor = (formation: FormationName): number => {
-    const slotKeys = Object.keys(FORMATION_COORDINATES[formation] ?? {});
+    const slotPositions = formationSlots(formation).positions;
     const slotsByPosition = new Map<PosCode, number>();
-    for (const key of slotKeys) {
-      const required = slotPosCode(key);
+    for (const required of slotPositions) {
       slotsByPosition.set(required, (slotsByPosition.get(required) ?? 0) + 1);
     }
-    let bound = fiveBackBonusFor(formation) + slotKeys.length * rotationLevel * 2;
+    let bound = fiveBackBonusFor(formation) + slotPositions.length * rotationLevel * 2;
     for (const [required, count] of slotsByPosition) {
       let sorted = ctx.sortedScoresByPosition.get(required);
       if (!sorted) {
-        sorted = [...xiScoresForPosition(ctx, required)].sort((a, b) => b - a);
+        // Solo hacen falta las `count` mejores (máx. 5): selección parcial
+        // en vez de ordenar las ~30 puntuaciones por posición y once.
+        sorted = [];
+        for (const score of xiScoresForPosition(ctx, required)) {
+          if (sorted.length < 5) {
+            sorted.push(score);
+            if (sorted.length === 5) sorted.sort((a, b) => b - a);
+          } else if (score > sorted[4]) {
+            sorted[4] = score;
+            sorted.sort((a, b) => b - a);
+          }
+        }
+        sorted.sort((a, b) => b - a);
         ctx.sortedScoresByPosition.set(required, sorted);
       }
       for (let i = 0; i < count; i++) bound += sorted[i] ?? -10000;
@@ -974,7 +1390,7 @@ function generateCPUXI(
       assignedSlots: picked.assignedSlots,
       missingPositions: picked.missingPositions,
       complete:
-        picked.assignedSlots === Object.keys(FORMATION_COORDINATES[formation] ?? {}).length &&
+        picked.assignedSlots === formationSlots(formation).positions.length &&
         picked.ids.length === 11,
     };
     evaluated.push(entry);
@@ -1005,7 +1421,10 @@ function generateCPUXI(
     };
   if (!best.complete)
     return { ids: [], formation: best.formation, missingPositions: best.missingPositions };
-  if (important) return { ids: best.ids, formation: best.formation, missingPositions: [] };
+  if (important) {
+    cacheXi(best.ids, best.formation);
+    return { ids: best.ids, formation: best.formation, missingPositions: [] };
+  }
 
   // Respetar la formación preferida solo si su once queda prácticamente al
   // nivel del óptimo. No sortear esquemas claramente peores: la IA debe alinear
@@ -1014,8 +1433,10 @@ function generateCPUXI(
     ? ranked.find((candidate) => candidate.formation === preferredFormation)
     : undefined;
   if (preferred && preferred.complete && best.score - preferred.score <= 4) {
+    cacheXi(preferred.ids, preferred.formation);
     return { ids: preferred.ids, formation: preferred.formation, missingPositions: [] };
   }
+  cacheXi(best.ids, best.formation);
   return { ids: best.ids, formation: best.formation, missingPositions: [] };
 }
 
@@ -1118,6 +1539,14 @@ function isPromotionPlayoffFixture(fixture: any): boolean {
   );
 }
 
+/**
+ * Listas de copa ya reparadas (salto largo): fixCupDraws escaneaba todas
+ * las copas a diario. Una lista solo cambia creando otra (sorteo, resultado
+ * o migración reemplazan la lista), así que identidad+longitud basta para
+ * saltarla; la primera pasada de cada lista siempre es completa.
+ */
+const fixedCupLists = new WeakMap<object, number>();
+
 export function fixCupDraws(save: SaveGame): SaveGame {
   const next: SaveGame = createFastMutationSnapshot(save);
   const seasonStartYear = getSeasonStartYear(save.season);
@@ -1161,6 +1590,7 @@ export function fixCupDraws(save: SaveGame): SaveGame {
     }
 
     if (!Array.isArray(list) || list.length === 0) continue;
+    if (fixedCupLists.get(list) === list.length && !staleStructure) continue;
 
     // Solo se crea la lista migrada si algo cambia de verdad: en el avance
     // diario las fechas ya son las canónicas y mapear todos los fixtures
@@ -1198,6 +1628,7 @@ export function fixCupDraws(save: SaveGame): SaveGame {
     const cupFixtures = next.cupFixtures[lg];
 
     if (!Array.isArray(cupFixtures)) continue;
+    if (fixedCupLists.get(cupFixtures) === cupFixtures.length) continue;
 
     for (let i = 0; i < cupFixtures.length; i++) {
       const f = cupFixtures[i];
@@ -1247,15 +1678,18 @@ export function fixCupDraws(save: SaveGame): SaveGame {
         const awayXI = awayData.players;
 
         // Simulate extra time with the additional legal substitution allowance.
-        const homeBench = getCupSimulationBench(next, f.homeId, homeXI, "cup");
-        const awayBench = getCupSimulationBench(next, f.awayId, awayXI, "cup");
+        const homeBench = getCupSimulationBench(next, f.homeId, homeXI, "cup", (f as any).date ?? getCupFixtureDateIso(f, getSeasonStartYear(next.season)) ?? undefined);
+        const awayBench = getCupSimulationBench(next, f.awayId, awayXI, "cup", (f as any).date ?? getCupFixtureDateIso(f, getSeasonStartYear(next.season)) ?? undefined);
         const etResult = simulateExtraTime(home, away, homeXI, awayXI, {
           homeBench,
           awayBench,
           regularSubstitutions: f.result.substitutions ?? [],
           regularCards: f.result.cards ?? [],
           regularInjuries: f.result.injuries ?? [],
+          homeFormation: (f.result as any).homeFormation,
+          awayFormation: (f.result as any).awayFormation,
           competitionProfile: "cup",
+          matchContext: matchContextForFixture(f, home, away),
         });
         mutableResult.substitutions = [
           ...(mutableResult.substitutions ?? []),
@@ -1314,6 +1748,10 @@ export function fixCupDraws(save: SaveGame): SaveGame {
     }
   }
 
+  for (const lg of Object.keys(next.cupFixtures) as LeagueId[]) {
+    const list = next.cupFixtures[lg];
+    if (Array.isArray(list)) fixedCupLists.set(list, list.length);
+  }
   if (fixed) {
     console.log("[fixCupDraws] Fixed cup draws in save");
   }
@@ -1472,7 +1910,9 @@ export type SaveGame = {
   mailbox?: MailboxState;
 
   /** Fase L: directiva/prensa/entrenamientos. Ausente en saves antiguos. */
-  clubLife?: ClubLifeState;
+  // Vida del club retirada el 2026-12-31: un save antiguo puede traer
+  // `clubLife`; se descarta al cargar y ya no se usa ni se guarda.
+  clubLife?: unknown;
 
   /** Ventana de mercado para la que ya se recalcularon los roles automáticos. */
   squadRoleRecalculationKey?: string;
@@ -1548,6 +1988,9 @@ let saveBatchDepth = 0;
 let saveBatchDaysSinceCheckpoint = 0;
 let saveBatchCheckpointEveryDays = 7;
 let saveBatchCheckpointSave: SaveGame | null = null;
+// Checkpoint como JSON ya serializado: revertir lo parsea solo si hace
+// falta; clonar en profundidad en cada checkpoint costaba ~0,5 s extra.
+let saveBatchCheckpointRaw: string | null = null;
 
 // ---------------------------------------------------------------------------
 // Red de guardado (fase J, P1-4): aviso visible y persistente si el guardado
@@ -2000,6 +2443,19 @@ export function initializeUserSquadRoles(save: SaveGame): SaveGame {
   return recalculateUserSquadRoles(save, false);
 }
 
+
+// Rivalidades que crecen con los años: registro derivado de los archivos
+// de temporada del save activo (sin guardar nada nuevo). Se refresca con
+// la misma cadencia que los overrides de liga; si no cambió la clave
+// (save+temporada+índice de historial) no cuesta nada, también en salto.
+function syncDynamicRivalries(save: SaveGame | null | undefined): void {
+  if (!save) {
+    refreshDynamicRivalries(null, null);
+    return;
+  }
+  refreshDynamicRivalries(save.saveId, save.season, save.seasonHistoryIndex ?? null);
+}
+
 export function loadSave(): SaveGame | null {
   recordCalendarJumpCounter("loadSave.calls");
   return measureCalendarJumpPhase("loadSave.total", loadSaveImpl);
@@ -2020,6 +2476,7 @@ function loadSaveImpl(): SaveGame | null {
       if (activeId) parsedSaveCache.save.saveId = activeId;
       stripLegacySettings(parsedSaveCache.save as Record<string, unknown>);
       setActiveTeamLeagueOverrides(parsedSaveCache.save.teamLeagueOverrides);
+      syncDynamicRivalries(parsedSaveCache.save);
       return parsedSaveCache.save;
     }
 
@@ -2038,6 +2495,7 @@ function loadSaveImpl(): SaveGame | null {
     if (!raw) {
       parsedSaveCache = null;
       setActiveTeamLeagueOverrides(undefined);
+      syncDynamicRivalries(null);
       return null;
     }
 
@@ -2045,6 +2503,7 @@ function loadSaveImpl(): SaveGame | null {
       if (activeId) parsedSaveCache.save.saveId = activeId;
       stripLegacySettings(parsedSaveCache.save as Record<string, unknown>);
       setActiveTeamLeagueOverrides(parsedSaveCache.save.teamLeagueOverrides);
+      syncDynamicRivalries(parsedSaveCache.save);
       return parsedSaveCache.save;
     }
 
@@ -2063,6 +2522,7 @@ function loadSaveImpl(): SaveGame | null {
       notifyCorruptSave(saveKey, raw, "la ranura no contiene una partida válida");
       parsedSaveCache = null;
       setActiveTeamLeagueOverrides(undefined);
+      syncDynamicRivalries(null);
       return null;
     }
     if (activeId) (parsed as any).saveId = activeId;
@@ -2074,6 +2534,7 @@ function loadSaveImpl(): SaveGame | null {
       );
       parsedSaveCache = null;
       setActiveTeamLeagueOverrides(undefined);
+      syncDynamicRivalries(null);
       return null;
     }
 
@@ -2151,6 +2612,7 @@ function loadSaveImpl(): SaveGame | null {
     // below. Switching careers must not make migration resolve clubs using the
     // previous career's promotions or relegations.
     setActiveTeamLeagueOverrides(parsed.teamLeagueOverrides);
+    syncDynamicRivalries(parsed as SaveGame);
 
     // MIGRACIÓN acceso europeo: siembra el historial quinquenal y, si el
     // snapshot de plazas es antiguo y la previa aún no se jugó, lo
@@ -2717,21 +3179,9 @@ function loadSaveImpl(): SaveGame | null {
       parsed.mailbox = createEmptyMailbox();
       needsMigrationSave = true;
     }
-    // Fase L: saves antiguos arrancan con confianza neutra (60/100),
-    // sin evaluar partidos pasados ni riesgo de despido retroactivo.
-    if (parsed.clubLife == null) {
-      parsed.clubLife = createClubLife({
-        teamId: parsed.myTeamId,
-        season: parsed.season,
-        date: parsed.currentDate,
-      });
+    if (parsed.clubLife != null) {
+      delete parsed.clubLife;
       needsMigrationSave = true;
-    } else {
-      parsed.clubLife = normalizeClubLife(parsed.clubLife, {
-        teamId: parsed.myTeamId,
-        season: parsed.season,
-        date: parsed.currentDate,
-      });
     }
     if (!Array.isArray(parsed.academyEvents)) {
       parsed.academyEvents = [];
@@ -3004,6 +3454,7 @@ function loadSaveImpl(): SaveGame | null {
     // Keep legacy consumers (market, academy and team lists) aligned with the
     // currently active career. Persisted state remains on SaveGame itself.
     setActiveTeamLeagueOverrides(save.teamLeagueOverrides);
+    syncDynamicRivalries(save);
     parsedSaveCache = {
       saveId: activeId,
       save,
@@ -3025,6 +3476,7 @@ function loadSaveImpl(): SaveGame | null {
   } catch (err) {
     // A failed load must not leave the prior career's league overrides active.
     setActiveTeamLeagueOverrides(undefined);
+      syncDynamicRivalries(null);
     console.error("Error loading save:", err);
     // Corrupto al cargar (p. ej. JSON roto): aviso visible + cuarentena del
     // crudo con descarga; la ranura original queda intacta, no desaparece.
@@ -3088,6 +3540,7 @@ function saveSaveImpl(s: SaveGame): boolean {
   // Ningún save vuelve a persistir ajustes ni dificultades heredadas.
   stripLegacySettings(s as Record<string, unknown>);
   setActiveTeamLeagueOverrides(s.teamLeagueOverrides);
+  syncDynamicRivalries(s);
 
   // Publicamos el nuevo estado en memoria inmediatamente. La navegación y
   // los siguientes renders ya no esperan a compactar toda la temporada.
@@ -3284,7 +3737,10 @@ export function endSaveBatch(): boolean {
   const persisted = flushSaveBatchNow() || flushSaveBatchNow();
   // Si la escritura falla conservamos el snapshot anterior para que el llamador
   // pueda revertir el batch; nunca descartamos el último checkpoint válido.
-  if (persisted) saveBatchCheckpointSave = null;
+  if (persisted) {
+    saveBatchCheckpointSave = null;
+    saveBatchCheckpointRaw = null;
+  }
   return persisted;
 }
 
@@ -3298,7 +3754,14 @@ export function abortSaveBatch(): SaveGame | null {
   }
   pendingSaveForDisk = null;
   pendingSaveRevision += 1;
-  const checkpoint = saveBatchCheckpointSave;
+  let checkpoint = saveBatchCheckpointSave;
+  if (!checkpoint && saveBatchCheckpointRaw) {
+    try {
+      checkpoint = JSON.parse(saveBatchCheckpointRaw) as SaveGame;
+    } catch {
+      checkpoint = null;
+    }
+  }
   if (checkpoint) {
     parsedSaveCache = {
       saveId: getCurrentSaveId(),
@@ -3310,6 +3773,7 @@ export function abortSaveBatch(): SaveGame | null {
     parsedSaveCache = null;
   }
   saveBatchCheckpointSave = null;
+  saveBatchCheckpointRaw = null;
   return checkpoint;
 }
 
@@ -3323,13 +3787,17 @@ function flushSaveBatchNow(): boolean {
   try {
     const slim = measureCalendarJumpPhase("save.slimSave", () => slimSave(target));
     const activeId = getCurrentSaveId();
+    let checkpointRaw: string | null = null;
     const ok = activeId
-      ? measureCalendarJumpPhase("save.persistCurrentSave", () =>
-          persistCurrentSave(slim, { immediate: true }),
-        )
-      : measureCalendarJumpPhase("save.JSON.stringify", () =>
-          setSaveItem(STORAGE_KEY, JSON.stringify(slim)),
-        );
+      ? measureCalendarJumpPhase("save.persistCurrentSave", () => {
+          const persisted = persistCurrentSaveWithRaw(slim);
+          checkpointRaw = persisted.raw;
+          return persisted.ok;
+        })
+      : measureCalendarJumpPhase("save.JSON.stringify", () => {
+          checkpointRaw = JSON.stringify(slim);
+          return setSaveItem(STORAGE_KEY, checkpointRaw);
+        });
 
     if (!ok) {
       pendingSaveForDisk = target;
@@ -3345,8 +3813,12 @@ function flushSaveBatchNow(): boolean {
     };
     pendingSaveForDisk = null;
     // Solo dentro de un batch este checkpoint es el punto de aborto; un
-    // flush de cierre fuera de batch no debe pisarlo.
-    if (saveBatchDepth > 0) saveBatchCheckpointSave = createBatchCheckpointSnapshot(slim);
+    // flush de cierre fuera de batch no debe pisarlo. Se conserva el JSON
+    // ya serializado y solo se parsea si hay que revertir.
+    if (saveBatchDepth > 0) {
+      saveBatchCheckpointRaw = checkpointRaw;
+      saveBatchCheckpointSave = checkpointRaw ? null : createBatchCheckpointSnapshot(slim);
+    }
     recordCalendarJumpCounter("saveBatch.flushes");
     return true;
   } catch (error) {
@@ -3440,6 +3912,7 @@ function mapValues<T>(obj: Record<string, T> | undefined, fn: (v: T) => T): Reco
 export function clearSave() {
   if (typeof window === "undefined") return;
   setActiveTeamLeagueOverrides(undefined);
+      syncDynamicRivalries(null);
 
   if (pendingSaveTimer !== null) {
     window.clearTimeout(pendingSaveTimer);
@@ -3460,6 +3933,7 @@ export function newSave(myTeamId: string): SaveGame {
   // A new career always starts from the static database, never from the former
   // active career's ascended/relegated divisions.
   setActiveTeamLeagueOverrides(undefined);
+      syncDynamicRivalries(null);
   const team = teamById(myTeamId, { teamLeagueOverrides: {} });
 
   if (!team || team.id !== myTeamId) throw new Error("Equipo no encontrado");
@@ -3746,7 +4220,6 @@ export function newSave(myTeamId: string): SaveGame {
     faseL: null,
     faseLQualification: initialFaseLQualification,
     mailbox: createEmptyMailbox(),
-    clubLife: createClubLife({ teamId: myTeamId, season: "2026/27", date: "2026-07-01" }),
     leagueParallelTables,
   };
 
@@ -4131,7 +4604,112 @@ export function commitLiveFixtureDiscipline(save: SaveGame, fixtureId: string): 
   return next;
 }
 
+/**
+ * Reloj del partido (auditoría avance 29-12-2026): en garantía final,
+ * layered y puesta al día se simulan en una sola pasada partidos de
+ * fechas muy distintas con el `currentDate` congelado (al principio o
+ * al final del salto). Evaluar lesiones/energía a `currentDate` dejaba
+ * fuera a quien ya había vuelto para el partido, alineaba a quien
+ * estaba de baja ese día y drenaba la energía partido tras partido sin
+ * los +5/día entre fechas (Madrid 7/11 a energía 0 en la garantía,
+ * Ceuta 5/11 en layered). Todo once/banquillo de un fixture se evalúa
+ * a la fecha DEL FIXTURE.
+ */
+function validFixtureClockDate(value: unknown): string | undefined {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
+}
+
+function fixtureClockDate(
+  save: SaveGame,
+  context: CpuFixtureContext | null | undefined,
+): string | undefined {
+  const direct = validFixtureClockDate(context?.date);
+  if (direct) return direct;
+  const fixtureId = (context as any)?.fixtureId;
+  if (!fixtureId) return undefined;
+  // Contextos antiguos sin fecha (copa layered, reparación de stats):
+  // se resuelve desde el propio fixture guardado, con su fecha canónica
+  // de ronda si el fixture no la lleva escrita.
+  const seasonStartYear = getSeasonStartYear(save.season);
+  const search = (
+    lists: Array<readonly any[] | undefined>,
+    kind: "league" | "cup" | "european",
+  ): string | undefined => {
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      const found = list.find((f: any) => f?.id === fixtureId);
+      if (!found) continue;
+      const stored = validFixtureClockDate(found.date);
+      if (kind === "cup") return getCupFixtureDateIso(found, seasonStartYear) ?? stored;
+      if (kind === "european") {
+        return (
+          getEuropeanFixtureDateIso(found, found.europeanCompetition, seasonStartYear) ?? stored
+        );
+      }
+      return stored;
+    }
+    return undefined;
+  };
+  const competition = (context as any)?.europeanCompetition ?? context?.competition;
+  if (competition === "cup") {
+    return search(Object.values(save.cupFixtures ?? {}), "cup");
+  }
+  if (competition === "ucl" || competition === "uel" || competition === "uecl") {
+    return search([save.uclFixtures, save.uelFixtures, save.ueclFixtures], "european");
+  }
+  return (
+    search(Object.values(save.fixtures ?? {}), "league") ??
+    search(Object.values(save.cupFixtures ?? {}), "cup") ??
+    search(
+      [
+        save.uclFixtures,
+        save.uelFixtures,
+        save.ueclFixtures,
+        (save as any).libertadoresFixtures,
+        (save as any).sudamericanaFixtures,
+        (save as any).afcFixtures,
+      ],
+      "european",
+    )
+  );
+}
+
+/**
+ * Vuelta gradual evaluada a la fecha del fixture: las vistas de jugador
+ * traen recoveryDelta/relapseRisk calculados a `currentDate`; si el
+ * partido es de otra fecha se clona solo a quien tiene historial de
+ * lesión y cuyo estado cambia, sin tocar la vista cacheada.
+ */
+function withRecoveryAtFixtureDate(
+  players: Player[],
+  fixtureDate: string | undefined,
+  currentDate: string,
+): Player[] {
+  if (!fixtureDate || fixtureDate === currentDate) return players;
+  let changed = false;
+  const mapped = players.map((player) => {
+    if (!player.injuredUntilDate) return player;
+    const recovery = recoveryState(player, fixtureDate);
+    if (
+      recovery.delta === (player.recoveryDelta ?? 0) &&
+      recovery.relapseRisk === (player.relapseRisk ?? 0)
+    ) {
+      return player;
+    }
+    changed = true;
+    return { ...player, recoveryDelta: recovery.delta, relapseRisk: recovery.relapseRisk };
+  });
+  return changed ? mapped : players;
+}
+
 export function getStartersWithFormation(
+  ...args: Parameters<typeof getStartersWithFormationImpl>
+): ReturnType<typeof getStartersWithFormationImpl> {
+  return measureCalendarJumpPhase("simulation.starters", () =>
+    getStartersWithFormationImpl(...args),
+  );
+}
+function getStartersWithFormationImpl(
   save: SaveGame,
   teamId: string,
   options?: { randomFormation?: boolean; fixture?: CpuFixtureContext | null },
@@ -4142,9 +4720,19 @@ export function getStartersWithFormation(
   save.lineups ??= {};
   save.suspensions ??= {};
 
-  const store = usePlayersStore.getState();
+  let store = usePlayersStore.getState();
 
   store.init();
+
+  // Energía del usuario recuperada hasta la fecha del partido antes de
+  // materializar su once: entre partidos de una misma pasada (garantía,
+  // layered, puesta al día) median días que el reloj congelado no
+  // contaba. Solo su equipo: la CPU sigue sin fatiga entre partidos.
+  const fixtureDate = fixtureClockDate(save, options?.fixture);
+  if (fixtureDate && teamId === save.myTeamId) {
+    store.recoverPlayerEnergyToDate(fixtureDate);
+    store = usePlayersStore.getState();
+  }
 
   const team = teamById(teamId);
 
@@ -4164,9 +4752,10 @@ export function getStartersWithFormation(
   // ~1.000 fixtures por equipo-partido) no puede aportar nada: los ids de
   // liga/copa no colisionan con los continentales. Sin competición en el
   // contexto se mantiene la búsqueda, que es quien la descubre.
-  const explicitDomestic =
-    options?.fixture?.competition === "league" || options?.fixture?.competition === "cup";
-  if (fixtureId && !explicitDomestic) {
+  const explicitCompetition =
+    Boolean(options?.fixture?.competition) ||
+    Boolean((options?.fixture as any)?.europeanCompetition);
+  if (fixtureId && !explicitCompetition) {
     const europeanFixture =
       (save.uclFixtures ?? []).find((f: any) => f?.id === fixtureId) ??
       (save.uelFixtures ?? []).find((f: any) => f?.id === fixtureId) ??
@@ -4187,11 +4776,62 @@ export function getStartersWithFormation(
       .map((s) => s.playerId),
   );
 
-  const squad = store.getSimSquad(teamId);
+  // Camino temprano CPU (salto largo): si hay plan del mes válido, se sirve
+  // sin materializar la plantilla entera; solo se materializa el once.
+  if (teamId !== save.myTeamId && !options?.randomFormation && options?.fixture) {
+    const earlyContext = normalizeCpuFixtureContext(teamId, options.fixture);
+    const earlyDate =
+      earlyContext?.date && /^\d{4}-\d{2}-\d{2}$/.test(earlyContext.date)
+        ? earlyContext.date
+        : store.currentDate;
+    const earlyImportant = classifyImportantCheap(team, earlyContext, earlyDate);
+    if (earlyImportant !== null && !(earlyContext?.isCongested && !earlyImportant)) {
+      const earlyUnavailable = suspendedPlayerIds;
+      const served = measureCalendarJumpPhase("simulation.starters.earlyServe", () =>
+        serveCpuXiPlan(
+        teamId,
+        earlyImportant,
+        save.formations[teamId] as FormationName | undefined,
+        earlyUnavailable,
+        earlyDate,
+        ),
+      );
+      if (served) {
+        const earlyPlayers = buildAiMatchSquad(
+          teamId,
+          measureCalendarJumpPhase("simulation.starters.materialise", () =>
+            served.ids.map((id) => store.getSimPlayer(id)).filter((p): p is Player => !!p),
+          ),
+          earlyUnavailable,
+          undefined,
+          served.formation,
+        );
+        if (earlyPlayers.length === 11) {
+          if (
+            !save.formations[teamId] ||
+            !isSensibleAiFormation(save.formations[teamId] as FormationName)
+          ) {
+            save.formations[teamId] = served.formation;
+          }
+          return {
+            players: withRecoveryAtFixtureDate(earlyPlayers, fixtureDate, store.currentDate),
+            formation: served.formation,
+          };
+        }
+      }
+    }
+  }
 
-  const currentDate = store.currentDate;
+  const squad = withRecoveryAtFixtureDate(
+    measureCalendarJumpPhase("simulation.starters.squad", () => store.getSimSquad(teamId)),
+    fixtureDate,
+    store.currentDate,
+  );
+
+  // Lesionados a fecha del fixture, no al reloj congelado de la pasada.
+  const clockDate = fixtureDate ?? store.currentDate;
   const injuredIds = new Set(
-    squad.filter((p) => isPlayerInjuredAtDate(p, currentDate, md)).map((p) => p.id),
+    squad.filter((p) => isPlayerInjuredAtDate(p, clockDate, md)).map((p) => p.id),
   );
 
   const unavailable = new Set([...suspendedPlayerIds, ...injuredIds]);
@@ -4214,13 +4854,15 @@ export function getStartersWithFormation(
       : findNextCpuFixture(save, teamId);
     const rotationSeed = `${save.season}:${teamId}:${fixtureContext?.fixtureId ?? save.currentMatchday[lg] ?? 0}`;
     let workingSquad = squad;
-    let selection = generateCPUXI(
-      workingSquad,
+    let selection = measureCalendarJumpPhase("simulation.starters.generateXI", () =>
+      generateCPUXI(
+        workingSquad,
       unavailable,
       team,
       save.formations[teamId] as FormationName | undefined,
-      rotationSeed,
-      fixtureContext,
+        rotationSeed,
+        fixtureContext,
+      ),
     );
     let formation = selection.formation;
     let players = buildAiMatchSquad(
@@ -4319,16 +4961,27 @@ export function getStartersWithFormation(
       );
     }
 
-    return { players, formation };
+    return {
+      players: withRecoveryAtFixtureDate(players, fixtureDate, store.currentDate),
+      formation,
+    };
   }
 
-  // Preserve the user's chosen XI when it is still valid, replacing each
-  // unavailable/invalid slot with the best eligible player for that exact role.
-  // If the saved formation can no longer be fielded, the same positional solver
-  // used by CPU teams chooses a compatible alternative (for every competition).
-  const preferredFormation = isSensibleAiFormation(save.formations[teamId] as FormationName)
-    ? (save.formations[teamId] as FormationName)
-    : "Táctica 4-4-2";
+  // Once del usuario (29-12-2026): se respeta tal cual lo guardó —rotaciones,
+  // descansos, jóvenes y formación, también de tres centrales, que el filtro
+  // de formaciones IA descartaba— en salto, avance diario y saltar al final,
+  // igual que al entrar a jugar. Solo se sustituye en su hueco a quien no
+  // puede jugar (lesión, sanción, vendido/cedido): primero el suplente que
+  // dejó en el banquillo de esa demarcación, luego el mejor natural de la
+  // plantilla y, si no queda natural, el más parecido de su línea sin
+  // cambiar la formación ni reordenar el resto. Si ni así hay once, se
+  // devuelve lo disponible y el fallback anti-bloqueo resuelve el partido;
+  // la decisión del canterano automático sigue sin implementarse.
+  const savedFormation = save.formations[teamId] as FormationName | undefined;
+  const preferredFormation =
+    savedFormation && Object.keys(FORMATION_COORDINATES[savedFormation] ?? {}).length === 11
+      ? savedFormation
+      : "Táctica 4-4-2";
   const slotKeys = Object.keys(FORMATION_COORDINATES[preferredFormation] ?? {});
   const eligible = squad.filter((player) => !unavailable.has(player.id));
   const used = new Set<string>();
@@ -4337,50 +4990,98 @@ export function getStartersWithFormation(
   const orderedEligible = [...eligible].sort(
     (a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0),
   );
+  const benchOrder = (save.substitutes?.[teamId] ?? [])
+    .map((id) => eligibleById.get(id))
+    .filter((player): player is Player => !!player);
+  const lineOf = (position: string): string =>
+    position === "GK"
+      ? "GK"
+      : ["DFC", "LD", "LI", "CAD", "CAI"].includes(position)
+        ? "DEF"
+        : ["MCD", "MC", "MCO", "MD", "MI"].includes(position)
+          ? "MID"
+          : "FWD";
+  const forcedSlots: string[] = [];
 
   if (slotKeys.length === 11) {
+    // Primero los guardados disponibles, en su hueco, aunque jueguen fuera
+    // de su demarcación natural: es la elección del usuario, como en vivo.
     for (let index = 0; index < slotKeys.length; index++) {
-      const required = slotPosCode(slotKeys[index]);
       const savedPlayer = eligibleById.get(lineup[index] ?? "");
+      if (savedPlayer && !used.has(savedPlayer.id)) {
+        used.add(savedPlayer.id);
+        repairedIds[index] = savedPlayer.id;
+      }
+    }
+    for (let index = 0; index < slotKeys.length; index++) {
+      if (repairedIds[index]) continue;
+      const required = slotPosCode(slotKeys[index]);
       const chosen =
-        savedPlayer && !used.has(savedPlayer.id) && savedPlayer.positions?.includes(required)
-          ? savedPlayer
-          : orderedEligible.find(
-              (player) => !used.has(player.id) && player.positions?.includes(required),
-            );
-      if (!chosen) break;
+        benchOrder.find(
+          (player) => !used.has(player.id) && player.positions?.includes(required),
+        ) ??
+        orderedEligible.find(
+          (player) => !used.has(player.id) && player.positions?.includes(required),
+        ) ??
+        benchOrder.find(
+          (player) =>
+            !used.has(player.id) &&
+            player.positions?.some((position) => lineOf(position) === lineOf(required)),
+        ) ??
+        orderedEligible.find(
+          (player) =>
+            !used.has(player.id) &&
+            player.positions?.some((position) => lineOf(position) === lineOf(required)),
+        ) ??
+        benchOrder.find((player) => !used.has(player.id)) ??
+        orderedEligible.find((player) => !used.has(player.id));
+      if (!chosen) continue;
+      if (!chosen.positions?.includes(required)) {
+        forcedSlots.push(`${chosen.name} de ${required}`);
+      }
       used.add(chosen.id);
       repairedIds[index] = chosen.id;
     }
   }
 
-  if (repairedIds.length === 11 && repairedIds.every(Boolean)) {
-    return {
-      players: repairedIds.map((id) => eligibleById.get(id)!).filter(Boolean),
-      formation: preferredFormation,
-    };
+  const players = repairedIds
+    .map((id) => eligibleById.get(id))
+    .filter((player): player is Player => !!player);
+  let lineupNotice: string | undefined;
+  if (forcedSlots.length > 0 || players.length !== 11) {
+    lineupNotice =
+      players.length === 11
+        ? `Tu once guardado no se podía alinear tal cual y se completó sin cambiar tu formación: ${forcedSlots.join(", ")}.`
+        : `Tu once guardado quedó imposible: solo había ${players.length} jugadores disponibles y el partido se resolvió sin bloquear el avance.`;
+    const fixtureId = options?.fixture?.fixtureId;
+    const noticeDate =
+      options?.fixture?.date && /^\d{4}-\d{2}-\d{2}$/.test(options.fixture.date)
+        ? options.fixture.date
+        : store.currentDate;
+    if (fixtureId) {
+      save.seasonNotifications = appendSeasonInboxNotification(
+        save.seasonNotifications ?? [],
+        {
+          id: `${save.season}:lineup_completed:${fixtureId}`,
+          type: "lineup_completed",
+          season: save.season,
+          date: noticeDate,
+          teamId,
+          message: lineupNotice,
+          read: false,
+        },
+      );
+    }
   }
-
-  const fixtureContext = options?.fixture
-    ? normalizeCpuFixtureContext(teamId, options.fixture)
-    : findNextCpuFixture(save, teamId);
-  const rotationSeed = `${save.season}:${teamId}:${fixtureContext?.fixtureId ?? save.currentMatchday[lg] ?? 0}:user-repair`;
-  const repaired = generateCPUXI(
-    squad,
-    unavailable,
-    team,
-    preferredFormation,
-    rotationSeed,
-    fixtureContext,
-  );
-  const players = buildAiMatchSquad(
-    teamId,
-    repaired.ids.map((id) => store.getSimPlayer(id)).filter((player): player is Player => !!player),
-    unavailable,
-    squad,
-    repaired.formation,
-  );
-  return { players, formation: repaired.formation };
+  return {
+    players: withRecoveryAtFixtureDate(players, fixtureDate, store.currentDate),
+    formation: preferredFormation,
+    lineupNotice,
+  } as {
+    players: Player[];
+    formation: FormationName;
+    lineupNotice?: string;
+  };
 }
 
 /**
@@ -4417,13 +5118,15 @@ export function getStarters(
   return getStartersWithFormation(save, teamId, options).players;
 }
 
+/** Banquillo simulado de 12 convocados (29-12-2026): antes se recortaba a 7 y los puestos 8-12 no existían al simular/saltar. */
 function getCupSimulationBench(
   save: SaveGame,
   teamId: string,
   xi: Player[],
   competition: SuspensionCompetition = "cup",
+  fixtureDate?: string,
 ): Player[] {
-  const configured = getBenchForTeam(save, teamId, xi, competition);
+  const configured = getBenchForTeam(save, teamId, xi, competition, fixtureDate);
   if (configured.length > 0) return configured;
 
   // Cup simulation must still have legal substitutes even in the preliminary
@@ -4440,20 +5143,21 @@ function getCupSimulationBench(
   );
   const team = teamById(teamId);
   const md = team ? (save.currentMatchday[team.league] ?? 1) : 1;
-  const currentDate = store.currentDate;
+  // Lesionados a fecha del fixture, no al reloj congelado de la pasada.
+  const clockDate = validFixtureClockDate(fixtureDate) ?? store.currentDate;
   const eligible = store
     .getSimSquad(teamId)
     .filter(
-      (p) => !xiIds.has(p.id) && !suspended.has(p.id) && !isPlayerInjuredAtDate(p, currentDate, md),
+      (p) => !xiIds.has(p.id) && !suspended.has(p.id) && !isPlayerInjuredAtDate(p, clockDate, md),
     )
     .sort((a, b) => b.rating - a.rating);
-  const bench = eligible.slice(0, 7);
+  const bench = eligible.slice(0, 12);
   const keeper = eligible.find((p) => Array.isArray(p.positions) && p.positions.includes("GK"));
   if (keeper && !bench.some((p) => p.id === keeper.id)) {
-    if (bench.length >= 7) bench[bench.length - 1] = keeper;
+    if (bench.length >= 12) bench[bench.length - 1] = keeper;
     else bench.push(keeper);
   }
-  return bench;
+  return withRecoveryAtFixtureDate(bench, validFixtureClockDate(fixtureDate), store.currentDate);
 }
 
 export function getBenchForTeam(
@@ -4461,6 +5165,28 @@ export function getBenchForTeam(
   teamId: string,
   xi: Player[],
   competition: SuspensionCompetition = "league",
+  fixtureDate?: string,
+): Player[] {
+  const clockDate = validFixtureClockDate(fixtureDate);
+  // Banquillo del usuario con la energía recuperada a fecha del partido
+  // (idempotente si el once ya la recuperó en getStartersWithFormation).
+  if (clockDate && teamId === save.myTeamId) {
+    usePlayersStore.getState().recoverPlayerEnergyToDate(clockDate);
+  }
+  const bench = getBenchForTeamImpl(save, teamId, xi, competition, clockDate);
+  return withRecoveryAtFixtureDate(
+    bench,
+    clockDate,
+    usePlayersStore.getState().currentDate,
+  );
+}
+
+function getBenchForTeamImpl(
+  save: SaveGame,
+  teamId: string,
+  xi: Player[],
+  competition: SuspensionCompetition = "league",
+  fixtureDate?: string,
 ): Player[] {
   const store = usePlayersStore.getState();
   store.init();
@@ -4478,15 +5204,77 @@ export function getBenchForTeam(
       .map((s) => s.playerId),
   );
 
+  const xiIds = new Set(xi.map((p) => p.id));
+  const configured = save.substitutes?.[teamId];
+
+  // Banquillo CPU desde la foto del plan del mes (salto largo): mismo
+  // criterio (convocados válidos + mejores disponibles + portero reserva)
+  // sin materializar la plantilla. Si algo no cuadra, camino completo.
+  if (teamId !== save.myTeamId) {
+    // Plan CPU y lesionados a fecha del fixture, no al reloj congelado.
+    const benchDate = fixtureDate ?? store.currentDate;
+    const benchFromPlan = measureCalendarJumpPhase("simulation.benchPlan", () => {
+    const plans = [true, false]
+      .map((important) =>
+        CPU_XI_PLANS.get(
+          cpuXiPlanKey(teamId, important, save.formations?.[teamId] as FormationName | undefined),
+        ),
+      )
+      .filter(
+        (plan): plan is CpuXiPlan =>
+          !!plan &&
+          String(benchDate) >= plan.date &&
+          plan.membershipVersion === getTeamMembershipVersion(teamId),
+      )
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const plan = plans[0];
+    if (plan) {
+      const unavailable = new Set(suspendedPlayerIds);
+      const benchStats = store.stats;
+      for (const entry of plan.pool) {
+        const entryStats = benchStats[entry.id];
+        if (
+          entryStats &&
+          ((entryStats.injuredUntilDate && entryStats.injuredUntilDate > benchDate) ||
+            (!entryStats.injuredUntilDate && (entryStats.injuredUntil ?? 0) > 0))
+        ) {
+          unavailable.add(entry.id);
+        }
+      }
+      const poolById = new Map(plan.pool.map((entry) => [entry.id, entry]));
+      const eligible = [...plan.pool]
+        .filter((entry) => !xiIds.has(entry.id) && !unavailable.has(entry.id))
+        .sort((a, b) => b.rating - a.rating);
+      const configuredIds = (Array.isArray(configured) ? configured : []).filter(
+        (id) => poolById.has(id) && !xiIds.has(id) && !unavailable.has(id),
+      );
+      const combinedIds: string[] = [];
+      for (const id of [...configuredIds, ...eligible.map((entry) => entry.id)]) {
+        if (!combinedIds.includes(id)) combinedIds.push(id);
+      }
+      const benchIds = combinedIds.slice(0, 12);
+      const keeper = eligible.find((entry) => entry.positions.includes("GK"));
+      if (keeper && !benchIds.includes(keeper.id)) {
+        if (benchIds.length >= 12) benchIds[benchIds.length - 1] = keeper.id;
+        else benchIds.push(keeper.id);
+      }
+      const bench = benchIds
+        .map((id) => store.getSimPlayer(id))
+        .filter((player): player is Player => !!player && !unavailable.has(player.id));
+      if (bench.length === benchIds.length) return bench;
+    }
+    return null;
+    });
+    if (benchFromPlan) return benchFromPlan;
+  }
+
   const squad = store.getSimSquad(teamId);
-  const currentDate = store.currentDate;
+  const clockDate = fixtureDate ?? store.currentDate;
   const injuredIds = new Set(
-    squad.filter((p) => isPlayerInjuredAtDate(p, currentDate, md)).map((p) => p.id),
+    squad.filter((p) => isPlayerInjuredAtDate(p, clockDate, md)).map((p) => p.id),
   );
   const unavailable = new Set([...suspendedPlayerIds, ...injuredIds]);
 
-  const xiIds = new Set(xi.map((p) => p.id));
-  const configured = save.substitutes?.[teamId];
 
   // Respeta los suplentes elegidos y completa automáticamente con reservas
   // disponibles cuando hay bajas, evitando banquillos vacíos en simulaciones.
@@ -4498,13 +5286,16 @@ export function getBenchForTeam(
     const eligible = squad
       .filter((p) => !xiIds.has(p.id) && !unavailable.has(p.id))
       .sort((a, b) => b.rating - a.rating);
+    // Convocatoria completa de 12: se respeta tal cual, en su orden, sin
+    // cambiar al duodécimo por un portero reserva no convocado.
+    if (configuredPlayers.length >= 12) return configuredPlayers.slice(0, 12);
     const combined = [
       ...new Map([...configuredPlayers, ...eligible].map((p) => [p.id, p])).values(),
     ];
-    const bench = combined.slice(0, 7);
+    const bench = combined.slice(0, 12);
     const keeper = eligible.find((p) => isGoalkeeper(p.positions));
     if (keeper && !bench.some((p) => p.id === keeper.id)) {
-      if (bench.length >= 7) bench[bench.length - 1] = keeper;
+      if (bench.length >= 12) bench[bench.length - 1] = keeper;
       else bench.push(keeper);
     }
     return bench;
@@ -4513,7 +5304,7 @@ export function getBenchForTeam(
   // La IA conserva sus jugadores convocados válidos, pero también completa la
   // lista desde la plantilla para no quedarse sin cambios por una convocatoria
   // antigua/incompleta. Se reserva SIEMPRE un portero suplente si hay alguno
-  // disponible, incluso si su valoración no entra entre los siete mejores.
+  // disponible, incluso si su valoración no entra entre los doce mejores.
   const configuredPlayers = (Array.isArray(configured) ? configured : [])
     .map((id) => squad.find((p) => p.id === id))
     .filter((p): p is Player => !!p)
@@ -4528,12 +5319,12 @@ export function getBenchForTeam(
     seenBench.add(player.id);
     combined.push(player);
   }
-  const bench = combined.slice(0, 7);
+  const bench = combined.slice(0, 12);
   const reserveKeeper = eligible.find(
     (p) => Array.isArray(p.positions) && p.positions.includes("GK"),
   );
   if (reserveKeeper && !bench.some((p) => p.id === reserveKeeper.id)) {
-    if (bench.length >= 7) bench[bench.length - 1] = reserveKeeper;
+    if (bench.length >= 12) bench[bench.length - 1] = reserveKeeper;
     else bench.push(reserveKeeper);
   }
   return bench;
@@ -4547,14 +5338,14 @@ export function getBenchForTeam(
  * posición. El orden del array coincide con los huecos de la formación.
  *
  * Si algún titular del usuario no está disponible (lesión/sanción/traspaso), se
- * sustituye EN SU HUECO por el mejor jugador disponible de su misma demarcación,
- * porque en una simulación automática el usuario no puede intervenir.
+ * sustituye EN SU HUECO por el suplente guardado de su demarcación o el mejor
+ * natural, porque en una simulación automática el usuario no puede intervenir.
  */
 export function getCalendarMatchTeamData(
   save: SaveGame,
   teamId: string,
   fixture: { id: string; homeTeam: string; awayTeam: string; matchday: number; date?: string },
-): { players: Player[]; formation: FormationName; bench: Player[] } {
+): { players: Player[]; formation: FormationName; bench: Player[]; lineupNotice?: string } {
   const isHome = fixture.homeTeam === teamId;
   const base = getStartersWithFormation(save, teamId, {
     fixture: {
@@ -4566,41 +5357,10 @@ export function getCalendarMatchTeamData(
       date: fixture.date,
     },
   });
-  let players = base.players;
-
-  if (teamId === save.myTeamId) {
-    const store = usePlayersStore.getState();
-    const team = teamById(teamId);
-    const md = team ? (save.currentMatchday?.[team.league] ?? 1) : 1;
-    const squad = store.getSimSquad(teamId).filter((p) => p.teamId === teamId);
-    const unavailable = new Set([
-      ...getSuspendedPlayerIdsForCompetition(save, teamId, "league"),
-      ...squad.filter((p) => isPlayerInjuredAtDate(p, store.currentDate, md)).map((p) => p.id),
-    ]);
-    if (team) {
-      const selection = generateCPUXI(
-        squad,
-        unavailable,
-        team,
-        base.formation,
-        `${fixture.id}:${teamId}:calendar-auto-xi`,
-        {
-          competition: "league",
-          matchday: fixture.matchday,
-          opponentId: isHome ? fixture.awayTeam : fixture.homeTeam,
-          isHome,
-        },
-      );
-      const byId = new Map(squad.map((p) => [p.id, p]));
-      const selectedPlayers = selection.ids
-        .map((id) => byId.get(id))
-        .filter((p): p is Player => !!p);
-      if (selectedPlayers.length === 11) {
-        players = selectedPlayers;
-        base.formation = selection.formation;
-      }
-    }
-  }
+  // Sin regeneración CPU para el usuario: base ya trae su once, formación
+  // y sustituciones en hueco. Antes este bloque lo sustituía por el mejor
+  // once por media y otra formación, ignorando sus rotaciones al saltar.
+  const players = base.players;
 
   // Nunca rellenar huecos con futbolistas fuera de posición. Si la plantilla
   // no permite un once legal, dejar constancia en vez de inventar demarcaciones.
@@ -4614,7 +5374,8 @@ export function getCalendarMatchTeamData(
   return {
     players,
     formation: base.formation,
-    bench: players.length > 0 ? getBenchForTeam(save, teamId, players, "league") : [],
+    bench: players.length > 0 ? getBenchForTeam(save, teamId, players, "league", fixture.date) : [],
+    lineupNotice: (base as any).lineupNotice,
   };
 }
 
@@ -4912,157 +5673,10 @@ function applyMatchToStatsImpl(
     }
   }
 
-  // Auto-update user's lineup if their players got injured or red-carded during the match
-
-  const isUserMatch = fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId;
-
-  if (isUserMatch) {
-    const userTeamId = save.myTeamId;
-
-    const userLineup = save.lineups[userTeamId] || [];
-
-    const squad = store.getSimSquad(userTeamId);
-
-    const leagueMd = save.currentMatchday[save.myLeague];
-
-    console.log("Auto-update lineup check:", {
-      userTeamId,
-      userLineupLength: userLineup.length,
-      squadSize: squad.length,
-      leagueMd,
-    });
-
-    // Get red carded players for user's team
-
-    const redCardedPlayerIds = new Set(
-      (r.cards || [])
-
-        .filter(
-          (c) =>
-            (c.cardType === "red" || c.isSecondYellow) && squad.find((p) => p.id === c.playerId),
-        )
-
-        .map((c) => c.playerId),
-    );
-
-    // Get injured players for user's team
-
-    const injuredPlayerIds = new Set(
-      (r.injuries || [])
-
-        .filter((inj) => squad.find((p) => p.id === inj.playerId))
-
-        .map((inj) => inj.playerId),
-    );
-
-    console.log("Players to remove:", {
-      redCarded: Array.from(redCardedPlayerIds),
-      injured: Array.from(injuredPlayerIds),
-    });
-
-    // Players that need to be removed from starting XI
-
-    const playersToRemove = new Set([...redCardedPlayerIds, ...injuredPlayerIds]);
-
-    if (playersToRemove.size > 0) {
-      let newLineup = [...userLineup];
-
-      const benchPlayers = squad.filter((p) => !userLineup.includes(p.id));
-
-      console.log("Bench players:", benchPlayers.length);
-
-      // For each player to remove, find a replacement from bench
-
-      // Fase M: estaba declarado dentro del bucle y se usaba fuera
-      // (ReferenceError al rellenar el banquillo). No cambia en el bucle.
-      const suspendedPlayerIds = getSuspendedPlayerIdsForCompetition(
-        updatedSave,
-        userTeamId,
-        fixture.competition,
-      );
-
-      for (const playerIdToRemove of playersToRemove) {
-        const playerToRemove = squad.find((p) => p.id === playerIdToRemove);
-
-        if (!playerToRemove) continue;
-
-        const idx = newLineup.indexOf(playerIdToRemove);
-
-        if (idx === -1) continue; // Player not in starting XI
-
-        // Find a healthy replacement from bench (not injured, not suspended, same position)
-
-        const replacement = benchPlayers.find(
-          (p) =>
-            !isPlayerInjuredAtDate(p, usePlayersStore.getState().currentDate, leagueMd) &&
-            !suspendedPlayerIds.has(p.id) &&
-            p.positions.some((pos) => playerToRemove.positions.includes(pos)),
-        );
-
-        if (replacement) {
-          // Replace the player
-
-          newLineup[idx] = replacement.id;
-
-          console.log(`Replaced ${playerToRemove.name} with ${replacement.name}`);
-        } else {
-          // No replacement available, move to end of lineup (will be filtered out later)
-
-          newLineup = newLineup.filter((id) => id !== playerIdToRemove);
-
-          console.log(`Removed ${playerToRemove.name} - no replacement available`);
-        }
-      }
-
-      // Ensure we have exactly 11 players in the lineup
-
-      if (newLineup.length < 11) {
-        // Add any available bench players to fill the lineup
-
-        const availableBench = benchPlayers.filter(
-          (p) =>
-            !isPlayerInjuredAtDate(p, usePlayersStore.getState().currentDate, leagueMd) &&
-            !suspendedPlayerIds.has(p.id) &&
-            !playersToRemove.has(p.id) &&
-            !newLineup.includes(p.id),
-        );
-
-        console.log("Available bench for filling:", availableBench.length);
-
-        while (newLineup.length < 11 && availableBench.length > 0) {
-          newLineup.push(availableBench.shift()!.id);
-        }
-
-        // If still not enough players, add ANY available player as last resort
-
-        if (newLineup.length < 11) {
-          const anyAvailable = squad.filter(
-            (p) =>
-              !newLineup.includes(p.id) &&
-              !playersToRemove.has(p.id) &&
-              !suspendedPlayerIds.has(p.id) &&
-              !isPlayerInjuredAtDate(p, usePlayersStore.getState().currentDate, leagueMd),
-          );
-
-          console.log("Adding any available players as last resort:", anyAvailable.length);
-
-          while (newLineup.length < 11 && anyAvailable.length > 0) {
-            newLineup.push(anyAvailable.shift()!.id);
-          }
-        }
-      }
-
-      console.log("Final lineup length:", newLineup.length);
-
-      // Only update if we have exactly 11 players
-
-      if (newLineup.length === 11) {
-        updatedSave = setLineup(updatedSave, userTeamId, newLineup);
-      } else {
-        console.error("Failed to maintain 11 players in lineup, keeping original");
-      }
-    }
-  }
+  // El once guardado NO se reescribe tras lesión/roja (29-12-2026): la
+  // sustitución en hueco la hace getStartersWithFormation en cada partido
+  // y el titular vuelve solo al recuperarse o cumplir sanción. Antes el
+  // auto-ajuste lo sacaba para siempre y metía a otro de la plantilla.
 
   // Clean sheets / ratings / MOTM are also performance stats. Live matches
   // already committed them from the actual chronicle, so skip this block there.
@@ -5141,6 +5755,10 @@ function applyMatchToStatsImpl(
     } catch {}
   }
 
+  // Moral del rival CPU también en la ruta del usuario (liga/copa/vivo);
+  // el equipo del usuario queda excluido dentro del helper.
+  applyCpuMoraleAfterMatch(store, r as SimResult, fixture.homeId, fixture.awayId, save.myTeamId);
+
   if (
     (fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId) &&
     !r.satisfactionApplied
@@ -5202,6 +5820,14 @@ function appendSeasonInboxNotification(
  * Solo se notifica si el ganador pertenece al club del usuario y todas las
  * jornadas/partidos del ámbito correspondiente ya tienen resultado.
  */
+/**
+ * Mejor jugador ya evaluado por jornada/mes (salto largo 29-12-2026): si no
+ * era del usuario, no se guardaba nada y la evaluación (ratings estimados
+ * de ~40 partidos) se repetía cada día durante 7 días. La clave lleva el
+ * mes actual porque las medias dinámicas solo cambian al cambiar de mes.
+ */
+const MAILBOX_EVALUATED_BEST = new Map<string, string>();
+
 function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): SaveGame {
   const userTeamId = save.myTeamId;
   if (!userTeamId) return save;
@@ -5257,14 +5883,15 @@ function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): 
         Number.isFinite(Number(fixture.result.homeGoals)) &&
         Number.isFinite(Number(fixture.result.awayGoals)),
     );
-  const latestDate = (fixtures: Fixture[]) =>
-    fixtures
-      .map((fixture) => fixture.date)
-      .filter(Boolean)
-      .sort()
-      .at(-1) ?? currentDate;
-  const recentEnough = (date: string) =>
-    !date || !currentDate || date >= addDaysToIso(currentDate, -7);
+  const latestDate = (fixtures: Fixture[]) => {
+    let latest: string | undefined;
+    for (const fixture of fixtures) {
+      if (fixture.date && (!latest || fixture.date > latest)) latest = fixture.date;
+    }
+    return latest ?? currentDate;
+  };
+  const recentThreshold = currentDate ? addDaysToIso(currentDate, -7) : "";
+  const recentEnough = (date: string) => !date || !currentDate || date >= recentThreshold;
 
   // Jugador de cada jornada de la liga del usuario.
   const byMatchday = new Map<number, Fixture[]>();
@@ -5280,7 +5907,11 @@ function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): 
     if (!recentEnough(date)) continue;
     const id = `${save.season}:player_of_round:${save.myLeague}:${matchday}`;
     if (notificationIds.has(id)) continue;
+    const evaluatedKey = `${id}|${currentDate.slice(0, 7)}`;
+    if (MAILBOX_EVALUATED_BEST.has(evaluatedKey)) continue;
     const best = bestPlayer(fixtures);
+    if (MAILBOX_EVALUATED_BEST.size > 5000) MAILBOX_EVALUATED_BEST.clear();
+    MAILBOX_EVALUATED_BEST.set(evaluatedKey, best?.teamId ?? "");
     if (!best || best.teamId !== userTeamId) continue;
     notifications = appendSeasonInboxNotification(notifications, {
       id,
@@ -5364,7 +5995,11 @@ function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): 
     if (!recentEnough(date)) continue;
     const id = `${save.season}:player_of_month:${save.myLeague}:${month}`;
     if (notificationIds.has(id)) continue;
+    const evaluatedKey = `${id}|${currentDate.slice(0, 7)}`;
+    if (MAILBOX_EVALUATED_BEST.has(evaluatedKey)) continue;
     const best = bestMonthlyPlayer(fixtures);
+    if (MAILBOX_EVALUATED_BEST.size > 5000) MAILBOX_EVALUATED_BEST.clear();
+    MAILBOX_EVALUATED_BEST.set(evaluatedKey, best?.teamId ?? "");
     if (!best || best.teamId !== userTeamId) continue;
     const monthLabel = new Intl.DateTimeFormat("es-ES", {
       month: "long",
@@ -5417,7 +6052,11 @@ function addCompletedLeagueRoundInboxNews(save: SaveGame, currentDate: string): 
     if (!recentEnough(date)) continue;
     const id = `${save.season}:player_of_european_round:${roundKey}`;
     if (notificationIds.has(id)) continue;
+    const evaluatedKey = `${id}|${currentDate.slice(0, 7)}`;
+    if (MAILBOX_EVALUATED_BEST.has(evaluatedKey)) continue;
     const best = bestPlayer(fixtures);
+    if (MAILBOX_EVALUATED_BEST.size > 5000) MAILBOX_EVALUATED_BEST.clear();
+    MAILBOX_EVALUATED_BEST.set(evaluatedKey, best?.teamId ?? "");
     if (!best || best.teamId !== userTeamId) continue;
     const competitionName = roundKey.startsWith("ucl:")
       ? "Champions League"
@@ -5501,6 +6140,18 @@ function applyUserMatchPlayerSystems(
       playerName: player.name,
       teamId: userTeamId,
       message: `${player.name} ha sufrido una lesión${bodyPart} durante el partido contra ${opponentName}.${duration}`,
+      read: false,
+    });
+  }
+
+  if ((fixture.result as any).lineupNotice) {
+    seasonNotifications = appendSeasonInboxNotification(seasonNotifications, {
+      id: `${save.season}:lineup_completed:${fixture.id}`,
+      type: "lineup_completed",
+      season: save.season,
+      date: fixtureDate,
+      teamId: userTeamId,
+      message: String((fixture.result as any).lineupNotice),
       read: false,
     });
   }
@@ -5624,10 +6275,7 @@ function teamNamesById(): Map<string, string> {
 }
 
 export function applyDailyMailboxMessages(save: SaveGame, date: string): SaveGame {
-  // Fase L: directiva/prensa/entrenamientos avanzan con el día, también
-  // en día de partido (la confianza se mueve con el resultado).
-  const withClubLife = applyClubLifeDaily(save, date);
-  const withRoundNews = addCompletedLeagueRoundInboxNews(withClubLife, date);
+  const withRoundNews = addCompletedLeagueRoundInboxNews(save, date);
   const userTeamId = withRoundNews.myTeamId;
   const store = usePlayersStore.getState();
   const squad = store.getSimSquad(userTeamId);
@@ -5910,12 +6558,12 @@ function simulateFixtureInlineInner(
   const disciplineCompetition = fixtureDisciplineCompetition(fixture);
   const homeBenchForSim =
     fixture.competition === "cup"
-      ? getCupSimulationBench(save, fixture.homeId, homeXI, disciplineCompetition)
-      : getBenchForTeam(save, fixture.homeId, homeXI, disciplineCompetition);
+      ? getCupSimulationBench(save, fixture.homeId, homeXI, disciplineCompetition, (fixture as any).date)
+      : getBenchForTeam(save, fixture.homeId, homeXI, disciplineCompetition, (fixture as any).date);
   const awayBenchForSim =
     fixture.competition === "cup"
-      ? getCupSimulationBench(save, fixture.awayId, awayXI, disciplineCompetition)
-      : getBenchForTeam(save, fixture.awayId, awayXI, disciplineCompetition);
+      ? getCupSimulationBench(save, fixture.awayId, awayXI, disciplineCompetition, (fixture as any).date)
+      : getBenchForTeam(save, fixture.awayId, awayXI, disciplineCompetition, (fixture as any).date);
 
   const leaguePlayoff = fixture.leaguePlayoff;
   // MLS F5: cada partido de playoff tiene ganador (sin global): Wild Card
@@ -5942,6 +6590,20 @@ function simulateFixtureInlineInner(
   // prórroga/penaltis en el bloque posterior; en ambos casos el partido se
   // simula como uno de liga, sin la prórroga automática de copa.
   const isLiguilla = leaguePlayoff?.kind === "liguilla";
+  const tieContext = (() => {
+    if (leaguePlayoff?.leg === 2) {
+      const leg1 = (save.fixtures[fixture.league] ?? []).find(
+        (candidate) => candidate.leaguePlayoff?.tieId === leaguePlayoff.tieId && candidate.leaguePlayoff.leg === 1,
+      );
+      if (leg1?.result) {
+        const homeAgg = leg1.homeId === fixture.homeId ? leg1.result.homeGoals : leg1.result.awayGoals;
+        const awayAgg = leg1.homeId === fixture.awayId ? leg1.result.homeGoals : leg1.result.awayGoals;
+        return { aggregateDiff: homeAgg - awayAgg, decisiveDraw: leaguePlayoff.tiebreak !== "advantage" };
+      }
+    }
+    if (isCup || leaguePlayoffDecisive) return { aggregateDiff: 0, decisiveDraw: true };
+    return null;
+  })();
   let result: any;
   try {
     result =
@@ -5956,7 +6618,9 @@ function simulateFixtureInlineInner(
             homeFormation: homeFormationForSim,
             awayFormation: awayFormationForSim,
             competitionProfile,
-          })
+            matchContext: matchContextForFixture(fixture, home, away),
+            tie: tieContext,
+          } as any)
         : fast
           ? simulateMatchFast(home, away, homeXI, awayXI, {
               homeBench: homeBenchForSim,
@@ -5966,6 +6630,8 @@ function simulateFixtureInlineInner(
               homeFormation: homeFormationForSim,
               awayFormation: awayFormationForSim,
               competitionProfile,
+              matchContext: matchContextForFixture(fixture, home, away),
+              tie: tieContext,
             })
           : simulateMatch(home, away, homeXI, awayXI, {
               homeBench: homeBenchForSim,
@@ -5975,6 +6641,8 @@ function simulateFixtureInlineInner(
               homeFormation: homeFormationForSim,
               awayFormation: awayFormationForSim,
               competitionProfile,
+              matchContext: matchContextForFixture(fixture, home, away),
+              tie: tieContext,
             });
   } catch (error) {
     // Última barrera de seguridad: una carrera no puede quedarse bloqueada
@@ -5993,6 +6661,7 @@ function simulateFixtureInlineInner(
         homeFormation: homeFormationForSim,
         awayFormation: awayFormationForSim,
         competitionProfile,
+        matchContext: matchContextForFixture(fixture, home, away),
       });
     } catch (fallbackError) {
       console.error(
@@ -6039,9 +6708,12 @@ function simulateFixtureInlineInner(
           regularSubstitutions: result.substitutions ?? [],
           regularCards: result.cards ?? [],
           regularInjuries: result.injuries ?? [],
+          homeFormation: (result as any).homeFormation,
+          awayFormation: (result as any).awayFormation,
           homeTactics: loadTactics(fixture.homeId),
           awayTactics: loadTactics(fixture.awayId),
           competitionProfile: "cup",
+          matchContext: matchContextForFixture(fixture, home, away),
         });
         result = {
           ...result,
@@ -6134,6 +6806,9 @@ function simulateFixtureInlineInner(
     };
   }
 
+  const lineupNotice =
+    (homeData as any).lineupNotice ?? (awayData as any).lineupNotice;
+  if (lineupNotice && result) result = { ...result, lineupNotice };
   return { ...fixture, result };
 }
 
@@ -6170,6 +6845,8 @@ function promotionAggregateAfter90(save: SaveGame, fixture: Fixture, result: Sim
  * given day. They are stored in cupFixtures so saves, stats, match reports and
  * the normal match screen use the same durable fixture pipeline as cup ties.
  */
+let promotionEnsureGuard = { key: "", date: "" };
+
 export function simulatePromotionPlayoffsThroughDate(
   save: SaveGame,
   cutoffDate: string,
@@ -6179,8 +6856,24 @@ export function simulatePromotionPlayoffsThroughDate(
   // eliminatoria concreta pueden impedir el avance/rollover. Cada partido
   // que falle se resuelve por fuerza determinista y se sigue con el resto.
   let next: SaveGame;
+  // Guarda de ensure (salto largo): los cuadros nacen al acabar la regular
+  // (primavera) o al resolverse la ronda anterior; escanear todas las
+  // fronteras a diario desde agosto era trabajo tirado. La primera pasada
+  // de la temporada siempre es completa (save heredado con playoffs
+  // vencidos) y desde marzo se vuelve al ritmo diario.
+  const ensureKey = `${save.season}|${save.myTeamId}`;
+  const ensureMonth = Number(cutoffDate.slice(5, 7));
+  const skipEnsure =
+    ensureMonth >= 8 || ensureMonth <= 2
+      ? promotionEnsureGuard.key === ensureKey && promotionEnsureGuard.date <= cutoffDate
+      : false;
   try {
-    next = ensurePromotionPlayoffFixtures(save, cutoffDate);
+    next = skipEnsure
+      ? save
+      : measureCalendarJumpPhase("simulation.promotionEnsure", () =>
+          ensurePromotionPlayoffFixtures(save, cutoffDate),
+        );
+    if (!skipEnsure) promotionEnsureGuard = { key: ensureKey, date: cutoffDate };
   } catch (error) {
     warnOnce(
       "promotion-playoffs:ensure",
@@ -6192,6 +6885,29 @@ export function simulatePromotionPlayoffsThroughDate(
   const seasonStartYear = getSeasonStartYear(next.season);
   const userTeamId = next.myTeamId;
   const processed = new Set<string>();
+
+  // Guarda barata: los playoffs caen en mayo/junio; el resto del año no
+  // hay nada vencido y el bucle de escaneo completo por día es trabajo
+  // tirado. Solo se entra si algún playoff sin jugar ya venció.
+  let anyDue = false;
+  for (const list of Object.values(next.cupFixtures ?? {})) {
+    if (!Array.isArray(list)) continue;
+    for (const fixture of list) {
+      if (!fixture.promotionPlayoff || fixture.result) continue;
+      if (
+        !includeUserTeam &&
+        (fixture.homeId === userTeamId || fixture.awayId === userTeamId)
+      )
+        continue;
+      const date = getCupFixtureDateIso(fixture, seasonStartYear);
+      if (date && date <= cutoffDate) {
+        anyDue = true;
+        break;
+      }
+    }
+    if (anyDue) break;
+  }
+  if (!anyDue) return next;
 
   for (let iteration = 0; iteration < 200; iteration += 1) {
     const pending = Object.entries(next.cupFixtures ?? {})
@@ -6277,17 +6993,20 @@ export function simulatePromotionPlayoffsThroughDate(
           if (home && away && homeData.players.length === 11 && awayData.players.length === 11) {
             const homeXI = homeData.players;
             const awayXI = awayData.players;
-            const homeBench = getCupSimulationBench(next, fixture.homeId, homeXI, "cup");
-            const awayBench = getCupSimulationBench(next, fixture.awayId, awayXI, "cup");
+            const homeBench = getCupSimulationBench(next, fixture.homeId, homeXI, "cup", (fixture as any).date ?? getCupFixtureDateIso(fixture, getSeasonStartYear(next.season)) ?? undefined);
+            const awayBench = getCupSimulationBench(next, fixture.awayId, awayXI, "cup", (fixture as any).date ?? getCupFixtureDateIso(fixture, getSeasonStartYear(next.season)) ?? undefined);
             const extraTime = simulateExtraTime(home, away, homeXI, awayXI, {
               homeBench,
               awayBench,
               regularSubstitutions: result.substitutions ?? [],
               regularCards: result.cards ?? [],
               regularInjuries: result.injuries ?? [],
+              homeFormation: (result as any).homeFormation,
+              awayFormation: (result as any).awayFormation,
               homeTactics: loadTactics(fixture.homeId),
               awayTactics: loadTactics(fixture.awayId),
               competitionProfile: "cup",
+              matchContext: matchContextForFixture(fixture, home, away),
             });
             result = {
               ...result,
@@ -6883,6 +7602,7 @@ export function getSurvivingCupTeams(save: SaveGame, league: LeagueId): string[]
  */
 
 export function simulateCupMatchday(save: SaveGame, league: LeagueId, matchday: number): SaveGame {
+  if (isSaveWriteBlocked()) return save;
   let next: SaveGame = createFastMutationSnapshot(save);
 
   const sourceCupFixtures = next.cupFixtures[league];
@@ -6963,6 +7683,8 @@ export async function simulateCupMatchdayLayered(
   onProgress?: (processed: number, total: number) => void,
   onlyLeague?: LeagueId,
 ): Promise<SaveGame> {
+  // Solo-lectura (segunda pestaña): no simular, devolver tal cual.
+  if (isSaveWriteBlocked()) return save;
   const BATCH_SIZE = 100;
 
   const userLeague = save.myLeague;
@@ -7103,12 +7825,14 @@ export async function simulateCupMatchdayLayered(
             fixture.homeId,
             homeXI,
             fixture.competition,
+            (fixture as any).date ?? getCupFixtureDateIso(fixture, getSeasonStartYear(next.season)) ?? undefined,
           );
           const awayBench = getCupSimulationBench(
             next,
             fixture.awayId,
             awayXI,
             fixture.competition,
+            (fixture as any).date ?? getCupFixtureDateIso(fixture, getSeasonStartYear(next.season)) ?? undefined,
           );
 
           result = simulateCupMatch(home, away, homeXI, awayXI, {
@@ -7118,6 +7842,7 @@ export async function simulateCupMatchdayLayered(
             awayTactics: getCachedTactics(fixture.awayId),
             homeFormation: homeData.formation,
             awayFormation: awayData.formation,
+            matchContext: matchContextForFixture(fixture, home, away),
           });
 
           next = applyMatchToStats(next, { ...fixture, result });
@@ -7154,8 +7879,8 @@ export async function simulateCupMatchdayLayered(
           });
           continue;
         }
-        const homeBench = getCupSimulationBench(next, fixture.homeId, homeXI, fixture.competition);
-        const awayBench = getCupSimulationBench(next, fixture.awayId, awayXI, fixture.competition);
+        const homeBench = getCupSimulationBench(next, fixture.homeId, homeXI, fixture.competition, (fixture as any).date ?? getCupFixtureDateIso(fixture, getSeasonStartYear(next.season)) ?? undefined);
+        const awayBench = getCupSimulationBench(next, fixture.awayId, awayXI, fixture.competition, (fixture as any).date ?? getCupFixtureDateIso(fixture, getSeasonStartYear(next.season)) ?? undefined);
 
         result = simulateMatchFast(home, away, homeXI, awayXI, {
           homeBench,
@@ -7165,6 +7890,7 @@ export async function simulateCupMatchdayLayered(
           homeFormation: homeData.formation,
           awayFormation: awayData.formation,
           competitionProfile: "cup",
+          matchContext: matchContextForFixture(fixture, home, away),
         });
 
         if (result.homeGoals === result.awayGoals) {
@@ -7174,9 +7900,12 @@ export async function simulateCupMatchdayLayered(
             regularSubstitutions: result.substitutions ?? [],
             regularCards: result.cards ?? [],
             regularInjuries: result.injuries ?? [],
+            homeFormation: (result as any).homeFormation,
+            awayFormation: (result as any).awayFormation,
             homeTactics: loadTactics(fixture.homeId),
             awayTactics: loadTactics(fixture.awayId),
             competitionProfile: "cup",
+            matchContext: matchContextForFixture(fixture, home, away),
           });
           result.substitutions = [
             ...(result.substitutions ?? []),
@@ -7342,6 +8071,7 @@ export async function simulateRemainingCupMatches(
   currentRound: string,
   onProgress?: (processed: number, total: number) => void,
 ): Promise<SaveGame> {
+  if (isSaveWriteBlocked()) return save;
   let next: SaveGame = createFastMutationSnapshot(save);
 
   // The round simulator updates cup fixture entries in-place. Clone only the
@@ -7464,13 +8194,14 @@ export async function simulateRemainingCupMatches(
           continue;
         } else {
           result = simulateMatchFast(home, away, homeXI, awayXI, {
-            homeBench: getCupSimulationBench(next, f.homeId, homeXI, f.competition),
-            awayBench: getCupSimulationBench(next, f.awayId, awayXI, f.competition),
+            homeBench: getCupSimulationBench(next, f.homeId, homeXI, f.competition, (f as any).date ?? getCupFixtureDateIso(f, getSeasonStartYear(next.season)) ?? undefined),
+            awayBench: getCupSimulationBench(next, f.awayId, awayXI, f.competition, (f as any).date ?? getCupFixtureDateIso(f, getSeasonStartYear(next.season)) ?? undefined),
             homeTactics: getCachedCupTactics(f.homeId),
             awayTactics: getCachedCupTactics(f.awayId),
             homeFormation: homeData.formation,
             awayFormation: awayData.formation,
             competitionProfile: "cup",
+            matchContext: matchContextForFixture(f, home, away),
           });
 
           // Handle cup draws: extra time and penalties
@@ -7478,17 +8209,20 @@ export async function simulateRemainingCupMatches(
           if (result.homeGoals === result.awayGoals) {
             // Simulate extra time
 
-            const homeBench = getCupSimulationBench(next, f.homeId, homeXI, f.competition);
-            const awayBench = getCupSimulationBench(next, f.awayId, awayXI, f.competition);
+            const homeBench = getCupSimulationBench(next, f.homeId, homeXI, f.competition, (f as any).date ?? getCupFixtureDateIso(f, getSeasonStartYear(next.season)) ?? undefined);
+            const awayBench = getCupSimulationBench(next, f.awayId, awayXI, f.competition, (f as any).date ?? getCupFixtureDateIso(f, getSeasonStartYear(next.season)) ?? undefined);
             const etResult = simulateExtraTime(home, away, homeXI, awayXI, {
               homeBench,
               awayBench,
               regularSubstitutions: result.substitutions ?? [],
               regularCards: result.cards ?? [],
               regularInjuries: result.injuries ?? [],
+              homeFormation: (result as any).homeFormation,
+              awayFormation: (result as any).awayFormation,
               homeTactics: getCachedCupTactics(f.homeId),
               awayTactics: getCachedCupTactics(f.awayId),
               competitionProfile: "cup",
+              matchContext: matchContextForFixture(f, home, away),
             });
 
             result.substitutions = [
@@ -7562,8 +8296,8 @@ export async function simulateRemainingCupMatches(
           });
           continue;
         }
-        const homeBench = getCupSimulationBench(next, f.homeId, homeXI, f.competition);
-        const awayBench = getCupSimulationBench(next, f.awayId, awayXI, f.competition);
+        const homeBench = getCupSimulationBench(next, f.homeId, homeXI, f.competition, (f as any).date ?? getCupFixtureDateIso(f, getSeasonStartYear(next.season)) ?? undefined);
+        const awayBench = getCupSimulationBench(next, f.awayId, awayXI, f.competition, (f as any).date ?? getCupFixtureDateIso(f, getSeasonStartYear(next.season)) ?? undefined);
         result = simulateMatchFast(home, away, homeXI, awayXI, {
           homeBench,
           awayBench,
@@ -7572,6 +8306,7 @@ export async function simulateRemainingCupMatches(
           homeFormation: homeData.formation,
           awayFormation: awayData.formation,
           competitionProfile: "cup",
+          matchContext: matchContextForFixture(f, home, away),
         });
 
         // Handle cup draws: extra time and penalties for background countries
@@ -7585,9 +8320,12 @@ export async function simulateRemainingCupMatches(
             regularSubstitutions: result.substitutions ?? [],
             regularCards: result.cards ?? [],
             regularInjuries: result.injuries ?? [],
+            homeFormation: (result as any).homeFormation,
+            awayFormation: (result as any).awayFormation,
             homeTactics: getCachedCupTactics(f.homeId),
             awayTactics: getCachedCupTactics(f.awayId),
             competitionProfile: "cup",
+            matchContext: matchContextForFixture(f, home, away),
           });
           result.substitutions = [
             ...(result.substitutions ?? []),
@@ -8217,6 +8955,31 @@ export function playSpecificFixture(
 export function commitLiveFixtureResult(save: SaveGame, fixtureId: string, result: any): SaveGame {
   if (!result) return save;
 
+  // Idempotencia persistida (29-12-2026): si la partida ya confirmó este
+  // fixture, un segundo commit (refresco/rejuego) actualiza el resultado
+  // guardado —p. ej. la prórroga— pero no vuelve a aplicar clasificación,
+  // tarjetas ni progresión. Antes solo se miraba la bandera del resultado
+  // entrante, y un rejuego traía un provisional sin bandera.
+  const existingLists: any[][] = [
+    save.fixtures?.[save.myLeague] ?? [],
+    ...Object.values(save.cupFixtures ?? {}),
+    save.uclFixtures ?? [],
+    (save as any).uelFixtures ?? [],
+    (save as any).ueclFixtures ?? [],
+    save.libertadoresFixtures ?? [],
+    save.sudamericanaFixtures ?? [],
+    save.afcFixtures ?? [],
+    save.faseL?.fixtures ?? [],
+  ];
+  const existingFixture = existingLists
+    .filter(Array.isArray)
+    .flatMap((list) => list)
+    .find((f: any) => f?.id === fixtureId);
+  const alreadyCommittedInSave =
+    (existingFixture?.result as any)?.liveCommitted === true ||
+    (existingFixture?.result as any)?.liveStatsCommitted === true ||
+    hasCommittedFixtureStats(save, fixtureId);
+
   let next: SaveGame = createFastMutationSnapshot(save);
   let fixture: Fixture | undefined;
   let competition: "league" | "cup" | "ucl" | "european" | "continental" | undefined;
@@ -8316,7 +9079,7 @@ export function commitLiveFixtureResult(save: SaveGame, fixtureId: string, resul
 
   if (!fixture || !competition) return save;
 
-  if (!result.liveCommitted) {
+  if (!result.liveCommitted && !alreadyCommittedInSave) {
     const officialFixture = { ...fixture, result: { ...result, liveCommitted: true } };
 
     if (competition === "league") {
@@ -8622,6 +9385,7 @@ export function repairPlaceholderCalendarResults(save: SaveGame): {
       awayTactics: loadTactics(fixture.awayId),
       homeFormation: homeData.formation,
       awayFormation: awayData.formation,
+      matchContext: matchContextForFixture(fixture, home, away),
     });
 
     const repairedFixture = { ...next.fixtures[league][index], result };
@@ -8879,6 +9643,16 @@ export function simulateBackgroundLeaguesOnly(
   );
 }
 
+/**
+ * Guarda de próxima jornada de fondo (salto largo): escanear las 46 ligas
+ * (~14.000 fixtures) cada día para descubrir que ninguna jornada vence
+ * hasta dentro de unos días era trabajo tirado. Solo en modo
+ * includeAllLeagues (salto); la primera pasada siempre es completa, así
+ * lo vencido heredado se encola igual, y si nacen fixtures de fase
+ * (cambia el total) se reescanea.
+ */
+let backgroundLeaguesGuard: { key: string; nextDue: string; fixtureCount: number } | null = null;
+
 function simulateBackgroundLeaguesOnlyImpl(
   save: SaveGame,
   currentDate: string,
@@ -8889,6 +9663,24 @@ function simulateBackgroundLeaguesOnlyImpl(
   const seasonStartYear = getSeasonStartYear(save.season);
   const leagueKickoff = getSeasonCalendarAnchors(seasonStartYear).leagueKickoffSaturday;
   if (currentDate < addDaysToIso(leagueKickoff, -1)) return save;
+
+  const guardKey = `${save.season}|${userLeague}|${includeAllLeagues ? 1 : 0}`;
+  let fixtureCount = 0;
+  if (includeAllLeagues) {
+    for (const list of Object.values(save.fixtures ?? {})) {
+      if (Array.isArray(list)) fixtureCount += list.length;
+    }
+    if (
+      backgroundLeaguesGuard &&
+      backgroundLeaguesGuard.key === guardKey &&
+      backgroundLeaguesGuard.fixtureCount === fixtureCount &&
+      currentDate < backgroundLeaguesGuard.nextDue
+    ) {
+      return save;
+    }
+  }
+  let nextDueCandidate: string | null = null;
+  let rescanTomorrow = false;
 
   // Participantes europeos solo hacen falta si alguna liga necesita fechas
   // canónicas (fixtures sin fecha); en el avance normal no se calculan.
@@ -9027,7 +9819,11 @@ function simulateBackgroundLeaguesOnlyImpl(
       // Each background league is split consistently: half is simulated one
       // day before its scheduled round and half one day after it.
       const dueDate = addDaysToIso(scheduledRoundDate, side === "before" ? -1 : 1);
-      if (dueDate > currentDate) break;
+      if (dueDate > currentDate) {
+        if (!nextDueCandidate || dueDate < nextDueCandidate) nextDueCandidate = dueDate;
+        break;
+      }
+      rescanTomorrow = true;
       const key = `${league}:${matchday}`;
       const existingAt = pendingIndex.get(key);
       if (existingAt !== undefined) {
@@ -9045,6 +9841,15 @@ function simulateBackgroundLeaguesOnlyImpl(
     }
   }
 
+  if (includeAllLeagues) {
+    backgroundLeaguesGuard = {
+      key: guardKey,
+      fixtureCount,
+      nextDue: rescanTomorrow
+        ? addDaysToIso(currentDate, 1)
+        : (nextDueCandidate ?? addDaysToIso(currentDate, 7)),
+    };
+  }
   if (!changed) return save;
   const next: SaveGame = createFastMutationSnapshot(save);
   if (fixtureDateMigrations.size > 0) {
@@ -9391,6 +10196,9 @@ export function completeNationalCupsThroughDate(save: SaveGame, date: string): S
  * usuario se respetan allí.
  */
 export function completeCompetitionsThroughDate(save: SaveGame, date: string): SaveGame {
+  // Solo-lectura: la garantía de cierre de un salto no se ejecuta en la
+  // segunda pestaña; simularla divergía de la partida guardada.
+  if (isSaveWriteBlocked()) return save;
   let next = save;
   const seasonStartYear = getSeasonStartYear(next.season);
   const isolated = (label: string, run: (current: SaveGame) => SaveGame) => {
@@ -9918,9 +10726,60 @@ export function repairCurrentSeasonPlayerStats(save: SaveGame): {
   return { fixturesProcessed: fixtures.length, missingGoalEventsReconstructed };
 }
 
+
+/**
+ * Moral post-partido de los equipos CPU (2026-12-27). Antes la moral solo
+ * se movía en el equipo del usuario (satisfaction.ts) y la CPU vivía en
+ * 70 para siempre; ahora participantes CPU decaen hacia neutro y se
+ * mueven por resultado, nota, goles/asistencias y lesión, con tope por
+ * partido. Se llama solo desde rutas de registro ya idempotentes
+ * (matchStatsApplied / ledger), nunca para el equipo del usuario.
+ */
+function applyCpuMoraleAfterMatch(
+  store: ReturnType<typeof usePlayersStore.getState>,
+  result: SimResult,
+  homeTeamId: string,
+  awayTeamId: string,
+  userTeamId: string | null | undefined,
+): void {
+  const homeGoals = (result.homeGoals ?? 0) + (result.extraTime?.homeGoals ?? 0);
+  const awayGoals = (result.awayGoals ?? 0) + (result.extraTime?.awayGoals ?? 0);
+  const goalsBy = new Map<string, number>();
+  const assistsBy = new Map<string, number>();
+  for (const event of [...(result.events ?? []), ...(result.extraTime?.events ?? [])]) {
+    if (event.type === "own_goal" || !event.scorerId) continue;
+    goalsBy.set(event.scorerId, (goalsBy.get(event.scorerId) ?? 0) + 1);
+    if (event.assistId) assistsBy.set(event.assistId, (assistsBy.get(event.assistId) ?? 0) + 1);
+  }
+  const injuredIds = new Set((result.injuries ?? []).map((injury) => injury.playerId));
+  withPlayerStatsBatch(() => {
+    for (const rating of result.ratings ?? []) {
+      const teamId = rating.team === "home" ? homeTeamId : awayTeamId;
+      if (!teamId || teamId === userTeamId) continue;
+      const own = rating.team === "home" ? homeGoals : awayGoals;
+      const rival = rating.team === "home" ? awayGoals : homeGoals;
+      store.recordMoraleAfterMatch(rating.playerId, {
+        minutes: Number(rating.minutes) || 0,
+        rating: rating.rating,
+        goals: goalsBy.get(rating.playerId) ?? 0,
+        assists: assistsBy.get(rating.playerId) ?? 0,
+        result: own > rival ? "win" : own < rival ? "loss" : "draw",
+        injured: injuredIds.has(rating.playerId),
+      });
+    }
+  });
+}
+
 // Shared helper: given a squad of players and a result, record goals/assists/cards/injuries
 
 export function recordFakeMatchStats(
+  ...args: Parameters<typeof recordFakeMatchStatsImpl>
+): ReturnType<typeof recordFakeMatchStatsImpl> {
+  return measureCalendarJumpPhase("simulation.recordStats", () =>
+    recordFakeMatchStatsImpl(...args),
+  );
+}
+function recordFakeMatchStatsImpl(
   store: ReturnType<typeof usePlayersStore.getState>,
   homePlayers: Player[],
   awayPlayers: Player[],
@@ -9960,24 +10819,79 @@ export function recordFakeMatchStats(
     }
   }
 
+  // Registro fusionado (salto largo 29-12-2026): se agregan primero los
+  // conteos por jugador en el mismo orden (incluida la reconstrucción de
+  // goles sin eventos, que consume aleatoriedad) y se aplica una sola
+  // mutación por participante con recordMatchParticipantStats. El estado
+  // final es el de las llamadas sueltas de antes: aparición, nota
+  // (auditoría de demarcaciones 18-12-2026: sin nota registrada el fondo
+  // progresaba con nota neutra), moral CPU (el usuario va por
+  // satisfaction.ts), goles/asistencias, tarjetas, porterías a cero y MVP.
+  type ParticipantDelta = {
+    minutes?: number;
+    rating?: number;
+    moraleOutcome?: Parameters<typeof nextMoraleAfterMatch>[1];
+    goals: number;
+    assists: number;
+    yellowCards: number;
+    redCards: number;
+    accumulatedYellowCards: number;
+    cleanSheet: boolean;
+    defensiveCleanSheet: boolean;
+    motm: boolean;
+  };
+  const deltas = new Map<string, ParticipantDelta>();
+  const deltaFor = (playerId: string): ParticipantDelta => {
+    let delta = deltas.get(playerId);
+    if (!delta) {
+      delta = {
+        goals: 0,
+        assists: 0,
+        yellowCards: 0,
+        redCards: 0,
+        accumulatedYellowCards: 0,
+        cleanSheet: false,
+        defensiveCleanSheet: false,
+        motm: false,
+      };
+      deltas.set(playerId, delta);
+    }
+    return delta;
+  };
   for (const playerId of participants) {
-    store.recordAppearance(
-      playerId,
-      competition,
-      minuteMap.has(playerId) ? minuteMap.get(playerId) : 90,
-    );
+    deltaFor(playerId).minutes = minuteMap.has(playerId) ? minuteMap.get(playerId) : 90;
   }
-
-  // Auditoría de demarcaciones (2026-12-18): las notas de partido solo se
-  // registraban en la liga del usuario (applyMatchToStats) y en vivo. Todo
-  // el resto del mundo (ligas de fondo, copa CPU, Europa de fondo) llegaba
-  // a la progresión con nota neutra silenciosa, y eso congelaba justo a
-  // las demarcaciones que viven de la nota (central 68% de su índice,
-  // MCD 52%): el mejor central de una liga de fondo subía +0,1/+0,2 en su
-  // temporadón frente a +1,5/+1,8 con la nota registrada. El resultado ya
-  // trae las notas; solo faltaba registrarlas aquí igual que allí.
   for (const pr of result.ratings ?? []) {
-    store.recordMatchRating(pr.playerId, pr.rating);
+    deltaFor(pr.playerId).rating = pr.rating;
+  }
+  {
+    const homeTeamId = homePlayers[0]?.teamId ?? "";
+    const awayTeamId = awayPlayers[0]?.teamId ?? "";
+    const userTeamId = ledgerSave?.myTeamId;
+    const homeGoalsTotal = (result.homeGoals ?? 0) + (result.extraTime?.homeGoals ?? 0);
+    const awayGoalsTotal = (result.awayGoals ?? 0) + (result.extraTime?.awayGoals ?? 0);
+    const goalsBy = new Map<string, number>();
+    const assistsBy = new Map<string, number>();
+    for (const event of [...(result.events ?? []), ...(result.extraTime?.events ?? [])]) {
+      if (event.type === "own_goal" || !event.scorerId) continue;
+      goalsBy.set(event.scorerId, (goalsBy.get(event.scorerId) ?? 0) + 1);
+      if (event.assistId) assistsBy.set(event.assistId, (assistsBy.get(event.assistId) ?? 0) + 1);
+    }
+    const injuredIds = new Set((result.injuries ?? []).map((injury) => injury.playerId));
+    for (const rating of result.ratings ?? []) {
+      const teamId = rating.team === "home" ? homeTeamId : awayTeamId;
+      if (!teamId || teamId === userTeamId) continue;
+      const own = rating.team === "home" ? homeGoalsTotal : awayGoalsTotal;
+      const rival = rating.team === "home" ? awayGoalsTotal : homeGoalsTotal;
+      deltaFor(rating.playerId).moraleOutcome = {
+        minutes: Number(rating.minutes) || 0,
+        rating: rating.rating,
+        goals: goalsBy.get(rating.playerId) ?? 0,
+        assists: assistsBy.get(rating.playerId) ?? 0,
+        result: own > rival ? "win" : own < rival ? "loss" : "draw",
+        injured: injuredIds.has(rating.playerId),
+      };
+    }
   }
 
   const isGoalEvent = (event: any) =>
@@ -9995,8 +10909,8 @@ export function recordFakeMatchStats(
 
     const creditExisting = (team: "home" | "away") => {
       for (const event of regular.filter((e) => e.team === team)) {
-        store.recordGoal(event.scorerId, competition);
-        if (event.assistId) store.recordAssist(event.assistId, competition);
+        deltaFor(event.scorerId).goals += 1;
+        if (event.assistId) deltaFor(event.assistId).assists += 1;
       }
     };
 
@@ -10006,11 +10920,7 @@ export function recordFakeMatchStats(
     const pickScorer = (players: Player[]) => {
       const candidates = players.filter((p) => !isGoalkeeper(p.positions));
       if (candidates.length === 0) return undefined;
-      const weights = candidates.map((p) => {
-        // Reuse the same scorer logic as real matches so background leagues
-        // don't produce a separate, weaker hierarchy of scorers.
-        return Math.max(0.1, goalScorerWeight(p));
-      });
+      const weights = candidates.map((p) => Math.max(0.1, goalScorerWeight(p)));
       let roll = Math.random() * weights.reduce((a, b) => a + b, 0);
       for (let i = 0; i < candidates.length; i++) {
         roll -= weights[i];
@@ -10026,17 +10936,13 @@ export function recordFakeMatchStats(
       for (let i = 0; i < missing; i++) {
         const scorer = pickScorer(players);
         if (!scorer) continue;
-        store.recordGoal(scorer.id, competition);
-
-        // An omitted event payload must not silently turn every fallback goal
-        // into an unassisted goal. Credit a plausible creator using the same
-        // weights/probability as the normal fast and detailed engines.
+        deltaFor(scorer.id).goals += 1;
         if (Math.random() <= ASSIST_PROBABILITY) {
           const candidates = players.filter(
             (p) => p.id !== scorer.id && !isGoalkeeper(p.positions),
           );
           const assister = weightedPlayerPick(candidates, assistCreatorWeight);
-          if (assister) store.recordAssist(assister.id, competition);
+          if (assister) deltaFor(assister.id).assists += 1;
         }
       }
     };
@@ -10048,18 +10954,91 @@ export function recordFakeMatchStats(
   creditGoalEvents(result.events ?? [], result.homeGoals ?? 0, result.awayGoals ?? 0);
 
   for (const card of result.cards ?? []) {
+    const delta = deltaFor(card.playerId);
     if (card.cardType === "yellow") {
-      store.recordYellowCard(card.playerId);
-      store.incrementAccumulatedYellowCards(card.playerId);
+      delta.yellowCards += 1;
+      delta.accumulatedYellowCards += 1;
     } else {
-      store.recordRedCard(card.playerId);
+      delta.redCards += 1;
       if (card.isSecondYellow) {
-        store.recordYellowCard(card.playerId);
-        store.incrementAccumulatedYellowCards(card.playerId);
+        delta.yellowCards += 1;
+        delta.accumulatedYellowCards += 1;
       }
     }
   }
 
+  const extraEvents = result.extraTime?.events ?? [];
+  for (const event of extraEvents) {
+    if (!isGoalEvent(event)) continue;
+    deltaFor(event.scorerId).goals += 1;
+    if (event.assistId) deltaFor(event.assistId).assists += 1;
+  }
+
+  const extraHomeTarget = result.extraTime?.homeGoals ?? 0;
+  const extraAwayTarget = result.extraTime?.awayGoals ?? 0;
+  const extraHomeExisting = extraEvents.filter((e) => isGoalEvent(e) && e.team === "home").length;
+  const extraAwayExisting = extraEvents.filter((e) => isGoalEvent(e) && e.team === "away").length;
+  const pickExtraScorer = (players: Player[]) => {
+    const candidates = players.filter((p) => !isGoalkeeper(p.positions));
+    if (candidates.length === 0) return undefined;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  };
+  for (let i = extraHomeExisting; i < extraHomeTarget; i++) {
+    const scorer = pickExtraScorer(homePlayers);
+    if (scorer) deltaFor(scorer.id).goals += 1;
+  }
+  for (let i = extraAwayExisting; i < extraAwayTarget; i++) {
+    const scorer = pickExtraScorer(awayPlayers);
+    if (scorer) deltaFor(scorer.id).goals += 1;
+  }
+
+  // Porterías a cero y MVP de los partidos simulados fuera de la liga del
+  // usuario: solo se registran las estadísticas que ya produce el resultado.
+  const finalHomeGoals = (result.homeGoals ?? 0) + (result.extraTime?.homeGoals ?? 0);
+  const finalAwayGoals = (result.awayGoals ?? 0) + (result.extraTime?.awayGoals ?? 0);
+  const findGoalkeeper = (team: "home" | "away", fallback: Player[]) => {
+    const lineup =
+      team === "home" ? (result.homeLineup ?? fallback) : (result.awayLineup ?? fallback);
+    return lineup.find((p) => isGoalkeeper(p.positions));
+  };
+  if (finalAwayGoals === 0) {
+    const gk = findGoalkeeper("home", homePlayers);
+    if (gk) deltaFor(gk.id).cleanSheet = true;
+    const homeLineup = result.homeLineup ?? homePlayers;
+    for (const defender of homeLineup.filter(
+      (p) =>
+        p.positions[0] === "MCD" || p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos)),
+    )) {
+      deltaFor(defender.id).defensiveCleanSheet = true;
+    }
+  }
+  if (finalHomeGoals === 0) {
+    const gk = findGoalkeeper("away", awayPlayers);
+    if (gk) deltaFor(gk.id).cleanSheet = true;
+    const awayLineup = result.awayLineup ?? awayPlayers;
+    for (const defender of awayLineup.filter(
+      (p) =>
+        p.positions[0] === "MCD" || p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos)),
+    )) {
+      deltaFor(defender.id).defensiveCleanSheet = true;
+    }
+  }
+
+  const motmId =
+    result.mvp?.playerId ??
+    (result.ratings?.length
+      ? result.ratings.reduce((best, cur) => (cur.rating > best.rating ? cur : best)).playerId
+      : undefined);
+  if (motmId) deltaFor(motmId).motm = true;
+
+  withPlayerStatsBatch(() => {
+    for (const [playerId, delta] of deltas) {
+      store.recordMatchParticipantStats(playerId, { competition, ...delta });
+    }
+  });
+
+  // Las lesiones van después: recordInjury reinicia recoveryMinutes y
+  // avisa al mercado, igual que cuando la aparición se registraba antes.
   for (const injury of result.injuries ?? []) {
     const player = allPlayers.get(injury.playerId);
     if (player) {
@@ -10081,79 +11060,6 @@ export function recordFakeMatchStats(
     }
   }
 
-  const extraEvents = result.extraTime?.events ?? [];
-  for (const event of extraEvents) {
-    if (!isGoalEvent(event)) continue;
-    store.recordGoal(event.scorerId, competition);
-    if (event.assistId) store.recordAssist(event.assistId, competition);
-  }
-
-  // Los partidos rápidos de CPU no deben arrastrar energía al siguiente
-  // encuentro. Esta función no recibe el SaveGame y, por tanto, no puede
-  // consultar save.myTeamId aquí. La energía persistente de tu equipo se
-  // guarda en los caminos que sí conocen el SaveGame (match en directo /
-  // simulación profunda del equipo del usuario).
-
-  // Fast cup paths can contain extra-time goals but no detailed event payload.
-  // Credit any missing extra-time goals too, without double-counting events we
-  // already recorded above.
-  const extraHomeTarget = result.extraTime?.homeGoals ?? 0;
-  const extraAwayTarget = result.extraTime?.awayGoals ?? 0;
-  const extraHomeExisting = extraEvents.filter((e) => isGoalEvent(e) && e.team === "home").length;
-  const extraAwayExisting = extraEvents.filter((e) => isGoalEvent(e) && e.team === "away").length;
-  const pickExtraScorer = (players: Player[]) => {
-    const candidates = players.filter((p) => !isGoalkeeper(p.positions));
-    if (candidates.length === 0) return undefined;
-    return candidates[Math.floor(Math.random() * candidates.length)];
-  };
-  for (let i = extraHomeExisting; i < extraHomeTarget; i++) {
-    const scorer = pickExtraScorer(homePlayers);
-    if (scorer) store.recordGoal(scorer.id, competition);
-  }
-  for (let i = extraAwayExisting; i < extraAwayTarget; i++) {
-    const scorer = pickExtraScorer(awayPlayers);
-    if (scorer) store.recordGoal(scorer.id, competition);
-  }
-
-  // Guardar también porterías a cero y MVP de los partidos simulados fuera
-  // de la liga del usuario. No cambia la simulación ni crea candidatos: solo
-  // registra las dos estadísticas que ya produce el resultado del partido.
-  const finalHomeGoals = (result.homeGoals ?? 0) + (result.extraTime?.homeGoals ?? 0);
-  const finalAwayGoals = (result.awayGoals ?? 0) + (result.extraTime?.awayGoals ?? 0);
-
-  const findGoalkeeper = (team: "home" | "away", fallback: Player[]) => {
-    const lineup =
-      team === "home" ? (result.homeLineup ?? fallback) : (result.awayLineup ?? fallback);
-    return lineup.find((p) => isGoalkeeper(p.positions));
-  };
-
-  if (finalAwayGoals === 0) {
-    const gk = findGoalkeeper("home", homePlayers);
-    if (gk) store.recordCleanSheet(gk.id, competition);
-    const homeLineup = result.homeLineup ?? homePlayers;
-    for (const defender of homeLineup.filter((p) =>
-      (p.positions[0] === "MCD" || p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos))),
-    )) {
-      store.recordDefensiveCleanSheet(defender.id);
-    }
-  }
-  if (finalHomeGoals === 0) {
-    const gk = findGoalkeeper("away", awayPlayers);
-    if (gk) store.recordCleanSheet(gk.id, competition);
-    const awayLineup = result.awayLineup ?? awayPlayers;
-    for (const defender of awayLineup.filter((p) =>
-      (p.positions[0] === "MCD" || p.positions.some((pos) => ["DFC", "LD", "LI"].includes(pos))),
-    )) {
-      store.recordDefensiveCleanSheet(defender.id);
-    }
-  }
-
-  const motmId =
-    result.mvp?.playerId ??
-    (result.ratings?.length
-      ? result.ratings.reduce((best, cur) => (cur.rating > best.rating ? cur : best)).playerId
-      : undefined);
-  if (motmId) store.recordMotm(motmId, competition);
   result.matchStatsApplied = true;
   addCommittedFixtureStats(ledgerSave, fixtureId);
 }
@@ -10216,6 +11122,26 @@ function generateBackgroundInjury(
   const anyVeryTired = candidates.some((candidate) => candidate.estimatedStamina < 40);
   const baseChance = injuryChanceForLeague(leagueTeamCount);
   const chance = Math.min(0.55, baseChance * (anyVeryTired ? 2.2 : 1));
+  // Recaída en fondo con el mismo criterio que en el motor detallado.
+  const relapseCandidate = players
+    .filter((p) => (p.relapseRisk ?? 0) > 0.01)
+    .sort((a, b) => (b.relapseRisk ?? 0) - (a.relapseRisk ?? 0))[0];
+  if (relapseCandidate && Math.random() < (relapseCandidate.relapseRisk ?? 0)) {
+    const durationDays = relapseDurationDays(relapseCandidate.injuryDurationDays ?? 28, Math.random());
+    return {
+      team,
+      playerId: relapseCandidate.id,
+      playerName: relapseCandidate.name,
+      weeks: Math.max(1, Math.ceil(durationDays / 7)),
+      durationDays,
+      injuryType: relapseCandidate.injuryType ?? "Recaída",
+      bodyPart: relapseCandidate.injuryArea,
+      diagnosis: "Recaída de la lesión anterior",
+      minute,
+      reason: `Recaída · ${relapseCandidate.injuryArea ?? "misma zona"}`,
+      forcedSub: false,
+    };
+  }
   if (Math.random() > chance) return null;
 
   const totalWeight = candidates.reduce(
@@ -10233,8 +11159,8 @@ function generateBackgroundInjury(
     }
   }
 
-  const durationDays = Math.min(180, rollInjuryDurationDays());
   const profile = rollInjuryProfile();
+  const durationDays = Math.min(180, rollInjuryDurationDays(profile));
   const reason = `${profile.diagnosis} · ${profile.area}`;
 
   return {
@@ -10475,8 +11401,8 @@ function processScheduledBackgroundSimsImpl(
           continue;
         }
 
-        const homeBench = getCupSimulationBench(next, f.homeId, homeXI, f.competition);
-        const awayBench = getCupSimulationBench(next, f.awayId, awayXI, f.competition);
+        const homeBench = getCupSimulationBench(next, f.homeId, homeXI, f.competition, simulatedDate);
+        const awayBench = getCupSimulationBench(next, f.awayId, awayXI, f.competition, simulatedDate);
         const result = simulateMatchFast(home, away, homeXI, awayXI, {
           homeBench,
           awayBench,
@@ -10485,6 +11411,7 @@ function processScheduledBackgroundSimsImpl(
           homeFormation: homeData.formation,
           awayFormation: awayData.formation,
           competitionProfile: "cup",
+          matchContext: matchContextForFixture(f, home, away),
         });
 
         if (result.homeGoals === result.awayGoals) {
@@ -10494,9 +11421,12 @@ function processScheduledBackgroundSimsImpl(
             regularSubstitutions: result.substitutions ?? [],
             regularCards: result.cards ?? [],
             regularInjuries: result.injuries ?? [],
+            homeFormation: (result as any).homeFormation,
+            awayFormation: (result as any).awayFormation,
             homeTactics: getScheduledTactics(f.homeId),
             awayTactics: getScheduledTactics(f.awayId),
             competitionProfile: "cup",
+            matchContext: matchContextForFixture(f, home, away),
           });
           result.substitutions = [
             ...(result.substitutions ?? []),
@@ -10686,8 +11616,8 @@ function processScheduledBackgroundSimsImpl(
           }
           continue;
         }
-        const homeBench = getCupSimulationBench(next, f.homeId, homePlayers, f.competition);
-        const awayBench = getCupSimulationBench(next, f.awayId, awayPlayers, f.competition);
+        const homeBench = getCupSimulationBench(next, f.homeId, homePlayers, f.competition, simulatedDate);
+        const awayBench = getCupSimulationBench(next, f.awayId, awayPlayers, f.competition, simulatedDate);
         let result = simulateMatchFast(home, away, homePlayers, awayPlayers, {
           homeBench,
           awayBench,
@@ -10696,6 +11626,13 @@ function processScheduledBackgroundSimsImpl(
           homeFormation: homeData.formation,
           awayFormation: awayData.formation,
           competitionProfile: "cup",
+          // Liga de fondo sin el usuario y sin playoff: no generar el
+          // detalle que slimSave descarta (highlights/momentum/timeline).
+          detail:
+            !f.leaguePlayoff && f.homeId !== next.myTeamId && f.awayId !== next.myTeamId
+              ? "background"
+              : "full",
+          matchContext: matchContextForFixture(f, home, away),
         });
 
         // Eliminatorias de liga (playoff europeo / grupo medio checo / final
@@ -10739,9 +11676,12 @@ function processScheduledBackgroundSimsImpl(
                       regularSubstitutions: result.substitutions ?? [],
                       regularCards: result.cards ?? [],
                       regularInjuries: result.injuries ?? [],
+                      homeFormation: (result as any).homeFormation,
+                      awayFormation: (result as any).awayFormation,
                       homeTactics: getScheduledTactics(f.homeId),
                       awayTactics: getScheduledTactics(f.awayId),
                       competitionProfile: "cup",
+                      matchContext: matchContextForFixture(f, home, away),
                     });
               if (f.leaguePlayoff.tiebreak !== "penalties-no-extra-time") {
                 result = {
@@ -10876,6 +11816,8 @@ export async function advanceMatchdayLayered(
   save: SaveGame,
   onProgress?: (processed: number, total: number) => void,
 ): Promise<SaveGame> {
+  // Solo-lectura: «saltar al final»/avance por jornadas se aborta.
+  if (isSaveWriteBlocked()) return save;
   return withPlayerStatsBatchAsync(async () => {
     const BATCH_SIZE = 100;
 
@@ -10976,11 +11918,16 @@ export async function advanceMatchdayLayered(
       tacticsCache.set(teamId, tactics);
       return tactics;
     };
-    const getCachedBench = (teamId: string, xi: Player[], competition: SuspensionCompetition) => {
-      const key = `${teamId}:${competition}`;
+    const getCachedBench = (
+      teamId: string,
+      xi: Player[],
+      competition: SuspensionCompetition,
+      fixtureDate?: string,
+    ) => {
+      const key = `${teamId}:${competition}:${fixtureDate ?? ""}`;
       const cached = benchCache.get(key);
       if (cached) return cached;
-      const bench = getBenchForTeam(next, teamId, xi, competition);
+      const bench = getBenchForTeam(next, teamId, xi, competition, fixtureDate);
       benchCache.set(key, bench);
       return bench;
     };
@@ -11037,8 +11984,8 @@ export async function advanceMatchdayLayered(
             }) as SimResult;
           } else {
             const disciplineCompetition = fixtureDisciplineCompetition(fixture);
-            const homeBench = getCachedBench(fixture.homeId, homeXI, disciplineCompetition);
-            const awayBench = getCachedBench(fixture.awayId, awayXI, disciplineCompetition);
+            const homeBench = getCachedBench(fixture.homeId, homeXI, disciplineCompetition, (fixture as any).date);
+            const awayBench = getCachedBench(fixture.awayId, awayXI, disciplineCompetition, (fixture as any).date);
             result = simulateMatchFast(home, away, homeXI, awayXI, {
               homeBench,
               awayBench,
@@ -11046,6 +11993,7 @@ export async function advanceMatchdayLayered(
               awayTactics: getCachedTactics(fixture.awayId),
               homeFormation: homeData.formation,
               awayFormation: awayData.formation,
+              matchContext: matchContextForFixture(fixture, home, away),
             });
 
             next = applyMatchToStats(next, { ...fixture, result }, { homeXI, awayXI });
@@ -11073,8 +12021,8 @@ export async function advanceMatchdayLayered(
             }) as SimResult;
           } else {
             const disciplineCompetition = fixtureDisciplineCompetition(fixture);
-            const homeBench = getCachedBench(fixture.homeId, hXI, disciplineCompetition);
-            const awayBench = getCachedBench(fixture.awayId, aXI, disciplineCompetition);
+            const homeBench = getCachedBench(fixture.homeId, hXI, disciplineCompetition, (fixture as any).date);
+            const awayBench = getCachedBench(fixture.awayId, aXI, disciplineCompetition, (fixture as any).date);
             result = simulateMatchFast(home, away, hXI, aXI, {
               homeBench,
               awayBench,
@@ -11082,6 +12030,7 @@ export async function advanceMatchdayLayered(
               awayTactics: getCachedTactics(fixture.awayId),
               homeFormation: homeData.formation,
               awayFormation: awayData.formation,
+              matchContext: matchContextForFixture(fixture, home, away),
             });
 
             recordFakeMatchStats(
@@ -12770,15 +13719,18 @@ export function simulateUCLKnockoutMatchday(save: SaveGame, matchday: number): S
               },
             );
           } else {
-            const homeBench = getCupSimulationBench(next, simmed.homeId, homeXI, "ucl");
-            const awayBench = getCupSimulationBench(next, simmed.awayId, awayXI, "ucl");
+            const homeBench = getCupSimulationBench(next, simmed.homeId, homeXI, "ucl", simmed.date);
+            const awayBench = getCupSimulationBench(next, simmed.awayId, awayXI, "ucl", simmed.date);
             const etResult = simulateExtraTime(home, away, homeXI, awayXI, {
               homeBench,
               awayBench,
               regularSubstitutions: simmed.result.substitutions ?? [],
               regularCards: simmed.result.cards ?? [],
               regularInjuries: simmed.result.injuries ?? [],
+              homeFormation: (simmed.result as any).homeFormation,
+              awayFormation: (simmed.result as any).awayFormation,
               competitionProfile: simmed.europeanCompetition ?? "ucl",
+              matchContext: matchContextForFixture(simmed, home, away),
             });
             simmed.result.substitutions = [
               ...(simmed.result.substitutions ?? []),
@@ -12960,8 +13912,8 @@ function simulateEuropeanFixtureFast(
     return { fixture, homeXI, awayXI };
   }
 
-  const homeBench = getBenchForTeam(save, fixture.homeId, homeXI, europeanDisciplineCompetition);
-  const awayBench = getBenchForTeam(save, fixture.awayId, awayXI, europeanDisciplineCompetition);
+  const homeBench = getBenchForTeam(save, fixture.homeId, homeXI, europeanDisciplineCompetition, (fixture as any).date ?? getEuropeanFixtureDateIso(fixture, fixture.europeanCompetition, getSeasonStartYear(save.season)) ?? undefined);
+  const awayBench = getBenchForTeam(save, fixture.awayId, awayXI, europeanDisciplineCompetition, (fixture as any).date ?? getEuropeanFixtureDateIso(fixture, fixture.europeanCompetition, getSeasonStartYear(save.season)) ?? undefined);
 
   const result = simulateMatchFast(home, away, homeXI, awayXI, {
     homeBench,
@@ -12971,6 +13923,7 @@ function simulateEuropeanFixtureFast(
     homeFormation: homeData.formation,
     awayFormation: awayData.formation,
     competitionProfile: fixture.europeanCompetition ?? "ucl",
+    matchContext: matchContextForFixture(fixture, home, away),
   });
 
   const isLeg2 = fixture.round?.endsWith("-Leg2");
@@ -12998,9 +13951,12 @@ function simulateEuropeanFixtureFast(
       regularSubstitutions: result.substitutions ?? [],
       regularCards: result.cards ?? [],
       regularInjuries: result.injuries ?? [],
+      homeFormation: (result as any).homeFormation,
+      awayFormation: (result as any).awayFormation,
       homeTactics: loadTactics(fixture.homeId),
       awayTactics: loadTactics(fixture.awayId),
       competitionProfile: fixture.europeanCompetition ?? "ucl",
+      matchContext: matchContextForFixture(fixture, home, away),
     });
 
     result.substitutions = [
@@ -13917,14 +14873,62 @@ function europeanBracketProgressSnapshot(stateOrBracket: any): ProgressTuple[] {
  * can complete a playoff, which unlocks R16 fixtures that in turn need to be
  * simulated before the next bracket progression can be calculated.
  */
+/**
+ * Guarda europea (salto largo): entre jornada y jornada no hay nada que
+ * sincronizar, pero el bucle de pasadas (con snapshots de progreso) corría
+ * a diario. Si no cambió el número de resultados/fixtures y aún no llega
+ * ni el próximo partido ni el próximo sorteo pendiente, se devuelve tal
+ * cual. La primera llamada de cada estado siempre es completa.
+ */
+const europeanSyncGuard = new Map<
+  string,
+  { played: number; fixtures: number; validUntilOffset: number }
+>();
+
 export function simulatePendingEuropeanThroughDay(
   save: SaveGame,
   comp: EuropeanStateKey,
   throughOffset: number,
   userTeamId: string,
 ): SaveGame {
-  let next = initializeEuropeanState(save, comp);
   const calendar = europeanCalendar(getSeasonStartYear(save.season));
+  const guardKey = `${save.season}|${comp}|${userTeamId}`;
+  const guardFixtures = ((save as any)[europeanFixtureKey(comp)] ?? []) as Fixture[];
+  const guardState = (save as any)[comp];
+  if (guardState?.drawState) {
+    let played = 0;
+    let nextPending = Infinity;
+    for (const fixture of guardFixtures) {
+      if (fixture.result) played += 1;
+      else if (typeof fixture.matchday === "number" && fixture.matchday < nextPending)
+        nextPending = fixture.matchday;
+    }
+    const drawState = guardState.drawState;
+    const nextDraw = !drawState.leagueDone
+      ? calendar.leagueDraw
+      : !drawState.playoffDone
+        ? calendar.playoffDraw
+        : !drawState.knockoutDone
+          ? calendar.knockoutDraw
+          : Infinity;
+    const validUntilOffset = Math.min(nextPending, nextDraw);
+    const guard = europeanSyncGuard.get(guardKey);
+    if (
+      guard &&
+      guard.played === played &&
+      guard.fixtures === guardFixtures.length &&
+      throughOffset < guard.validUntilOffset &&
+      throughOffset < validUntilOffset
+    ) {
+      return save;
+    }
+    europeanSyncGuard.set(guardKey, {
+      played,
+      fixtures: guardFixtures.length,
+      validUntilOffset,
+    });
+  }
+  let next = initializeEuropeanState(save, comp);
   const aiOnly = !europeanTeamIsUserParticipant(next, comp, userTeamId);
 
   const hasPendingAtOrBefore = (state: SaveGame) => {
@@ -14432,6 +15436,7 @@ export function recordContinentalMatchStats(
         store.recordMatchRating(pr.playerId, pr.rating);
       }
     }
+    applyCpuMoraleAfterMatch(store, result, fixture.homeId, fixture.awayId, save.myTeamId);
     const defensiveClean = (teamId: string, xi: string[]) => {
       for (const pl of store.getSimSquad(teamId) ?? []) {
         const pos = (pl as any).positions ?? [];

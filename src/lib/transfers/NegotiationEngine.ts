@@ -45,7 +45,9 @@ let offerCounter = 0;
 
 function nextOfferId(): string {
   offerCounter += 1;
-  return `offer-${Date.now().toString(36)}-${offerCounter}`;
+  // Sin Date.now: el id entra en semillas de cláusulas de venta futura y
+  // hacía el mercado irreproducible entre dos ejecuciones idénticas.
+  return `offer-${offerCounter}`;
 }
 
 /** Redondeo comercial de importes (los clubes no ofrecen 3.117.442 €). */
@@ -204,7 +206,16 @@ export function offerWorth(offer: TransferOffer, valuation?: MarketValuation | n
     return sum + (player ? player.value * 0.8 : 0);
   }, 0);
   const sellOnValue = expectedSellOnValue(offer.playerId, offer.clauses.sellOnPercent, valuation);
-  return Math.max(0, offer.amount + swapValue + offer.clauses.optionFee + sellOnValue);
+  // La obligación de compra es dinero seguro; la opción solo vale su valor
+  // esperado, porque el receptor puede no ejercerla. Contar el optionFee
+  // íntegro hacía aceptar cesiones como si la venta ya estuviera cerrada.
+  const purchaseValue =
+    offer.type === "loan-obligation"
+      ? Math.max(0, offer.clauses.optionFee)
+      : offer.type === "loan-option"
+        ? Math.max(0, offer.clauses.optionFee) * LOAN_RULES.optionExerciseProbability
+        : 0;
+  return Math.max(0, offer.amount + swapValue + purchaseValue + sellOnValue);
 }
 
 // ============================================================================

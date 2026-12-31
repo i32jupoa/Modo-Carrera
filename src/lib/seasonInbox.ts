@@ -12,6 +12,7 @@ export type SeasonNotificationType =
   | "player_of_round"
   | "player_of_month"
   | "player_of_european_round"
+  | "lineup_completed"
   | "release_clause_paid"
   | "financial_income"
   /** Fase L: directiva, prensa, entrenamientos y vida del club. */

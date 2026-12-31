@@ -22,7 +22,7 @@ export function applyMonthlyProgressionToPlayer(
   dynamicStats: DynamicPlayerStats,
   currentMonth: number,
   currentYear: number,
-  context?: { teamAverageOVR?: number; injuryDaysRemaining?: number; dateIso?: string },
+  context?: { teamAverageOVR?: number; injuryDaysRemaining?: number; dateIso?: string; leagueId?: string | null },
 ): { updatedStats: DynamicPlayerStats; newOVR: number } {
   const updatedStats = applyMonthlyProgression(
     dynamicStats,
@@ -47,7 +47,7 @@ export function applySeasonEndProgressionToPlayer(
   player: Player,
   dynamicStats: DynamicPlayerStats,
   seasonNumber: number,
-  context?: { teamAverageOVR?: number; injuryDaysRemaining?: number; dateIso?: string },
+  context?: { teamAverageOVR?: number; injuryDaysRemaining?: number; dateIso?: string; leagueId?: string | null },
 ): { updatedStats: DynamicPlayerStats; newOVR: number } {
   const progressed = applySeasonEndProgression(
     dynamicStats,

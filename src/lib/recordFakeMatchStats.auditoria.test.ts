@@ -51,16 +51,24 @@ describe("recordFakeMatchStats registra notas y portería defensiva (auditoría 
 
     recordFakeMatchStats(store, home as never, away as never, result, 1, "league", "2026-09-01", "fx-auditoria");
 
-    const ratings = calls.filter(([fn]) => fn === "recordMatchRating");
-    expect(ratings).toHaveLength(6);
-    expect(ratings).toContainEqual(["recordMatchRating", "dfc1", 7.2]);
-    expect(ratings).toContainEqual(["recordMatchRating", "mcd1", 7.1]);
-    const defensiveClean = calls
-      .filter(([fn]) => fn === "recordDefensiveCleanSheet")
+    // Registro fusionado (29-12-2026): una llamada por participante con
+    // aparición, nota, moral, goles y porterías en el mismo delta.
+    const fused = calls.filter(([fn]) => fn === "recordMatchParticipantStats");
+    const byId = new Map(fused.map(([, id, delta]) => [id, delta as any]));
+    expect(byId.get("dfc1")?.rating).toBe(7.2);
+    expect(byId.get("mcd1")?.rating).toBe(7.1);
+    expect(byId.get("gk2")?.rating).toBe(6.1);
+    // 1 gol de evento + 1 reconstruido para cuadrar el 2-0.
+    expect(fused.reduce((sum, [, , delta]) => sum + ((delta as any).goals ?? 0), 0)).toBe(2);
+    expect(byId.get("dc1")?.motm).toBe(true);
+    expect(byId.get("mcd1")?.assists).toBe(1);
+    const defensiveClean = fused
+      .filter(([, , delta]) => (delta as any).defensiveCleanSheet)
       .map(([, id]) => id);
     expect(defensiveClean).toContain("dfc1");
     expect(defensiveClean).toContain("ld1");
     expect(defensiveClean).toContain("mcd1");
     expect(defensiveClean).not.toContain("dc1");
+    expect(byId.get("gk1")?.cleanSheet).toBe(true);
   });
 });

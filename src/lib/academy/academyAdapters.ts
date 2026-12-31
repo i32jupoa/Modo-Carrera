@@ -196,7 +196,10 @@ export function academyContract(player: AcademyPlayer): {
     estimateAnnualWage(value, player.age, Math.round(player.ovr)) * 0.65,
   );
   return {
-    yearsLeft: Math.max(1, Math.round(player.contractYearsLeft || 2)),
+    // Contrato senior nuevo al promocionar: mínimo 3 años. Heredar el
+    // resto del contrato juvenil dejaba al promocionado libre al año de
+    // subir (fábrica de agentes libres de 20-22 años en la segunda década).
+    yearsLeft: Math.max(3, Math.round(player.contractYearsLeft || 2)),
     wage: Math.max(0, Math.round(Number(player.contractWage ?? wage) / 1000) * 1000),
     releaseClause: Math.max(0, Math.round(Number(player.contractReleaseClause ?? value * 2))),
     signingBonus: Math.max(0, Math.round(Number(player.contractSigningBonus ?? wage * 0.15))),

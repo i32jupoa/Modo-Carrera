@@ -540,7 +540,11 @@ describe("Cierre de temporada y arranque de la siguiente (Madrid)", () => {
         else if (myPos === 6) check(inUel || inUecl, "Madrid 6º va a Europa/Conference");
         const spanishInUcl = (qual?.ucl ?? []).filter((id) => spanish.includes(id) || table.some((s) => s.teamId === id));
         log(`españoles en Champions T2: ${spanishInUcl.join(",")} (${spanishInUcl.length})`);
-        check(spanishInUcl.length >= 4 && spanishInUcl.length <= 5, `4-5 españoles en Champions T2: ${spanishInUcl.length}`);
+        // 4-5 por liga (plaza extra incluida) y un sexto posible si un
+        // español gana la Europa League: entra directo a Champions como
+        // campeón, como en la vida real (cazado el 28-12-2026 con el
+        // Celta campeón de Europa y 5 plazas ligueras).
+        check(spanishInUcl.length >= 4 && spanishInUcl.length <= 6, `4-6 españoles en Champions T2: ${spanishInUcl.length}`);
         // Los 4 primeros, directos: están todos en la lista UCL.
         check(
           table.slice(0, 4).every((s) => qual?.ucl.includes(s.teamId)),

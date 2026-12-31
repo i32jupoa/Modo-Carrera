@@ -592,6 +592,73 @@ export function getFreeAgents(): MarketPlayer[] {
   return idsToPlayers(index, index.freeAgents).filter((player) => !player.retired);
 }
 
+/**
+ * Valor vivo al cerrar temporada (mercado a muy largo plazo).
+ *
+ * Antes nadie recalculaba `value` tras la progresión: el canterano que
+ * crecía de 65 a 85 seguía valiendo lo de su promoción (gasto medio en
+ * caída al retirarse la cohorte inicial) y el veterano que caía de 88 a 80
+ * conservaba precio, cláusula y salario justo de estrella, así que nadie
+ * lo compraba ni renovaba y expiraba a un pool de libres invendibles.
+ * Ahora cada cierre mueve el valor el 65% hacia el objetivo de
+ * `marketValueFor` con OVR/edad/potencial/club actuales (suavizado para
+ * que un temporadón no dispare precios de golpe). El libre conserva su
+ * última liga como referencia, sin el descuento de «free».
+ */
+export function refreshMarketValues(currentYear?: number): number {
+  const index = getMarketIndex();
+  const clubAverage = new Map<string, number>();
+  for (const [clubId, ids] of index.byClub) {
+    const ovrs = idsToPlayers(index, ids)
+      .filter((p) => !p.retired)
+      .map((p) => p.ovr)
+      .sort((a, b) => b - a)
+      .slice(0, 11);
+    if (ovrs.length) {
+      clubAverage.set(clubId, ovrs.reduce((s, x) => s + x, 0) / ovrs.length);
+    }
+  }
+  let changed = 0;
+  for (const player of index.byId.values()) {
+    if (player.retired) continue;
+    if (!player.clubId) {
+      if (player.freeSinceYear == null && currentYear) player.freeSinceYear = currentYear;
+      player.freeSeasons = (player.freeSeasons ?? 0) + 1;
+      touched.add(player.id);
+    } else if (player.freeSeasons) {
+      player.freeSeasons = 0;
+      player.freeSinceYear = null;
+    }
+    const leagueId =
+      player.leagueId && player.leagueId !== "free" && player.leagueId !== "retired"
+        ? player.leagueId
+        : "";
+    const targetM = marketValueFor(
+      player.ovr,
+      player.age,
+      player.position,
+      player.clubId ?? "",
+      leagueId,
+      0,
+      0,
+      0,
+      false,
+      player.clubId ? (clubAverage.get(player.clubId) ?? 72) : 72,
+      undefined,
+      undefined,
+      Math.max(player.ovr, player.potential),
+    ).value;
+    const target = Math.max(50_000, Math.round(targetM * 1_000_000));
+    const next = Math.max(50_000, Math.round(player.value + (target - player.value) * 0.65));
+    if (next !== player.value) {
+      player.value = next;
+      touched.add(player.id);
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
 /** Filtro de búsqueda de candidatos. */
 export interface CandidateQuery {
   group: PositionGroup;
@@ -630,7 +697,10 @@ export function findCandidates(query: CandidateQuery): MarketPlayer[] {
     if (player.ovr > maxOvr) continue;
     if (query.minAge !== undefined && player.age < query.minAge) continue;
     if (query.maxAge !== undefined && player.age > query.maxAge) continue;
-    if (query.maxValue !== undefined && player.value > query.maxValue) continue;
+    // Agente libre: su traspaso cuesta 0, el valor teórico no debe
+    // esconderlo tras un techo de gasto pensado para precios de traspaso
+    // (un libre de 85 valorado en 60 M€ era invisible para casi todos).
+    if (query.maxValue !== undefined && player.clubId && player.value > query.maxValue) continue;
     if (player.clubId && excluded.has(player.clubId)) continue;
     if (leagues && !leagues.has(player.leagueId)) continue;
     // Athletic Club solo puede fichar jugadores españoles. Se aplica en el
@@ -791,6 +861,8 @@ export interface PlayerDelta {
   minutesShare: number;
   age?: number;
   retired?: boolean;
+  freeSinceYear?: number | null;
+  freeSeasons?: number;
 }
 
 function deltaOf(player: MarketPlayer): PlayerDelta {
@@ -810,6 +882,8 @@ function deltaOf(player: MarketPlayer): PlayerDelta {
     // Age and retirement are career-scoped mutable fields, not static FC data.
     ...(player.age !== undefined ? { age: player.age } : {}),
     ...(player.retired !== undefined ? { retired: player.retired } : {}),
+    ...(player.freeSinceYear !== undefined ? { freeSinceYear: player.freeSinceYear } : {}),
+    ...(player.freeSeasons !== undefined ? { freeSeasons: player.freeSeasons } : {}),
   };
 }
 
@@ -926,6 +1000,8 @@ export function restorePlayerDeltas(deltas: readonly PlayerDelta[]): void {
       minutesShare: delta.minutesShare,
       ...(delta.age !== undefined ? { age: delta.age } : {}),
       ...(delta.retired !== undefined ? { retired: delta.retired } : {}),
+      ...(delta.freeSinceYear !== undefined ? { freeSinceYear: delta.freeSinceYear } : {}),
+      ...(delta.freeSeasons !== undefined ? { freeSeasons: delta.freeSeasons } : {}),
     });
   }
 }

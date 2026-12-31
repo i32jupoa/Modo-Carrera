@@ -391,6 +391,11 @@ export function attemptReleaseClause(input: {
   const player = getPlayer(input.playerId);
   if (!player || !player.clubId || player.clubId === input.buyerClubId)
     return { success: false, reason: "Jugador o club de origen no válido." };
+  if (player.loanClubId || player.loanOwnerClubId)
+    return {
+      success: false,
+      reason: "El jugador está cedido: su club receptor no es el propietario y no puede cobrar su cláusula.",
+    };
   if (!canPayReleaseClauseOn(input.date))
     return { success: false, reason: RELEASE_CLAUSE_SUMMER_ONLY_REASON };
   if (player.contract.releaseClause <= 0)
@@ -460,9 +465,16 @@ export function attemptReleaseClause(input: {
       player.personality.loyalty * satisfaction * 0.55 +
       RELEASE_CLAUSE_RULES.roleAcceptanceResistance[role] * 1.4,
   );
+  // Sin doble prima: `requestedWage` ya incluye contento/lealtad/rol sobre
+  // la demanda base; multiplicarla otra vez por aiMultiplier (hasta 3,25)
+  // dejaba la ficha fuera del margen de casi cualquier comprador y los
+  // clausulazos se apagaban a largo plazo. La resistencia IA actúa como
+  // suelo alternativo sobre la demanda base, no como segundo producto.
   const wage = Math.max(
     WAGE_RULES.minimumWage,
-    Math.round(input.wageOffer ?? requestedWage * aiMultiplier),
+    Math.round(
+      input.wageOffer ?? Math.max(requestedWage, wageDemand(player.id, input.buyerClubId) * aiMultiplier),
+    ),
   );
   if (!canAfford(input.buyerClubId, fee, wage))
     return { success: false, reason: "Presupuesto o límite salarial insuficiente." };
@@ -621,6 +633,11 @@ export function releaseClauseCanBePaid(
     return {
       success: false,
       reason: "Los agentes libres no tienen club al que pagar una cláusula.",
+    };
+  if (player.loanClubId || player.loanOwnerClubId)
+    return {
+      success: false,
+      reason: "El jugador está cedido: su club receptor no es el propietario y no puede cobrar su cláusula.",
     };
   if (player.contract.releaseClause <= 0)
     return { success: false, reason: "El jugador no tiene cláusula de rescisión." };

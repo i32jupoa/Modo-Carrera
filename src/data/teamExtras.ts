@@ -47,6 +47,24 @@ function norm(s: string): string {
     .trim();
 }
 
+// Nombres normalizados cacheados: getRivals se llama por equipo-partido al
+// elegir once CPU y normalizar los 848 nombres (NFD + regex) en cada
+// llamada dominaba ese coste (perfil salto 28-12-2026). Misma semántica:
+// se escanea en el mismo orden con los mismos valores normalizados.
+const NORM_NAME_CACHE = new Map<string, string>();
+function normCached(name: string): string {
+  let cached = NORM_NAME_CACHE.get(name);
+  if (cached === undefined) {
+    cached = name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]/g, "");
+    NORM_NAME_CACHE.set(name, cached);
+  }
+  return cached;
+}
+
 export function getRivals(team: Team, context?: TeamLeagueContext): Team[] {
   const all = getAllTeams(context);
   // 1) Try enriched data (rival1/rival2)
@@ -55,15 +73,9 @@ export function getRivals(team: Team, context?: TeamLeagueContext): Team[] {
     const names = [extra.rival1, extra.rival2].filter(Boolean) as string[];
     const matches = names
       .map((n) => {
-        const norm = (s: string) =>
-          s
-            .toLowerCase()
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .replace(/[^a-z0-9]/g, "");
-        const target = norm(n);
+        const target = normCached(n);
         return all.find((t) => {
-          const tn = norm(t.name);
+          const tn = normCached(t.name);
           return tn === target || tn.includes(target) || target.includes(tn);
         });
       })

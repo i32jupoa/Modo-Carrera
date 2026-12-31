@@ -35,7 +35,13 @@ export function wageDemand(playerId: string, toClubId: string | null): number {
 
   const current = Math.max(WAGE_RULES.minimumWage, player.contract.wage);
   const fair = Math.max(WAGE_RULES.minimumWage, Math.round(player.value * WAGE_RULES.valueToWage));
-  const base = Math.max(current, fair);
+  // Libre: la ficha anclada al último contrato decae por temporada sin
+  // club (0,85^n) y el suelo es el salario justo por valor vivo; sin esto
+  // el veterano libre pedía ficha de estrella para siempre y nadie podía
+  // absorberlo, engordando el pool temporada tras temporada.
+  const base = player.clubId
+    ? Math.max(current, fair)
+    : Math.max(fair * 0.9, current * Math.pow(0.85, player.freeSeasons ?? 0));
 
   let raise = WAGE_RULES.moveRaise + player.personality.greed * 0.2;
 

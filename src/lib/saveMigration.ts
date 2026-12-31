@@ -25,5 +25,11 @@ export function stripLegacySettings(save: Record<string, unknown>): boolean {
     delete save.settings;
     changed = true;
   }
+  // Vida del club retirada el 2026-12-31 (directiva/prensa/entrenamiento/
+  // afición): un save antiguo lo trae y se descarta sin usarlo.
+  if ("clubLife" in save) {
+    delete save.clubLife;
+    changed = true;
+  }
   return changed;
 }

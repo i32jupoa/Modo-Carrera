@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { loadSave, SaveGame } from "@/lib/store";
 import { getCurrentSaveId } from "@/lib/savedGames";
 import { teamById, getAllTeams, LeagueId, LEAGUES, leagueIdFromName } from "@/data/teams";
@@ -486,12 +486,10 @@ function TransfersPage() {
     if (!myTeamId) setMyTeam(s.myTeamId);
   }, [navigate, myTeamId, setMyTeam]);
 
-  const squadMates = useMemo<SquadMate[]>(
-    () =>
-      (rosterIds as string[]).flatMap((id) => {
-        const p = (rawPlayers as FcPlayer[]).find(
-          (candidate) => String(candidate.ID) === String(id),
-        );
+  const squadMates = useMemo<SquadMate[]>(() => {
+    const byId = new Map((rawPlayers as FcPlayer[]).map((p) => [String(p.ID), p]));
+    return (rosterIds as string[]).flatMap((id) => {
+        const p = byId.get(String(id));
         if (!p) return [];
         return [
           {
@@ -502,9 +500,8 @@ function TransfersPage() {
             age: Math.round(Number(p.Age) || 0),
           },
         ];
-      }),
-    [rosterIds, rawPlayers],
-  );
+      });
+  }, [rosterIds, rawPlayers]);
   const inRoster = useMemo(() => new Set<string>(rosterIds as string[]), [rosterIds]);
 
   const scoutingMap = useMemo(() => {
@@ -526,30 +523,32 @@ function TransfersPage() {
     setReport(scoutingEntry?.status === "completed" ? market.scout(String(found.ID)) : null);
   }, [ready, initialPlayerId, rawPlayers, market]);
 
-  const searchResults = useMemo(() => {
-    if (!ready) return { list: [] as FcPlayer[], total: 0 };
-    const filtered = applyFilters(rawPlayers, filters, inRoster, search.trim().toLowerCase());
-    const sorted = [...filtered].sort((a, b) => {
-      const comparison = filters.sortField === "age" ? a.Age - b.Age : a.OVR - b.OVR;
-      return filters.sortOrder === "asc" ? comparison : -comparison;
-    });
-    return { list: sorted.slice(0, RESULT_LIMIT), total: sorted.length };
-  }, [ready, filters, inRoster, search, rawPlayers]);
-  const players = searchResults.list;
-
-  const lineCounts = useMemo(() => {
+  // Carga rápida: teclear no bloquea (valor diferido) y una sola pasada
+  // sobre el catálogo da resultados y conteos por línea (antes dos).
+  const deferredSearch = useDeferredValue(search);
+  const { searchResults, lineCounts } = useMemo(() => {
     const counts: Record<Position, number> = { GK: 0, DEF: 0, MID: 0, FWD: 0 };
-    if (!ready) return counts;
-    // Recuento con el resto de filtros aplicados, para que los botones de línea informen.
+    if (!ready)
+      return { searchResults: { list: [] as FcPlayer[], total: 0 }, lineCounts: counts };
     const base = applyFilters(
       rawPlayers,
       { ...filters, line: "all" },
       inRoster,
-      search.trim().toLowerCase(),
+      deferredSearch.trim().toLowerCase(),
     );
     for (const p of base) counts[mapEaPosition(p.Position)]++;
-    return counts;
-  }, [ready, filters, inRoster, search, rawPlayers]);
+    const filtered =
+      filters.line === "all" ? base : base.filter((p) => mapEaPosition(p.Position) === filters.line);
+    const sorted = [...filtered].sort((a, b) => {
+      const comparison = filters.sortField === "age" ? a.Age - b.Age : a.OVR - b.OVR;
+      return filters.sortOrder === "asc" ? comparison : -comparison;
+    });
+    return {
+      searchResults: { list: sorted.slice(0, RESULT_LIMIT), total: sorted.length },
+      lineCounts: counts,
+    };
+  }, [ready, filters, inRoster, deferredSearch, rawPlayers]);
+  const players = searchResults.list;
 
   const scoutedPlayers = useMemo(() => {
     const playersById = new Map(

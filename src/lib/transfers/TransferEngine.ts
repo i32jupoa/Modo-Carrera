@@ -42,6 +42,7 @@ import { getClubProfile } from "./ClubStrategy";
 import { bigSigningSpendCapRatio } from "./MarketPacing";
 import {
   canAfford,
+  canSettleSigning,
   getFinances,
   getUserClubId,
   maxSpend,
@@ -50,6 +51,7 @@ import {
   registerSale,
   registerSigning,
   registerLoanOut,
+  settleSellOnEntitlement,
 } from "./BudgetManager";
 import {
   findCandidates,
@@ -427,15 +429,30 @@ export interface PursuitMemoryEntry {
   outcome: CooldownOutcome;
 }
 
-/** `clubId:playerId` -> último intento fallido. */
-const pursuitMemory = new Map<string, PursuitMemoryEntry>();
+/** clubId -> playerId -> último intento fallido (mapa anidado: se consulta
+ * millones de veces y construir la clave compuesta costaba medible). */
+const pursuitMemory = new Map<string, Map<string, PursuitMemoryEntry>>();
 
-function pursuitKey(clubId: string, playerId: string): string {
-  return `${clubId}:${playerId}`;
+const epochDayCache = new Map<string, number>();
+function epochDay(iso: string): number {
+  const cached = epochDayCache.get(iso);
+  if (cached !== undefined) return cached;
+  const year = Number(iso.slice(0, 4));
+  const month = Number(iso.slice(5, 7));
+  const day = Number(iso.slice(8, 10));
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const mp = month > 2 ? month - 3 : month + 9;
+  const doy = Math.floor((153 * mp + 2) / 5) + day - 1;
+  const value = era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  if (epochDayCache.size > 4096) epochDayCache.clear();
+  epochDayCache.set(iso, value);
+  return value;
 }
 
 function daysBetween(from: string, to: string): number {
-  return Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000);
+  return epochDay(to) - epochDay(from);
 }
 
 function isCooldownOutcome(outcome: PursuitOutcome): outcome is CooldownOutcome {
@@ -448,7 +465,7 @@ function isCooldownOutcome(outcome: PursuitOutcome): outcome is CooldownOutcome 
 
 /** ¿Sigue el club en periodo de espera tras un rechazo reciente de este jugador? */
 export function isPursuitOnCooldown(clubId: string, playerId: string, date: string): boolean {
-  const entry = pursuitMemory.get(pursuitKey(clubId, playerId));
+  const entry = pursuitMemory.get(clubId)?.get(playerId);
   if (!entry) return false;
   return daysBetween(entry.date, date) < PURSUIT_COOLDOWN_DAYS[entry.outcome];
 }
@@ -460,19 +477,30 @@ function rememberPursuit(
   outcome: PursuitOutcome,
 ): void {
   if (!isCooldownOutcome(outcome)) return;
-  pursuitMemory.set(pursuitKey(clubId, playerId), { clubId, playerId, date, outcome });
+  let byPlayer = pursuitMemory.get(clubId);
+  if (!byPlayer) {
+    byPlayer = new Map();
+    pursuitMemory.set(clubId, byPlayer);
+  }
+  byPlayer.set(playerId, { clubId, playerId, date, outcome });
 }
 
 /** Instantánea de la memoria de intentos (para persistir entre partidas). */
 export function snapshotPursuitMemory(): PursuitMemoryEntry[] {
-  return Array.from(pursuitMemory.values());
+  return Array.from(pursuitMemory.values()).flatMap((byPlayer) => Array.from(byPlayer.values()));
 }
 
 /** Restaura la memoria de intentos de una partida guardada. */
 export function restorePursuitMemory(entries: readonly PursuitMemoryEntry[]): void {
   pursuitMemory.clear();
-  for (const entry of entries)
-    pursuitMemory.set(pursuitKey(entry.clubId, entry.playerId), { ...entry });
+  for (const entry of entries) {
+    let byPlayer = pursuitMemory.get(entry.clubId);
+    if (!byPlayer) {
+      byPlayer = new Map();
+      pursuitMemory.set(entry.clubId, byPlayer);
+    }
+    byPlayer.set(entry.playerId, { ...entry });
+  }
 }
 
 // ============================================================================
@@ -670,7 +698,18 @@ export function buildShortlist(
         ),
   );
   const maxOvr = Math.round(
-    clamp(report.startingRating + 6 + profile.reputation * 4, minOvr + 2, 99),
+    clamp(
+      Math.max(
+        report.startingRating + 6 + profile.reputation * 4,
+        // Segunda década: un gigante degradado (XI 75, reputación 0,9)
+        // solo miraba hasta 85 y la estrella libre de 88 quedaba fuera de
+        // la vía normal aunque pudiera pagarla. El techo respeta también
+        // la reputación, como ya hacía el suelo.
+        profile.reputation >= 0.68 ? reputationOvrFloor(profile) + 2 : 0,
+      ),
+      minOvr + 2,
+      99,
+    ),
   );
 
   // Los jugadores del club del usuario nunca entran en la lista corta de la
@@ -786,7 +825,10 @@ export function buildShortlist(
       if (bestOwn && bestOwn.ovr >= 84 && bestOwn.age < 34 && bestOwn.contract.yearsLeft > 1)
         continue;
     }
-    if (player.contract.wage > wageCeiling * 1.4) continue;
+    // Libre: manda su ficha pedida actual (decae sin club), no la de su
+    // último contrato, que lo escondía aunque ya pidiera mucho menos.
+    const wageReference = player.clubId ? player.contract.wage : wageDemand(player.id, clubId);
+    if (wageReference > wageCeiling * 1.4) continue;
     const entry = scoreCandidate({
       clubId,
       player,
@@ -1426,8 +1468,12 @@ function closeWithPlayerDecision(
     decision.verdict === "negotiating" &&
     decision.wageRequested <= maxWageOffer(offer.buyerClubId)
   ) {
-    // El club sube la ficha para cerrar: es más barato que subir el traspaso.
-    offer.wageOffer = Math.round(decision.wageRequested * WAGE_RULES.moveRaise);
+    // El club sube la ficha para cerrar: es más barato que subir el traspaso,
+    // sin pasarse del tope salarial que la barrera de liquidación exige.
+    offer.wageOffer = Math.min(
+      maxWageOffer(offer.buyerClubId),
+      Math.round(decision.wageRequested * WAGE_RULES.moveRaise),
+    );
   } else if (decision.verdict !== "accepted") {
     withdrawOffer(offer);
     dropInterest(offer.playerId, offer.buyerClubId);
@@ -1491,6 +1537,18 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
   // ficha más abajo, devolveríamos al vendedor el salario nuevo en vez del
   // salario que realmente deja de pagar.
   const sellerWageBeforeTransfer = Math.max(0, Math.round(player.contract.wage || 0));
+  // Contrato anterior completo: el sell-on reservado en la venta anterior se
+  // liquida sobre este fijo y el contrato nuevo lo sustituye más abajo.
+  const priorContract = { ...player.contract };
+
+  // Un cedido no se vende, no se clausula y no se vuelve a ceder: físicamente
+  // juega en el receptor (`clubId`), pero el propietario es otro club
+  // (`loanOwnerClubId`). Sin esta barrera el receptor cobraba el fijo y el
+  // salario liberado de un jugador que no era suyo —también el usuario con
+  // un cedido entrante— (auditoría de dinero 2026-12-29). La única salida
+  // durante la cesión es su resolución: vuelta, opción u obligación.
+  if (player.loanClubId || player.loanOwnerClubId) return null;
+  if (sellerId && sellerId === buyerId) return null;
 
   if (sellerId !== buyerId && !canPlayerMoveAgain(player.id, date)) {
     return null;
@@ -1515,6 +1573,30 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
   const isLoan =
     offer.type === "loan" || offer.type === "loan-option" || offer.type === "loan-obligation";
 
+  // Barrera de liquidación: el comprador/receptor debe poder pagar HOY el
+  // fijo (o la prima de cesión) y asumir el compromiso salarial incremental
+  // (en cesión, su parte del reparto). Cubre el cierre diferido —venta del
+  // usuario en `closing`, saga IA— si el comprador gastó el dinero entre el
+  // acuerdo y el cierre: la operación se cae y nadie cobra de la nada.
+  const wageCommitment = isLoan
+    ? Math.round(offer.wageOffer * clamp(offer.clauses.wageShare, 0, 1))
+    : offer.wageOffer;
+  const swapWageRelief = offer.clauses.playerSwapIds.reduce((sum, swapId) => {
+    const swap = getPlayer(swapId);
+    return swap && swap.clubId === buyerId && !swap.loanClubId
+      ? sum + Math.max(0, Math.round(swap.contract.wage || 0))
+      : sum;
+  }, 0);
+  if (
+    !canSettleSigning(
+      buyerId,
+      offer.amount,
+      Math.max(0, wageCommitment - (isLoan ? 0 : swapWageRelief)),
+    )
+  ) {
+    return null;
+  }
+
   const record: TransferRecord = {
     id: `tr-${offer.id}`,
     date,
@@ -1536,6 +1618,8 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
     for (const swapId of offer.clauses.playerSwapIds) {
       const swap = getPlayer(swapId);
       if (swap?.retired) return null;
+      // Tampoco se puede meter en un intercambio a un cedido ajeno.
+      if (swap && (swap.loanClubId || swap.loanOwnerClubId)) return null;
       if (swap && swap.clubId === buyerId && !canPlayerMoveAgain(swapId, date)) return null;
     }
   }
@@ -1579,6 +1663,22 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
       minutesShare: 0,
     });
   } else {
+    // Sell-on que queda reservado tras esta venta: el pactado en la oferta o,
+    // si no hay, el que el vendedor ya traía puesto al listar al jugador
+    // (cantera) sin beneficiario aún. El de la venta anterior, con otro
+    // beneficiario, se liquida abajo y se extingue.
+    const agreedSellOnPercent = clamp(offer.clauses.sellOnPercent ?? 0, 0, 0.5);
+    const priorSellOnPoints = Math.max(
+      0,
+      Math.min(50, priorContract.futureSalePercentage ?? 0),
+    );
+    const retainedSellOnPoints =
+      agreedSellOnPercent > 0
+        ? agreedSellOnPercent * 100
+        : !priorContract.futureSaleBeneficiaryClubId ||
+            priorContract.futureSaleBeneficiaryClubId === sellerId
+          ? priorSellOnPoints
+          : 0;
     reassignPlayerClub(player.id, buyerId, buyerLeague);
     updatePlayer(player.id, {
       minutesShare: 0,
@@ -1601,13 +1701,13 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
           ),
         ),
         signingBonus: Math.round(offer.wageOffer * CONTRACT_RULES.signingBonusShare),
+        futureSalePercentage: retainedSellOnPoints > 0 ? retainedSellOnPoints : undefined,
+        futureSaleBeneficiaryClubId:
+          retainedSellOnPoints > 0 && sellerId ? sellerId : null,
       },
     });
   }
 
-  const wageCommitment = isLoan
-    ? Math.round(offer.wageOffer * clamp(offer.clauses.wageShare, 0, 1))
-    : offer.wageOffer;
   registerSigning(buyerId, offer.amount, wageCommitment);
   if (sellerId && isLoan) {
     const coveredByBorrower = clamp(offer.clauses.wageShare, 0, 1);
@@ -1616,6 +1716,15 @@ export function completeTransfer(offer: TransferOffer, date: string): TransferRe
   }
   if (sellerId && !isLoan) {
     registerSale(sellerId, offer.amount, sellerWageBeforeTransfer, offer.isReleaseClause === true);
+    // Futura venta pactada en la operación anterior: el vendedor entrega el
+    // porcentaje del fijo a quien se lo reservó, una sola vez. Antes la
+    // valoración lo contaba como dinero y al revender no cobraba nadie.
+    const sellOnPayout = settleSellOnEntitlement(
+      { ...player, contract: priorContract },
+      sellerId,
+      offer.amount,
+    );
+    if (sellOnPayout) record.sellOnPayout = sellOnPayout;
     if (sellerId !== buyerId) recordBuyerSellerDeal(date, buyerId, sellerId);
   }
 
@@ -1819,44 +1928,59 @@ export function signEmergencyMarketCandidate(
       ...POSITION_GROUPS,
     ]),
   );
+  const groupRank = new Map(preferredGroups.map((group, i) => [group, i]));
+  const lossByGroup = new Map(
+    POSITION_GROUPS.map((group) => [group, recentCoreLossOvr(clubId, group)]),
+  );
 
+  // Constantes del día fuera del filtro: antes se recalculaban por cada
+  // uno de los ~25.000 jugadores escaneados en cada llamada.
+  const deadlineDay = isDeadlineWindowDay(date);
+  const pacingCap =
+    spendCeiling *
+    bigSigningSpendCapRatio(clubId, date, {
+      deadlineDay,
+      critical: replacingDepartures,
+    });
+  const listPriceCap = Math.min(spendCeiling, Math.max(pacingCap, spendCeiling * 0.35));
+  const winter = windowForDate(date) === "winter";
   const pool = Array.from(getMarketIndex().byId.values())
     .filter((player) => {
       if (player.retired || !player.clubId || player.clubId === clubId) return false;
       if (userClubId && player.clubId === userClubId) return false;
       if (player.age >= 35 && player.ovr < report.startingRating - 4) return false;
+      // Prefiltros con cotas seguras (no cambian el resultado): la ficha
+      // pedida nunca baja del 85% de max(ficha actual, 13% del valor) y el
+      // precio de salida nunca baja del 40% del valor salvo cláusula baja
+      // que lo recorte. Evitan wageDemand/isAvailable/valuePlayer sobre
+      // miles de jugadores imposibles en cada llamada.
+      if (Math.max(player.contract.wage, player.value * 0.13) * 0.85 > wageCeiling) return false;
+      const clause = player.contract.releaseClause;
+      if (!(clause > 0 && clause <= listPriceCap) && player.value * 0.4 > listPriceCap)
+        return false;
       if (wageDemand(player.id, clubId) > wageCeiling) return false;
       if (!isAvailable(player.id, date, { clubId, spendCeiling, critical: true })) return false;
       const valuation = valuePlayer(player.id, {
         cacheKey: date,
         competition: competitionFor(player.id, clubId),
-        deadlineDay: isDeadlineWindowDay(date),
+        deadlineDay,
         buyerClubId: clubId,
       });
       if (valuation.listPrice > spendCeiling) return false;
       // La red de seguridad tampoco se salta el ritmo de fichajes grandes:
       // solo una pérdida de nivel reciente justifica comprometer hoy casi
       // todo el techo en una operación.
-      const pacingCap =
-        spendCeiling *
-        bigSigningSpendCapRatio(clubId, date, {
-          deadlineDay: isDeadlineWindowDay(date),
-          critical: replacingDepartures,
-        });
       if (valuation.listPrice > Math.max(pacingCap, spendCeiling * 0.35)) return false;
-      if (windowForDate(date) === "winter" && valuation.listPrice > WINTER_MARKET.reactiveFeeCap)
-        return false;
+      if (winter && valuation.listPrice > WINTER_MARKET.reactiveFeeCap) return false;
       if (isPursuitOnCooldown(clubId, player.id, date)) return false;
       return true;
     })
     .sort((a, b) => {
-      const ai = preferredGroups.indexOf(a.group);
-      const bi = preferredGroups.indexOf(b.group);
-      const ag = ai < 0 ? 99 : ai;
-      const bg = bi < 0 ? 99 : bi;
+      const ag = groupRank.get(a.group) ?? 99;
+      const bg = groupRank.get(b.group) ?? 99;
       if (ag !== bg) return ag - bg;
-      const aLoss = recentCoreLossOvr(clubId, a.group);
-      const bLoss = recentCoreLossOvr(clubId, b.group);
+      const aLoss = lossByGroup.get(a.group) ?? 0;
+      const bLoss = lossByGroup.get(b.group) ?? 0;
       const aFit =
         replacingDepartures && aLoss > 0 ? Math.max(0, 20 - Math.abs(a.ovr - aLoss)) : a.ovr;
       const bFit =
@@ -1999,13 +2123,19 @@ export function signBestFreeAgent(
     const slack = desperate
       ? REPUTATION_OVR_FLOOR.freeAgentSlack + 20
       : REPUTATION_OVR_FLOOR.freeAgentSlack;
-    const ceilingOvr = report.startingRating + 1;
+    // Techo XI+3 (XI+5 si lleva >=1 temporada libre, ver filtro): con
+    // XI+1/+3 la estrella libre era "demasiado buena" para casi todos los
+    // clubes que podían pagarla y el pool élite no se absorbía.
+    const ceilingOvr = report.startingRating + 3;
     const floorOvr = Math.max(ceilingOvr - gap, reputationOvrFloor(profile) - slack);
     const options = getFreeAgents()
       .filter(
         (player) =>
           player.group === need.group &&
-          player.ovr <= ceilingOvr &&
+          // Libre de ≥1 temporada: techo XI+3. Con XI+1 un libre de 78 en
+          // un mundo de XI 72 era «demasiado bueno» para casi todos y el
+          // pool no se absorbía nunca.
+          player.ovr <= ceilingOvr + ((player.freeSeasons ?? 0) >= 1 ? 2 : 0) &&
           player.ovr >= floorOvr &&
           (clubId !== "ath" || player.nation.trim().toLowerCase() === "españa"),
       )

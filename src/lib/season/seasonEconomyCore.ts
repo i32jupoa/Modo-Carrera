@@ -238,6 +238,13 @@ function recalculatedInitialBudget(input: SeasonEconomyClubInput, oldInitial: nu
     multiplier = clamp(targetFactor / Math.max(0.01, sourceFactor), 0.5, 0.8);
   } else if (input.previousLeagueId !== input.nextLeagueId) {
     multiplier = clamp(targetFactor / Math.max(0.01, sourceFactor), 0.75, 1.25);
+  } else if (input.mode === "ai") {
+    // Indexación nominal IA (+1,5%/temporada): el presupuesto de
+    // referencia era eterno y el suelo de actividad/techo quedaban
+    // nominalmente fijos mientras la nueva élite valía precios actuales,
+    // enfriando el gasto en la segunda década. El usuario no se indexa:
+    // su presupuesto lo gestiona la partida.
+    multiplier = 1.015;
   }
   return Math.max(FINANCE_FLOOR, Math.min(1_000_000_000, Math.round(oldInitial * multiplier)));
 }
@@ -418,7 +425,12 @@ export function calculateSeasonEconomyForClub(
     // masa real (misma reserva que el usuario; Arabia con factor extra,
     // pero con tope). Ya no se auto-expande hasta cubrir cualquier masa.
     const saudiFactor = input.previousLeagueId === SAUDI_LEAGUE_ID ? 1.35 : 1;
-    wageBudget = Math.round(wageReserveForBill(wageBill) * saudiFactor);
+    // Suelo por identidad (segunda década), mismo criterio que
+    // BudgetManager.aiWageCap: sin él la liquidación recalibrada sobre una
+    // masa degradada estrangulaba el margen salarial temporada a temporada.
+    wageBudget = Math.round(
+      Math.max(wageReserveForBill(wageBill), initialBudget * 0.75) * saudiFactor,
+    );
     totalBudget = budget + wageBudget;
   }
 

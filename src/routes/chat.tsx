@@ -21,7 +21,7 @@ import {
 } from "@/lib/mailbox";
 import { usePlayersReady } from "@/components/PlayersLoading";
 import { RoomBackdrop } from "@/components/RoomBackdrop";
-import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
+import { PlayerDetailDialog } from "@/components/PlayerDetailDialogLazy";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { buildSquadRow, type SquadRow } from "@/components/squad/squadUtils";
 import { ChatHeader } from "@/components/chat/ChatHeader";

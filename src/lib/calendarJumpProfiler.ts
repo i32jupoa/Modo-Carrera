@@ -76,6 +76,22 @@ export function measureCalendarJumpPhase<T>(name: string, operation: () => T): T
   }
 }
 
+/** Copia del perfil activo para tests/harness sin depender de la consola. */
+export function snapshotCalendarJumpProfile(): {
+  totalMs: number;
+  phasesMs: Record<string, number>;
+  phaseCalls: Record<string, number>;
+  counters: Record<string, number>;
+} | null {
+  if (!activeProfile) return null;
+  return {
+    totalMs: now() - activeProfile.startedAt,
+    phasesMs: { ...activeProfile.phasesMs },
+    phaseCalls: { ...activeProfile.phaseCalls },
+    counters: { ...activeProfile.counters },
+  };
+}
+
 export function finishCalendarJumpProfile(finalDate: string, outcome: "ok" | "error"): void {
   if (!activeProfile) return;
   const profile = activeProfile;

@@ -14,6 +14,12 @@ export type LiveSub = {
 export type LiveMatchState = {
   v: number;
   fixtureId: string;
+  /** Fecha del fixture y temporada: un snapshot de otra temporada con el
+   * mismo ID de fixture (se repiten cada año) nunca debe reanudarse. */
+  fixtureDate?: string;
+  season?: string;
+  /** Partida a la que pertenece: otra carrera en la misma pestaña no lo hereda. */
+  saveId?: string;
   minute: number;
   /** Added-time duration and live progress (optional for older snapshots). */
   stoppageTime?: {
@@ -46,6 +52,12 @@ export type LiveMatchState = {
   subsUsed: number;
   windowsUsed: number;
   subs: LiveSub[];
+  /** Prórroga en curso: eventos/cambios/marcador propios, para que un
+   * refresco en el 105' reanude la prórroga y no la regenere. */
+  extraTimeEvents?: any[];
+  extraTimeSubs?: any[];
+  extraTimeHomeScore?: number;
+  extraTimeAwayScore?: number;
   /** 0-100 energy per player id. */
   stamina: Record<string, number>;
   isExtraTime: boolean;
@@ -195,6 +207,13 @@ function sanitizeLoadedLiveState(raw: any): LiveMatchState {
     subsUsed: Number(raw?.subsUsed) || 0,
     windowsUsed: Number(raw?.windowsUsed) || 0,
     subs: safeArray(raw?.subs),
+    fixtureDate: typeof raw?.fixtureDate === "string" ? raw.fixtureDate : undefined,
+    season: typeof raw?.season === "string" ? raw.season : undefined,
+    saveId: typeof raw?.saveId === "string" ? raw.saveId : undefined,
+    extraTimeEvents: safeArray(raw?.extraTimeEvents),
+    extraTimeSubs: safeArray(raw?.extraTimeSubs),
+    extraTimeHomeScore: Number(raw?.extraTimeHomeScore) || 0,
+    extraTimeAwayScore: Number(raw?.extraTimeAwayScore) || 0,
     stamina,
     isExtraTime: !!raw?.isExtraTime,
     matchType: raw?.matchType === "CUP" ? "CUP" : raw?.matchType === "UCL" ? "UCL" : "LEAGUE",
@@ -261,6 +280,64 @@ export function clearLive() {
   }
 }
 
+// ---------------------------------------------------------- entrada a /match
+
+/**
+ * ¿El resultado ya es oficial? `liveCommitted` lo pone el commit final de
+ * la crónica (y la prórroga/tanda); `liveStatsCommitted`, el registro de
+ * goles/asistencias/rendimiento al cerrar. Un fixture así nunca se rejuega:
+ * al entrar se va al final, refresque o no.
+ */
+export function isLiveResultCommitted(result: any): boolean {
+  return Boolean(result && (result.liveCommitted === true || result.liveStatsCommitted === true));
+}
+
+export type LiveEntryAction = "resume" | "done" | "preview";
+
+/**
+ * Qué hacer al entrar en /match (refresco incluido, donde el estado del
+ * router es el de temporada y NO trae resumeLive: eso solo lo pasa la
+ * vuelta de Cambios).
+ *
+ * - Snapshot vivo del mismo fixture (misma temporada/fecha si constan):
+ *   reanudar en su minuto, con sus cambios. También en prórroga, aunque el
+ *   resultado de los 90' ya esté confirmado.
+ * - Sin snapshot pero fixture ya confirmado: ir al final, sin rejugar
+ *   (rejugar sumaba goles/asistencias otra vez).
+ * - En cualquier otro caso: previo normal.
+ *
+ * Snapshot + confirmado con el reloj regular ya acabado (cierre entre
+ * confirmar y borrar el snapshot) es final, no reanudación.
+ */
+export function liveEntryAction(input: {
+  snapshot: Pick<
+    LiveMatchState,
+    "fixtureId" | "minute" | "phase" | "isExtraTime" | "fixtureDate" | "season" | "saveId"
+  > | null;
+  fixtureId?: string;
+  fixture?: { id?: string; date?: string; result?: any } | null;
+  season?: string;
+  saveId?: string;
+}): LiveEntryAction {
+  const { snapshot, fixtureId, fixture, season, saveId } = input;
+  const committed = isLiveResultCommitted(fixture?.result);
+  const snapshotMatches =
+    Boolean(snapshot) &&
+    (!fixtureId || snapshot!.fixtureId === fixtureId) &&
+    (!snapshot!.saveId || !saveId || snapshot!.saveId === saveId) &&
+    (!snapshot!.season || !season || snapshot!.season === season) &&
+    (!snapshot!.fixtureDate || !fixture?.date || snapshot!.fixtureDate === fixture.date) &&
+    // Sin fixture en la partida no hay partido que reanudar.
+    Boolean(fixture);
+  if (snapshotMatches) {
+    const inExtraTime = Boolean(snapshot!.isExtraTime) || String(snapshot!.phase).startsWith("et_");
+    if (committed && !inExtraTime && Number(snapshot!.minute) >= 90) return "done";
+    return "resume";
+  }
+  if (committed && fixtureId) return "done";
+  return "preview";
+}
+
 // ---------------------------------------------------------------- subs rules
 
 /** 5 substitutions in 3 windows; extra time grants one more of each. */
@@ -324,27 +401,39 @@ export function drainPerMinute(
   return baseDrain(position) * mult * staminaMult;
 }
 
-/** Effective rating penalty caused by fatigue (0 when fresh). */
-export function fatiguePenalty(stamina: number): number {
-  if (stamina >= 70) return 0;
-  if (stamina >= 50) return (70 - stamina) * 0.08;
-  return 1.6 + (50 - stamina) * 0.16;
+/**
+ * Ajuste de media efectiva por energía (<= 0), acotado y aditivo.
+ *
+ * Antes era un multiplicador sobre la media entera: un once a 81 de
+ * energía (semana europea normal) rendía como -4,6 de media y su xG
+ * caía de 1,51 a 1,12 mientras el rival subía de 1,17 a 1,56,
+ * eclipsando moral/forma (±1,6), clima y presión; a 62 era -13 de
+ * media. Ahora la energía es un delta de magnitud creíble, igual para
+ * una estrella que para un jugador de rol: 0 desde 90, -0,31 a 81,
+ * -0,74 a 70, -1,09 a 62 (tercer partido sin rotar: se nota y compensa
+ * rotar) y tope -3,0 con el jugador exhausto. Solo afecta a quien
+ * tiene energía guardada (equipo del usuario); la CPU sigue a 100,
+ * sin fatiga nueva.
+ */
+export function staminaRatingDelta(stamina: number): number {
+  const e = Math.max(0, Math.min(100, Number(stamina) || 0));
+  const deficit = Math.max(0, 90 - e);
+  if (deficit === 0) return 0;
+  return -Math.min(3, 0.032 * deficit + 0.00025 * deficit * deficit);
 }
 
-/** Extra injury-risk multiplier caused by fatigue. */
-/** Multiplicador de rendimiento puramente físico. La forma del jugador no interviene. */
+/** Effective rating penalty caused by fatigue (0 when fresh). */
+export function fatiguePenalty(stamina: number): number {
+  return -staminaRatingDelta(stamina);
+}
+
+/**
+ * Multiplicador equivalente para una media de referencia de 80, solo
+ * para llamadores que aún piensan en multiplicadores. El motor usa
+ * `staminaRatingDelta` (aditivo), nunca multiplica la media entera.
+ */
 export function staminaPerformanceMultiplier(stamina: number): number {
-  const e = Math.max(0, Math.min(100, Number(stamina) || 0));
-  if (e >= 90) return 0.97 + (e - 90) * 0.003;
-  if (e >= 80) return 0.94 + (e - 80) * 0.003;
-  if (e >= 70) return 0.89 + (e - 70) * 0.005;
-  if (e >= 60) return 0.82 + (e - 60) * 0.007;
-  if (e >= 50) return 0.73 + (e - 50) * 0.009;
-  if (e >= 40) return 0.62 + (e - 40) * 0.011;
-  if (e >= 30) return 0.5 + (e - 30) * 0.012;
-  if (e >= 20) return 0.36 + (e - 20) * 0.014;
-  if (e >= 10) return 0.25 + (e - 10) * 0.011;
-  return 0.15 + e * 0.01;
+  return 1 + staminaRatingDelta(stamina) / 80;
 }
 
 /** Recuperación determinista diaria: cada día de descanso suma exactamente 5 de energía, con tope en 100. */

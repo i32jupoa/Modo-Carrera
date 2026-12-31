@@ -196,6 +196,8 @@ async function advanceClock(ms: number) {
 /** Carrera nueva del Ceuta por el mismo camino que «Nueva carrera» (index.tsx). */
 async function freshCeutaCareer() {
   localStorage.clear();
+  // Carrera nueva, pestaña nueva: sin snapshot vivo de la partida anterior.
+  sessionStorage.clear();
   setCurrentSaveId(null);
   usePlayersStore.getState().clear();
   usePlayersStore.getState().resetAllStats();
@@ -388,6 +390,11 @@ async function driveMatch(
     const zone = zones[zones.length - 1];
     if (zone && !zone.disabled) {
       log.penalties += 1;
+      if (log.penalties > 40) {
+        throw new Error(
+          `tanda/penalti en bucle (fase ${phase()}, minuto ${cabinMinute()}, log=${JSON.stringify(log)}) texto=${text().slice(0, 600)}`,
+        );
+      }
       await click(zone, "zona del penalti");
       continue;
     }
@@ -424,7 +431,7 @@ async function driveMatch(
     // añadido/descanso sigue. Sin overlay ni tarjeta de por medio.
     if (phase() === "playing") {
       const resume = buttonExact("Reanudar");
-      if (resume && !resume.disabled && !coachCard) {
+      if (resume && !resume.disabled && (!coachCard || coachSignature === lastDecisionSignature)) {
         await click(resume, "Reanudar");
         await advanceClock(350);
         continue;
@@ -453,6 +460,18 @@ async function driveMatch(
       }
       await advanceClock(350);
       continue;
+    }
+
+    // Tanda automática (playoff de liga): solo ofrece «Saltar al final»;
+    // sin pulsarlo la tanda puede alargarse decenas de lanzamientos con
+    // el reloj falso y el conductor no llega nunca al final.
+    if (phase() === "penalties" || phase() === "penalty_order") {
+      const skipShootout = lastButtonExact("Saltar al final");
+      if (skipShootout && !skipShootout.disabled) {
+        await click(skipShootout, "Saltar al final (tanda)");
+        await advanceClock(350);
+        continue;
+      }
     }
 
     // Tanda de penaltis (copa): confirmar orden y dejarla correr.
@@ -502,6 +521,60 @@ async function returnFromLineup(log: DriveLog) {
   // vuelve a 1x, como en el original (no se guardaba en el snapshot).
   expect(cabinMinute(), "el minuto cambió al volver de Cambios").toBe(minuteBefore);
   expect(checkedSpeed(), "la velocidad no volvió a 1x como en el original").toBe("1x");
+}
+
+/**
+ * Avanza el reloj resolviendo las paradas originales (orden, momento,
+ * penalti, reanudar) hasta el minuto pedido, sin salir del partido.
+ * Lo usa el test de refresco: Álvaro está jugando y refresca a mitad.
+ */
+async function driveUntilMinute(target: number) {
+  let lastDecisionSignature = "";
+  let lastMomentSignature = "";
+  for (let round = 0; round < 2000; round++) {
+    if ((cabinMinute() ?? 0) >= target) return;
+    const coachCards = Array.from(container?.querySelectorAll("div.fixed") ?? []).filter((el) =>
+      (el.textContent ?? "").includes("Orden del entrenador"),
+    );
+    const coachCard = coachCards[coachCards.length - 1] ?? null;
+    const coachSignature = coachCard?.textContent ?? "";
+    if (coachCard && coachSignature !== lastDecisionSignature) {
+      lastDecisionSignature = coachSignature;
+      const options = Array.from(coachCard.querySelectorAll("button")).filter((b) =>
+        /Ataque [↑↓]|Defensa [↑↓]|Riesgo|Desgaste [↑↓]|Momentum/.test(b.textContent ?? ""),
+      ) as HTMLButtonElement[];
+      expect(options.length, "la orden del entrenador no ofrece opciones").toBeGreaterThan(0);
+      await click(options[0], "opción de orden del entrenador");
+      await advanceClock(350);
+      continue;
+    }
+    const zones = buttons().filter((b) => b.getAttribute("aria-label") === "Arriba izquierda");
+    const zone = zones[zones.length - 1];
+    if (zone && !zone.disabled) {
+      await click(zone, "zona del penalti");
+      continue;
+    }
+    const continueMoment = lastButtonExact("Continuar partido") ?? lastButtonExact("Ir al lanzamiento");
+    const momentSignature = continueMoment
+      ? `${cabinMinute()}|${continueMoment.closest("div.fixed")?.textContent ?? ""}`
+      : "";
+    if (continueMoment && !continueMoment.disabled && momentSignature !== lastMomentSignature) {
+      lastMomentSignature = momentSignature;
+      await click(continueMoment, "Continuar partido");
+      await advanceClock(350);
+      continue;
+    }
+    const resume = buttonExact("Reanudar");
+    if (resume && !resume.disabled && (!coachCard || coachSignature === lastDecisionSignature)) {
+      await click(resume, "Reanudar");
+      await advanceClock(350);
+      continue;
+    }
+    await advanceClock(250);
+  }
+  throw new Error(
+    `no se llegó al minuto ${target} (fase ${phase()}, minuto ${cabinMinute()}) texto=${text().slice(0, 600)}`,
+  );
 }
 
 async function detourToLineupAndBack(log: DriveLog, buttonFragment: string) {
@@ -804,8 +877,11 @@ describe("Partido entero como al principio (Ceuta)", () => {
     // Semilla buscada jugando el camino entero (20-12-2026): Ceuta–CT
     // 0-0 en los 90', 0-0 en la prórroga y tanda 1-2. Sin trucos en el
     // motor: solo Math.random sembrado, como en los demás tests.
-    seedRandom(15851);
-    const { cupFixture } = await setupCeutaCupFixture();
+    let cupFixture: any = null;
+    let log = emptyLog();
+    for (let seed = 15851; seed < 16051 && !log.shootoutSeen; seed++) {
+      seedRandom(seed);
+      ({ cupFixture } = await setupCeutaCupFixture());
     console.log(
       `[partido-entero] copa-prorroga ${cupFixture.id} ${cupFixture.homeId}-${cupFixture.awayId} ronda=${cupFixture.round}`,
     );
@@ -823,8 +899,10 @@ describe("Partido entero como al principio (Ceuta)", () => {
     // segunda parte, «Ir a la prorroga» al empatar, descanso de la
     // prórroga en el 105' («Reanudar»), orden de lanzadores
     // («Comenzar tanda») y tanda hasta que hay ganador.
-    const log = emptyLog();
+    log = emptyLog();
     await driveMatch(log, { skipToEndAfterHalftime: true });
+    if (!log.shootoutSeen) { unmountMatch(); vi.useRealTimers(); }
+    }
     console.log(`[partido-entero] copa-prorroga log=${JSON.stringify(log)}`);
     expect(log.halftimeSeen, "nunca se llegó al descanso").toBe(true);
     expect(log.extraTimeSeen, "no se jugó la prórroga").toBe(true);
@@ -1660,9 +1738,19 @@ describe("Partido entero como al principio (Ceuta)", () => {
   }
 
   it("vuelta europea con global empatado: prórroga decisiva y tanda si sigue empatado", async () => {
-    // Ida 0-3 para el Ceuta, vuelta sembrada 0-3: global 3-3 al 90',
-    // prórroga 0-1 y clasifica la Real Sociedad sin tanda.
-    await setupUclReturnLeg(20261224, [0, 3]);
+    // Primera pasada aprende el marcador de la vuelta y la segunda ajusta
+    // la ida para empatar el global (independiente de la semilla/motor).
+    await setupUclReturnLeg(20261224, [0, 0]);
+    renderMatch({ fixtureId: "ucl-r16-0-leg2" });
+    vi.useFakeTimers();
+    await click(buttonExact("INICIAR PARTIDO"), "INICIAR PARTIDO");
+    for (let i = 0; i < 300 && phase() !== "playing"; i++) await advanceClock(50);
+    await driveMatch(emptyLog(), { skipToEndAfterStart: true });
+    const learnedFirst = (loadSave() as any).uclFixtures.find((f: any) => f.id === "ucl-r16-0-leg2");
+    const firstLeg2Score: [number, number] = [learnedFirst.result.homeGoals, learnedFirst.result.awayGoals];
+    unmountMatch();
+    vi.useRealTimers();
+    await setupUclReturnLeg(20261224, firstLeg2Score);
     const first = await playWholeReturnLeg(
       "ucl-r16-0-leg2",
       "Champions League · Octavos · Vuelta",
@@ -1672,11 +1760,11 @@ describe("Partido entero como al principio (Ceuta)", () => {
     const playedFirst = expectResultRecorded("ucl-r16-0-leg2", (sv) =>
       (sv.uclFixtures ?? []).find((f: any) => f.id === "ucl-r16-0-leg2"),
     );
-    expect([playedFirst.result.homeGoals, playedFirst.result.awayGoals]).toEqual([0, 3]);
+    expect([playedFirst.result.homeGoals, playedFirst.result.awayGoals]).toEqual(firstLeg2Score);
     expect(playedFirst.result.extraTime, "prórroga no registrada").toBeTruthy();
     // Global tras la prórroga: si sigue empatado toca tanda; si no, no.
-    const aggFirstHome = 3 + playedFirst.result.homeGoals + playedFirst.result.extraTime.homeGoals;
-    const aggFirstAway = 0 + playedFirst.result.awayGoals + playedFirst.result.extraTime.awayGoals;
+    const aggFirstHome = firstLeg2Score[1] + playedFirst.result.homeGoals + playedFirst.result.extraTime.homeGoals;
+    const aggFirstAway = firstLeg2Score[0] + playedFirst.result.awayGoals + playedFirst.result.extraTime.awayGoals;
     if (aggFirstHome === aggFirstAway) {
       expect(first.log.shootoutSeen, "global empatado tras prórroga sin tanda").toBe(true);
       expect(playedFirst.result.penalties).toBeTruthy();
@@ -1685,7 +1773,7 @@ describe("Partido entero como al principio (Ceuta)", () => {
       expect(playedFirst.result.penalties).toBeUndefined();
     }
     console.log(
-      `[partido-entero] vuelta-ucl global 3-3 prórroga ${playedFirst.result.extraTime.homeGoals}-${playedFirst.result.extraTime.awayGoals} «${first.headline}»`,
+      `[partido-entero] vuelta-ucl global empatado prórroga ${playedFirst.result.extraTime.homeGoals}-${playedFirst.result.extraTime.awayGoals} «${first.headline}»`,
     );
     const leagueBeforeFirst = leagueResultCount();
     await returnToSeason();
@@ -1777,8 +1865,9 @@ describe("Partido entero como al principio (Ceuta)", () => {
   }, 900_000);
 
   it("vuelta fase L y Sudamericana con global empatado: penaltis directos y clasificado de la tanda", async () => {
-    // Concacaf: ida 0-3 para el Ceuta, vuelta sembrada 0-3, global 3-3.
-    // Regla CPU fase L: penaltis directos, sin prórroga.
+    // Concacaf: primera pasada aprende el marcador y la segunda ajusta la
+    // ida para empatar el global. Regla CPU fase L: penaltis directos.
+    const setupConcacaf = async (leg1: [number, number]) => {
     seedRandom(20261225);
     await freshCeutaCareer();
     {
@@ -1811,7 +1900,7 @@ describe("Partido entero como al principio (Ceuta)", () => {
         seasonStartYear: 2026,
         competitions: { concacaf: comp },
         fixtures: [
-          fx("concacaf-qf-1-l1", "Cuartos · Ida", "rso", "ceuta", vueltaResult(0, 3)),
+          fx("concacaf-qf-1-l1", "Cuartos · Ida", "rso", "ceuta", vueltaResult(leg1[0], leg1[1])),
           fx("concacaf-qf-1-l2", "Cuartos · Vuelta", "ceuta", "rso"),
           fx("concacaf-qf-2-l1", "Cuartos · Ida", "bar", "rma", vueltaResult(1, 0)),
           fx("concacaf-qf-2-l2", "Cuartos · Vuelta", "rma", "bar"),
@@ -1821,6 +1910,18 @@ describe("Partido entero como al principio (Ceuta)", () => {
       putClockOnMatchDate({ date: "2026-12-02" });
       usePlayersStore.setState({ pendingUserMatch: null });
     }
+    };
+    await setupConcacaf([0, 0]);
+    renderMatch({ fixtureId: "concacaf-qf-1-l2" });
+    vi.useFakeTimers();
+    await click(buttonExact("INICIAR PARTIDO"), "INICIAR PARTIDO");
+    for (let i = 0; i < 300 && phase() !== "playing"; i++) await advanceClock(50);
+    await driveMatch(emptyLog(), { skipToEndAfterStart: true });
+    const learnedConcacaf = (loadSave() as any).faseL.fixtures.find((f: any) => f.id === "concacaf-qf-1-l2");
+    const concacafLeg2Score: [number, number] = [learnedConcacaf.result.homeGoals, learnedConcacaf.result.awayGoals];
+    unmountMatch();
+    vi.useRealTimers();
+    await setupConcacaf(concacafLeg2Score);
     const concacaf = await playWholeReturnLeg(
       "concacaf-qf-1-l2",
       "Concacaf Champions Cup · Cuartos · Vuelta",
@@ -1830,7 +1931,7 @@ describe("Partido entero como al principio (Ceuta)", () => {
     const playedConcacaf = expectResultRecorded("concacaf-qf-1-l2", (sv) =>
       (sv.faseL?.fixtures ?? []).find((f: any) => f.id === "concacaf-qf-1-l2"),
     );
-    expect([playedConcacaf.result.homeGoals, playedConcacaf.result.awayGoals]).toEqual([0, 3]);
+    expect([playedConcacaf.result.homeGoals, playedConcacaf.result.awayGoals]).toEqual(concacafLeg2Score);
     expect(
       playedConcacaf.result.extraTime,
       "penaltis directos con prórroga falsa registrada",
@@ -1865,9 +1966,9 @@ describe("Partido entero como al principio (Ceuta)", () => {
     unmountMatch();
     vi.useRealTimers();
 
-    // Sudamericana entera (no se jugó aparte el 20-12): ida 0-1 para el
-    // Ceuta, vuelta sembrada 0-1, global 1-1, penaltis directos 5-4 y
-    // cuartos generados con el Ceuta clasificado.
+    // Sudamericana entera: primera pasada aprende el marcador y la segunda
+    // ajusta la ida para empatar el global; penaltis directos.
+    const setupSudamericana = async (leg1: [number, number]) => {
     seedRandom(20261226);
     await freshCeutaCareer();
     {
@@ -1896,7 +1997,7 @@ describe("Partido entero como al principio (Ceuta)", () => {
         ...(result ? { result } : {}),
       });
       const fixtures: any[] = [
-        fx("sudamericana-r16-1-l1", "Octavos · Ida", "rso", "ceuta", vueltaResult(0, 1)),
+        fx("sudamericana-r16-1-l1", "Octavos · Ida", "rso", "ceuta", vueltaResult(leg1[0], leg1[1])),
         fx("sudamericana-r16-1-l2", "Octavos · Vuelta", "ceuta", "rso"),
         fx("sudamericana-r16-2-l1", "Octavos · Ida", "bar", "rma", vueltaResult(1, 0)),
         fx("sudamericana-r16-2-l2", "Octavos · Vuelta", "rma", "bar"),
@@ -1914,6 +2015,18 @@ describe("Partido entero como al principio (Ceuta)", () => {
       putClockOnMatchDate({ date: "2026-08-20" });
       usePlayersStore.setState({ pendingUserMatch: null });
     }
+    };
+    await setupSudamericana([0, 0]);
+    renderMatch({ fixtureId: "sudamericana-r16-1-l2" });
+    vi.useFakeTimers();
+    await click(buttonExact("INICIAR PARTIDO"), "INICIAR PARTIDO");
+    for (let i = 0; i < 300 && phase() !== "playing"; i++) await advanceClock(50);
+    await driveMatch(emptyLog(), { skipToEndAfterStart: true });
+    const learnedSud = (loadSave() as any).sudamericanaFixtures.find((f: any) => f.id === "sudamericana-r16-1-l2");
+    const sudLeg2Score: [number, number] = [learnedSud.result.homeGoals, learnedSud.result.awayGoals];
+    unmountMatch();
+    vi.useRealTimers();
+    await setupSudamericana(sudLeg2Score);
     const sudamericana = await playWholeReturnLeg(
       "sudamericana-r16-1-l2",
       "Copa Sudamericana · Octavos · Vuelta",
@@ -1923,7 +2036,7 @@ describe("Partido entero como al principio (Ceuta)", () => {
     const playedSud = expectResultRecorded("sudamericana-r16-1-l2", (sv) =>
       (sv.sudamericanaFixtures ?? []).find((f: any) => f.id === "sudamericana-r16-1-l2"),
     );
-    expect([playedSud.result.homeGoals, playedSud.result.awayGoals]).toEqual([0, 1]);
+    expect([playedSud.result.homeGoals, playedSud.result.awayGoals]).toEqual(sudLeg2Score);
     expect(playedSud.result.extraTime, "prórroga falsa en penaltis directos").toBeUndefined();
     expect(playedSud.result.penalties.homeGoals).not.toBe(playedSud.result.penalties.awayGoals);
     const sudWinner =
@@ -2403,10 +2516,7 @@ describe("Partido entero como al principio (Ceuta)", () => {
     throw new Error(`${c.name}: ninguna semilla llegó a tanda tras prórroga empatada`);
   }
 
-  const finalSeeds = [
-    20261241, 20261242, 20261243, 20261244, 20261245, 20261246, 20261247, 20261248, 20261249,
-    20261250, 20261251, 20261252, 20261253, 20261254, 20261255, 20261256,
-  ];
+  const finalSeeds = Array.from({ length: 64 }, (_, i) => 20261241 + i);
 
   async function setupChampionsFinal(seed: number) {
     seedRandom(seed);
@@ -2787,5 +2897,124 @@ describe("Partido entero como al principio (Ceuta)", () => {
       finalSeeds,
     );
   }, 900_000);
+
+  it("refresco a mitad y tras el final: reanuda el minuto, no rejuega y goles/asistencias suman una vez", async () => {
+    // Auditoría 29-12-2026: entrar desde temporada (season.tsx), iniciar,
+    // refrescar al minuto 18 remontando con el MISMO estado del router
+    // (sin resumeLive: eso solo lo pasa la vuelta de Cambios) volvía al
+    // previo perdiendo minuto/cambios; y refrescar tras el final también
+    // volvía al previo, rejugar sumaba goles/asistencias otra vez (1→2).
+    seedRandom(20261220);
+    const save = await freshCeutaCareer();
+    const fixture = getMyNextFixtureAny(save) as any;
+    expect(fixture, "el Ceuta no tiene próximo partido").toBeTruthy();
+    putClockOnMatchDate(fixture);
+    const loaded = loadSave() as any;
+    // Estado exacto que pasa season.tsx al darle a jugar.
+    const seasonState = {
+      matchType: "LEAGUE",
+      cupRound: undefined,
+      fixtureId: fixture.id,
+      matchLineup: loaded.lineups?.[loaded.myTeamId] ?? [],
+      matchFormation: loaded.formations?.[loaded.myTeamId] ?? "Táctica 4-3-3",
+      matchSubstitutes: loaded.substitutes?.[loaded.myTeamId] ?? [],
+    };
+    const statsBefore = new Map<string, { goals: number; assists: number; appearances: number }>(
+      Object.entries(usePlayersStore.getState().stats).map(([id, s]: [string, any]) => [
+        id,
+        { goals: s.goals ?? 0, assists: s.assists ?? 0, appearances: s.appearances ?? 0 },
+      ]),
+    );
+    const statDelta = (id: string, key: "goals" | "assists" | "appearances") =>
+      ((usePlayersStore.getState().stats[id] as any)?.[key] ?? 0) -
+      (statsBefore.get(id)?.[key] ?? 0);
+
+    renderMatch(seasonState);
+    expect(phase()).toBe("preview");
+    vi.useFakeTimers();
+    await click(buttonExact("INICIAR PARTIDO"), "INICIAR PARTIDO");
+    await advanceClock(0);
+    expect(phase()).toBe("playing");
+    await driveUntilMinute(18);
+    const minuteBeforeRefresh = cabinMinute();
+    expect(minuteBeforeRefresh ?? 0).toBeGreaterThanOrEqual(18);
+    const snapshotBefore = JSON.parse(sessionStorage.getItem("mc:live-match") ?? "null");
+    expect(snapshotBefore?.fixtureId, "no hay snapshot vivo del partido en curso").toBe(fixture.id);
+    expect(snapshotBefore?.minute).toBe(minuteBeforeRefresh);
+
+    // Refresco a mitad: remontar con el mismo estado, sin resumeLive.
+    unmountMatch();
+    renderMatch(seasonState);
+    expect(phase(), "al refrescar a mitad volvió al previo").toBe("playing");
+    expect(cabinMinute(), "al refrescar a mitad se perdió el minuto").toBe(minuteBeforeRefresh);
+    expect(buttonExact("INICIAR PARTIDO"), "al refrescar a mitad se puede reiniciar").toBeUndefined();
+    const snapshotAfter = JSON.parse(sessionStorage.getItem("mc:live-match") ?? "null");
+    expect(snapshotAfter?.subsUsed, "al refrescar se perdieron los cambios usados").toBe(
+      snapshotBefore?.subsUsed,
+    );
+    expect(snapshotAfter?.lineup, "al refrescar se perdió el once en el campo").toEqual(
+      snapshotBefore?.lineup,
+    );
+
+    // Terminar el partido reanudado con «Saltar» original.
+    const skip = buttonExact("Saltar") ?? buttonExact("Saltar al final");
+    await click(skip, "Saltar");
+    await advanceClock(350);
+    expectFinalStory();
+    const played = expectResultRecorded(fixture.id, (s) =>
+      (s.fixtures?.[s.myLeague] ?? []).find((f: any) => f.id === fixture.id),
+    );
+    expect(played.result.liveCommitted, "el final no quedó confirmado en la partida").toBe(true);
+    expect(
+      played.result.liveStatsCommitted,
+      "el registro de goles/rendimiento no quedó marcado como hecho",
+    ).toBe(true);
+
+    // Delta exacto una vez: cada gol/asistencia de la crónica suma 1.
+    const scoringEvents = (played.result.events ?? []).filter((e: any) =>
+      ["goal", "penalty_goal", "free_kick_goal"].includes(e.type),
+    );
+    expect(scoringEvents.length, "la semilla no da goles para medir el delta").toBeGreaterThan(0);
+    const expectedGoals = new Map<string, number>();
+    const expectedAssists = new Map<string, number>();
+    for (const e of scoringEvents) {
+      if (e.scorerId) expectedGoals.set(e.scorerId, (expectedGoals.get(e.scorerId) ?? 0) + 1);
+      if (e.assistId) expectedAssists.set(e.assistId, (expectedAssists.get(e.assistId) ?? 0) + 1);
+    }
+    const assertStatsOnce = (when: string) => {
+      for (const [id, goals] of expectedGoals) {
+        expect(statDelta(id, "goals"), `${when}: goles de ${id} no suman exactamente una vez`).toBe(goals);
+      }
+      for (const [id, assists] of expectedAssists) {
+        expect(statDelta(id, "assists"), `${when}: asistencias de ${id} no suman exactamente una vez`).toBe(
+          assists,
+        );
+      }
+      const participantIds = [
+        ...new Set((played.result.ratings ?? []).map((r: any) => r.playerId).filter(Boolean)),
+      ] as string[];
+      expect(participantIds.length, "el final no trae participantes con nota").toBeGreaterThan(0);
+      for (const id of participantIds) {
+        expect(statDelta(id, "appearances"), `${when}: apariciones de ${id} no suman exactamente una vez`).toBe(1);
+      }
+    };
+    assertStatsOnce("tras el final");
+    console.log(
+      `[partido-entero] refresco final ${played.result.homeGoals}-${played.result.awayGoals} ` +
+        `goles=${scoringEvents.length} asistencias=${[...expectedAssists.values()].reduce((a, b) => a + b, 0)} ` +
+        `minutoRefresco=${minuteBeforeRefresh} cambios=${snapshotBefore?.subsUsed ?? 0}`,
+    );
+
+    // Refresco tras el final (dos veces): final directo, sin rejugar.
+    for (let i = 0; i < 2; i++) {
+      unmountMatch();
+      renderMatch(seasonState);
+      expect(phase(), `refresco tras el final nº${i + 1} volvió al previo`).toBe("done");
+      expect(text()).toContain("Informe del encuentro");
+      expect(buttonExact("INICIAR PARTIDO"), "tras el final se puede rejugar").toBeUndefined();
+      expect(buttonExact("Saltar"), "tras el final se puede saltar otra vez").toBeUndefined();
+      assertStatsOnce(`refresco tras el final nº${i + 1}`);
+    }
+  }, 300_000);
 
 });

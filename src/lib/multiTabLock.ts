@@ -27,12 +27,19 @@
  * - Sin `localStorage` (SSR, modo muy restrictivo) no hay lock posible: se
  *   permite escribir como hasta ahora, sin banner.
  * - El alcance del bloqueo es la persistencia de la partida: ranuras e
- *   índice (`saveStorage.setSaveItem/removeSaveItem`), partida activa e
- *   índice de partidas (`savedGames`) y `saveSave/flushPendingSaveNow`
- *   (`store`). Cachés reconstruibles y ajustes menores de otras pantallas
- *   pueden seguir escribiendo sus claves; no tocan la carrera. La cuarentena
- *   de saves corruptos también se permite: es una copia protectora con clave
- *   única, nunca sobrescribe la ranura original.
+ *   índice (`saveStorage.setSaveItem/removeSaveItem` y su flush), partida
+ *   activa e índice de partidas (`savedGames`), `saveSave/
+ *   flushPendingSaveNow` (`store`) y los sidecars en IndexedDB de
+ *   mercado/cantera/cantera IA (`transfers/marketIdb`, con gate explícito
+ *   también en `saveTransferSystem`/`saveAcademySave`). Sin los sidecars,
+ *   un salto/rollover en la segunda pestaña dejaba el SaveGame en la
+ *   temporada vieja y el mercado en la nueva. Además el avance/salto
+ *   (`advanceTime`, layered, garantía de cierre) y el rollover se abortan
+ *   en solo-lectura en vez de simular en memoria. Cachés reconstruibles y
+ *   ajustes menores de otras pantallas pueden seguir escribiendo sus
+ *   claves; no tocan la carrera. La cuarentena de saves corruptos también
+ *   se permite: es una copia protectora con clave única, nunca sobrescribe
+ *   la ranura original.
  */
 
 export const TAB_LOCK_KEY = "fcsim:tab-lock:v1";

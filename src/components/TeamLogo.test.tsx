@@ -88,4 +88,14 @@ describe("TeamLogo: contención de escudos extremos", () => {
     expect(img.style.minWidth).toBe("");
     expect(img.style.minHeight).toBe("");
   });
+
+  it("Lesiones usa la misma caja contenida en escudo y logo de liga", () => {
+    // La ruta de lesiones pintaba sus propios <img> solo con atributos
+    // width/height: un escudo alto desbordaba igual que en su día el
+    // Granada. Ambos logos locales deben fijar la caja size×size.
+    const source = readFileSync(join(process.cwd(), "src/routes/injuries.tsx"), "utf8");
+    const containedBoxes = source.match(/maxWidth: "100%",\s*\n\s*maxHeight: "100%",/g) ?? [];
+    expect(containedBoxes.length).toBeGreaterThanOrEqual(2);
+    expect(source).toContain("objectFit: \"contain\"");
+  });
 });

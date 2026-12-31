@@ -96,7 +96,6 @@ import { NoticeBoard, type MatchIncident } from "@/components/central/NoticeBoar
 import { MatchPoster } from "@/components/central/MatchPoster";
 import { RecentResults, UpcomingFixtures } from "@/components/central/FixtureStrips";
 import { OfficeCard } from "@/components/central/OfficeCard";
-import { ClubLifePanel } from "@/components/clubLife/ClubLifePanel";
 import { formatLongDate, outcomeFor, type Outcome } from "@/components/central/centralUtils";
 
 // Helper to get league name from league ID
@@ -899,9 +898,6 @@ function SeasonPage() {
               </div>
               <div className="ct-slot" style={{ order: 6 }}>
                 <OfficeCard team={myTeam} />
-              </div>
-              <div className="ct-slot" style={{ order: 8 }}>
-                <ClubLifePanel save={save} onSaveChange={setSave} />
               </div>
             </aside>
           </div>

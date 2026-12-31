@@ -24,16 +24,18 @@ import {
 } from "./constants";
 import { getClubProfile } from "./ClubStrategy";
 import {
+  canSettleSigning,
   getUserClubId,
   maxWageOffer,
-  registerLoanOut,
   registerSale,
   registerSigning,
+  settleSellOnEntitlement,
 } from "./BudgetManager";
 import {
   getClubPlayers,
   getMarketIndex,
   getPlayer,
+  loanWageShareOf,
   reassignPlayerClub,
   updatePlayer,
 } from "./PlayerIndex";
@@ -238,7 +240,7 @@ export function arrangeLoan(
   options: { date: string; type?: LoanType; deadlineDay?: boolean },
 ): LoanResult {
   const player = getPlayer(playerId);
-  const type = options.type ?? decideLoanType(playerId, options.date);
+  let type = options.type ?? decideLoanType(playerId, options.date);
   const base: LoanResult = {
     playerId,
     playerName: player?.name ?? "Jugador",
@@ -265,6 +267,21 @@ export function arrangeLoan(
   };
   if (!wantsToLoanIn(borrowerClubId, playerId, clauses.wageShare, options.date)) {
     return { ...base, message: `${teamById(borrowerClubId).name} no ve encaje a la cesión.` };
+  }
+  // Una obligación que el receptor no podría pagar hoy no se promete: se
+  // degrada a opción de compra por la misma cifra. Prometerla y liquidarla
+  // al vencimiento recortando su presupuesto a 0 creaba el dinero que le
+  // faltaba (auditoría de dinero 2026-12-29).
+  if (
+    type === "loan-obligation" &&
+    !canSettleSigning(
+      borrowerClubId,
+      clauses.optionFee,
+      player.contract.wage * (1 - clamp(clauses.wageShare, 0, 1)),
+    )
+  ) {
+    type = "loan-option";
+    base.type = type;
   }
 
   const offer = createTransferOffer({
@@ -375,24 +392,36 @@ export interface LoanReturn {
   playerId: string;
   playerName: string;
   ownerClubId: string;
-  /** Si la cesión tenía obligación de compra, el traspaso resultante. */
+  /** Si la opción/obligación de compra se ejecutó, el traspaso resultante. */
   purchase: TransferRecord | null;
   message: string;
 }
 
-/** Convierte una cesión con obligación de compra en un traspaso permanente. */
-function executeLoanObligation(
+/**
+ * Convierte una cesión con opción u obligación de compra en traspaso firme.
+ * Devuelve null si el receptor no puede liquidar hoy el fijo y la parte de
+ * ficha que aún no pagaba: la compra no se ejecuta y el jugador vuelve, en
+ * vez de recortar el presupuesto del comprador a 0 mientras el propietario
+ * cobra íntegro (con 1 M€ se pagaban 20 M€; auditoría 2026-12-29).
+ */
+function executeLoanPurchase(
   player: MarketPlayer,
   ownerClubId: string,
   borrowerClubId: string,
   loanRecord: TransferRecord,
   date: string,
-): TransferRecord {
+): TransferRecord | null {
   const wageShare = clamp(loanRecord.clauses.wageShare, 0, 1);
-  const fee = Math.max(0, loanRecord.clauses.optionFee);
+  const fee = Math.max(0, Math.round(loanRecord.clauses.optionFee));
   const wage = player.contract.wage;
+  const wageIncrement = Math.max(0, wage - wage * wageShare);
+  if (!canSettleSigning(borrowerClubId, fee, wageIncrement)) return null;
 
-  reassignPlayerClub(player.id, borrowerClubId, teamById(borrowerClubId).league);
+  const priorContract = { ...player.contract };
+  const agreedSellOnPercent = clamp(loanRecord.clauses.sellOnPercent ?? 0, 0, 0.5);
+  reassignPlayerClub(player.id, borrowerClubId, teamById(borrowerClubId).league, {
+    force: true,
+  });
   updatePlayer(player.id, {
     loanClubId: null,
     loanOwnerClubId: null,
@@ -409,17 +438,20 @@ function executeLoanObligation(
         teamById(borrowerClubId).league,
       ),
       signingBonus: Math.round(wage * CONTRACT_RULES.signingBonusShare),
+      futureSalePercentage:
+        agreedSellOnPercent > 0 ? agreedSellOnPercent * 100 : undefined,
+      futureSaleBeneficiaryClubId: agreedSellOnPercent > 0 ? ownerClubId : null,
     },
   });
 
   // El receptor ya pagaba su parte del sueldo durante la cesión; sólo se le
   // añade la parte que aún cubría el dueño. El dueño se quita de encima el
   // resto de la ficha, que es lo único que le quedaba por cubrir.
-  registerSigning(borrowerClubId, fee, Math.max(0, wage - wage * wageShare));
+  registerSigning(borrowerClubId, fee, wageIncrement);
   registerSale(ownerClubId, fee, wage * (1 - wageShare));
 
   const record: TransferRecord = {
-    id: `tr-obligation-${player.id}-${date}`,
+    id: `tr-${loanRecord.type === "loan-option" ? "option" : "obligation"}-${player.id}-${date}`,
     date,
     playerId: player.id,
     playerName: player.name,
@@ -428,18 +460,140 @@ function executeLoanObligation(
     fee,
     wage,
     type: "permanent",
-    clauses: emptyClauses(),
+    clauses: { ...emptyClauses(), sellOnPercent: agreedSellOnPercent },
   };
+  // Si una venta anterior se reservó futura venta sobre este jugador, esta
+  // compra también es una reventa y la liquida sobre el fijo pactado.
+  const sellOnPayout = settleSellOnEntitlement(
+    { ...player, contract: priorContract },
+    ownerClubId,
+    fee,
+  );
+  if (sellOnPayout) record.sellOnPayout = sellOnPayout;
   recordTransfer(record);
   return record;
 }
 
 /**
+ * ¿Ejerce el receptor IA su opción de compra? Criterio deportivo y económico:
+ * puede pagarla y el fijo no supera de largo el valor actual, o es una
+ * promesa con recorrido a precio razonable, o ya rinde como titular suyo.
+ * Si el receptor es el usuario no se gasta su presupuesto sin su elección:
+ * la opción caduca y el jugador vuelve (ejercerla a mano exigiría una
+ * pantalla nueva, fuera de esta corrección de dinero).
+ */
+function shouldExerciseLoanOption(
+  player: MarketPlayer,
+  borrowerClubId: string,
+  loanRecord: TransferRecord,
+  date: string,
+): boolean {
+  if (borrowerClubId === getUserClubId()) return false;
+  const fee = Math.max(0, Math.round(loanRecord.clauses.optionFee));
+  const wageShare = clamp(loanRecord.clauses.wageShare, 0, 1);
+  if (!canSettleSigning(borrowerClubId, fee, player.contract.wage * (1 - wageShare))) {
+    return false;
+  }
+  if (fee <= 0) return true;
+  if (player.value >= fee * 0.9) return true;
+  if (player.age <= 23 && player.potential >= player.ovr + 4 && player.value >= fee * 0.75) {
+    return true;
+  }
+  const report = getSquadReport(borrowerClubId, date);
+  return player.ovr >= report.startingRating - 1 && player.value >= fee * 0.8;
+}
+
+/** Devuelve un cedido a su propietario revirtiendo el reparto salarial. */
+function returnLoanPlayer(
+  player: MarketPlayer,
+  ownerClubId: string,
+  borrowerClubId: string,
+  loanRecord: TransferRecord | undefined,
+): void {
+  const wageShare = clamp(loanRecord?.clauses.wageShare ?? loanWageShareOf(player), 0, 1);
+  if (wageShare > 0) {
+    registerSale(borrowerClubId, 0, player.contract.wage * wageShare);
+    registerSigning(ownerClubId, 0, player.contract.wage * wageShare);
+  }
+  reassignPlayerClub(player.id, ownerClubId, teamById(ownerClubId).league, { force: true });
+  updatePlayer(player.id, {
+    loanClubId: null,
+    loanOwnerClubId: null,
+    loanEndDate: null,
+    loanWageShare: null,
+    loanListed: false,
+    minutesShare: 0,
+    ...(player.academyParentClubId ? { academyStatus: "academy" as const } : {}),
+  });
+}
+
+/** Resuelve una cesión vencida: compra, o vuelta a su propietario. */
+function resolveOneLoan(
+  player: MarketPlayer,
+  ownerClubId: string,
+  borrowerClubId: string,
+  loanRecord: TransferRecord | undefined,
+  date: string,
+): LoanReturn {
+  if (loanRecord?.type === "loan-obligation" || loanRecord?.type === "loan-option") {
+    const isObligation = loanRecord.type === "loan-obligation";
+    if (isObligation || shouldExerciseLoanOption(player, borrowerClubId, loanRecord, date)) {
+      const purchase = executeLoanPurchase(player, ownerClubId, borrowerClubId, loanRecord, date);
+      if (purchase) {
+        return {
+          playerId: player.id,
+          playerName: player.name,
+          ownerClubId,
+          purchase,
+          message: isObligation
+            ? `${teamById(borrowerClubId).name} ejecuta la obligación de compra de ${player.name}.`
+            : `${teamById(borrowerClubId).name} ejerce la opción de compra de ${player.name}.`,
+        };
+      }
+      returnLoanPlayer(player, ownerClubId, borrowerClubId, loanRecord);
+      return {
+        playerId: player.id,
+        playerName: player.name,
+        ownerClubId,
+        purchase: null,
+        message: `${teamById(borrowerClubId).name} no puede asumir la compra de ${player.name} y el jugador vuelve a ${teamById(ownerClubId).name}.`,
+      };
+    }
+  }
+  returnLoanPlayer(player, ownerClubId, borrowerClubId, loanRecord);
+  return {
+    playerId: player.id,
+    playerName: player.name,
+    ownerClubId,
+    purchase: null,
+    message:
+      loanRecord?.type === "loan-option"
+        ? `${teamById(borrowerClubId).name} no ejerce la opción de compra de ${player.name}, que vuelve a ${teamById(ownerClubId).name}.`
+        : `${player.name} vuelve de su cesión a ${teamById(ownerClubId).name} (${date}).`,
+  };
+}
+
+function loanRecordFor(
+  playerId: string,
+  ownerClubId: string,
+  borrowerClubId: string,
+): TransferRecord | undefined {
+  return transfersForPlayer(playerId)
+    .filter(
+      (r) =>
+        r.toClubId === borrowerClubId &&
+        r.fromClubId === ownerClubId &&
+        (r.type === "loan" || r.type === "loan-option" || r.type === "loan-obligation"),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+}
+
+/**
  * Devuelve a todos los cedidos a su club de origen al acabar la temporada.
- * Las cesiones con obligación de compra se ejecutan antes de la vuelta: el
- * jugador pasa en firme al club receptor por la cifra pactada al cerrar la
- * cesión, en lugar de volver con su dueño original (antes esto no ocurría:
- * toda cesión volvía a su sitio sin más, aunque tuviera obligación de compra).
+ * La obligación de compra se ejecuta antes de la vuelta y la opción la
+ * ejerce el receptor IA si le compensa y puede pagarla: el jugador pasa en
+ * firme por la cifra pactada al cerrar la cesión (antes la opción nunca se
+ * ejecutaba aunque la valoración la contara como dinero).
  */
 /**
  * Resuelve las cesiones cuya fecha contractual ya ha vencido.
@@ -454,53 +608,18 @@ export function resolveLoansDue(
     if (options.excludePlayerIds?.has(player.id) || player.retired) continue;
     if (!player.loanClubId || !player.clubId || !player.loanEndDate) continue;
     if (player.loanEndDate > date) continue;
-
     const borrowerClubId = player.loanClubId;
     const ownerClubId = player.loanOwnerClubId ?? null;
     if (!borrowerClubId || !ownerClubId) continue;
-    const loanRecord = transfersForPlayer(player.id)
-      .filter(
-        (r) =>
-          r.toClubId === borrowerClubId &&
-          r.fromClubId === ownerClubId &&
-          (r.type === "loan" || r.type === "loan-option" || r.type === "loan-obligation"),
-      )
-      .sort((a, b) => b.date.localeCompare(a.date))[0];
-
-    if (loanRecord?.type === "loan-obligation") {
-      const purchase = executeLoanObligation(player, ownerClubId, borrowerClubId, loanRecord, date);
-      returns.push({
-        playerId: player.id,
-        playerName: player.name,
+    returns.push(
+      resolveOneLoan(
+        player,
         ownerClubId,
-        purchase,
-        message: `${teamById(borrowerClubId).name} ejecuta la obligación de compra de ${player.name}.`,
-      });
-      continue;
-    }
-
-    const wageShare = clamp(loanRecord?.clauses.wageShare ?? 0, 0, 1);
-    if (wageShare > 0) {
-      registerSale(borrowerClubId, 0, player.contract.wage * wageShare);
-      registerSigning(ownerClubId, 0, player.contract.wage * wageShare);
-    }
-    reassignPlayerClub(player.id, ownerClubId, teamById(ownerClubId).league, { force: true });
-    updatePlayer(player.id, {
-      loanClubId: null,
-      loanOwnerClubId: null,
-      loanEndDate: null,
-      loanWageShare: null,
-      loanListed: false,
-      minutesShare: 0,
-      ...(player.academyParentClubId ? { academyStatus: "academy" as const } : {}),
-    });
-    returns.push({
-      playerId: player.id,
-      playerName: player.name,
-      ownerClubId,
-      purchase: null,
-      message: `${player.name} vuelve de su cesión a ${teamById(ownerClubId).name} (${date}).`,
-    });
+        borrowerClubId,
+        loanRecordFor(player.id, ownerClubId, borrowerClubId),
+        date,
+      ),
+    );
   }
   return returns;
 }
@@ -514,55 +633,21 @@ export function resolveLoansEndOfSeason(
   options: { excludePlayerIds?: ReadonlySet<string> } = {},
 ): LoanReturn[] {
   const returns = resolveLoansDue(date, options);
-
   for (const player of getMarketIndex().byId.values()) {
     if (options.excludePlayerIds?.has(player.id) || player.retired) continue;
     if (!player.loanClubId || !player.clubId || player.loanEndDate) continue;
-
     const borrowerClubId = player.loanClubId;
     const ownerClubId = player.loanOwnerClubId ?? null;
     if (!borrowerClubId || !ownerClubId) continue;
-    const loanRecord = transfersForPlayer(player.id)
-      .filter(
-        (r) =>
-          r.toClubId === borrowerClubId &&
-          r.fromClubId === ownerClubId &&
-          (r.type === "loan" || r.type === "loan-option" || r.type === "loan-obligation"),
-      )
-      .sort((a, b) => b.date.localeCompare(a.date))[0];
-
-    if (loanRecord?.type === "loan-obligation") {
-      const purchase = executeLoanObligation(player, ownerClubId, borrowerClubId, loanRecord, date);
-      returns.push({
-        playerId: player.id,
-        playerName: player.name,
+    returns.push(
+      resolveOneLoan(
+        player,
         ownerClubId,
-        purchase,
-        message: `${teamById(borrowerClubId).name} ejecuta la obligación de compra de ${player.name}.`,
-      });
-    } else {
-      const wageShare = clamp(loanRecord?.clauses.wageShare ?? 0, 0, 1);
-      if (wageShare > 0) {
-        registerSale(borrowerClubId, 0, player.contract.wage * wageShare);
-        registerSigning(ownerClubId, 0, player.contract.wage * wageShare);
-      }
-      reassignPlayerClub(player.id, ownerClubId, teamById(ownerClubId).league, { force: true });
-      updatePlayer(player.id, {
-        loanClubId: null,
-        loanOwnerClubId: null,
-        loanEndDate: null,
-        loanListed: false,
-        minutesShare: 0,
-      });
-      returns.push({
-        playerId: player.id,
-        playerName: player.name,
-        ownerClubId,
-        purchase: null,
-        message: `${player.name} vuelve de su cesión a ${teamById(ownerClubId).name} (${date}).`,
-      });
-    }
+        borrowerClubId,
+        loanRecordFor(player.id, ownerClubId, borrowerClubId),
+        date,
+      ),
+    );
   }
-
   return returns;
 }

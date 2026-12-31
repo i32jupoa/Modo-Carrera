@@ -26,7 +26,7 @@ import {
   Trophy,
   type LucideIcon,
 } from "lucide-react";
-import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
+import { PlayerDetailDialog } from "@/components/PlayerDetailDialogLazy";
 import { faceUrl } from "@/lib/playerFaces";
 import {
   fcPlayerById,

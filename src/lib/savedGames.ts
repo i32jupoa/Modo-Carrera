@@ -111,8 +111,46 @@ function saveKeyFor(id: string) {
  * así que devolvemos `true` de forma optimista (no es una operación crítica
  * para la navegación).
  */
+/**
+ * Como persistCurrentSave inmediato, pero devuelve también el JSON ya
+ * serializado. El checkpoint del salto lo conserva tal cual y solo lo
+ * parsea si hay que revertir, en vez de clonar en profundidad ~20 MB en
+ * cada checkpoint (perfil salto 28-12-2026).
+ */
+export function persistCurrentSaveWithRaw(save: SaveGame): { ok: boolean; raw: string | null } {
+  if (typeof window === "undefined" || isSaveWriteBlocked()) return { ok: false, raw: null };
+  const id = getCurrentSaveId();
+  if (!id) return { ok: false, raw: null };
+  try {
+    if (pendingPersistTimer) {
+      clearTimeout(pendingPersistTimer);
+      pendingPersistTimer = null;
+      pendingPersist = null;
+    }
+    const payload = {
+      ...save,
+      academyEvents: getAcademyPromotionEvents(),
+      playersStoreState: snapshotPlayersStore(),
+    };
+    const raw = JSON.stringify(payload);
+    const ok = setSaveItem(saveKeyFor(id), raw);
+    lastPersistAt = Date.now();
+    const saves = loadAllSaves();
+    const meta = saves.find((entry) => entry.id === id);
+    if (meta) {
+      meta.lastPlayed = new Date().toISOString();
+      saveMultipleSaves(saves);
+    }
+    return { ok, raw: ok ? raw : null };
+  } catch (err) {
+    console.error("Error persisting current save:", err);
+    return { ok: false, raw: null };
+  }
+}
+
 export function persistCurrentSave(save: SaveGame, options?: { immediate?: boolean }): boolean {
-  if (typeof window === "undefined") return false;
+  // Solo-lectura: ni siquiera el guardado diferido finge éxito.
+  if (typeof window === "undefined" || isSaveWriteBlocked()) return false;
   const id = getCurrentSaveId();
   if (!id) return false;
 
@@ -170,6 +208,7 @@ export function persistCurrentSave(save: SaveGame, options?: { immediate?: boole
  * ventana de 1,2 s se perdía al cerrar.
  */
 export function flushPendingPersist(): boolean {
+  if (isSaveWriteBlocked()) return false;
   if (!pendingPersist) return true;
   if (pendingPersistTimer) {
     clearTimeout(pendingPersistTimer);
@@ -521,7 +560,7 @@ export function restorePlayersStoreState(save: SaveGame & { playersStoreState?: 
  * escribir.
  */
 export function importSavePayload(save: SaveGame): SavedGameMeta | null {
-  if (typeof window === "undefined" || !save?.myTeamId) return null;
+  if (typeof window === "undefined" || !save?.myTeamId || isSaveWriteBlocked()) return null;
   const team = teamById(save.myTeamId, save);
   if (!team || team.id.toLowerCase() !== String(save.myTeamId).toLowerCase()) return null;
   const now = new Date().toISOString();
@@ -535,7 +574,10 @@ export function importSavePayload(save: SaveGame): SavedGameMeta | null {
     createdAt: now,
     lastPlayed: now,
   };
-  const payload = { ...save, saveId: meta.id };
+  // Sellar la versión vigente: un heredado sin `version` importado tal
+  // cual era rechazado luego por loadSave (version !== 2) y la ranura
+  // nacía muerta aunque el import hubiera dicho que todo bien.
+  const payload = { ...save, version: 2 as const, saveId: meta.id };
   if (!setSaveItem(saveKeyFor(meta.id), JSON.stringify(payload))) return null;
   const saves = loadAllSaves();
   saves.unshift(meta);

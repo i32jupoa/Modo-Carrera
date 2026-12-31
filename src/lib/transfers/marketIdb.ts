@@ -25,6 +25,8 @@
  * nunca se rompe la app.
  */
 
+import { isSaveWriteBlocked } from "../multiTabLock";
+
 const DB_NAME = "fcsim-market";
 const DB_VERSION = 1;
 const STORE = "kv";
@@ -80,8 +82,16 @@ export async function idbGetItem(key: string): Promise<string | null> {
   });
 }
 
-/** Guarda una clave. Devuelve `false` si no ha podido (nunca lanza). */
+/**
+ * Guarda una clave. Devuelve `false` si no ha podido (nunca lanza).
+ * Multi-pestaña: esta base guarda los sidecars de la partida (mercado,
+ * cantera, cantera IA); la pestaña en solo-lectura no escribe ninguno,
+ * igual que no escribe la ranura principal. Sin este gate, un salto o
+ * rollover en la segunda pestaña dejaba el SaveGame en la temporada
+ * vieja pero el mercado/cantera en la nueva.
+ */
 export async function idbSetItem(key: string, value: string): Promise<boolean> {
+  if (isSaveWriteBlocked()) return false;
   const db = await openDb();
   if (!db) return false;
   return new Promise((resolve) => {
@@ -130,6 +140,7 @@ export async function idbGetItems(keys: readonly string[]): Promise<Record<strin
 
 /** Writes multiple keys in one IndexedDB transaction for smooth matchday autosaves. */
 export async function idbSetItems(entries: Readonly<Record<string, string>>): Promise<boolean> {
+  if (isSaveWriteBlocked()) return false;
   const db = await openDb();
   const items = Object.entries(entries);
   if (!db || items.length === 0) return Boolean(db);
@@ -149,6 +160,7 @@ export async function idbSetItems(entries: Readonly<Record<string, string>>): Pr
 
 /** Deletes multiple keys in one IndexedDB transaction. */
 export async function idbRemoveItems(keys: readonly string[]): Promise<void> {
+  if (isSaveWriteBlocked()) return;
   const db = await openDb();
   if (!db || keys.length === 0) return;
   return new Promise((resolve) => {
@@ -165,8 +177,9 @@ export async function idbRemoveItems(keys: readonly string[]): Promise<void> {
   });
 }
 
-/** Borra una clave. Nunca lanza. */
+/** Borra una clave. Nunca lanza. En solo-lectura no borra nada. */
 export async function idbRemoveItem(key: string): Promise<void> {
+  if (isSaveWriteBlocked()) return;
   const db = await openDb();
   if (!db) return;
   return new Promise((resolve) => {

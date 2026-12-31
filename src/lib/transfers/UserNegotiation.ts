@@ -13,6 +13,7 @@
 import { getClubProfile, getAllClubProfiles } from "./ClubStrategy";
 import { teamById } from "@/data/teams";
 import {
+  canSettleSigning,
   maxSpend,
   maxWageOffer,
   getFinances,
@@ -66,6 +67,7 @@ import {
 } from "@/lib/transferWindows";
 import {
   FREE_AGENT_IMPORTANT_OVR,
+  LOAN_RULES,
   MARKET_TIMING,
   RELEASE_CLAUSE_RULES,
   WAGE_RULES,
@@ -996,6 +998,16 @@ export function submitUserOffer(input: SubmitOfferInput): SubmitOfferResult {
         ? requestedClauses.loanDurationMonths
         : defaultLoanDuration(input.date);
     requestedClauses.wageShare = quantizeLoanWageShare(requestedClauses.wageShare);
+    // Opción/obligación sin precio no es gratis: se propone la misma cifra
+    // que pacta la IA (1,1× valor) y el propietario contraoferta si quiere más.
+    if ((type === "loan-option" || type === "loan-obligation") && !(requestedClauses.optionFee > 0)) {
+      requestedClauses.optionFee = buildLoanTerms(
+        input.playerId,
+        type,
+        `${input.playerId}-${input.userClubId}-${input.date}`,
+      ).optionFee;
+    }
+    if (type === "loan") requestedClauses.optionFee = 0;
   }
 
   const offer = createTransferOffer({
@@ -1723,6 +1735,29 @@ export function finalizeUserDeal(dealId: string, date: string): FinalizeResult {
   // que aceptó el club, nunca con una propuesta anterior que haya podido
   // quedar en memoria/UI.
   applyAgreedLoanClauses(deal);
+  const closingPlayer = getPlayer(deal.playerId);
+  if (closingPlayer?.loanClubId || closingPlayer?.loanOwnerClubId) {
+    return {
+      ok: false,
+      reason: "El jugador está cedido y no puede cambiar de operación hasta que la cesión se resuelva.",
+    };
+  }
+  // Cierre diferido: si el comprador/receptor gastó el dinero entre el
+  // acuerdo y hoy, la operación se cae aquí con motivo claro; el cierre
+  // común tiene la misma barrera para cualquier otra vía.
+  const buyerClubId = deal.direction === "in" ? deal.userClubId : deal.otherClubId;
+  const wageCommitment = isLoanOffer(deal.offer.type)
+    ? Math.round(deal.offer.wageOffer * clamp(deal.offer.clauses.wageShare, 0, 1))
+    : Math.round(deal.offer.wageOffer);
+  if (!canSettleSigning(buyerClubId, deal.offer.amount, wageCommitment)) {
+    return {
+      ok: false,
+      reason:
+        deal.direction === "in"
+          ? "El presupuesto o el margen salarial ya no permiten cerrar esta operación."
+          : `${clubNameSafe(buyerClubId)} ya no puede asumir el pago acordado y la operación se cae.`,
+    };
+  }
   const record = withUserApproval(() => completeTransfer(deal.offer, date));
   if (!record) return { ok: false, reason: "No se pudo cerrar la operación." };
   record.userNegotiation = {
@@ -2222,8 +2257,21 @@ function processIncomingLoanResponse(deal: UserDeal, date: string): UserDealEven
   deal.offer.clauses.wageShare = quantizeLoanWageShare(deal.offer.clauses.wageShare ?? 0);
   const enoughFee = deal.offer.amount >= minimumFee;
   const enoughWage = deal.offer.clauses.wageShare >= minimumWageShare;
+  // La opción/obligación tiene precio de mercado (1,1× valor, el mismo que
+  // pacta la IA): el propietario no acepta quedarse sin jugador por una
+  // cifra simbólica ni por 0. Se admite negociar hasta un 10% por debajo.
+  const loanType = deal.offer.type as Extract<
+    TransferType,
+    "loan" | "loan-option" | "loan-obligation"
+  >;
+  const demandedOptionFee =
+    loanType === "loan"
+      ? 0
+      : buildLoanTerms(player.id, loanType, `${player.id}-${deal.userClubId}-${date}`).optionFee;
+  const enoughOptionFee =
+    loanType === "loan" || (deal.offer.clauses.optionFee ?? 0) >= demandedOptionFee * 0.9;
 
-  if (enoughFee && enoughWage) {
+  if (enoughFee && enoughWage && enoughOptionFee) {
     deal.offer.status = "pending";
     deal.stage = "player-decision";
     deal.respondsOn = playerDecisionDate(date);
@@ -2249,6 +2297,9 @@ function processIncomingLoanResponse(deal: UserDeal, date: string): UserDealEven
   deal.stage = "club-counter";
   deal.clubDemand = Math.max(deal.offer.amount, minimumFee);
   deal.offer.clauses.wageShare = Math.max(deal.offer.clauses.wageShare, minimumWageShare);
+  if (loanType !== "loan") {
+    deal.offer.clauses.optionFee = Math.max(deal.offer.clauses.optionFee ?? 0, demandedOptionFee);
+  }
   deal.clubWageShareDemand = undefined;
   deal.clubLoanDurationDemand = undefined;
   deal.clubLoanTypeDemand = undefined;
@@ -2257,7 +2308,10 @@ function processIncomingLoanResponse(deal: UserDeal, date: string): UserDealEven
   deal.clubResponseDeadline = addDays(date, 3);
   deal.clubMessage =
     `Contraoferta de cesión: ${fmt(deal.clubDemand)} de prima y ` +
-    `Mi club pagará el ${myClubLoanWageSharePercent(deal.direction, deal.offer.clauses.wageShare)}% de la ficha.`;
+    `Mi club pagará el ${myClubLoanWageSharePercent(deal.direction, deal.offer.clauses.wageShare)}% de la ficha.` +
+    (loanType === "loan"
+      ? ""
+      : ` ${loanType === "loan-option" ? "Opción" : "Compra obligatoria"} de ${fmt(deal.offer.clauses.optionFee)}.`);
   log(deal, date, deal.clubMessage);
   pushEvent(events, deal, deal.clubMessage, "info");
   return events;
@@ -2277,8 +2331,16 @@ function loanCostToClub(
 ): number {
   const player = getPlayer(playerId);
   const annualWage = Math.max(0, player?.contract?.wage ?? 0);
-  const wageCost = annualWage * clamp(1 - wageShare, 0, 1) * (Math.max(1, durationMonths) / 12);
-  const purchaseCommitment = type === "loan" ? 0 : Math.max(0, optionFee);
+  // `wageShare` es la parte que paga el destino: su coste crece con ella.
+  // Antes se usaba la parte del propietario y pedir al receptor que pagara
+  // el 100% de la ficha le salía «más barato» en la valoración.
+  const wageCost = annualWage * clamp(wageShare, 0, 1) * (Math.max(1, durationMonths) / 12);
+  const purchaseCommitment =
+    type === "loan-obligation"
+      ? Math.max(0, optionFee)
+      : type === "loan-option"
+        ? Math.max(0, optionFee) * LOAN_RULES.optionExerciseProbability
+        : 0;
   return Math.max(0, fee) + wageCost + purchaseCommitment;
 }
 
@@ -2347,11 +2409,21 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
   // porcentaje salarial a su cargo, igual/mayor duración y sin encarecer la
   // opción/obligación. También permitimos cambiar el tipo de cesión.
   const feeAcceptable = askedFee <= clubOfferFee && askedFee <= ceiling;
-  const shareAcceptable = askedShare >= clubOfferShare;
+  // `wageShare` es la parte del destino: pedirle que pague más ficha no es
+  // una contraoferta aceptable para él, es justo lo que se negocia.
+  const shareAcceptable = askedShare <= clubOfferShare;
   const durationAcceptable = askedDuration <= clubOfferDuration;
   const typeAcceptable = askedType === clubOfferType || askedType === "loan";
   const optionAcceptable = askedType === "loan" || askedOptionFee <= clubOfferOptionFee;
   const roleAcceptable = roleRank(askedRole) <= roleRank(clubOfferRole);
+  const loanPlayer = getPlayer(deal.playerId);
+  const obligationAffordable =
+    askedType !== "loan-obligation" ||
+    canSettleSigning(
+      deal.otherClubId,
+      askedOptionFee,
+      (loanPlayer?.contract.wage ?? 0) * (1 - clamp(askedShare, 0, 1)),
+    );
 
   const clubCurrentCost = loanCostToClub(
     deal.playerId,
@@ -2377,13 +2449,14 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
     userCounterCost <= clubCurrentCost * 1.02 && roleRank(askedRole) <= roleRank(clubOfferRole) + 1;
 
   if (
-    (feeAcceptable &&
+    obligationAffordable &&
+    ((feeAcceptable &&
       shareAcceptable &&
       durationAcceptable &&
       typeAcceptable &&
       optionAcceptable &&
       roleAcceptable) ||
-    economicallyBetterForClub
+      economicallyBetterForClub)
   ) {
     // Este snapshot es la única fuente válida de las condiciones aceptadas
     // por el club. Así, por ejemplo, una contraoferta al 0% nunca puede
@@ -2482,7 +2555,10 @@ function processOutgoingLoanBid(deal: UserDeal, date: string): UserDealEvent[] {
     askedDuration > clubOfferDuration
       ? Math.round(clubOfferDuration + (askedDuration - clubOfferDuration) * step)
       : askedDuration;
-  const nextType = askedType;
+  // Si la compra obligatoria pedida no cabe en su caja, contraoferta la
+  // misma cifra como opción: no promete un pago que crearía dinero.
+  const nextType =
+    askedType === "loan-obligation" && !obligationAffordable ? "loan-option" : askedType;
   const nextOption =
     nextType === "loan"
       ? 0
@@ -3154,7 +3230,13 @@ export function submitUserLoanOutOffer(input: {
     squadRole: input.squadRole ?? "rotation",
   };
   if (type !== "loan") {
-    clauses.optionFee = Math.max(0, Math.round(player.value * 0.12));
+    // Mismo precio que pacta la IA (1,1× valor). El 0,12× anterior regalaba
+    // al receptor una compra obligatoria por el 12% del valor del jugador.
+    clauses.optionFee = buildLoanTerms(
+      player.id,
+      type,
+      `${player.id}-${input.borrowerClubId}-${input.date}`,
+    ).optionFee;
   }
 
   const offer = createTransferOffer({
@@ -3555,7 +3637,7 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
       if (hasOpenIncomingOfferFromClub(player.id, borrowerId)) continue;
 
       const typeRoll = seededUnit("loan-type", player.id, borrowerId, date);
-      const type: Extract<TransferType, "loan" | "loan-option" | "loan-obligation"> =
+      let type: Extract<TransferType, "loan" | "loan-option" | "loan-obligation"> =
         typeRoll < 0.72 ? "loan" : typeRoll < 0.93 ? "loan-option" : "loan-obligation";
       // buildLoanTerms deja loanDurationMonths a 0; la duración real se
       // fija aquí una sola vez y es la que usan la oferta y los textos.
@@ -3566,6 +3648,18 @@ function generateLoanOffersForUserPlayers(userClubId: string, date: string): Use
         loanDurationMonths: defaultLoanDuration(date),
         squadRole: minimumSquadRole(player.id, borrowerId, cacheKey),
       };
+      // Nadie promete una compra obligatoria que hoy no podría pagar: se
+      // ofrece como opción por la misma cifra.
+      if (
+        type === "loan-obligation" &&
+        !canSettleSigning(
+          borrowerId,
+          clauses.optionFee,
+          player.contract.wage * (1 - clamp(clauses.wageShare, 0, 1)),
+        )
+      ) {
+        type = "loan-option";
+      }
       const fee =
         seededUnit("loan-fee", player.id, borrowerId, date) < 0.65
           ? 0

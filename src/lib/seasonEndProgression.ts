@@ -15,6 +15,7 @@ export function applySeasonEndProgressionToAll(
   players: Player[],
   seasonNumber: number,
   teamId?: string,
+  leagueIdForTeam?: (teamId: string) => string | null | undefined,
 ): Player[] {
   return players.map((player) => {
     if (!player.dynamicStats) return player;
@@ -29,6 +30,7 @@ export function applySeasonEndProgressionToAll(
         player.positions,
         seasonNumber,
         playerTeamId,
+        { leagueId: leagueIdForTeam?.(playerTeamId) },
       ),
       seasonNumber,
       playerTeamId,
@@ -52,6 +54,7 @@ export function applySeasonEndProgressionToPlayer(
   player: Player,
   seasonNumber: number,
   teamId?: string,
+  leagueId?: string | null,
 ): Player {
   if (!player.dynamicStats) return player;
 
@@ -65,6 +68,7 @@ export function applySeasonEndProgressionToPlayer(
       player.positions,
       seasonNumber,
       playerTeamId,
+      { leagueId },
     ),
     seasonNumber,
     playerTeamId,

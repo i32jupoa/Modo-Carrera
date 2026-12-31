@@ -201,8 +201,8 @@ export const FORMATION_COORDINATES: Record<FormationName, FormationCoordinates> 
     cdm1: { top: 65, left: 38, role: "MID" },
     cdm2: { top: 65, left: 62, role: "MID" },
     lw: { top: 35, left: 15, role: "ATT" },
-    cf1: { top: 25, left: 35, role: "ATT" },
-    cf2: { top: 25, left: 65, role: "ATT" },
+    st1: { top: 25, left: 35, role: "ATT" },
+    st2: { top: 25, left: 65, role: "ATT" },
     rw: { top: 35, left: 85, role: "ATT" },
   },
   "Táctica 4-3-1-2": {

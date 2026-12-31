@@ -17,7 +17,7 @@ import { getClubProfile, SAUDI_LEAGUE_ID } from "./ClubStrategy";
 import { getClubWageBill } from "./PlayerIndex";
 import { clamp } from "./random";
 import { getProtectedClubId, setProtectedClubId } from "./MarketLocks";
-import type { ClubFinances, ClubProfile } from "./types";
+import type { ClubFinances, ClubProfile, MarketPlayer } from "./types";
 
 /**
  * Multiplicador de "identidad económica" de la liga: el mismo para todo el
@@ -360,11 +360,20 @@ function capBudget(entry: ClubFinances): void {
   if (entry.budget > ceiling) entry.budget = Math.round(ceiling);
 }
 
-/** Tope salarial IA: reserva sobre la masa real (Arabia con factor extra, con tope). */
-export function aiWageCap(clubId: string, wageBill: number): number {
+/**
+ * Tope salarial IA: reserva sobre la masa real (Arabia con factor extra,
+ * con tope), con suelo por identidad del club. El dinero de traspasos ya
+ * estaba anclado a la identidad (presupuesto de referencia indexado y
+ * suelo de actividad); el salarial no, y esa asimetría apagaba el mercado
+ * en la segunda década: caja acumulada sin margen para fichas.
+ */
+export function aiWageCap(clubId: string, wageBill: number, referenceBudget?: number): number {
   const profile = getClubProfile(clubId);
   const factor = profile.leagueId === SAUDI_LEAGUE_ID ? WAGE_RULES.saudiReserveFactor : 1;
-  return Math.round(wageReserveForBill(wageBill) * factor);
+  const reserve = wageReserveForBill(wageBill) * factor;
+  const reference = referenceBudget ?? initialBudget(profile);
+  const identityFloor = reference * WAGE_RULES.wageIdentityFloorShare * factor;
+  return Math.round(Math.max(reserve, identityFloor));
 }
 
 function createFinances(clubId: string): ClubFinances {
@@ -513,7 +522,7 @@ export function setWageBudget(clubId: string, value: number): void {
 
   // IA: el tope salarial solo se mueve dentro de una banda sobre la masa
   // real; ajustar el tope no crea ni destruye caja de fichajes.
-  const cap = Math.round(aiWageCap(clubId, entry.wageBill) * 1.2);
+  const cap = Math.round(aiWageCap(clubId, entry.wageBill, entry.initialBudget) * 1.2);
   const floor = Math.round(entry.wageBill * 0.85);
   entry.wageBudget = Math.max(floor, Math.min(cap, Math.round(value)));
   entry.totalBudget = entry.budget + entry.wageBudget;
@@ -566,6 +575,27 @@ export function canAfford(clubId: string, fee: number, wage: number): boolean {
     return cleanFee <= transferRoom && cleanWage <= wageRoom;
   }
   return fee <= maxSpend(clubId) && wage <= maxWageOffer(clubId);
+}
+
+/**
+ * ¿Puede el club liquidar HOY este cierre sin crear dinero?
+ *
+ * Es la barrera del momento de pagar (cierre diferido, obligación/opción de
+ * cesión, prima y reparto salarial de una cesión), distinta de `canAfford`,
+ * que además aplica el criterio de decisión de la IA (tope de un solo
+ * jugador). Aquí solo manda la caja real: el fijo debe caber en el dinero de
+ * fichajes disponible y el compromiso salarial *incremental* en el margen
+ * salarial libre. Sin esta barrera, `registerSigning` recortaba el
+ * presupuesto del comprador a 0 y el vendedor cobraba íntegro: con 1 M€ se
+ * pagaban 20 M€ y aparecían 19 M€ de la nada (auditoría 2026-12-29).
+ */
+export function canSettleSigning(clubId: string, fee: number, wageCommitment: number): boolean {
+  const cleanFee = Math.max(0, Math.round(fee));
+  const cleanWage = Math.max(0, Math.round(wageCommitment));
+  if (bridgeFor(clubId)) return canAfford(clubId, cleanFee, cleanWage);
+  const entry = getFinances(clubId);
+  const wageRoom = Math.max(0, Math.round(entry.wageBudget - entry.wageBill));
+  return cleanFee <= maxSpend(clubId) && cleanWage <= wageRoom;
 }
 
 /** Registra un fichaje: el fijo consume presupuesto de fichajes y el sueldo margen salarial. */
@@ -724,6 +754,66 @@ export function creditUserTransferBudget(clubId: string, amount: number): void {
 }
 
 /**
+ * Liquida un pago de futura venta (sell-on): el club que revende entrega el
+ * importe al club que se reservó el porcentaje en la venta anterior.
+ *
+ * Se llama DESPUÉS de `registerSale` del vendedor, así que su presupuesto ya
+ * recibió el fijo (íntegro si es el usuario; la parte reinvertible si es IA,
+ * siempre ≥85% del fijo) y el sell-on (≤50% del fijo) nunca lo deja en
+ * negativo ni necesita recorte a 0. El beneficiario cobra como un ingreso de
+ * venta más: íntegro para el usuario, con su tasa de reinversión para la IA.
+ */
+export function registerSellOnPayout(
+  payerClubId: string,
+  beneficiaryClubId: string,
+  amount: number,
+): void {
+  const cleanAmount = Math.max(0, Math.round(amount));
+  if (cleanAmount <= 0 || payerClubId === beneficiaryClubId) return;
+  const entry = getFinances(payerClubId);
+  const bridge = bridgeFor(payerClubId);
+  if (bridge) {
+    const nextTotal = Math.max(0, entry.budget - cleanAmount);
+    const nextBill = currentWageBill(payerClubId);
+    const nextWageBudget = preserveUserWageBudget(nextTotal, nextBill, entry.wageBudget);
+    entry.budget = nextTotal;
+    entry.wageBill = nextBill;
+    entry.wageBudget = nextWageBudget;
+    entry.spent += cleanAmount;
+    entry.totalBudget = nextTotal;
+    bridge.setBudget(nextTotal);
+    bridge.setWageBudget(nextWageBudget);
+  } else {
+    entry.budget = Math.max(0, entry.budget - cleanAmount);
+    entry.spent += cleanAmount;
+    entry.totalBudget = entry.budget + entry.wageBudget;
+  }
+  registerSale(beneficiaryClubId, cleanAmount, 0);
+}
+
+/**
+ * Si el contrato del jugador trae un porcentaje de futura venta con
+ * beneficiario distinto del vendedor, lo liquida sobre el fijo de esta
+ * reventa y devuelve el pago. Sin beneficiario (porcentaje puesto al listar
+ * a un canterano, aún sin vender) no hay nada que pagar en esta venta: ese
+ * porcentaje es el que se reserva para la siguiente.
+ */
+export function settleSellOnEntitlement(
+  player: MarketPlayer,
+  sellerClubId: string,
+  fee: number,
+): { beneficiaryClubId: string; percent: number; amount: number } | null {
+  const beneficiaryClubId = player.contract.futureSaleBeneficiaryClubId;
+  const percentPoints = Math.max(0, Math.min(50, player.contract.futureSalePercentage ?? 0));
+  if (!beneficiaryClubId || beneficiaryClubId === sellerClubId || percentPoints <= 0) return null;
+  const percent = percentPoints / 100;
+  const amount = Math.round(Math.max(0, fee) * percent);
+  if (amount <= 0) return null;
+  registerSellOnPayout(sellerClubId, beneficiaryClubId, amount);
+  return { beneficiaryClubId, percent, amount };
+}
+
+/**
  * Registra el ahorro salarial de una cesión con reparto de sueldo.
  * El sueldo que asume el cesionario libera margen salarial del
  * propietario, pero NO es un ingreso en caja: la única caja de la
@@ -835,7 +925,7 @@ export function refillForNewWindow(
   entry.earned = 0;
   entry.wageBill = currentWageBill(clubId);
   // Recalibración del tope salarial sobre la masa actual de la plantilla.
-  entry.wageBudget = aiWageCap(clubId, entry.wageBill);
+  entry.wageBudget = aiWageCap(clubId, entry.wageBill, entry.initialBudget);
   entry.totalBudget = entry.budget + entry.wageBudget;
 }
 
@@ -848,7 +938,7 @@ export function restoreFinances(entries: readonly ClubFinances[]): void {
     if (!bridgeFor(copy.clubId)) {
       copy.wageBudget = Math.min(
         copy.wageBudget,
-        Math.round(aiWageCap(copy.clubId, copy.wageBill) * 1.2),
+        Math.round(aiWageCap(copy.clubId, copy.wageBill, copy.initialBudget) * 1.2),
       );
       copy.totalBudget = copy.budget + copy.wageBudget;
     }

@@ -119,11 +119,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap",
-      },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap",
       },
       { rel: "stylesheet", href: appCss },
     ],
@@ -157,15 +153,17 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AppShell />
       <Toaster position="bottom-right" richColors closeButton />
-      <MarketClock />
+      {currentPath !== "/" && <MarketClock />}
       {!immersiveMatch && <MatchDayModal />}
     </QueryClientProvider>
   );
 }
 
 function AppShell() {
-  usePlayersReady();
   const currentPath = useRouterState({ select: (router) => router.location.pathname });
+  // Carga rápida (2026-12-30): el menú no necesita el catálogo completo
+  // (28 MB); se carga al entrar a jugar o al abrir la previa de un club.
+  usePlayersReady(currentPath !== "/");
   const immersiveMatch = currentPath === "/match";
   const isHomePage = currentPath === "/";
 
@@ -237,9 +235,9 @@ function AppShell() {
       <div
         className={`game-shell min-h-screen flex w-full ${immersiveMatch ? "match-immersive" : ""}`}
       >
-        {!immersiveMatch && <MarketNotifier />}
+        {!immersiveMatch && !isHomePage && <MarketNotifier />}
         {/* Presentación de fichajes y despedida de jugadores vendidos */}
-        {!immersiveMatch && <TransferCeremonyHost />}
+        {!immersiveMatch && !isHomePage && <TransferCeremonyHost />}
         {!immersiveMatch && !isHomePage && <AppSidebar />}
         <div className="flex-1 flex flex-col min-w-0">
           {!immersiveMatch && !isHomePage && (

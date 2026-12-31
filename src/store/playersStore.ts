@@ -67,6 +67,7 @@ import {
   teamsByLeague,
   applyTeamRating,
   getLeagueTier,
+  getTeamLeagueId,
 } from "@/data/teams";
 import {
   computeTeamRatingFromSquad,
@@ -103,6 +104,8 @@ import {
 } from "@/lib/transfers/MarketPlayerSignals";
 import { nationalCupDateForSeason, nationalCupStartForSeason } from "@/lib/calendarRules";
 import { recoverStamina, STAMINA_START } from "@/lib/liveMatch";
+import { nextMoraleAfterMatch } from "@/lib/moraleForm";
+import { recoveryNeededMinutes, recoveryState } from "@/lib/injuryRecovery";
 
 import {
   buildFullLeagueSchedule,
@@ -188,6 +191,7 @@ import { estimateAnnualWage } from "@/lib/transfers/SalaryEngine";
 import { getClubWageBill, getPlayer } from "@/lib/transfers/PlayerIndex";
 import { renewUserPlayer, type UserRenewalInput } from "@/lib/transfers/ContractEngine";
 import { saveTransferSystem } from "@/lib/transfers/Persistence";
+import { isSaveWriteBlocked } from "@/lib/multiTabLock";
 import { measureCalendarJumpPhase, recordCalendarJumpCounter } from "@/lib/calendarJumpProfiler";
 
 // Fase M (troceo): tipos y valor de mercado extraídos a módulos propios;
@@ -390,12 +394,21 @@ function daysFromCivil(year: number, month: number, day: number): number {
 
 /** Calcula la edad real de un jugador para una fecha concreta de la partida.
  *  Si no existe fecha de nacimiento, conserva la edad del dataset como fallback. */
+const BIRTHDATE_STRING_CACHE = new Map<string, Ymd | null>();
 export function playerAgeAtDate(
   birthdate: string | undefined,
   currentDate: string | undefined,
   fallbackAge: number,
 ): number {
-  const birth = parseYmd(birthdate ? String(birthdate) : undefined);
+  let birth: Ymd | null | undefined;
+  if (birthdate) {
+    birth = BIRTHDATE_STRING_CACHE.get(String(birthdate));
+    if (birth === undefined) {
+      birth = parseYmd(String(birthdate));
+      if (BIRTHDATE_STRING_CACHE.size > 40000) BIRTHDATE_STRING_CACHE.clear();
+      BIRTHDATE_STRING_CACHE.set(String(birthdate), birth);
+    }
+  }
   const current = parseYmd(currentDate ? String(currentDate) : undefined);
   if (!birth || !current) return Math.max(0, Math.trunc(Number(fallbackAge) || 0));
   return ageFromYmd(birth, current);
@@ -404,6 +417,37 @@ export function playerAgeAtDate(
 let cachedAgeDate: string | null = null;
 /** Fecha de nacimiento ya parseada por registro (inmutable en el catálogo). */
 const BIRTHDATE_YMD_CACHE = new WeakMap<object, Ymd | null>();
+/**
+ * Índice de cumpleaños MM-DD -> jugadores (salto largo 29-12-2026).
+ * Avanzar un día solo cambia la edad de quien cumple años ese día;
+ * recorrer los ~24.800 registros a diario era trabajo tirado. Solo se
+ * usa en el paso exacto de +1 día desde la última fecha sincronizada;
+ * cualquier otro salto (carga, nueva partida, retroceso) hace la pasada
+ * completa de siempre. Los nacidos el 29-02 cumplen el 28-02 en años
+ * no bisiestos (ageFromYmd), así que ese día se procesan ambos cubos.
+ */
+let birthdayIndex: Map<string, FcPlayer[]> | null = null;
+let birthdayIndexSize = -1;
+
+function buildBirthdayIndex(): Map<string, FcPlayer[]> {
+  const index = new Map<string, FcPlayer[]>();
+  for (const player of RAW_PLAYERS) {
+    if (!player.birthdate) continue;
+    let birth = BIRTHDATE_YMD_CACHE.get(player);
+    if (birth === undefined) {
+      birth = parseYmd(String(player.birthdate));
+      BIRTHDATE_YMD_CACHE.set(player, birth);
+    }
+    if (!birth) continue;
+    const key = `${birth.month}-${birth.day}`;
+    const bucket = index.get(key);
+    if (bucket) bucket.push(player);
+    else index.set(key, [player]);
+  }
+  birthdayIndex = index;
+  birthdayIndexSize = RAW_PLAYERS.length;
+  return index;
+}
 
 /** Actualiza las edades de la base central mutando los registros en sitio. */
 function syncPlayerAgesForDate(currentDate: string): void {
@@ -414,6 +458,31 @@ function syncPlayerAgesForDate(currentDate: string): void {
   if (RAW_PLAYERS.length === 0) return;
   const current = parseYmd(currentDate);
   if (!current) return;
+
+  const previous = cachedAgeDate ? parseYmd(cachedAgeDate) : null;
+  const isNextDay =
+    previous !== null &&
+    daysFromCivil(current.year, current.month, current.day) -
+      daysFromCivil(previous.year, previous.month, previous.day) ===
+      1;
+  if (isNextDay) {
+    const index =
+      birthdayIndex && birthdayIndexSize === RAW_PLAYERS.length
+        ? birthdayIndex
+        : buildBirthdayIndex();
+    const buckets = [`${current.month}-${current.day}`];
+    const isLeapYear =
+      (current.year % 4 === 0 && current.year % 100 !== 0) || current.year % 400 === 0;
+    if (current.month === 2 && current.day === 28 && !isLeapYear) buckets.push("2-29");
+    for (const key of buckets) {
+      for (const player of index.get(key) ?? []) {
+        const birth = BIRTHDATE_YMD_CACHE.get(player);
+        if (birth) player.Age = ageFromYmd(birth, current);
+      }
+    }
+    cachedAgeDate = currentDate;
+    return;
+  }
 
   for (const player of RAW_PLAYERS) {
     if (!player.birthdate) continue;
@@ -479,6 +548,19 @@ export function baseClubOfPlayer(playerId: string): string | null {
 
 export function fcPlayerById(playerId: string): FcPlayer | undefined {
   return FC_BY_ID.get(playerId) ?? DYNAMIC_BY_ID.get(playerId);
+}
+
+/**
+ * Vista dinámica de UN jugador (media/edad/atributos actuales), sin
+ * materializar el catálogo entero con getRawPlayers(). Carga rápida
+ * 2026-12-30: Equipo de la jornada solo necesita los ids con nota.
+ */
+export function dynamicFcPlayerById(playerId: string): FcPlayer | undefined {
+  const raw = fcPlayerById(playerId);
+  if (!raw || (raw as any).retired || getMarketPlayer(String(raw.ID))?.retired) return undefined;
+  const state = usePlayersStore.getState();
+  syncPlayerAgesForDate(state.currentDate);
+  return dynamicFcPlayerView(raw, state.stats[String(raw.ID)]);
 }
 
 const FC_BY_ID = new Map<string, FcPlayer>();
@@ -624,13 +706,25 @@ function dynamicsIndex(): Map<string, Set<string>> {
   return DYNAMICS_BY_CLUB;
 }
 
+/** Versión de pertenencia por club: sube solo en los clubes afectados. */
+const TEAM_MEMBERSHIP_VERSION = new Map<string, number>();
+
 /** Invalidación dirigida: solo los clubes afectados, sin tumbar el resto. */
 function invalidateSquadCachesForTeams(teamIds: Iterable<string | null | undefined>): void {
   for (const teamId of teamIds) {
     if (!teamId) continue;
     SQUAD_CACHE.delete(teamId);
     SIM_SQUAD_VIEW_CACHE.delete(teamId);
+    TEAM_MEMBERSHIP_VERSION.set(teamId, (TEAM_MEMBERSHIP_VERSION.get(teamId) ?? 0) + 1);
   }
+}
+
+/**
+ * Versión de la plantilla de un club para cachés externas (once CPU):
+ * cambia si entra/sale un jugador de ese club o si se recarga el mundo.
+ */
+export function getTeamMembershipVersion(teamId: string): number {
+  return CLUB_MEMBERSHIP_VERSION * 1_000_000 + (TEAM_MEMBERSHIP_VERSION.get(teamId) ?? 0);
 }
 
 // Vista de Player ya convertida para el simulador. `getSimSquad()` se llama
@@ -738,7 +832,12 @@ function simulateCalendarLeagueFixture(
           awayFormation: away.formation,
         },
       );
-      return { sim, homeXI: home.players, awayXI: away.players };
+      const lineupNotice = home.lineupNotice ?? away.lineupNotice;
+      return {
+        sim: lineupNotice ? ({ ...sim, lineupNotice } as SimResult) : sim,
+        homeXI: home.players,
+        awayXI: away.players,
+      };
     }
     throw new Error(`No hay un once legal de 11 para ${fixture.id}; el partido queda pendiente.`);
   }
@@ -766,8 +865,8 @@ function simulateCalendarLeagueFixture(
     fixture,
     (teamId) => (teamId === fixture.homeTeam ? homeXI : awayXI),
     {
-      homeBench: homeSquad.filter((p) => !homeXI.some((x) => x.id === p.id)).slice(0, 7),
-      awayBench: awaySquad.filter((p) => !awayXI.some((x) => x.id === p.id)).slice(0, 7),
+      homeBench: homeSquad.filter((p) => !homeXI.some((x) => x.id === p.id)).slice(0, 12),
+      awayBench: awaySquad.filter((p) => !awayXI.some((x) => x.id === p.id)).slice(0, 12),
       homeTactics: loadTactics(fixture.homeTeam),
       awayTactics: loadTactics(fixture.awayTeam),
       homeFormation: home.formation,
@@ -802,12 +901,47 @@ function scheduleFixtureFromSaveFixture(fixture: Fixture): ScheduleFixture {
 const SIM_SQUAD_VIEW_CACHE = new Map<
   string,
   {
-    statsRef: object;
     rosterRef: string[];
     currentDate: string;
     membershipVersion: number;
     calledUpRuntimeVersion: number;
     squad: Player[];
+    /** Validación barata por miembro (salto largo 29-12-2026). */
+    memberIds: string[];
+    memberStatsRefs: Array<PlayerStats | undefined>;
+    memberAges: number[];
+    hasInjuryDate: boolean;
+  }
+>();
+
+/** Umbral de recuperación vigente por fecha (cacheado: se consulta por jugador). */
+let recoveryThresholdCache: { date: string; threshold: string } | null = null;
+function recoveryThresholdFor(currentDate: string): string {
+  if (recoveryThresholdCache?.date !== currentDate) {
+    recoveryThresholdCache = {
+      date: currentDate,
+      threshold: new Date(Date.parse(`${currentDate}T00:00:00Z`) - 49 * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+    };
+  }
+  return recoveryThresholdCache.threshold;
+}
+
+/** Vista Player por jugador; ver getSimPlayer para la clave de validez. */
+const SIM_PLAYER_VIEW_CACHE = new Map<
+  string,
+  {
+    fc: FcPlayer;
+    statsRef: PlayerStats | undefined;
+    dynamicRef: unknown;
+    teamIdOverride: string | undefined;
+    isUserControlledPlayer: boolean;
+    age: number;
+    recoveryDateKey: string;
+    membershipKey: number;
+    teamId: string;
+    player: Player;
   }
 >();
 
@@ -827,6 +961,8 @@ if (isCatalogLoaded()) recomputeAllTeamRatings();
 onCatalogLoaded(() => {
   buildCatalogIndexes();
   cachedAgeDate = null;
+  birthdayIndex = null;
+  birthdayIndexSize = -1;
   syncPlayerAgesForDate(GAME_START_DATE);
   SQUAD_CACHE = new Map();
   CLUB_MEMBERSHIP_VERSION += 1;
@@ -1306,6 +1442,7 @@ function fcToPlayer(
     : Math.round(Number(fc.potential ?? currentOVR));
   const attributes = dynamicAttributesFor(fc, stats);
   const age = effectivePlayerAge(fc, stats);
+  const teamForValue = teamById(teamId);
   let positions = POSITIONS_BY_FC.get(fc);
   if (!positions) {
     positions = buildPositions(fc.Position, (fc as any)["Alternative positions"]);
@@ -1333,9 +1470,9 @@ function fcToPlayer(
       age,
       fc.Position,
       teamId,
-      teamById(teamId).league,
+      teamForValue.league,
       false,
-      (teamById(teamId).att + teamById(teamId).mid + teamById(teamId).def) / 3,
+      (teamForValue.att + teamForValue.mid + teamForValue.def) / 3,
       currentPotential,
     ),
 
@@ -1355,6 +1492,13 @@ function fcToPlayer(
     injuryType: stats.injuryType,
     injuryArea: stats.injuryArea,
     injuryReason: stats.injuryReason,
+    recoveryMinutes: stats.recoveryMinutes,
+    // Vuelta gradual precalculada con la fecha vigente: el motor solo
+    // lee delta/riesgo, sin conocer el calendario.
+    ...(() => {
+      const recovery = recoveryState(stats, usePlayersStore.getState().currentDate);
+      return { recoveryDelta: recovery.delta, relapseRisk: recovery.relapseRisk };
+    })(),
 
     morale: stats.morale,
 
@@ -1562,6 +1706,31 @@ export type PlayersState = {
   /** Recupera energía día a día hasta la fecha indicada. */
   recoverPlayerEnergyToDate: (targetDate: string) => void;
 
+  /**
+   * Registro fusionado de un participante de partido de fondo: aparición,
+   * nota, moral, goles, asistencias, tarjetas, porterías a cero y MVP en
+   * UNA mutación (antes 3-6 por participante, cada una copiando stats y
+   * dynamicStats). Estado final idéntico al de las llamadas sueltas en el
+   * mismo orden; lo usa recordFakeMatchStats.
+   */
+  recordMatchParticipantStats: (
+    playerId: string,
+    input: {
+      competition?: string;
+      minutes?: number;
+      rating?: number;
+      moraleOutcome?: Parameters<typeof nextMoraleAfterMatch>[1];
+      goals?: number;
+      assists?: number;
+      yellowCards?: number;
+      redCards?: number;
+      accumulatedYellowCards?: number;
+      cleanSheet?: boolean;
+      defensiveCleanSheet?: boolean;
+      motm?: boolean;
+    },
+  ) => void;
+
   recordAppearance: (playerId: string, competition?: string, minutes?: number) => void;
 
   recordGoal: (playerId: string, competition?: string) => void;
@@ -1577,6 +1746,11 @@ export type PlayersState = {
 
   recordMotm: (playerId: string, competition?: string) => void;
   recordMatchRating: (playerId: string, rating: number) => void;
+  /** Moral post-partido CPU (el equipo del usuario usa satisfaction.ts). */
+  recordMoraleAfterMatch: (
+    playerId: string,
+    outcome: Parameters<typeof nextMoraleAfterMatch>[1],
+  ) => void;
 
   recordYellowCard: (playerId: string, competition?: StatCompetition) => void;
 
@@ -1714,6 +1888,12 @@ function applyGlobalMonthlyProgression(
     teamTotals.set(teamId, entry);
   }
 
+  const leagueByClubId = new Map<string, string | null>();
+  const leagueForClub = (clubId: string): string | null => {
+    if (!leagueByClubId.has(clubId)) leagueByClubId.set(clubId, getTeamLeagueId(clubId));
+    return leagueByClubId.get(clubId) ?? null;
+  };
+
   // TODOS los jugadores progresan, aunque todavía no tengan estadísticas.
   for (const raw of progressionPlayers) {
     const playerId = String(raw.ID);
@@ -1751,7 +1931,15 @@ function applyGlobalMonthlyProgression(
         positions,
         currentMonth,
         currentYear,
-        { injuryDaysRemaining, dateIso, teamAverageOVR, preNormalized: true },
+        {
+          injuryDaysRemaining,
+          dateIso,
+          teamAverageOVR,
+          preNormalized: true,
+          // Liga del club actual (con overrides): escala solo la subida.
+          // Sin club resuelto, null = factor 1, sin sorpresas.
+          leagueId: clubId ? leagueForClub(clubId) : null,
+        },
       );
       nextStats[playerId] = { ...existing, dynamicStats: updatedDynamic };
       changed = true;
@@ -2545,6 +2733,11 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
       advanceTime: (days, options) => {
         if (days <= 0) return 0;
+        // Segunda pestaña en solo-lectura: el avance/salto se aborta.
+        // Simular aquí divergía en memoria y, vía sidecars, también en
+        // disco (mercado/cantera de la temporada nueva con el SaveGame
+        // de la vieja). El banner explica que hay que recargar.
+        if (isSaveWriteBlocked()) return 0;
 
         let state = get();
 
@@ -2688,6 +2881,17 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
         const nextDate = addDaysToIso(state.currentDate, 1);
         const isJumpTargetDate = options?.mode === "jump" && options.targetDate === nextDate;
+        // Energía al día ANTES de los pipelines de copa/Europa/continental
+        // de este avance: antes se recuperaba solo en el bucle de liga,
+        // después de simularlos, y el partido de copa/continental del
+        // usuario perdía un día de recuperación (+5) y evaluaba
+        // lesionados con el reloj de ayer. La llamada del bucle queda
+        // como red de seguridad y es barata si ya está recuperado.
+        try {
+          get().recoverPlayerEnergyToDate(nextDate);
+        } catch (err) {
+          console.error("[advanceTime] energy recovery before pipelines failed:", err);
+        }
         const drawQueue: PendingDrawEvent[] = [];
 
         // --- Copa: procesar al avanzar día, sin depender del calendario ---
@@ -3841,6 +4045,8 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           return { ok: false, reason: "El jugador ya está en tu plantilla." };
         }
         const rosterIds = [...state.rosterIds, playerId];
+        // La cesión cambia el control (energía/club) sin tocar pertenencia.
+        SIM_PLAYER_VIEW_CACHE.delete(String(playerId));
         set({
           rosterIds,
           loanedPlayers: {
@@ -3856,6 +4062,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const state = get();
         if (!state.loanedPlayers[playerId]) return;
         const rosterIds = state.rosterIds.filter((id) => id !== playerId);
+        SIM_PLAYER_VIEW_CACHE.delete(String(playerId));
         const nextLoans = { ...state.loanedPlayers };
         delete nextLoans[playerId];
         set({
@@ -4045,7 +4252,59 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
 
         if (!fc) return undefined;
 
-        const stats = get().stats[playerId] ?? defaultStats();
+        const statsRef = get().stats[playerId];
+        const stats = statsRef ?? defaultStats();
+
+        // Vía rápida de la caché de vista: si no cambió la media dinámica,
+        // la edad ni la pertenencia de su club (la versión cubre fichajes,
+        // cantera y reseteos de overrides), la vista vale refrescando los
+        // campos baratos, sin resolver club/roster en cada partido.
+        const fastView = SIM_PLAYER_VIEW_CACHE.get(String(playerId));
+        if (
+          fastView &&
+          fastView.fc === fc &&
+          fastView.dynamicRef === stats.dynamicStats &&
+          fastView.age === fc.Age &&
+          fastView.membershipKey === getTeamMembershipVersion(fastView.teamId)
+        ) {
+          const view = fastView.player as Player & Record<string, unknown>;
+          if (fastView.statsRef !== statsRef) {
+            view.goals = stats.goals;
+            view.assists = stats.assists;
+            view.appearances = stats.appearances;
+            view.injuredUntil = stats.injuredUntil;
+            view.injuredUntilDate = stats.injuredUntilDate;
+            view.injuryStartDate = stats.injuryStartDate;
+            view.injuryDurationDays = stats.injuryDurationDays;
+            view.injuryType = stats.injuryType;
+            view.injuryArea = stats.injuryArea;
+            view.injuryReason = stats.injuryReason;
+            view.recoveryMinutes = stats.recoveryMinutes;
+            view.morale = stats.morale;
+            view.formHistory = stats.formHistory;
+            if (fastView.isUserControlledPlayer) {
+              view.energy = Math.max(0, Math.min(100, Number(stats.energy ?? STAMINA_START)));
+            }
+            fastView.statsRef = statsRef;
+          }
+          const recoveryDateKey =
+            stats.injuredUntilDate &&
+            stats.injuredUntilDate >= recoveryThresholdFor(get().currentDate)
+              ? get().currentDate
+              : "";
+          if (fastView.recoveryDateKey !== recoveryDateKey) {
+            const recovery = recoveryState(stats, get().currentDate);
+            view.recoveryDelta = recovery.delta;
+            view.relapseRisk = recovery.relapseRisk;
+            fastView.recoveryDateKey = recoveryDateKey;
+          }
+          if (!fastView.isUserControlledPlayer) {
+            fastView.player.energy = STAMINA_START;
+            (fastView.player as Player & { energyLastUpdatedDate?: string }).energyLastUpdatedDate =
+              get().currentDate || GAME_START_DATE;
+          }
+          return fastView.player;
+        }
 
         const { myTeamId, rosterIds } = get();
         const inRoster = rosterIdSet(rosterIds).has(playerId);
@@ -4077,6 +4336,73 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         // Los equipos CPU empiezan SIEMPRE cada partido con 100 y su desgaste
         // solo existe dentro de la simulación de ese encuentro.
         const isUserControlledPlayer = !!myTeamId && inRoster;
+        // Caché de vista por jugador (salto largo 29-12-2026): getSimSquad
+        // se invalida en cuanto cambia cualquier stat o la fecha, y
+        // reconstruía la vista de los ~30 de la plantilla en cada partido
+        // de fondo. La vista de un jugador solo depende de su entrada de
+        // stats (referencia: cada mutación crea objeto nuevo), su club,
+        // su edad y, si está de baja/volviendo, la fecha (recoveryDelta).
+        // El valor de mercado depende además de la fuerza del club, que
+        // cambia con la pertenencia: entra la versión de plantilla.
+        // La recuperación solo depende de la fecha durante la baja y las
+        // ~6 semanas siguientes al alta; después delta=0 exacto y la
+        // vista no debe reconstruirse a diario por una lesión antigua.
+        const recoveryDateKey =
+          stats.injuredUntilDate &&
+          stats.injuredUntilDate >= recoveryThresholdFor(get().currentDate)
+            ? get().currentDate
+            : "";
+        const membershipKey = getTeamMembershipVersion(
+          teamIdOverride ?? baseClubId(fc) ?? "",
+        );
+        const cachedView = SIM_PLAYER_VIEW_CACHE.get(String(playerId));
+        if (
+          cachedView &&
+          cachedView.fc === fc &&
+          cachedView.teamIdOverride === teamIdOverride &&
+          cachedView.isUserControlledPlayer === isUserControlledPlayer &&
+          cachedView.age === fc.Age &&
+          cachedView.membershipKey === membershipKey &&
+          cachedView.dynamicRef === stats.dynamicStats
+        ) {
+          // La entrada de stats cambia tras cada partido (apariciones,
+          // forma, moral), pero la vista cara (media, atributos, valor)
+          // solo depende de dynamicStats, que cambia al mes. Se refrescan
+          // en sitio los campos baratos en vez de reconstruir la vista:
+          // reconstruir los 22 titulares era el mayor coste del salto.
+          const view = cachedView.player as Player & Record<string, unknown>;
+          if (cachedView.statsRef !== statsRef) {
+            view.goals = stats.goals;
+            view.assists = stats.assists;
+            view.appearances = stats.appearances;
+            view.injuredUntil = stats.injuredUntil;
+            view.injuredUntilDate = stats.injuredUntilDate;
+            view.injuryStartDate = stats.injuryStartDate;
+            view.injuryDurationDays = stats.injuryDurationDays;
+            view.injuryType = stats.injuryType;
+            view.injuryArea = stats.injuryArea;
+            view.injuryReason = stats.injuryReason;
+            view.recoveryMinutes = stats.recoveryMinutes;
+            view.morale = stats.morale;
+            view.formHistory = stats.formHistory;
+            if (isUserControlledPlayer) {
+              view.energy = Math.max(0, Math.min(100, Number(stats.energy ?? STAMINA_START)));
+            }
+            cachedView.statsRef = statsRef;
+          }
+          if (cachedView.recoveryDateKey !== recoveryDateKey) {
+            const recovery = recoveryState(stats, get().currentDate);
+            view.recoveryDelta = recovery.delta;
+            view.relapseRisk = recovery.relapseRisk;
+            cachedView.recoveryDateKey = recoveryDateKey;
+          }
+          if (!isUserControlledPlayer) {
+            cachedView.player.energy = STAMINA_START;
+            (cachedView.player as Player & { energyLastUpdatedDate?: string }).energyLastUpdatedDate =
+              get().currentDate || GAME_START_DATE;
+          }
+          return cachedView.player;
+        }
         const playerForGame = fcToPlayer(fc, stats, teamIdOverride);
         // Algunos registros históricos o bases antiguas pueden contener un
         // jugador cuyo club ya no existe en el catálogo actual. `fcToPlayer`
@@ -4091,22 +4417,53 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
             get().currentDate || GAME_START_DATE;
         }
 
+        SIM_PLAYER_VIEW_CACHE.set(String(playerId), {
+          fc,
+          statsRef,
+          dynamicRef: stats.dynamicStats,
+          teamIdOverride,
+          isUserControlledPlayer,
+          age: fc.Age,
+          recoveryDateKey,
+          membershipKey,
+          teamId: playerForGame.teamId,
+          player: playerForGame,
+        });
         return playerForGame;
       },
 
       getSimSquad: (teamId) => {
         const state = get();
         const cached = SIM_SQUAD_VIEW_CACHE.get(teamId);
+        const membershipVersion = getTeamMembershipVersion(teamId);
 
+        // Validación por miembro: la caché anterior se invalidaba con
+        // cualquier cambio de stats global o de fecha y reconstruía la
+        // plantilla (map + sort de ~30) en cada partido de fondo. Ahora
+        // solo se reconstruye si cambia la pertenencia, la convocatoria,
+        // la edad de un miembro, su entrada de stats, o si hay una baja
+        // en curso y cambió el día (recoveryDelta depende de la fecha).
         if (
           cached &&
-          cached.statsRef === state.stats &&
           cached.rosterRef === state.rosterIds &&
-          cached.currentDate === state.currentDate &&
-          cached.membershipVersion === CLUB_MEMBERSHIP_VERSION &&
-          cached.calledUpRuntimeVersion === getCalledUpRuntimeVersion()
+          cached.membershipVersion === membershipVersion &&
+          cached.calledUpRuntimeVersion === getCalledUpRuntimeVersion() &&
+          (!cached.hasInjuryDate || cached.currentDate === state.currentDate)
         ) {
-          return cached.squad;
+          let valid = true;
+          for (let i = 0; i < cached.memberIds.length; i += 1) {
+            const id = cached.memberIds[i];
+            if (state.stats[id] !== cached.memberStatsRefs[i]) {
+              valid = false;
+              break;
+            }
+            const fc = FC_BY_ID.get(id) ?? DYNAMIC_BY_ID.get(id);
+            if (!fc || fc.Age !== cached.memberAges[i] || getMarketPlayer(id)?.retired) {
+              valid = false;
+              break;
+            }
+          }
+          if (valid) return cached.squad;
         }
 
         const posOrder: Record<Position, number> = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
@@ -4117,9 +4474,6 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                 dynamicFcPlayerView(fc, state.stats[String(fc.ID)]),
               )
             : [];
-        // Dedupe por ID: un convocado que ya está en plantilla (promoción
-        // registrada por dos vías) no puede aparecer dos veces en el XI ni
-        // en las listas (clave React duplicada).
         const extendedSeen = new Set<string>();
         const extendedSquad = [...(squad ?? []), ...calledUp].filter((fc) => {
           const id = String(fc.ID);
@@ -4128,17 +4482,29 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           return true;
         });
 
-        if (!extendedSquad || extendedSquad.length === 0) {
-          const empty: Player[] = [];
+        const storeCache = (built: Player[]) => {
           SIM_SQUAD_VIEW_CACHE.set(teamId, {
-            statsRef: state.stats,
             rosterRef: state.rosterIds,
             currentDate: state.currentDate,
-            membershipVersion: CLUB_MEMBERSHIP_VERSION,
+            membershipVersion,
             calledUpRuntimeVersion: getCalledUpRuntimeVersion(),
-            squad: empty,
+            squad: built,
+            memberIds: built.map((player) => player.id),
+            memberStatsRefs: built.map((player) => state.stats[player.id]),
+            memberAges: built.map((player) => {
+              const fc = FC_BY_ID.get(player.id) ?? DYNAMIC_BY_ID.get(player.id);
+              return fc?.Age ?? -1;
+            }),
+            hasInjuryDate: built.some((player) => {
+              const until = state.stats[player.id]?.injuredUntilDate;
+              return !!until && until >= recoveryThresholdFor(state.currentDate);
+            }),
           });
-          return empty;
+          return built;
+        };
+
+        if (!extendedSquad || extendedSquad.length === 0) {
+          return storeCache([]);
         }
 
         const built = extendedSquad
@@ -4150,16 +4516,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                 posOrder[(b as Player & { position: Position }).position] || b.rating - a.rating,
           );
 
-        SIM_SQUAD_VIEW_CACHE.set(teamId, {
-          statsRef: state.stats,
-          rosterRef: state.rosterIds,
-          currentDate: state.currentDate,
-          membershipVersion: CLUB_MEMBERSHIP_VERSION,
-          calledUpRuntimeVersion: getCalledUpRuntimeVersion(),
-          squad: built,
-        });
-
-        return built;
+        return storeCache(built);
       },
 
       getSimXI: (teamId, lineupIds, leagueMatchday) => {
@@ -4191,13 +4548,31 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const date = matchDate || get().currentDate || GAME_START_DATE;
         const squad = get().getSimSquad(teamId);
         if (!squad.length) return;
+        const parsedDate = parseYmd(date);
+        const dateDays = parsedDate
+          ? daysFromCivil(parsedDate.year, parsedDate.month, parsedDate.day)
+          : null;
         const next = { ...get().stats };
         for (const player of squad) {
           const existing = next[player.id] ?? defaultStats();
           const rawEnergy = Number(energyByPlayer[player.id]);
-          const energy = Number.isFinite(rawEnergy)
-            ? Math.max(0, Math.min(100, rawEnergy))
-            : STAMINA_START;
+          let energy: number;
+          if (Number.isFinite(rawEnergy)) {
+            energy = Math.max(0, Math.min(100, rawEnergy));
+          } else {
+            // Energía real (29-12-2026): quien no está en el acta conserva
+            // la suya, recuperada +5/día hasta la fecha del partido. Antes
+            // descansar un partido devolvía a todo el mundo a 100.
+            const saved = Number.isFinite(Number(existing.energy))
+              ? Math.max(0, Math.min(100, Number(existing.energy)))
+              : STAMINA_START;
+            const last = parseYmd(existing.energyLastUpdatedDate || date);
+            const days =
+              dateDays !== null && last
+                ? Math.max(0, dateDays - daysFromCivil(last.year, last.month, last.day))
+                : 0;
+            energy = days > 0 ? recoverStamina(saved, days) : saved;
+          }
           next[player.id] = {
             ...existing,
             energy,
@@ -4213,6 +4588,30 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         const target = parseYmd(targetDate);
         if (!target) return;
         const targetDays = daysFromCivil(target.year, target.month, target.day);
+
+        // Guarda barata: si ningún jugador de la plantilla necesita
+        // recuperación hasta esta fecha, no materializar vistas. Hace
+        // casi gratis la segunda llamada del mismo día en advanceTime
+        // (antes de los pipelines y en el bucle de liga).
+        if (current.rosterIds.length > 0) {
+          let needsRecovery = false;
+          for (const playerId of current.rosterIds) {
+            const stats = current.stats[playerId];
+            if (!stats) continue;
+            if (!Number.isFinite(Number(stats.energy))) {
+              needsRecovery = true;
+              break;
+            }
+            const energy = Math.max(0, Math.min(100, Number(stats.energy)));
+            if (energy >= 100) continue;
+            const lastDate = stats.energyLastUpdatedDate || current.currentDate || GAME_START_DATE;
+            if (lastDate < targetDate) {
+              needsRecovery = true;
+              break;
+            }
+          }
+          if (!needsRecovery) return;
+        }
 
         // Solo recuperamos la energía persistente del equipo del usuario.
         // La CPU no arrastra fatiga entre partidos: sus jugadores siempre
@@ -4251,6 +4650,142 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
         if (next) set({ stats: next });
       },
 
+      recordMatchParticipantStats: (playerId, input) => {
+        const competition = input.competition;
+        const hasAppearance = input.minutes !== undefined;
+        const parsedMinutes = Number(input.minutes);
+        const safeMinutes = Math.max(
+          0,
+          Math.min(120, Math.round(Number.isFinite(parsedMinutes) ? parsedMinutes : 90)),
+        );
+        const goals = Math.max(0, Math.floor(input.goals ?? 0));
+        const assists = Math.max(0, Math.floor(input.assists ?? 0));
+        const yellowCards = Math.max(0, Math.floor(input.yellowCards ?? 0));
+        const redCards = Math.max(0, Math.floor(input.redCards ?? 0));
+        const accumulated = Math.max(0, Math.floor(input.accumulatedYellowCards ?? 0));
+        const safeRating =
+          input.rating === undefined
+            ? undefined
+            : Math.max(1, Math.min(10, Number(input.rating) || 6));
+        mutatePlayerStat(get, set, playerId, (s) => {
+          const appearances = hasAppearance ? s.appearances + 1 : s.appearances;
+          const totalGoals = s.goals + goals;
+          const totalAssists = s.assists + assists;
+          const cleanSheets = (s.cleanSheets ?? 0) + (input.cleanSheet ? 1 : 0);
+          const motm = (s.motm ?? 0) + (input.motm ? 1 : 0);
+          let dynamic = s.dynamicStats;
+          if (dynamic) {
+            const next = { ...dynamic };
+            if (hasAppearance) {
+              next.seasonAppearances = appearances;
+              next.seasonMinutes = dynamic.seasonMinutes + safeMinutes;
+            }
+            if (goals > 0) next.seasonGoals = totalGoals;
+            if (assists > 0) next.seasonAssists = totalAssists;
+            if (input.cleanSheet) next.seasonCleanSheets = cleanSheets;
+            if (input.defensiveCleanSheet) {
+              next.seasonCleanSheets =
+                Math.max(0, Number(next.seasonCleanSheets) || 0) + 1;
+            }
+            if (input.motm) next.seasonMVPs = motm;
+            if (safeRating !== undefined) {
+              next.formHistory = [...(dynamic.formHistory ?? []), safeRating].slice(-10);
+              const seasonRatingCount = (dynamic.seasonRatingCount ?? 0) + 1;
+              const seasonRatingTotal = (dynamic.seasonRatingTotal ?? 0) + safeRating;
+              next.seasonRatingCount = seasonRatingCount;
+              next.seasonRatingTotal = seasonRatingTotal;
+              next.seasonAverageRating = seasonRatingTotal / seasonRatingCount;
+            }
+            dynamic = withMonthlyDelta(next, get().currentDate, {
+              appearances: hasAppearance ? 1 : 0,
+              goals,
+              assists,
+              cleanSheets: (input.cleanSheet ? 1 : 0) + (input.defensiveCleanSheet ? 1 : 0),
+              mvpCount: input.motm ? 1 : 0,
+              rating: safeRating,
+            });
+          }
+          const needed = recoveryNeededMinutes(s.injuryDurationDays ?? 0);
+          const inRecovery =
+            hasAppearance &&
+            needed > 0 &&
+            !!s.injuredUntilDate &&
+            get().currentDate >= s.injuredUntilDate &&
+            (s.recoveryMinutes ?? 0) < needed;
+          return {
+            ...s,
+            morale: input.moraleOutcome
+              ? nextMoraleAfterMatch(s.morale, input.moraleOutcome)
+              : s.morale,
+            formHistory:
+              safeRating === undefined
+                ? s.formHistory
+                : [...(s.formHistory ?? []), safeRating].slice(-6),
+            recoveryMinutes: inRecovery
+              ? Math.min(needed, (s.recoveryMinutes ?? 0) + safeMinutes)
+              : s.recoveryMinutes,
+            appearances,
+            cupAppearances: (s.cupAppearances ?? 0) + (hasAppearance && competition === "cup" ? 1 : 0),
+            uclAppearances: (s.uclAppearances ?? 0) + (hasAppearance && competition === "ucl" ? 1 : 0),
+            uelAppearances: (s.uelAppearances ?? 0) + (hasAppearance && competition === "uel" ? 1 : 0),
+            ueclAppearances: (s.ueclAppearances ?? 0) + (hasAppearance && competition === "uecl" ? 1 : 0),
+            libertadoresAppearances:
+              (s.libertadoresAppearances ?? 0) +
+              (hasAppearance && competition === "libertadores" ? 1 : 0),
+            sudamericanaAppearances:
+              (s.sudamericanaAppearances ?? 0) +
+              (hasAppearance && competition === "sudamericana" ? 1 : 0),
+            afcAppearances: (s.afcAppearances ?? 0) + (hasAppearance && competition === "afc" ? 1 : 0),
+            goals: totalGoals,
+            cupGoals: (s.cupGoals ?? 0) + (competition === "cup" ? goals : 0),
+            uclGoals: (s.uclGoals ?? 0) + (competition === "ucl" ? goals : 0),
+            uelGoals: (s.uelGoals ?? 0) + (competition === "uel" ? goals : 0),
+            ueclGoals: (s.ueclGoals ?? 0) + (competition === "uecl" ? goals : 0),
+            libertadoresGoals:
+              (s.libertadoresGoals ?? 0) + (competition === "libertadores" ? goals : 0),
+            sudamericanaGoals:
+              (s.sudamericanaGoals ?? 0) + (competition === "sudamericana" ? goals : 0),
+            afcGoals: (s.afcGoals ?? 0) + (competition === "afc" ? goals : 0),
+            assists: totalAssists,
+            cupAssists: (s.cupAssists ?? 0) + (competition === "cup" ? assists : 0),
+            uclAssists: (s.uclAssists ?? 0) + (competition === "ucl" ? assists : 0),
+            uelAssists: (s.uelAssists ?? 0) + (competition === "uel" ? assists : 0),
+            ueclAssists: (s.ueclAssists ?? 0) + (competition === "uecl" ? assists : 0),
+            libertadoresAssists:
+              (s.libertadoresAssists ?? 0) + (competition === "libertadores" ? assists : 0),
+            sudamericanaAssists:
+              (s.sudamericanaAssists ?? 0) + (competition === "sudamericana" ? assists : 0),
+            afcAssists: (s.afcAssists ?? 0) + (competition === "afc" ? assists : 0),
+            yellowCards: s.yellowCards + yellowCards,
+            redCards: s.redCards + redCards,
+            accumulatedYellowCards: s.accumulatedYellowCards + accumulated,
+            cleanSheets,
+            cupCleanSheets: (s.cupCleanSheets ?? 0) + (input.cleanSheet && competition === "cup" ? 1 : 0),
+            uclCleanSheets: (s.uclCleanSheets ?? 0) + (input.cleanSheet && competition === "ucl" ? 1 : 0),
+            uelCleanSheets: (s.uelCleanSheets ?? 0) + (input.cleanSheet && competition === "uel" ? 1 : 0),
+            ueclCleanSheets: (s.ueclCleanSheets ?? 0) + (input.cleanSheet && competition === "uecl" ? 1 : 0),
+            libertadoresCleanSheets:
+              (s.libertadoresCleanSheets ?? 0) +
+              (input.cleanSheet && competition === "libertadores" ? 1 : 0),
+            sudamericanaCleanSheets:
+              (s.sudamericanaCleanSheets ?? 0) +
+              (input.cleanSheet && competition === "sudamericana" ? 1 : 0),
+            afcCleanSheets: (s.afcCleanSheets ?? 0) + (input.cleanSheet && competition === "afc" ? 1 : 0),
+            motm,
+            cupMotm: (s.cupMotm ?? 0) + (input.motm && competition === "cup" ? 1 : 0),
+            uclMotm: (s.uclMotm ?? 0) + (input.motm && competition === "ucl" ? 1 : 0),
+            uelMotm: (s.uelMotm ?? 0) + (input.motm && competition === "uel" ? 1 : 0),
+            ueclMotm: (s.ueclMotm ?? 0) + (input.motm && competition === "uecl" ? 1 : 0),
+            libertadoresMotm:
+              (s.libertadoresMotm ?? 0) + (input.motm && competition === "libertadores" ? 1 : 0),
+            sudamericanaMotm:
+              (s.sudamericanaMotm ?? 0) + (input.motm && competition === "sudamericana" ? 1 : 0),
+            afcMotm: (s.afcMotm ?? 0) + (input.motm && competition === "afc" ? 1 : 0),
+            dynamicStats: dynamic,
+          };
+        });
+      },
+
       recordAppearance: (playerId, competition, minutes = 90) => {
         const parsedMinutes = Number(minutes);
         const safeMinutes = Math.max(
@@ -4275,8 +4810,17 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
                 { appearances: 1 },
               )
             : s.dynamicStats;
+          const needed = recoveryNeededMinutes(s.injuryDurationDays ?? 0);
+          const inRecovery =
+            needed > 0 &&
+            !!s.injuredUntilDate &&
+            get().currentDate >= s.injuredUntilDate &&
+            (s.recoveryMinutes ?? 0) < needed;
           return {
             ...s,
+            recoveryMinutes: inRecovery
+              ? Math.min(needed, (s.recoveryMinutes ?? 0) + safeMinutes)
+              : s.recoveryMinutes,
             appearances,
             cupAppearances: (s.cupAppearances ?? 0) + (isCup ? 1 : 0),
             uclAppearances: (s.uclAppearances ?? 0) + (isUcl ? 1 : 0),
@@ -4469,6 +5013,12 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           };
         });
       },
+      recordMoraleAfterMatch: (playerId, outcome) => {
+        mutatePlayerStat(get, set, playerId, (s) => ({
+          ...s,
+          morale: nextMoraleAfterMatch(s.morale, outcome),
+        }));
+      },
       recordDefensiveCleanSheet: (playerId) => {
         mutatePlayerStat(get, set, playerId, (s) => {
           if (!s.dynamicStats) return s;
@@ -4600,6 +5150,7 @@ export const usePlayersStore: UseBoundStore<StoreApi<PlayersState>> = create<Pla
           injuryDurationDays: meta?.durationDays ?? s.injuryDurationDays,
           injuryType: meta?.injuryType ?? s.injuryType,
           injuryArea: meta?.injuryArea ?? s.injuryArea,
+          recoveryMinutes: 0,
         }));
         const simPlayer = get().getSimPlayer(playerId);
         if (meta?.startDate && meta?.untilDate) {

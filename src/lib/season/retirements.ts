@@ -14,6 +14,8 @@ export type RetirementCandidate = {
   /** Años restantes de contrato; refuerza ligeramente la opción de retiro al final de ciclo. */
   contractYearsLeft?: number;
   alreadyRetired?: boolean;
+  /** Temporadas completas sin club (salida del fútbol profesional). */
+  freeSeasons?: number;
 };
 
 export type RetiredPlayerRecord = {
@@ -38,7 +40,22 @@ function unit(seedText: string): number {
  * forced to retire, keeping the long-running world bounded.
  */
 export function retirementProbability(candidate: RetirementCandidate): number {
-  if (candidate.alreadyRetired || !Number.isFinite(candidate.age) || candidate.age < 34) return 0;
+  if (candidate.alreadyRetired || !Number.isFinite(candidate.age)) return 0;
+  // Libre de larga duración y nivel bajo: deja el fútbol profesional.
+  // Sin esta salida el pool libre acumulaba miles de jugadores <34 que
+  // nadie fichaba y nunca se retiraban.
+  if (!candidate.clubId && (candidate.freeSeasons ?? 0) >= 2 && candidate.age >= 21) {
+    const freeSeasons = candidate.freeSeasons ?? 0;
+    if (candidate.ovr < 62) return freeSeasons >= 3 ? 0.85 : 0.5;
+    if (candidate.ovr < 68) return freeSeasons >= 3 ? 0.6 : 0.45;
+    // Segunda década: la banda 68-74 sin club nunca salía hasta los 34 y
+    // era la masa del pool. Tras 3 veranos sin equipo un 68-71 deja el
+    // fútbol profesional con probabilidad alta; un 72-74, tras 4. La élite
+    // libre (>=75) no se toca: sigue esperando su oportunidad.
+    if (candidate.ovr < 72 && freeSeasons >= 3) return 0.5;
+    if (candidate.ovr < 75 && freeSeasons >= 4) return 0.7;
+  }
+  if (candidate.age < 34) return 0;
   const age = Math.max(0, candidate.age - (candidate.isGoalkeeper ? 2 : 0));
   let probability =
     age < 34

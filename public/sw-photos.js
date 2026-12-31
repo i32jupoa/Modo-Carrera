@@ -12,6 +12,7 @@
  */
 const CACHE_NAME = "modo-carrera-fotos-v1";
 const MAX_ENTRIES = 1500;
+let insertsSinceTrim = 0;
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -55,12 +56,24 @@ self.addEventListener("fetch", (event) => {
       const response = await fetch(request);
       // 200 o respuesta opaca (no-cors): ambas sirven como <img>.
       if (response && (response.status === 200 || response.type === "opaque")) {
-        try {
-          await cache.put(request, response.clone());
-          await trimCache(cache);
-        } catch {
-          // Cuota llena o respuesta no cacheable: la foto se sirve igual.
-        }
+        // Carga rápida: la foto se devuelve ya; guardar y podar la caché
+        // va en segundo plano (antes cada foto nueva esperaba a enumerar
+        // hasta 1.500 claves).
+        const copy = response.clone();
+        event.waitUntil(
+          (async () => {
+            try {
+              await cache.put(request, copy);
+              insertsSinceTrim += 1;
+              if (insertsSinceTrim >= 50) {
+                insertsSinceTrim = 0;
+                await trimCache(cache);
+              }
+            } catch {
+              // Cuota llena o respuesta no cacheable: la foto se sirve igual.
+            }
+          })(),
+        );
       }
       return response;
     })(),

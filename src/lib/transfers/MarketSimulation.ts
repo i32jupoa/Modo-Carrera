@@ -275,8 +275,22 @@ function minSigningsFor(window: MarketWindow, clubId?: string, date?: string): n
   // plantillas en rotación permanente. Fase H lo sube solo ligeramente
   // desde ~1,2 como suelo de actividad a largo plazo, sin inflar la
   // ventana 1 ya calibrada. Los gigantes siguen pudiendo llegar a 5.
-  let target =
-    roll < 0.28
+  // Con hueco real de plantilla el objetivo sube un punto de media
+  // (~1,15 → ~1,5/club): a largo plazo el mundo se homogeneiza, las
+  // necesidades escasean y el objetivo bajo apagaba el número de
+  // permanentes. Con plantilla llena se mantiene la distribución antigua.
+  const hasRoom = getClubPlayers(clubId).length < 30;
+  let target = hasRoom
+    ? roll < 0.15
+      ? 0
+      : roll < 0.55
+        ? 1
+        : roll < 0.87
+          ? 2
+          : roll < 0.97
+            ? 3
+            : MARKET_VARIATION.summerTargetMax
+    : roll < 0.28
       ? 0
       : roll < 0.66
         ? 1
@@ -355,9 +369,13 @@ function requiredSummerSignings(clubId: string, date: string): number {
   // 26 hay que reconstruir, no solo retocar. En la ventana 1 las
   // plantillas rondan 29 y esto no altera la calibración.
   const squadSize = getClubPlayers(clubId).length;
+  // Segunda década: reposición hasta 27 con factor 1. Con 26x0,8 la
+  // plantilla mediana caía a 20-21 en t15-t20 y el mundo se encogía
+  // (24.779 -> 21.114 senior): cada club corto fichaba menos de lo que
+  // perdía. En la ventana 1 las plantillas rondan 29 y no altera nada.
   const replenishment =
-    squadSize < 26
-      ? Math.min(MARKET_TIMING.maxSigningsPerWindow, Math.ceil((26 - squadSize) * 0.8))
+    squadSize < 27
+      ? Math.min(MARKET_TIMING.maxSigningsPerWindow, Math.ceil((27 - squadSize) * 1.0))
       : 0;
 
   if (netDepartures <= 0 && lostCoreGroups <= 0) return Math.max(base, replenishment);
@@ -412,6 +430,9 @@ function selectReleaseClauseCandidates(
   const eligible = players
     .map((player) => {
       const clause = Math.max(0, Math.round(player.contract.releaseClause));
+      // Un cedido no se clausula: el receptor no es el propietario y no puede
+      // cobrar cláusula ni salario liberado de un jugador ajeno.
+      if (player.loanClubId || player.loanOwnerClubId) return { player, priority: 0 };
       if (clause <= 0 || clause > buyerTransferRoom) return { player, priority: 0 };
       const probability = releaseClauseProbability(
         player,
@@ -499,7 +520,10 @@ function resolveAiReleaseClauseAgainstUser(
       getClubPlayers(clubId).length < SQUAD_LIMITS.maxSquadSize &&
       userPlayers.some(
         (player) =>
-          player.contract.releaseClause > 0 && player.contract.releaseClause <= maxSpend(clubId),
+          !player.loanClubId &&
+          !player.loanOwnerClubId &&
+          player.contract.releaseClause > 0 &&
+          player.contract.releaseClause <= maxSpend(clubId),
       ),
   );
   if (buyers.length === 0) return;
@@ -678,7 +702,7 @@ function openWindow(date: string): SimulationInternals {
     state: {
       lastSimulatedDate: date,
       window: windowForDate(date),
-      windowDay: 1,
+      windowDay: Math.max(1, daysIntoTransferWindow(date)),
       intensity: intensityFor(date),
       deadlineDay: isDeadlineDay(date),
     },
@@ -1418,7 +1442,14 @@ export function simulateDay(date: string): MarketDayResult {
     internals = rolled;
     sim = rolled;
   } else if (date !== sim.state.lastSimulatedDate) {
-    sim.state.windowDay += 1;
+    // Día de ventana por calendario, no por llamada: si el reloj salta
+    // varios días de golpe (salto de calendario o protocolo disperso de
+    // medición), la urgencia, la rampa de gasto y la red de seguridad de
+    // libres deben situarse en el día real de la ventana. Sumando 1 por
+    // llamada, un salto de julio a septiembre dejaba el mercado en el
+    // «día 2» y la red de seguridad (día 14-60) no disparaba nunca.
+    const calendarDay = daysIntoTransferWindow(date);
+    sim.state.windowDay = calendarDay > 0 ? calendarDay : sim.state.windowDay + 1;
   }
 
   const state = sim.state;

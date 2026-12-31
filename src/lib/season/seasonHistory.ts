@@ -60,6 +60,12 @@ export type ArchivedMatch = {
   awayPenalties?: number;
   extraTimeHomeGoals?: number;
   extraTimeAwayGoals?: number;
+  /** Etiqueta legible de la competición (solo en partidos de tu club). */
+  competitionLabel?: string;
+  /** Título del derbi/clásico si lo fue, según matchContext. */
+  derbyTitle?: string;
+  /** Remontada probada por la secuencia de goles guardada. */
+  comeback?: boolean;
 };
 
 export type ArchivedSeasonTransfer = {
@@ -110,6 +116,10 @@ export type PlayerSeasonArchiveRecord = {
   /** Snapshot data used by the archived team of the season. */
   positions?: string[];
   ovr?: number;
+  /** Nota media de la temporada si el motor la registró. */
+  averageRating?: number;
+  age?: number;
+  nationality?: string;
 };
 
 export type SeasonArchiveElevenPlayer = {
@@ -133,6 +143,11 @@ export type SeasonArchive = {
   myTeamId?: string;
   myLeague?: string;
   myFinalPosition?: number | null;
+  /** Partidos jugados por tu club esa temporada (compacto, ~60 filas).
+   *  Alimenta récords de era, rachas, goleadas y partidos memorables.
+   *  Ausente en archivos antiguos: esos récords empiezan a contar desde
+   *  la primera temporada cerrada con esta versión. */
+  myClubMatches?: ArchivedMatch[];
   /** Optional additions keep archives created by older versions readable. */
   awardWinners?: SeasonArchiveAwardWinner[];
   /** Compact records only for players who appeared or recorded a contribution. */
@@ -538,6 +553,123 @@ function compactArchivedTransfers(
   );
 }
 
+const MY_CLUB_COMP_LABELS: Record<string, string> = {
+  ucl: "Champions League",
+  uel: "Europa League",
+  uecl: "Conference League",
+  libertadores: "Copa Libertadores",
+  sudamericana: "Copa Sudamericana",
+  afc: "AFC Champions League Elite",
+  concacaf: "Concacaf Champions",
+  clubworld: "Intercontinental",
+};
+
+/** Partidos de tu club en la temporada que se cierra, de todas las
+ *  competiciones, en formato compacto. Sin esto, los partidos de liga se
+ *  perdían al cerrar (solo quedaba la tabla) y no había rachas ni goleadas
+ *  que recordar. Deduplicado por id+equipos+fecha: reentrar o rearchivar
+ *  nunca duplica. */
+function collectMyClubMatches(
+  save: SaveGame,
+  derbyTitleFor?: (homeId: string, awayId: string) => string | undefined,
+): ArchivedMatch[] {
+  const myTeamId = save.myTeamId;
+  if (!myTeamId) return [];
+  const sources: Array<{ fixtures: unknown; label: string }> = [
+    ...Object.entries(save.fixtures ?? {}).map(([leagueId, fixtures]) => ({
+      fixtures,
+      label: leagueId === save.myLeague ? "Liga" : leagueId,
+    })),
+    ...Object.entries(save.cupFixtures ?? {})
+      .filter(([leagueId]) => !leagueId.endsWith("_structure"))
+      .map(([leagueId, fixtures]) => ({ fixtures, label: `Copa · ${leagueId}` })),
+    { fixtures: (save as any).uclFixtures, label: MY_CLUB_COMP_LABELS.ucl },
+    { fixtures: (save as any).uelFixtures, label: MY_CLUB_COMP_LABELS.uel },
+    { fixtures: (save as any).ueclFixtures, label: MY_CLUB_COMP_LABELS.uecl },
+    { fixtures: (save as any).libertadoresFixtures, label: MY_CLUB_COMP_LABELS.libertadores },
+    { fixtures: (save as any).sudamericanaFixtures, label: MY_CLUB_COMP_LABELS.sudamericana },
+    { fixtures: (save as any).afcFixtures, label: MY_CLUB_COMP_LABELS.afc },
+    ...Object.values((save as any).faseL?.competitions ?? {}).map((comp: any) => ({
+      fixtures: ((save as any).faseL?.fixtures ?? []).filter(
+        (f: any) => f.faseLCompetition === comp?.id,
+      ),
+      label:
+        comp?.kind === "clubworld"
+          ? MY_CLUB_COMP_LABELS.clubworld
+          : String(comp?.name ?? comp?.id ?? "Supercopa"),
+    })),
+  ];
+  const seen = new Set<string>();
+  const matches: ArchivedMatch[] = [];
+  for (const { fixtures, label } of sources) {
+    if (!Array.isArray(fixtures)) continue;
+    for (const raw of fixtures as any[]) {
+      if (!raw?.result || (raw.homeId !== myTeamId && raw.awayId !== myTeamId)) continue;
+      const homeGoals = Number(raw.result.homeGoals);
+      const awayGoals = Number(raw.result.awayGoals);
+      if (!Number.isFinite(homeGoals) || !Number.isFinite(awayGoals)) continue;
+      const key = `${raw.id}|${raw.homeId}|${raw.awayId}|${raw.date ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      // Remontada solo si la secuencia de goles guardada la prueba.
+      let comeback = false;
+      const events = Array.isArray(raw.result.events) ? raw.result.events : [];
+      const goalEvents = events
+        .filter((e: any) => e?.type === "goal" && (e.team === "home" || e.team === "away"))
+        .sort((a: any, b: any) => Number(a.minute ?? 0) - Number(b.minute ?? 0));
+      if (goalEvents.length === homeGoals + awayGoals && goalEvents.length > 0) {
+        let h = 0;
+        let a = 0;
+        let wasBehind = false;
+        for (const e of goalEvents) {
+          if (e.team === "home") h++;
+          else a++;
+          const mine = raw.homeId === myTeamId ? h : a;
+          const theirs = raw.homeId === myTeamId ? a : h;
+          if (mine < theirs) wasBehind = true;
+        }
+        const myGoals = raw.homeId === myTeamId ? homeGoals : awayGoals;
+        const theirGoals = raw.homeId === myTeamId ? awayGoals : homeGoals;
+        comeback = wasBehind && myGoals > theirGoals;
+      }
+      let derbyTitle: string | undefined;
+      try {
+        derbyTitle = derbyTitleFor?.(String(raw.homeId), String(raw.awayId));
+      } catch {
+        derbyTitle = undefined;
+      }
+      matches.push({
+        id: String(raw.id ?? key),
+        leagueId: String(raw.league ?? label),
+        matchday: Number(raw.matchday ?? 0) || 0,
+        round: raw.round ? String(raw.round) : null,
+        date: raw.date ? String(raw.date) : null,
+        homeId: String(raw.homeId),
+        awayId: String(raw.awayId),
+        homeGoals,
+        awayGoals,
+        ...(raw.result.penalties
+          ? {
+              homePenalties: Math.max(0, Number(raw.result.penalties.homeGoals) || 0),
+              awayPenalties: Math.max(0, Number(raw.result.penalties.awayGoals) || 0),
+            }
+          : {}),
+        competitionLabel: label,
+        ...(derbyTitle ? { derbyTitle } : {}),
+        ...(comeback ? { comeback: true } : {}),
+      });
+    }
+  }
+  return matches
+    .sort(
+      (a, b) =>
+        String(a.date ?? "").localeCompare(String(b.date ?? "")) ||
+        a.matchday - b.matchday ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, 120);
+}
+
 export function buildSeasonArchive(input: {
   saveId: string;
   save: SaveGame;
@@ -551,6 +683,8 @@ export function buildSeasonArchive(input: {
   retirements?: RetiredPlayerRecord[];
   movement?: PromotionRelegationResult;
   archivedAt?: string;
+  /** Resuelve el título de derbi/clásico sin acoplar este módulo a equipos. */
+  derbyTitleFor?: (homeId: string, awayId: string) => string | undefined;
 }): SeasonArchive {
   const { save } = input;
   const teamForm = new Map<string, Array<"W" | "D" | "L">>();
@@ -756,6 +890,7 @@ export function buildSeasonArchive(input: {
     myTeamId: save.myTeamId,
     myLeague,
     myFinalPosition,
+    myClubMatches: collectMyClubMatches(save, input.derbyTitleFor),
     awardWinners: (
       input.awardWinners ??
       Object.entries(input.awards ?? {})

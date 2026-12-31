@@ -48,7 +48,9 @@ describe("sorpresa de estrella: calibración de ventana", () => {
     const twoShare = summers.filter((n) => n >= 2).length / summers.length;
     expect(mean).toBeGreaterThan(0.55);
     expect(mean).toBeLessThan(1.05);
-    expect(zeroShare).toBeGreaterThan(0.25);
+    // Mercado largo plazo: distribución [0,25/0,50/0,25]; sigue habiendo
+    // veranos sin bombazo, pero ya no más de un tercio.
+    expect(zeroShare).toBeGreaterThan(0.2);
     expect(zeroShare).toBeLessThan(0.5);
     expect(twoShare).toBeLessThan(0.3);
 

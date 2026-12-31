@@ -27,6 +27,8 @@ import {
 } from "./saveStorage";
 import { stripLegacySettings } from "./saveMigration";
 import { idbGetItem, idbListKeys, idbSetItem } from "./transfers/marketIdb";
+import { isSaveWriteBlocked } from "./multiTabLock";
+import { MARKET_STATE_VERSION } from "./transfers/constants";
 import type { SaveGame } from "./store";
 
 export const SAVE_TRANSFER_KIND = "modo-carrera-save";
@@ -53,25 +55,120 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isRecordOfArrays(value: unknown): value is Record<string, unknown[]> {
+  return isPlainObject(value) && Object.values(value).every((entry) => Array.isArray(entry));
+}
+
+function isArrayOfObjects(value: unknown): boolean {
+  return Array.isArray(value) && value.every((entry) => isPlainObject(entry));
+}
+
+function isValidIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Forma mínima CARGABLE de un SaveGame. Antes bastaba myTeamId+season:
+ * un archivo basura (o heredado sin `version`) se importaba «bien» y
+ * luego `loadSave()` lo rechazaba por `version !== 2`, dejando una
+ * ranura muerta en la lista. Ahora lo incompatible se rechaza aquí con
+ * mensaje y lo heredado cargable se normaliza (ver normalizeLegacySave).
+ */
 function validateSaveShape(save: unknown): string | null {
   if (!isPlainObject(save)) return "El archivo no contiene una partida válida.";
+  if (save.version !== undefined && save.version !== 2) {
+    return `Versión de guardado no compatible (${String(save.version)}). Esta partida no se puede cargar en esta versión del juego.`;
+  }
   if (typeof save.myTeamId !== "string" || !save.myTeamId) {
     return "La partida no indica el equipo del jugador (myTeamId).";
   }
   if (!findTeamById(save.myTeamId, { teamLeagueOverrides: {} })) {
     return `El equipo «${save.myTeamId}» no existe en esta versión del juego.`;
   }
-  if (typeof save.season !== "string" || !/^\d{4}/.test(save.season)) {
+  if (typeof save.season !== "string" || !/^\d{4}(-\d{2})?$/.test(save.season)) {
     return "La partida no indica una temporada válida.";
   }
-  if (save.fixtures !== undefined && !isPlainObject(save.fixtures)) {
-    return "El calendario de la partida está corrupto (fixtures).";
+  const seasonYear = Number(save.season.slice(0, 4));
+  if (seasonYear < 2000 || seasonYear > 2100) {
+    return "La partida no indica una temporada válida.";
   }
-  if (save.standings !== undefined && !isPlainObject(save.standings)) {
-    return "Las clasificaciones de la partida están corruptas (standings).";
+  if (save.myLeague !== undefined && typeof save.myLeague !== "string") {
+    return "La liga de la partida está corrupta (myLeague).";
   }
-  if (save.currentDate !== undefined && typeof save.currentDate !== "string") {
+  if (save.currentDate !== undefined && !isValidIsoDate(save.currentDate)) {
     return "La fecha actual de la partida está corrupta (currentDate).";
+  }
+  for (const field of ["fixtures", "standings", "cupFixtures", "suspensions"] as const) {
+    if (save[field] !== undefined && !isRecordOfArrays(save[field])) {
+      return `La partida está corrupta (${field}).`;
+    }
+  }
+  // Entradas basura dentro de los calendarios/clasificaciones también
+  // tumbaban la carga (migraciones sobre strings/números).
+  for (const field of ["fixtures", "cupFixtures"] as const) {
+    const record = save[field] as Record<string, unknown[]> | undefined;
+    if (!record) continue;
+    for (const list of Object.values(record)) {
+      for (const fixture of list) {
+        if (!isPlainObject(fixture)) return `La partida está corrupta (${field}).`;
+        if (fixture.result !== undefined && fixture.result !== null && !isPlainObject(fixture.result)) {
+          return `La partida está corrupta (${field}).`;
+        }
+      }
+    }
+  }
+  for (const field of [
+    "uclFixtures",
+    "uelFixtures",
+    "ueclFixtures",
+    "libertadoresFixtures",
+    "sudamericanaFixtures",
+    "afcFixtures",
+  ] as const) {
+    if (save[field] !== undefined && !isArrayOfObjects(save[field])) {
+      return `La partida está corrupta (${field}).`;
+    }
+  }
+  if (save.currentMatchday !== undefined) {
+    if (
+      !isPlainObject(save.currentMatchday) ||
+      Object.values(save.currentMatchday).some(
+        (value) => typeof value !== "number" || !Number.isFinite(value),
+      )
+    ) {
+      return "Las jornadas actuales de la partida están corruptas (currentMatchday).";
+    }
+  }
+  for (const field of ["lineups", "substitutes"] as const) {
+    if (save[field] === undefined) continue;
+    if (
+      !isPlainObject(save[field]) ||
+      Object.values(save[field] as Record<string, unknown>).some(
+        (value) => !Array.isArray(value) || value.some((id) => typeof id !== "string"),
+      )
+    ) {
+      return `Las alineaciones de la partida están corruptas (${field}).`;
+    }
+  }
+  if (save.formations !== undefined) {
+    if (
+      !isPlainObject(save.formations) ||
+      Object.values(save.formations).some((value) => typeof value !== "string")
+    ) {
+      return "Las formaciones de la partida están corruptas (formations).";
+    }
+  }
+  if (save.cupChampion !== undefined) {
+    if (
+      !isPlainObject(save.cupChampion) ||
+      Object.values(save.cupChampion).some(
+        (value) => value !== null && typeof value !== "string",
+      )
+    ) {
+      return "Los campeones de copa de la partida están corruptos (cupChampion).";
+    }
   }
   if (save.teamLeagueOverrides !== undefined) {
     if (!isPlainObject(save.teamLeagueOverrides)) {
@@ -83,10 +180,54 @@ function validateSaveShape(save: unknown): string | null {
       }
     }
   }
-  if (save.playersStoreState !== undefined && !isPlainObject(save.playersStoreState)) {
-    return "El snapshot de plantilla de la partida está corrupto (playersStoreState).";
+  if (save.playersStoreState !== undefined) {
+    if (!isPlainObject(save.playersStoreState)) {
+      return "El snapshot de plantilla de la partida está corrupto (playersStoreState).";
+    }
+    const snap = save.playersStoreState;
+    if (
+      (snap.rosterIds !== undefined &&
+        (!Array.isArray(snap.rosterIds) ||
+          snap.rosterIds.some((id) => typeof id !== "string"))) ||
+      (snap.stats !== undefined && !isPlainObject(snap.stats)) ||
+      (snap.squad !== undefined && !Array.isArray(snap.squad)) ||
+      (snap.fixtures !== undefined && !Array.isArray(snap.fixtures)) ||
+      (snap.clubOverrides !== undefined && !isPlainObject(snap.clubOverrides)) ||
+      (snap.currentDate !== undefined && !isValidIsoDate(snap.currentDate))
+    ) {
+      return "El snapshot de plantilla de la partida está corrupto (playersStoreState).";
+    }
   }
   return null;
+}
+
+/**
+ * Normaliza un heredado cargable a la forma vigente ANTES de escribirlo:
+ * sella `version: 2` (sin esto loadSave lo rechazaba), completa la liga
+ * desde el equipo y la fecha de inicio de temporada si faltan, y deja
+ * los contenedores principales presentes para las migraciones de carga.
+ */
+function normalizeLegacySave(save: Record<string, unknown>): void {
+  save.version = 2;
+  if (typeof save.myLeague !== "string" || !save.myLeague) {
+    const team = findTeamById(String(save.myTeamId), { teamLeagueOverrides: {} });
+    if (team) save.myLeague = team.league;
+  }
+  if (!isValidIsoDate(save.currentDate)) {
+    save.currentDate = `${String(save.season).slice(0, 4)}-07-01`;
+  }
+  for (const field of [
+    "fixtures",
+    "standings",
+    "currentMatchday",
+    "lineups",
+    "formations",
+    "suspensions",
+    "cupFixtures",
+    "cupChampion",
+  ] as const) {
+    if (!isPlainObject(save[field])) save[field] = {};
+  }
 }
 
 /**
@@ -133,20 +274,39 @@ export function validateSaveTransferText(text: string): SaveTransferValidation {
     if (parsed.market !== undefined) {
       if (
         !isPlainObject(parsed.market) ||
-        Object.values(parsed.market).some((value) => !isPlainObject(value))
+        Object.values(parsed.market).some(
+          (value) => !isPlainObject(value) || value.version !== MARKET_STATE_VERSION,
+        )
       ) {
-        return { ok: false, error: "El mercado incluido en el archivo está corrupto." };
+        return {
+          ok: false,
+          error: "El mercado incluido en el archivo está corrupto o es de una versión no compatible.",
+        };
       }
     }
-    if (parsed.academy !== undefined && parsed.academy !== null && !isPlainObject(parsed.academy)) {
-      return { ok: false, error: "La cantera incluida en el archivo está corrupta." };
+    if (parsed.academy !== undefined && parsed.academy !== null) {
+      const academy = parsed.academy;
+      if (
+        !isPlainObject(academy) ||
+        (academy.clubs !== undefined &&
+          (!isPlainObject(academy.clubs) ||
+            Object.values(academy.clubs).some(
+              (club) =>
+                !isPlainObject(club) ||
+                (club.players !== undefined && !Array.isArray(club.players)),
+            )))
+      ) {
+        return { ok: false, error: "La cantera incluida en el archivo está corrupta." };
+      }
     }
+    normalizeLegacySave(parsed.save as Record<string, unknown>);
     return { ok: true, envelope: parsed as unknown as SaveTransferEnvelope, legacy: false };
   }
 
   // SaveGame desnudo (exportaciones manuales/antiguas).
   const shapeError = validateSaveShape(parsed);
   if (shapeError) return { ok: false, error: shapeError };
+  normalizeLegacySave(parsed);
   const save = parsed as unknown as SaveGame;
   return {
     ok: true,
@@ -248,6 +408,13 @@ export type ImportSaveResult =
  * de escribir nada; si algo falla, la partida actual queda intacta.
  */
 export async function importSaveFromText(text: string): Promise<ImportSaveResult> {
+  if (isSaveWriteBlocked()) {
+    return {
+      ok: false,
+      error:
+        "Esta pestaña está en solo-lectura (la partida está abierta en otra). Ciérrala o recarga esta pestaña para importar.",
+    };
+  }
   const validation = validateSaveTransferText(text);
   if (!validation.ok) return validation;
   const { envelope, legacy } = validation;
@@ -300,7 +467,9 @@ export function savedGameDisplayName(meta: SavedGameMetaWithName): string {
 
 /** Renombra una ranura. Nombre vacío = volver al nombre del equipo. */
 export function renameSavedGame(id: string, name: string): SavedGameMetaWithName | null {
-  if (typeof window === "undefined" || !id) return null;
+  // Solo-lectura: saveMultipleSaves no escribiría, así que devolver la
+  // meta renombrada fingía un éxito que se perdía al recargar.
+  if (typeof window === "undefined" || !id || isSaveWriteBlocked()) return null;
   const saves = loadAllSaves() as SavedGameMetaWithName[];
   const meta = saves.find((save) => save.id === id);
   if (!meta) return null;
@@ -372,6 +541,13 @@ export type DuplicateSaveResult =
  */
 export async function duplicateSavedGame(id: string): Promise<DuplicateSaveResult> {
   if (typeof window === "undefined" || !id) return { ok: false, error: "Partida no encontrada." };
+  if (isSaveWriteBlocked()) {
+    return {
+      ok: false,
+      error:
+        "Esta pestaña está en solo-lectura (la partida está abierta en otra). Ciérrala o recarga esta pestaña para duplicar.",
+    };
+  }
   const saves = loadAllSaves() as SavedGameMetaWithName[];
   const source = saves.find((save) => save.id === id);
   if (!source) return { ok: false, error: "Partida no encontrada." };
@@ -407,6 +583,9 @@ export async function duplicateSavedGame(id: string): Promise<DuplicateSaveResul
     playersStoreState?: unknown;
   };
   payload.saveId = meta.id;
+  // Una ranura heredada sin version duplicada tal cual nacía muerta
+  // para loadSave; la copia se sella a la versión vigente.
+  (payload as Record<string, unknown>).version = 2;
   stripLegacySettings(payload as Record<string, unknown>);
   if (!setSaveItem(`${SAVE_KEY_PREFIX}${meta.id}`, JSON.stringify(payload))) {
     return {

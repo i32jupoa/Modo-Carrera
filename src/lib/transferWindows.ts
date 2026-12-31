@@ -31,8 +31,41 @@ export const TRANSFER_WINDOWS = {
 } as const;
 
 export function parseDateOnly(iso: string): Date {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d);
+  // Sin split/map: esta función se llama millones de veces en la
+  // simulación diaria del mercado (perfil 2026-12-29: ~26% del tiempo de
+  // una temporada de harness). El resultado es idéntico.
+  return new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+}
+
+/** Año/mes/día de una fecha ISO sin construir un Date. */
+function isoParts(iso: string): { year: number; month: number; day: number } {
+  return {
+    year: Number(iso.slice(0, 4)),
+    month: Number(iso.slice(5, 7)),
+    day: Number(iso.slice(8, 10)),
+  };
+}
+
+// Caché por fecha ISO: en una ventana hay ~63 fechas distintas y estas
+// consultas se hacen millones de veces (perfil 2026-12-29). El resultado
+// por fecha es inmutable, así que la caché no cambia ningún resultado.
+interface WindowInfo {
+  window: TransferWindowId;
+  dayInto: number;
+  length: number;
+  daysToClose: number;
+}
+const windowInfoCache = new Map<string, WindowInfo>();
+
+/** Días desde una época civil (algoritmo de Hinnant), para diferencias exactas. */
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const mp = month > 2 ? month - 3 : month + 9;
+  const doy = Math.floor((153 * mp + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe;
 }
 
 export function toDateOnly(d: Date): string {
@@ -52,10 +85,6 @@ export function sameDateOnly(a: string, b: string): boolean {
   return a === b;
 }
 
-function dayIndex(d: Date): number {
-  return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
-}
-
 function isInRange(
   d: Date,
   startMonth: number,
@@ -63,11 +92,14 @@ function isInRange(
   endMonth: number,
   endDay: number,
 ): boolean {
-  const y = d.getFullYear();
-  const start = new Date(y, startMonth, startDay);
-  const end = new Date(y, endMonth, endDay);
-  const t = dayIndex(d);
-  return t >= dayIndex(start) && t <= dayIndex(end);
+  // Comparación mes/día directa: construir tres Date por llamada era el
+  // segundo mayor coste del mercado diario. Mismo resultado (las ventanas
+  // no cruzan el año).
+  const month = d.getMonth();
+  const day = d.getDate();
+  const afterStart = month > startMonth || (month === startMonth && day >= startDay);
+  const beforeEnd = month < endMonth || (month === endMonth && day <= endDay);
+  return afterStart && beforeEnd;
 }
 
 export function isSummerTransferWindow(d: Date): boolean {
@@ -80,12 +112,22 @@ export function isWinterTransferWindow(d: Date): boolean {
   return isInRange(d, w.startMonth, w.startDay, w.endMonth, w.endDay);
 }
 
+function isSummerParts(month: number, day: number): boolean {
+  // 1 jul — 1 sep inclusive (mes 1-12).
+  return (month === 7 || month === 8) || (month === 9 && day <= 1);
+}
+
+function isWinterParts(month: number): boolean {
+  return month === 1;
+}
+
 export function isMarketOpenForDate(d: Date): boolean {
   return isSummerTransferWindow(d) || isWinterTransferWindow(d);
 }
 
 export function isMarketOpenForIso(iso: string): boolean {
-  return isMarketOpenForDate(parseDateOnly(iso));
+  const { month, day } = isoParts(iso);
+  return isSummerParts(month, day) || isWinterParts(month);
 }
 
 export type TransferWindowId = "summer" | "winter" | "closed";
@@ -95,11 +137,26 @@ export type TransferWindowId = "summer" | "winter" | "closed";
  * Se exporta desde este módulo porque es la fuente única de verdad de
  * las fechas del mercado y varios motores/UI necesitan el mismo resultado.
  */
+function windowInfo(iso: string): WindowInfo {
+  const cached = windowInfoCache.get(iso);
+  if (cached) return cached;
+  const { year, month, day } = isoParts(iso);
+  const bounds = windowBoundsParts(year, month, day);
+  const info: WindowInfo = bounds
+    ? {
+        window: isSummerParts(month, day) ? "summer" : "winter",
+        dayInto: daysFromCivil(year, month, day) - bounds.start + 1,
+        length: bounds.end - bounds.start + 1,
+        daysToClose: bounds.end - daysFromCivil(year, month, day),
+      }
+    : { window: "closed", dayInto: 0, length: 0, daysToClose: -1 };
+  if (windowInfoCache.size > 4096) windowInfoCache.clear();
+  windowInfoCache.set(iso, info);
+  return info;
+}
+
 export function windowForDate(date: string): TransferWindowId {
-  const d = parseDateOnly(date);
-  if (isSummerTransferWindow(d)) return "summer";
-  if (isWinterTransferWindow(d)) return "winter";
-  return "closed";
+  return windowInfo(date).window;
 }
 
 /** Regla de Álvaro (2026-12-27): clausulazos solo en el mercado de verano. */
@@ -132,10 +189,9 @@ export function formatGameDate(iso: string): string {
  * límites entre dos clubes...) sin depender de la simulación diaria.
  */
 export function transferWindowKey(iso: string): string {
-  const d = parseDateOnly(iso);
-  const year = d.getFullYear();
-  if (isSummerTransferWindow(d)) return `${year}:summer`;
-  if (isWinterTransferWindow(d)) return `${year}:winter`;
+  const { year, month, day } = isoParts(iso);
+  if (isSummerParts(month, day)) return `${year}:summer`;
+  if (isWinterParts(month)) return `${year}:winter`;
   return `${year}:closed`;
 }
 
@@ -146,16 +202,17 @@ export function isTransferWindowDay(day: Date, current: Date): boolean {
   return false;
 }
 
-/** Límites (inicio/fin) de la ventana de mercado que contiene `d`, o null si está cerrado. */
-function windowBounds(d: Date): { start: Date; end: Date } | null {
-  const y = d.getFullYear();
-  if (isSummerTransferWindow(d)) {
-    const w = TRANSFER_WINDOWS.summer;
-    return { start: new Date(y, w.startMonth, w.startDay), end: new Date(y, w.endMonth, w.endDay) };
+/** Límites (inicio/fin) de la ventana que contiene la fecha, o null si está cerrado. */
+function windowBoundsParts(
+  year: number,
+  month: number,
+  day: number,
+): { start: number; end: number } | null {
+  if (isSummerParts(month, day)) {
+    return { start: daysFromCivil(year, 7, 1), end: daysFromCivil(year, 9, 1) };
   }
-  if (isWinterTransferWindow(d)) {
-    const w = TRANSFER_WINDOWS.winter;
-    return { start: new Date(y, w.startMonth, w.startDay), end: new Date(y, w.endMonth, w.endDay) };
+  if (isWinterParts(month)) {
+    return { start: daysFromCivil(year, 1, 1), end: daysFromCivil(year, 1, 31) };
   }
   return null;
 }
@@ -167,25 +224,16 @@ function windowBounds(d: Date): { start: Date; end: Date } | null {
  * (ver `transfers/MarketPacing.ts`).
  */
 export function daysIntoTransferWindow(iso: string): number {
-  const d = parseDateOnly(iso);
-  const bounds = windowBounds(d);
-  if (!bounds) return 0;
-  return Math.round((d.getTime() - bounds.start.getTime()) / 86_400_000) + 1;
+  return windowInfo(iso).dayInto;
 }
 
 /** Duración total (en días) de la ventana de mercado vigente en `iso`, o 0 si está cerrado. */
 export function transferWindowLengthDays(iso: string): number {
-  const d = parseDateOnly(iso);
-  const bounds = windowBounds(d);
-  if (!bounds) return 0;
-  return Math.round((bounds.end.getTime() - bounds.start.getTime()) / 86_400_000) + 1;
+  return windowInfo(iso).length;
 }
 
 /** ¿Estamos en los últimos `days` días de la ventana abierta? */
 export function isDeadlineWindowDay(iso: string, days = 3): boolean {
-  const d = parseDateOnly(iso);
-  const bounds = windowBounds(d);
-  if (!bounds) return false;
-  const daysToClose = Math.round((bounds.end.getTime() - d.getTime()) / 86_400_000);
+  const { daysToClose } = windowInfo(iso);
   return daysToClose >= 0 && daysToClose < days;
 }

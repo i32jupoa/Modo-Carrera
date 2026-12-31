@@ -14,6 +14,10 @@ export type PassingStyle = "short" | "mixed" | "direct";
 export type TimeWasting = "low" | "normal" | "high";
 export type MarkingStyle = "zonal" | "man" | "intense";
 export type AggressionLevel = "low" | "normal" | "high";
+/** Presión elegida por el usuario en Dirección de equipo (2026-12-29). */
+export type Pressing = "high" | "mid" | "low";
+/** Ritmo con balón elegido por el usuario (2026-12-29). */
+export type BallTempo = "high" | "normal" | "slow";
 
 export type TacticalSystem =
   | "gegenpress"
@@ -44,6 +48,10 @@ export type TeamTactics = {
   mentality: TacticalMentality;
   gameStyle: GameStyle;
   secondaryInstructions: TacticalInstruction[];
+  /** Presión de tu equipo: alta, bloque medio o repliegue. Neutro en saves antiguos. */
+  pressing: Pressing;
+  /** Ritmo con balón de tu equipo: alto, normal o pausado. Neutro en saves antiguos. */
+  ballTempo: BallTempo;
   /** Los sistemas generados para CPU se recalculan con el XI de cada partido. */
   aiManaged?: boolean;
   // Compatibilidad con partidas guardadas antes del rediseño.
@@ -396,6 +404,66 @@ export const TACTICAL_GAME_STYLES: Array<{
   },
 ];
 
+export const PRESSING_OPTIONS: Array<{
+  id: Pressing;
+  name: string;
+  description: string;
+  advantage: string;
+  risk: string;
+}> = [
+  {
+    id: "high",
+    name: "Presión alta",
+    description: "Aprieta cerca del área rival para robar y atacar de inmediato.",
+    advantage: "Más robos arriba y más ocasiones propias",
+    risk: "Espacios a la espalda, más faltas y tus jugadores se cansan antes",
+  },
+  {
+    id: "mid",
+    name: "Bloque medio",
+    description: "Espera en zona media y presiona cuando el rival entra en tu campo.",
+    advantage: "Equilibrio entre ocasiones y protección",
+    risk: "No aprieta arriba ni se cierra del todo",
+  },
+  {
+    id: "low",
+    name: "Repliegue",
+    description: "Se junta cerca del área, protege el centro y sale a la contra.",
+    advantage: "Concedes menos ocasiones y ahorras energía",
+    risk: "Generas menos y el rival te encierra con balón",
+  },
+];
+
+export const BALL_TEMPO_OPTIONS: Array<{
+  id: BallTempo;
+  name: string;
+  description: string;
+  advantage: string;
+  risk: string;
+}> = [
+  {
+    id: "high",
+    name: "Ritmo alto",
+    description: "Mueve el balón rápido y ataca antes de que el rival se ordene.",
+    advantage: "Más ocasiones y partido más abierto",
+    risk: "También concede más y cansa más a los tuyos",
+  },
+  {
+    id: "normal",
+    name: "Ritmo normal",
+    description: "Alterna circulación y aceleración según el momento.",
+    advantage: "Equilibrio de ocasiones, control y desgaste",
+    risk: "No fuerza el partido hacia ningún lado",
+  },
+  {
+    id: "slow",
+    name: "Ritmo pausado",
+    description: "Circula con paciencia, guarda el balón y baja las pulsaciones.",
+    advantage: "Más posesión, menos ocasiones rivales y menos desgaste",
+    risk: "Generas menos ocasiones propias",
+  },
+];
+
 const LEGACY_SYSTEM_MIGRATION: Partial<Record<TacticalSystem, TacticalSystem>> = {
   offside_trap: "mid_block_press",
   direct_play: "vertical_transition",
@@ -436,6 +504,8 @@ export const DEFAULT_TACTICS: TeamTactics = {
   mentality: "balanced",
   gameStyle: "balanced",
   secondaryInstructions: [],
+  pressing: "mid",
+  ballTempo: "normal",
   aiManaged: false,
   style: "balanced",
   pressure: "medium",
@@ -522,6 +592,8 @@ export function normalizeTactics(
     mentality,
     gameStyle,
     secondaryInstructions,
+    pressing: oneOf(raw.pressing, ["high", "mid", "low"], "mid"),
+    ballTempo: oneOf(raw.ballTempo, ["high", "normal", "slow"], "normal"),
     aiManaged: Boolean(raw.aiManaged),
     // `style` se mantiene como alias para partidas y consumidores antiguos.
     style: mentality,
@@ -633,6 +705,22 @@ export function setTacticalGameStyle(current: TeamTactics, gameStyle: GameStyle)
     gameStyle,
     aiManaged: false,
   });
+}
+
+/** Presión elegida por el usuario; sincroniza los campos antiguos del vivo. */
+export function setPressing(current: TeamTactics, pressing: Pressing): TeamTactics {
+  return normalizeTactics({
+    ...current,
+    pressing,
+    pressure: pressing === "high" ? "high" : pressing === "low" ? "low" : "medium",
+    defenseLine: pressing === "high" ? "high" : pressing === "low" ? "low" : "medium",
+    aiManaged: false,
+  });
+}
+
+/** Ritmo con balón elegido por el usuario; sincroniza el campo antiguo. */
+export function setBallTempo(current: TeamTactics, ballTempo: BallTempo): TeamTactics {
+  return normalizeTactics({ ...current, ballTempo, tempo: ballTempo, aiManaged: false });
 }
 
 export function toggleTacticalInstruction(
@@ -1064,25 +1152,90 @@ export function tacticsModifiers(
   longBallThreat += gameStyle.longBallThreat;
   defensiveRisk *= gameStyle.defensiveRisk;
   chanceCreation *= gameStyle.chanceCreation;
-  if (t.pressure === "high") {
-    attack *= 1.012;
-    stamina *= 1.025;
-    aggression *= 1.08;
-    foulRisk *= 1.035;
-  }
-  if (t.pressure === "low") {
-    stamina *= 0.985;
-    aggression *= 0.94;
-    foulRisk *= 0.96;
-  }
-  if (t.tempo === "high") {
-    attack *= 1.012;
-    chanceCreation *= 1.015;
-    stamina *= 1.025;
-  }
-  if (t.tempo === "slow") {
-    possession *= 1.015;
-    stamina *= 0.985;
+  if (t.aiManaged) {
+    // CPU: criterio anterior intacto, sin fatiga ni presión nueva.
+    if (t.pressure === "high") {
+      attack *= 1.012;
+      stamina *= 1.025;
+      aggression *= 1.08;
+      foulRisk *= 1.035;
+    }
+    if (t.pressure === "low") {
+      stamina *= 0.985;
+      aggression *= 0.94;
+      foulRisk *= 0.96;
+    }
+    if (t.tempo === "high") {
+      attack *= 1.012;
+      chanceCreation *= 1.015;
+      stamina *= 1.025;
+    }
+    if (t.tempo === "slow") {
+      possession *= 1.015;
+      stamina *= 0.985;
+    }
+  } else {
+    // Presión y ritmo de tu equipo (2026-12-29): efecto acotado y con
+    // contrapartida. Presionar con un once que no encaja (fit bajo) rinde
+    // menos y deja más espacio; el marcador modula al final del partido.
+    const minuteNow = Number(context.minute ?? 0);
+    const diffNow = context.scoreDiff;
+    if (t.pressing === "high") {
+      const fitScale = fit >= 84 ? 1.1 : fit < 66 ? 0.55 : 1;
+      attack *= 1 + 0.052 * fitScale;
+      chanceCreation *= 1 + 0.046 * fitScale;
+      highRecoveries += 0.1 * fitScale;
+      possession *= 1.01;
+      defense *= 0.955;
+      defensiveRisk *= fit < 66 ? 1.36 : 1.3;
+      stamina *= 1.07;
+      aggression *= 1.08;
+      foulRisk *= 1.05;
+      injuryRisk *= 1.03;
+      if (diffNow !== undefined && diffNow < 0 && minuteNow >= 65) {
+        attack *= 1.02;
+        defensiveRisk *= 1.03;
+      }
+      if (diffNow !== undefined && diffNow > 0 && minuteNow >= 75) {
+        defensiveRisk *= 1.04;
+      }
+    } else if (t.pressing === "low") {
+      attack *= 0.945;
+      chanceCreation *= 0.935;
+      defense *= 1.055;
+      defensiveRisk *= 0.78;
+      possession *= 0.97;
+      counterThreat += 0.04;
+      highRecoveries -= 0.02;
+      stamina *= 0.96;
+      aggression *= 0.94;
+      foulRisk *= 0.96;
+      if (diffNow !== undefined && diffNow > 0 && minuteNow >= 65) {
+        defense *= 1.02;
+        defensiveRisk *= 0.97;
+        attack *= 0.99;
+      }
+      if (diffNow !== undefined && diffNow < 0 && minuteNow >= 75) {
+        attack *= 0.98;
+        chanceCreation *= 0.98;
+      }
+    }
+    if (t.ballTempo === "high") {
+      attack *= 1.035;
+      chanceCreation *= 1.04;
+      possession *= 0.99;
+      defense *= 0.975;
+      defensiveRisk *= 1.14;
+      stamina *= 1.04;
+      foulRisk *= 1.015;
+    } else if (t.ballTempo === "slow") {
+      attack *= 0.96;
+      chanceCreation *= 0.94;
+      possession *= 1.03;
+      defense *= 1.015;
+      defensiveRisk *= 0.94;
+      stamina *= 0.97;
+    }
   }
   if (t.passingStyle === "short") possession *= 1.015;
   if (t.passingStyle === "direct") {

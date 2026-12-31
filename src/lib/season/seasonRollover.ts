@@ -28,6 +28,7 @@ import {
   type SeasonArchive,
 } from "./seasonHistory";
 import { selectSouthAmericanParticipants } from "@/lib/southAmerica";
+import { derbyFor } from "@/lib/matchContext";
 import { selectAfcParticipants } from "../afc";
 import {
   ensureAllLeaguePhaseFixtures,
@@ -46,6 +47,7 @@ import {
 } from "@/lib/leagueFormats/shortTournaments";
 
 import { warnOnce } from "../fixtureFallback";
+import { isSaveWriteBlocked } from "../multiTabLock";
 
 /**
  * Aislamiento anti-bloqueo del rollover (principio de Álvaro: pasar de
@@ -572,6 +574,29 @@ function playerSeasonRecordsFromStore(
         ? sim.positions.map(String)
         : [String(player.Position ?? "")].filter(Boolean),
       ovr: Math.max(0, Number(sim?.rating ?? player.OVR) || 0),
+      ...(Number(dynamic?.averageRating ?? stats?.averageRating ?? 0) > 0
+        ? { averageRating: Math.round(Number(dynamic?.averageRating ?? stats?.averageRating) * 100) / 100 }
+        : Number(stats?.ratingCount ?? dynamic?.ratingCount ?? 0) > 0
+        ? {
+            averageRating:
+              Math.round(
+                (Number(stats?.ratingTotal ?? dynamic?.ratingTotal ?? 0) /
+                  Number(stats?.ratingCount ?? dynamic?.ratingCount)) *
+                  100,
+              ) / 100,
+          }
+        : Array.isArray(stats?.formHistory) && stats.formHistory.length
+          ? {
+              averageRating:
+                Math.round(
+                  (stats.formHistory.reduce((sum: number, r: number) => sum + Number(r || 0), 0) /
+                    stats.formHistory.length) *
+                    100,
+                ) / 100,
+            }
+          : {}),
+      ...(Number(player.Age ?? sim?.age) > 0 ? { age: Number(player.Age ?? sim?.age) } : {}),
+      ...(player.Nation ? { nationality: String(player.Nation) } : {}),
       trophies: [],
     });
   }
@@ -687,6 +712,17 @@ export function advanceToNextSeason(
   save: SaveGame,
   options: AdvanceSeasonOptions = {},
 ): Promise<SaveGame> {
+  // Segunda pestaña en solo-lectura: el rollover se aborta antes de
+  // tocar nada. Antes avanzaba en memoria y escribía los sidecars
+  // (mercado/cantera de la temporada nueva) aunque el SaveGame no
+  // pudiera guardarse, dejando la partida divergente en disco.
+  if (isSaveWriteBlocked()) {
+    return Promise.reject(
+      new Error(
+        "Esta pestaña está en solo-lectura (la partida está abierta en otra). Ciérrala o recarga esta pestaña para cambiar de temporada.",
+      ),
+    );
+  }
   const key = `${save.myTeamId}:${save.season}`;
   if (activeRollover) {
     if (activeRollover.key === key) return activeRollover.promise;
@@ -751,6 +787,7 @@ async function runAdvanceToNextSeason(
     getFreeAgents,
     reassignPlayerClub,
     updatePlayer,
+    refreshMarketValues,
     snapshotAllPlayerDeltas,
     resetMarketIndex,
   } = await import("../transfers/PlayerIndex");
@@ -1183,6 +1220,13 @@ async function runAdvanceToNextSeason(
           topScorers,
           retirements: [],
           movement,
+          derbyTitleFor: (homeId, awayId) => {
+            try {
+              return derbyFor(teamHelpers.teamById(homeId), teamHelpers.teamById(awayId))?.title;
+            } catch {
+              return undefined;
+            }
+          },
         }),
       { saveId, season: current.season } as ReturnType<typeof buildSeasonArchive>,
     );
@@ -1297,6 +1341,10 @@ async function runAdvanceToNextSeason(
       const age = ageById.get(player.id);
       if (age !== undefined && age > 0 && age !== player.age) updatePlayer(player.id, { age });
     }
+    // Valor vivo: con OVR y edad ya sincronizados, el valor de mercado se
+    // mueve hacia el objetivo actual (antes quedaba congelado y el mercado
+    // se enfriaba en la segunda década). También cuenta temporadas libre.
+    refreshMarketValues(Number(String(dates.nextStartDate).slice(0, 4)) || undefined);
     }, undefined);
     const rawById = rawByIdHolder.current;
     const retirements = safeRolloverStage(
@@ -1326,6 +1374,7 @@ async function runAdvanceToNextSeason(
         injuryDaysRemaining,
         contractYearsLeft: player.contract.yearsLeft,
         alreadyRetired: Boolean(player.retired),
+        freeSeasons: player.freeSeasons ?? 0,
       };
     });
     return selectSeasonRetirements(candidates, {
@@ -1437,6 +1486,10 @@ async function runAdvanceToNextSeason(
           minutesShare: 0,
           transferListed: false,
           listReason: null,
+          // Primera temporada sin club desde la expiración, igual que en
+          // ContractEngine.advanceSeason para la IA.
+          freeSeasons: Math.max(1, player.freeSeasons ?? 0),
+          freeSinceYear: player.freeSinceYear ?? dates.nextSeasonStartYear,
         });
       } else {
         updatePlayer(player.id, { contract: { ...contract, yearsLeft: contract.yearsLeft - 1 } });

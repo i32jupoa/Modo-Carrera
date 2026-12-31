@@ -1,4 +1,5 @@
 import { getCurrentSaveId } from "@/lib/savedGames";
+import { isSaveWriteBlocked } from "@/lib/multiTabLock";
 import { idbGetItem, idbRemoveItem, idbSetItem } from "@/lib/transfers/marketIdb";
 import { createEmptyAcademySeasonStats } from "./academyTypes";
 import { toPosCode, type PosCode } from "@/lib/positions";
@@ -151,6 +152,8 @@ export async function saveAcademySave(
   data: AcademySaveData,
   saveId = getCurrentSaveId(),
 ): Promise<boolean> {
+  // Segunda pestaña en solo-lectura: la cantera tampoco se escribe.
+  if (isSaveWriteBlocked()) return false;
   const storageKey = key(saveId);
   if (!storageKey) return false;
   try {
@@ -169,6 +172,7 @@ export async function saveAcademySave(
 }
 
 export async function clearAcademySave(saveId = getCurrentSaveId()): Promise<void> {
+  if (isSaveWriteBlocked()) return;
   const storageKey = key(saveId);
   if (storageKey) await idbRemoveItem(storageKey);
 }

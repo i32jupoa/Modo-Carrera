@@ -2,6 +2,7 @@ import { teamById } from "@/data/teams";
 import type { Player } from "@/data/players";
 import type { ScheduleFixture } from "@/lib/leagueSchedule";
 import { simulateMatch, simulateMatchFast, type SimResult } from "@/lib/simulation";
+import { matchContextForFixture } from "@/lib/matchContext";
 
 export type FixtureResult = {
   homeScore: number;
@@ -11,8 +12,9 @@ export type FixtureResult = {
 export function simulateScheduleFixture(
   fixture: ScheduleFixture,
   getXI: (teamId: string, matchday: number) => Player[],
+  matchOptions: Parameters<typeof simulateMatchFast>[4] = {},
 ): FixtureResult {
-  const full = simulateScheduleFixtureFastDetailed(fixture, getXI);
+  const full = simulateScheduleFixtureFastDetailed(fixture, getXI, matchOptions);
   return { homeScore: full.homeGoals, awayScore: full.awayGoals };
 }
 
@@ -60,12 +62,16 @@ export function simulateScheduleFixtureFastDetailed(
     );
   }
 
-  return simulateMatchFast(home, away, homeXI, awayXI, matchOptions);
+  return simulateMatchFast(home, away, homeXI, awayXI, {
+    ...matchOptions,
+    matchContext: matchOptions.matchContext ?? matchContextForFixture(fixture, home, away),
+  });
 }
 
 export function simulateScheduleFixtureDetailed(
   fixture: ScheduleFixture,
   getXI: (teamId: string, matchday: number) => Player[],
+  matchOptions: Parameters<typeof simulateMatch>[4] = {},
 ): SimResult {
   const home = teamById(fixture.homeTeam);
   const away = teamById(fixture.awayTeam);
@@ -76,7 +82,10 @@ export function simulateScheduleFixtureDetailed(
       `No se puede simular ${fixture.id} sin dos onces legales de 11 (${homeXI.length}/11 y ${awayXI.length}/11).`,
     );
   }
-  return simulateMatch(home, away, homeXI, awayXI);
+  return simulateMatch(home, away, homeXI, awayXI, {
+    ...matchOptions,
+    matchContext: matchOptions.matchContext ?? matchContextForFixture(fixture, home, away),
+  });
 }
 
 export function applyFixtureResult(

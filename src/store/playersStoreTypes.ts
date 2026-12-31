@@ -36,6 +36,10 @@ export type FcPlayer = {
   /** Fecha de nacimiento ISO (YYYY-MM-DD), cuando está disponible. */
   birthdate?: string;
 
+  /** Altura en cm y peso en kg, cuando hay fuente verificada. */
+  Height?: number | string;
+  Weight?: number | string;
+
   /** Año en el que el jugador ascendió desde la cantera. */
   academyPromotionYear?: number;
 
@@ -133,6 +137,8 @@ export type PlayerStats = {
   injuryArea?: string;
 
   injuryReason?: string;
+  /** Minutos jugados desde el alta de la última lesión (vuelta gradual). */
+  recoveryMinutes?: number;
 
   morale: number;
 

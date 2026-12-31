@@ -78,17 +78,38 @@ const coreDepartures = new Map<string, number>();
  *
  * Con esto un club que pierde a un jugador top puede reaccionar buscando de verdad un reemplazo de nivel similar (ver `SquadAnalyzer.computeUrgency`), en vez de limitarse a rellenar el hueco numérico con cualquiera. Se guarda aquí (no en `SquadAnalyzer` ni en `TransferEngine`) para evitar un ciclo de imports: este módulo no depende de ningún otro, así que tanto el análisis de plantilla como el motor de fichajes pueden leerlo sin problema.
  */
-const lastCoreLoss = new Map<string, { ovr: number; playerName: string }>();
+// Mapa anidado club -> demarcación: recentCoreLossOvr se consulta millones
+// de veces por ventana y construir la clave "club:group" en cada consulta
+// era un coste medible (perfil 2026-12-29).
+const lastCoreLoss = new Map<string, Map<string, { ovr: number; playerName: string }>>();
 
 /**
  * `clubId:group` -> mejor OVR (y nombre) de un fichaje "de nivel" reciente en esa demarcación dentro de la ventana activa.
  *
  * Con esto un club que acaba de fichar un jugador de calidad en una posición puede evitar fichajes duplicados en la misma posición (ver `SquadAnalyzer.computeUrgency`).
  */
-const lastCoreSigning = new Map<string, { ovr: number; playerName: string }>();
+const lastCoreSigning = new Map<string, Map<string, { ovr: number; playerName: string }>>();
 
-function coreLossKey(clubId: string, group: string): string {
-  return `${clubId}:${group}`;
+function coreEntry(
+  store: Map<string, Map<string, { ovr: number; playerName: string }>>,
+  clubId: string,
+  group: string,
+): { ovr: number; playerName: string } | undefined {
+  return store.get(clubId)?.get(group);
+}
+
+function setCoreEntry(
+  store: Map<string, Map<string, { ovr: number; playerName: string }>>,
+  clubId: string,
+  group: string,
+  entry: { ovr: number; playerName: string },
+): void {
+  let byGroup = store.get(clubId);
+  if (!byGroup) {
+    byGroup = new Map();
+    store.set(clubId, byGroup);
+  }
+  byGroup.set(group, entry);
 }
 
 /**
@@ -278,10 +299,9 @@ export function registerCoreDeparture(
   if (!clubId) return;
   coreDepartures.set(clubId, (coreDepartures.get(clubId) ?? 0) + 1);
   if (group && typeof ovr === "number") {
-    const key = coreLossKey(clubId, group);
-    const existing = lastCoreLoss.get(key);
+    const existing = coreEntry(lastCoreLoss, clubId, group);
     if (!existing || ovr > existing.ovr) {
-      lastCoreLoss.set(key, { ovr, playerName: playerName ?? "" });
+      setCoreEntry(lastCoreLoss, clubId, group, { ovr, playerName: playerName ?? "" });
     }
   }
 }
@@ -296,7 +316,7 @@ export function coreDeparturesFor(clubId: string): number {
  * dentro de la ventana activa (0 si no ha perdido a nadie de nivel ahí).
  */
 export function recentCoreLossOvr(clubId: string, group: string): number {
-  return lastCoreLoss.get(coreLossKey(clubId, group))?.ovr ?? 0;
+  return coreEntry(lastCoreLoss, clubId, group)?.ovr ?? 0;
 }
 
 /**
@@ -312,10 +332,9 @@ export function registerCoreSigning(
 ): void {
   if (!clubId) return;
   if (group && typeof ovr === "number") {
-    const key = coreLossKey(clubId, group);
-    const existing = lastCoreSigning.get(key);
+    const existing = coreEntry(lastCoreSigning, clubId, group);
     if (!existing || ovr > existing.ovr) {
-      lastCoreSigning.set(key, { ovr, playerName: playerName ?? "" });
+      setCoreEntry(lastCoreSigning, clubId, group, { ovr, playerName: playerName ?? "" });
     }
   }
 }
@@ -325,7 +344,7 @@ export function registerCoreSigning(
  * dentro de la ventana activa (0 si no ha fichado a nadie de nivel ahí).
  */
 export function recentCoreSigningOvr(clubId: string, group: string): number {
-  return lastCoreSigning.get(coreLossKey(clubId, group))?.ovr ?? 0;
+  return coreEntry(lastCoreSigning, clubId, group)?.ovr ?? 0;
 }
 
 /**

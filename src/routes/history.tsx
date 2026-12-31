@@ -45,6 +45,11 @@ const MyClubHistoryPanel = lazy(() =>
     default: module.MyClubHistoryPanel,
   })),
 );
+const CareerHistoryTab = lazy(() =>
+  import("@/components/history/HistoryPanels").then((module) => ({
+    default: module.CareerHistoryTab,
+  })),
+);
 const HistoricalRecordsTab = lazy(() =>
   import("@/components/history/HistoryPanels").then((module) => ({
     default: module.HistoricalRecordsTab,
@@ -84,6 +89,7 @@ const EuropeanArchivePanel = lazy(() =>
 export const Route = createFileRoute("/history")({ component: HistoryPage });
 
 type HistoryTab =
+  | "career"
   | "overview"
   | "leagues"
   | "cups"
@@ -97,6 +103,7 @@ type HistoryTab =
   | "clubs"
   | "players";
 const HISTORY_TABS: Array<{ id: HistoryTab; label: string; Icon: typeof Trophy }> = [
+  { id: "career", label: "Tu carrera", Icon: Star },
   { id: "overview", label: "Resumen", Icon: CalendarDays },
   { id: "leagues", label: "Ligas", Icon: BarChart3 },
   { id: "cups", label: "Copas nacionales", Icon: ShieldCheck },
@@ -122,7 +129,7 @@ function HistoryPage() {
   const navigate = useNavigate();
   const [archives, setArchives] = useState<SeasonArchive[]>([]);
   const [selectedSeason, setSelectedSeason] = useState("");
-  const [tab, setTab] = useState<HistoryTab>("overview");
+  const [tab, setTab] = useState<HistoryTab>("career");
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(() => {
@@ -213,9 +220,9 @@ function HistoryPage() {
           <HistoryIcon className="mx-auto h-10 w-10 text-muted-foreground/60" />
           <h2 className="mt-4 text-xl font-black">Todavía no hay temporadas archivadas</h2>
           <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
-            Cuando cierres la primera temporada, aquí aparecerán las clasificaciones finales,
-            campeones, premios, goleadores y retiradas. Tu partida actual no se modifica desde esta
-            pantalla.
+            Cuando cierres la primera temporada, aquí aparecerán tu palmarés temporada a
+            temporada, los récords de tu era, el once histórico y los partidos que marcaron tu
+            carrera. Tu partida actual no se modifica desde esta pantalla.
           </p>
           <Link
             to="/season"
@@ -308,6 +315,7 @@ function HistoryPage() {
                 </HistoryPanel>
               }
             >
+              {tab === "career" && <CareerHistoryTab archives={archives} />}
               {tab === "overview" && <SeasonOverviewPanel archive={selectedArchive} />}
               {tab === "leagues" && <LeagueArchivePanel archive={selectedArchive} />}
               {tab === "cups" && <DomesticCupArchivePanel archive={selectedArchive} />}

@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { getAllTeams, teamById, LEAGUES } from "@/data/teams";
 import { loadCatalog } from "@/data/catalog";
 import {
@@ -25,11 +25,13 @@ import { resetSquadReports } from "@/lib/transfers/SquadAnalyzer";
 import { resetClubOverrides } from "@/store/playersStore";
 import { usePlayersStore } from "@/store/playersStore";
 
-import ClubPreviewModal from "@/components/home/ClubPreviewModal";
 import HeroAAA from "@/components/home/HeroAAA";
-import MainMenuWizard from "@/components/home/MainMenuWizard";
 import StadiumRevealLoader from "@/components/home/StadiumRevealLoader";
-import SavedGamesModal from "@/components/home/SavedGamesModal";
+// Carga rápida (2026-12-30): asistente de nueva carrera (con el globo/mapas)
+// y modales solo se descargan al abrirlos; el menú pinta sin ellos.
+const ClubPreviewModal = lazy(() => import("@/components/home/ClubPreviewModal"));
+const MainMenuWizard = lazy(() => import("@/components/home/MainMenuWizard"));
+const SavedGamesModal = lazy(() => import("@/components/home/SavedGamesModal"));
 import SoundAmbient from "@/components/home/SoundAmbient";
 
 function Index() {
@@ -274,32 +276,42 @@ function Index() {
               Se guarda en tu nueva partida y te acompañará durante toda la carrera.
             </p>
           </div>
-          <MainMenuWizard
-            onPickTeam={(id) => {
+          <Suspense fallback={null}>
+            <MainMenuWizard
+              onPickTeam={(id) => {
               const team = teamById(id, { teamLeagueOverrides: {} });
               setSelectedTeamColor(team?.color || null);
               setSelectedClub(id);
               setModalOpen(true);
             }}
-            loading={loading}
-          />
+              loading={loading}
+            />
+          </Suspense>
         </div>
       )}
 
-      <ClubPreviewModal
-        teamId={selectedClub}
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        onStart={(id) => pickTeam(id)}
-      />
+      {modalOpen && (
+        <Suspense fallback={null}>
+          <ClubPreviewModal
+            teamId={selectedClub}
+            open={modalOpen}
+            onOpenChange={setModalOpen}
+            onStart={(id) => pickTeam(id)}
+          />
+        </Suspense>
+      )}
 
       {/* Modal de partidas guardadas */}
-      <SavedGamesModal
-        open={savedGamesOpen}
-        onOpenChange={setSavedGamesOpen}
-        onLoadGame={continueGame}
-        onDeleteGame={handleDeleteGame}
-      />
+      {savedGamesOpen && (
+        <Suspense fallback={null}>
+          <SavedGamesModal
+            open={savedGamesOpen}
+            onOpenChange={setSavedGamesOpen}
+            onLoadGame={continueGame}
+            onDeleteGame={handleDeleteGame}
+          />
+        </Suspense>
+      )}
 
       {/* Loader temático */}
       {loading && <StadiumRevealLoader teamName={loaderTeam?.name} teamColor={loaderTeam?.color} />}

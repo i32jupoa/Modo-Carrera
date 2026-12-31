@@ -4,7 +4,7 @@ import type { ElevenSlot } from "@/lib/teamProfile";
 import { formationSlots } from "@/lib/teamProfile";
 import { LEAGUES } from "@/data/teams";
 import { getAllPlayedFixtures } from "@/lib/teamForm";
-import { usePlayersStore, type FcPlayer } from "@/store/playersStore";
+import { dynamicFcPlayerById, type FcPlayer } from "@/store/playersStore";
 import { buildPositions, positionGroupFromCode, type PosCode } from "@/lib/positions";
 import { isBackgroundCompactResult, resultRatings } from "@/lib/saveSlim";
 
@@ -112,7 +112,6 @@ function fixtureSortLatest(a: Fixture, b: Fixture): number {
 }
 
 function buildForRound(
-  rawPlayers: FcPlayer[],
   allPlayed: Fixture[],
   latestFixture: Fixture,
 ): TeamOfRoundData | null {
@@ -121,12 +120,15 @@ function buildForRound(
   const roundFixtures = allPlayed.filter(
     (fixture) => competitionKey(fixture) === targetComp && roundKey(fixture) === targetRound,
   );
-  const playerById = new Map<string, FcPlayer>(
-    rawPlayers.map((player) => [String(player.ID), player]),
-  );
+  // Carga rápida: resolver solo los ids con nota, no mapear 24.779.
+  const playerById = new Map<string, FcPlayer | undefined>();
+  const lookupPlayer = (id: string) => {
+    if (!playerById.has(id)) playerById.set(id, dynamicFcPlayerById(id));
+    return playerById.get(id);
+  };
   const candidates = new Map<string, Candidate>();
   const resolvePlayer = (id: string) => {
-    const player = playerById.get(id);
+    const player = lookupPlayer(id);
     return player
       ? {
           name: player.Name,
@@ -145,7 +147,7 @@ function buildForRound(
       )
         continue;
       const id = String(rating.playerId);
-      const player = playerById.get(id);
+      const player = lookupPlayer(id);
       if (!player) continue;
       const teamId = rating.team === "home" ? fixture.homeId : fixture.awayId;
       const current = candidates.get(id);
@@ -236,15 +238,14 @@ function buildForRound(
 
 function readRatedFixtures(
   save: SaveGame | null | undefined,
-): { players: FcPlayer[]; fixtures: Fixture[] } | null {
+): { fixtures: Fixture[] } | null {
   if (!save) return null;
-  const players = usePlayersStore.getState().getRawPlayers() as FcPlayer[];
-  if (!Array.isArray(players) || players.length === 0) return null;
+  // Primero los partidos con nota: sin ellos no se toca el catálogo.
   const fixtures = getAllPlayedFixtures(save).filter(
     (fixture) =>
       (fixture.result?.ratings?.length ?? 0) > 0 || isBackgroundCompactResult(fixture.result),
   );
-  return fixtures.length ? { players, fixtures } : null;
+  return fixtures.length ? { fixtures } : null;
 }
 
 /** XI ideal de la ronda más reciente disputada en cualquier competición relevante. */
@@ -252,7 +253,7 @@ export function buildTeamOfRoundData(save: SaveGame | null | undefined): TeamOfR
   const data = readRatedFixtures(save);
   if (!data) return null;
   const latestFixture = data.fixtures.slice().sort(fixtureSortLatest)[0];
-  return latestFixture ? buildForRound(data.players, data.fixtures, latestFixture) : null;
+  return latestFixture ? buildForRound(data.fixtures, latestFixture) : null;
 }
 
 /**
@@ -277,6 +278,6 @@ export function buildLatestTeamOfRoundsData(save: SaveGame | null | undefined): 
   }
   return [...latestByCompetition.entries()]
     .sort(([, a], [, b]) => fixtureSortLatest(a, b))
-    .map(([, fixture]) => buildForRound(data.players, data.fixtures, fixture))
+    .map(([, fixture]) => buildForRound(data.fixtures, fixture))
     .filter((item): item is TeamOfRoundData => item !== null);
 }

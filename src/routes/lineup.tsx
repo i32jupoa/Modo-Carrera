@@ -34,6 +34,7 @@ import {
   type FormationName,
   type PositionRole,
 } from "@/lib/formations";
+import { formationDescription } from "@/lib/formationEffect";
 import {
   canPlayPosition,
   formatPositions,
@@ -63,6 +64,10 @@ import {
   TACTICAL_GAME_STYLES,
   setTacticalSystem,
   setTacticalGameStyle,
+  PRESSING_OPTIONS,
+  BALL_TEMPO_OPTIONS,
+  setPressing,
+  setBallTempo,
 } from "@/lib/teamTactics";
 import {
   Shield,
@@ -1079,6 +1084,12 @@ function LineupPage() {
       toast.error(`${player.name} está lesionado y no puede jugar.`);
       return;
     }
+    // Vuelta gradual: aviso claro antes de alinearlo; decide Álvaro.
+    if ((player.relapseRisk ?? 0) > 0.03) {
+      toast.warning(
+        `${player.name} viene de una lesión larga y le falta ritmo (${(player.recoveryDelta ?? 0).toFixed(1)} de media). Si juega 90 minutos, riesgo de recaída de un ${Math.round((player.relapseRisk ?? 0) * 100)} %. Mejor minutos poco a poco.`,
+      );
+    }
 
     // Check if player is suspended
     const suspensions = save?.suspensions[save.myTeamId] ?? [];
@@ -2037,8 +2048,10 @@ function LineupPage() {
       if ((startingXI[i] || "") !== (savedXI[i] || "")) return true;
     }
     const visibleBench = bench.filter(Boolean);
+    const savedBenchOrder = (save.substitutes?.[save.myTeamId] ?? []).filter(Boolean);
     return (
-      visibleBench.length !== savedBench.size || visibleBench.some((id) => !savedBench.has(id))
+      visibleBench.length !== savedBench.size ||
+      visibleBench.some((id, index) => savedBenchOrder[index] !== id)
     );
   })();
 
@@ -2330,7 +2343,7 @@ function LineupPage() {
           <span
             className="lu-energy"
             data-level={energy < 35 ? "critical" : energy < 60 ? "low" : "ok"}
-            title={`Energía ${energy}%`}
+            title={`Energía ${energy}% · Recupera +5 por día de descanso; descansar un partido no la devuelve a 100`}
           >
             <span className="lu-energy__bar">
               <span style={{ width: `${Math.max(4, energy)}%` }} />
@@ -2409,6 +2422,10 @@ function LineupPage() {
                 ))}
               </select>
               <ChevronDown aria-hidden="true" />
+            </span>
+            <span className="ct-label" style={{ textTransform: "none", letterSpacing: 0 }}>
+              A favor: {formationDescription(selectedFormation).advantage} A cambio:{" "}
+              {formationDescription(selectedFormation).risk}
             </span>
           </label>
 
@@ -2726,6 +2743,18 @@ function LineupPage() {
                 </label>
               </div>
 
+              <p className="lu-empty" style={{ textAlign: "left" }}>
+                Energía: recupera +5 por día de descanso; descansar un partido no la
+                devuelve a 100.
+                {(() => {
+                  const tired = (xiPlayers as any[])
+                    .filter((pl) => pl && playerEnergy(pl) < 60)
+                    .map((pl) => `${pl.name} (${Math.round(playerEnergy(pl))}%)`);
+                  return tired.length
+                    ? ` Titulares justos: ${tired.join(", ")}.`
+                    : "";
+                })()}
+              </p>
               {rosterList.length > 0 ? (
                 <ul className="lu-list">
                   {rosterList.map((player) =>
@@ -2986,7 +3015,8 @@ function LineupPage() {
                           continue;
                         const outId = assignment.playerId;
                         const inId = assignment.replacementId;
-                        stamina[inId] = 100;
+                        stamina[inId] =
+                          stamina[inId] ?? squad.find((p) => p.id === inId)?.energy ?? 100;
                         subs.push({
                           minute: live.minute,
                           outId,
@@ -3001,7 +3031,8 @@ function LineupPage() {
                         const outId = effectiveOutIds[i];
                         const inId = normalInIds[i];
                         if (!outId || !inId) continue;
-                        stamina[inId] = 100;
+                        stamina[inId] =
+                          stamina[inId] ?? squad.find((p) => p.id === inId)?.energy ?? 100;
                         subs.push({
                           minute: live.minute,
                           outId,
@@ -3159,6 +3190,8 @@ function TacticsPanel({
     (tactics.mentality as TacticalMentality) ?? "balanced",
   );
   const currentStyle = TACTICAL_GAME_STYLES.find((item) => item.id === tactics.gameStyle);
+  const currentPressing = PRESSING_OPTIONS.find((item) => item.id === tactics.pressing);
+  const currentTempo = BALL_TEMPO_OPTIONS.find((item) => item.id === tactics.ballTempo);
 
   const renderTaker = (
     label: string,
@@ -3228,6 +3261,8 @@ function TacticsPanel({
         <span className="lu-tac__current">
           {selected.name}
           {currentStyle ? ` · ${currentStyle.name}` : ""}
+          {currentPressing ? ` · ${currentPressing.name}` : ""}
+          {currentTempo ? ` · ${currentTempo.name}` : ""}
         </span>
       </header>
 
@@ -3348,6 +3383,95 @@ function TacticsPanel({
               <span>
                 <b>A cambio</b>
                 {currentStyle.risk}
+              </span>
+            </p>
+          )}
+        </div>
+
+        {/* Presión y ritmo de tu equipo */}
+        <div className="lu-tac__block">
+          <div className="lu-tac__label">
+            <h3>Presión</h3>
+            <p>Dónde defiendes sin balón. Apretar arriba genera más, pero deja la espalda y cansa a los tuyos.</p>
+          </div>
+          <div className="lu-styles">
+            {PRESSING_OPTIONS.map((option) => {
+              const active = tactics.pressing === option.id;
+              const Icon =
+                option.id === "high" ? ChevronsUp : option.id === "low" ? ChevronsDown : Minus;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  className="lu-option lu-option--sm"
+                  onClick={() => updateTactics(setPressing(tactics, option.id))}
+                >
+                  <span className="lu-option__head">
+                    <span className="lu-option__icon">
+                      <Icon aria-hidden="true" />
+                    </span>
+                    <span className="lu-option__name">{option.name}</span>
+                    {active && <span className="lu-option__badge">Activa</span>}
+                  </span>
+                  <span className="lu-option__desc">{option.description}</span>
+                </button>
+              );
+            })}
+          </div>
+          {currentPressing && (
+            <p className="lu-tradeoff lu-tradeoff--wide">
+              <span>
+                <b>A favor</b>
+                {currentPressing.advantage}
+              </span>
+              <span>
+                <b>A cambio</b>
+                {currentPressing.risk}
+              </span>
+            </p>
+          )}
+        </div>
+
+        <div className="lu-tac__block">
+          <div className="lu-tac__label">
+            <h3>Ritmo con balón</h3>
+            <p>A qué velocidad mueves el balón. Ritmo alto abre el partido; pausado lo controla.</p>
+          </div>
+          <div className="lu-styles">
+            {BALL_TEMPO_OPTIONS.map((option) => {
+              const active = tactics.ballTempo === option.id;
+              const Icon =
+                option.id === "high" ? Zap : option.id === "slow" ? CalendarClock : Minus;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  className="lu-option lu-option--sm"
+                  onClick={() => updateTactics(setBallTempo(tactics, option.id))}
+                >
+                  <span className="lu-option__head">
+                    <span className="lu-option__icon">
+                      <Icon aria-hidden="true" />
+                    </span>
+                    <span className="lu-option__name">{option.name}</span>
+                    {active && <span className="lu-option__badge">Activo</span>}
+                  </span>
+                  <span className="lu-option__desc">{option.description}</span>
+                </button>
+              );
+            })}
+          </div>
+          {currentTempo && (
+            <p className="lu-tradeoff lu-tradeoff--wide">
+              <span>
+                <b>A favor</b>
+                {currentTempo.advantage}
+              </span>
+              <span>
+                <b>A cambio</b>
+                {currentTempo.risk}
               </span>
             </p>
           )}

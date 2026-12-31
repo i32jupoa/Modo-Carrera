@@ -4,7 +4,7 @@ import { GraduationCap, SearchX } from "lucide-react";
 import { toast } from "sonner";
 import { teamById, LEAGUES } from "@/data/teams";
 import type { Position } from "@/data/players";
-import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
+import { PlayerDetailDialog } from "@/components/PlayerDetailDialogLazy";
 import { ContractNegotiationModal } from "@/components/contracts/ContractNegotiationModal";
 import { LoanSearchModal } from "@/components/LoanSearchModal";
 import { RoomBackdrop } from "@/components/RoomBackdrop";

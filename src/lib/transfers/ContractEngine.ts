@@ -167,6 +167,10 @@ export function renewUserPlayer(input: UserRenewalInput): UserRenewalOutcome {
       wage,
       releaseClause,
       signingBonus,
+      // La futura venta reservada por un club anterior es un acuerdo entre
+      // clubes: renovar con el actual no la extingue.
+      futureSalePercentage: player.contract.futureSalePercentage,
+      futureSaleBeneficiaryClubId: player.contract.futureSaleBeneficiaryClubId ?? null,
     },
     transferListed: false,
     listReason: null,
@@ -212,6 +216,8 @@ function renewedContract(player: MarketPlayer, wage: number, years: number): Con
     wage,
     releaseClause: releaseClauseFor(player.value, player.ovr, player.leagueId),
     signingBonus: Math.round(wage * CONTRACT_RULES.signingBonusShare),
+    futureSalePercentage: player.contract.futureSalePercentage,
+    futureSaleBeneficiaryClubId: player.contract.futureSaleBeneficiaryClubId ?? null,
   };
 }
 
@@ -229,26 +235,34 @@ export function clubWantsToRenew(
 ): boolean {
   const player = getPlayer(playerId);
   if (!player || player.retired || player.clubId !== clubId) return false;
-  if (player.transferListed && player.listReason !== "contract-ending") return false;
 
   const report = getSquadReport(clubId, cacheKey);
   const profile = getClubProfile(clubId);
   const renewalCurve = POSITION_AGE_CURVE[player.group];
   const isDecliningVeteran =
-    player.age > renewalCurve.declineEnd && player.ovr < report.startingRating - 4;
+    player.age > renewalCurve.declineEnd && player.ovr < report.startingRating - 7;
   if (isDecliningVeteran) return false;
 
   const isYoungProspect =
-    player.age <= SQUAD_LIMITS.youngAge && player.potential >= report.startingRating - 1;
+    player.age <= SQUAD_LIMITS.youngAge && player.potential >= report.startingRating - 4;
   // Fase H: útil incluye a la rotación (XI-6), no solo al banquillo
   // inmediato (XI-3). Con XI-3, media plantilla expiraba sin oferta cada
   // ciclo y el pool senior se drenaba temporada a temporada.
-  const isUseful = player.ovr >= report.startingRating - SQUAD_LIMITS.benchGapForSale;
+  // Mercado largo plazo: XI-9 para renovar (fondo de plantilla real). Con
+  // XI-6 el pool libre crecía miles por temporada y las plantillas se
+  // encogían; retener al fondo creíble es la válvula principal.
+  const isUseful = player.ovr >= report.startingRating - (SQUAD_LIMITS.benchGapForSale + 3);
   const keyPlayer = isKeyPlayer(playerId, cacheKey);
 
   // No se renuevan descartes salvo que sean una promesa con recorrido o un
   // jugador clave. La prioridad real se decide antes de recorrer el listado.
   if (!isYoungProspect && !isUseful && !keyPlayer) return false;
+  // Segunda década: estar en la lista de transferibles ya no veta renovar
+  // a quien el propio criterio considera útil/prospect/clave. Antes el
+  // fondo de plantilla (XI-6..XI-9) se listaba como "no-minutes" en cada
+  // revisión y nunca recibía oferta aunque la palanca XI-9 lo declarara
+  // renovable: ~5.300 contratos a <=1 año en t20 y expiraciones en masa.
+  // El veto queda para el descarte de verdad, ya filtrado arriba.
 
   const chance = clubRenewalProbability({
     phase,
@@ -422,6 +436,7 @@ export function saleReasonFor(
   )
     return "too-old";
   if (report.surplus.includes(player.group) && player.ovr < report.startingRating) return "surplus";
+  if (player.contract.yearsLeft <= 1) return "contract-ending";
   if (player.ovr <= report.startingRating - SQUAD_LIMITS.benchGapForSale) return "no-minutes";
   if (wantsOut(player.id, cacheKey) && player.ovr < report.startingRating) return "no-minutes";
   // Necesitar caja no pone en venta a toda la plantilla: solo a quien no es
@@ -614,6 +629,14 @@ export function advanceSeason(
       updatePlayer(player.id, {
         contract: { ...player.contract, yearsLeft: 0 },
         minutesShare: 0,
+        // Primera temporada sin club desde la expiración: el decaimiento
+        // de ficha, el techo XI+3 de la red de libres y la salida
+        // profesional llegan un verano antes. Antes freeSeasons solo lo
+        // incrementaba refreshMarketValues, que corre ANTES de la
+        // expiración en el rollover, y el recién liberado pasaba su primer
+        // verano pidiendo ficha íntegra.
+        freeSeasons: Math.max(1, player.freeSeasons ?? 0),
+        freeSinceYear: player.freeSinceYear ?? Number(date.slice(0, 4)),
       });
       expiries.push({
         playerId: player.id,

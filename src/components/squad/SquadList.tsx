@@ -16,6 +16,7 @@ import {
   type SquadRow,
 } from "./squadUtils";
 import type { Position } from "@/data/players";
+import { moraleFormLabel } from "@/lib/moraleForm";
 
 /** Iconos de estado: lesión, sanción, venta, cesión, quiere salir, contrato que acaba. */
 export function StatusIcons({
@@ -74,13 +75,22 @@ export function StatusIcons({
 }
 
 /** Últimas 5 notas como barritas de color; los huecos sin partido quedan vacíos. */
-export function FormBars({ values, slots = 5 }: { values: number[]; slots?: number }) {
+export function FormBars({
+  values,
+  slots = 5,
+  morale,
+}: {
+  values: number[];
+  slots?: number;
+  morale?: number;
+}) {
   const recent = values.slice(-slots);
   const padded: (number | null)[] = [...recent];
   while (padded.length < slots) padded.unshift(null);
+  const confidence = moraleFormLabel({ morale, formHistory: values });
   const label = recent.length
-    ? `Últimas notas: ${recent.map((v) => v.toFixed(1)).join(", ")}`
-    : "Sin partidos todavía";
+    ? `${confidence}. Últimas notas: ${recent.map((v) => v.toFixed(1)).join(", ")}`
+    : `${confidence}. Sin partidos todavía`;
   return (
     <span className="sq-formbars" role="img" aria-label={label} title={label}>
       {padded.map((value, i) => (
@@ -181,7 +191,7 @@ export function SquadPlayerCard({ row, onOpen }: { row: SquadRow; onOpen: () => 
               </span>
             </>
           )}
-          <FormBars values={row.form} />
+          <FormBars values={row.form} morale={row.morale} />
         </span>
       </span>
 
@@ -295,7 +305,7 @@ export function SquadTable({ rows, onOpen }: { rows: SquadRow[]; onOpen: (id: st
                 </td>
                 <td className="sq-table__muted">{row.pot}</td>
                 <td>
-                  <FormBars values={row.form} />
+                  <FormBars values={row.form} morale={row.morale} />
                 </td>
                 <td>{row.apps}</td>
                 <td>{row.line === "GK" ? row.cleanSheets : row.goals}</td>

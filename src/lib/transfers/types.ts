@@ -28,8 +28,15 @@ export interface Contract {
   releaseClause: number;
   /** Prima de fichaje pactada en euros. */
   signingBonus: number;
-  /** Porcentaje de futura venta reservado por el club de origen (0..50). */
+  /** Porcentaje de futura venta reservado por el club de origen (0..50, puntos). */
   futureSalePercentage?: number;
+  /**
+   * Club que cobra ese porcentaje cuando el jugador se revenda. Sin este
+   * dato el porcentaje era solo un número en el contrato y la reventa nunca
+   * pagaba a nadie (auditoría de dinero 2026-12-29). Viaja dentro del
+   * contrato, que ya se persiste entero en el delta del jugador.
+   */
+  futureSaleBeneficiaryClubId?: string | null;
   /** Precio orientativo de una cláusula de recompra. */
   buybackClause?: number;
 }
@@ -71,6 +78,14 @@ export interface MarketPlayer {
   leagueId: string;
   /** Valor de mercado base en euros. */
   value: number;
+  /**
+   * Año en que quedó libre (null con club o en saves antiguos sin dato).
+   * La demanda salarial del libre decae con las temporadas sin club para
+   * que el pool se absorba en vez de acumular fichas invendibles.
+   */
+  freeSinceYear?: number | null;
+  /** Temporadas completas sin club (se incrementa al cerrar temporada). */
+  freeSeasons?: number;
   contract: Contract;
   personality: PlayerPersonality;
   /** Está en la lista de transferibles. */
@@ -346,6 +361,16 @@ export interface TransferRecord {
   isReleaseClause?: boolean;
   /** Salario anual del club vendedor que se libera al ejecutarse la cláusula. */
   sellerWageSaved?: number;
+  /**
+   * Pago de futura venta liquidado en esta reventa: el vendedor entrega este
+   * importe al club que se reservó el porcentaje en la venta anterior.
+   */
+  sellOnPayout?: {
+    beneficiaryClubId: string;
+    /** Fracción del fijo (0..0,5). */
+    percent: number;
+    amount: number;
+  };
   /** Captura de la negociación del usuario para poder verla completa desde Entradas/Salidas. */
   userNegotiation?: {
     direction: "in" | "out";

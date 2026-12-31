@@ -18,7 +18,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Zap } from "lucide-react";
-import { loadSave, type SaveGame } from "@/lib/store";
+import { getCalendarMatchTeamData, loadSave, type SaveGame } from "@/lib/store";
+import { loadTactics } from "@/lib/teamTactics";
 import { getEuropeanFixtureDateIso, getCupFixtureDateIso } from "@/lib/fixtureDates";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { themeForScheduleFixture } from "@/lib/seasonExtras";
@@ -60,13 +61,38 @@ export function MatchDayModal() {
 
     if (today && !dismissedMatchIds.includes(today.id)) {
       const store = usePlayersStore.getState();
+      // Los demás partidos del día también se juegan con el once y la
+      // formación reales de cada club; el once genérico queda solo como
+      // último recurso si no hay partida cargada o no sale un once legal.
+      const currentSave = loadSave() ?? save;
       let nextFixtures = store.fixtures;
       for (const f of onDay) {
         if (f.id === today.id) continue;
-        const scores = simulateScheduleFixture(f, (teamId, md) => {
-          const squad = store.getSimSquad(teamId);
-          return store.getSimXI(teamId, calendarLineupIds(squad), md);
-        });
+        const homeData = currentSave
+          ? getCalendarMatchTeamData(currentSave, f.homeTeam, f)
+          : null;
+        const awayData = currentSave
+          ? getCalendarMatchTeamData(currentSave, f.awayTeam, f)
+          : null;
+        const scores =
+          homeData?.players.length === 11 && awayData?.players.length === 11
+            ? simulateScheduleFixture(
+                f,
+                (teamId) =>
+                  teamId === f.homeTeam ? homeData.players : awayData.players,
+                {
+                  homeBench: homeData.bench,
+                  awayBench: awayData.bench,
+                  homeTactics: loadTactics(f.homeTeam),
+                  awayTactics: loadTactics(f.awayTeam),
+                  homeFormation: homeData.formation,
+                  awayFormation: awayData.formation,
+                },
+              )
+            : simulateScheduleFixture(f, (teamId, md) => {
+                const squad = store.getSimSquad(teamId);
+                return store.getSimXI(teamId, calendarLineupIds(squad), md);
+              });
         nextFixtures = applyFixtureResult(nextFixtures, f.id, scores);
       }
       usePlayersStore.setState({

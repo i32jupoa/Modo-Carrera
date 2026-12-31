@@ -9,7 +9,7 @@ import { RAW_CATALOG, isCatalogLoaded } from "@/data/catalog";
  * pantallas muestran su estado de carga. El menú principal no depende de
  * esto: equipos y ligas salen del índice ligero síncrono.
  */
-export function usePlayersReady() {
+export function usePlayersReady(enabled = true) {
   const loaded = usePlayersStore((s) => s.loaded);
   const init = usePlayersStore((s) => s.init);
 
@@ -19,8 +19,8 @@ export function usePlayersReady() {
   const ready = loaded && isCatalogLoaded() && RAW_CATALOG.length > 0;
 
   useEffect(() => {
-    if (!ready) init();
-  }, [ready, init]);
+    if (enabled && !ready) init();
+  }, [enabled, ready, init]);
   return {
     ready,
     loading: !ready,

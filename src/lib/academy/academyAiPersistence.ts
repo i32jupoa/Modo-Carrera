@@ -7,6 +7,7 @@ import {
   idbSetItems,
 } from "@/lib/transfers/marketIdb";
 import type { ClubAcademyState } from "./academyTypes";
+import { isSaveWriteBlocked } from "@/lib/multiTabLock";
 
 /** Persistencia separada para las academias de la IA; nunca comparte el save del usuario. */
 export const ACADEMY_AI_STATE_VERSION = 1;
@@ -109,6 +110,8 @@ export async function saveAcademyAiClubStates(
   options: { yieldBetweenBatches?: boolean } = {},
 ): Promise<boolean> {
   if (!saveId) return false;
+  // Solo-lectura: no fingir que el flush de cantera IA guardó.
+  if (isSaveWriteBlocked()) return false;
   const entries: Record<string, string> = {};
   const changes = Object.entries(clubs);
   const batchSize = 8;
@@ -140,7 +143,7 @@ export async function saveAcademyAiSave(
 }
 
 export async function clearAcademyAiSave(saveId: string): Promise<void> {
-  if (!saveId) return;
+  if (!saveId || isSaveWriteBlocked()) return;
   const keys = await idbListKeys(clubPrefix(saveId));
   await idbRemoveItems(keys);
   await idbRemoveItem(legacyKey(saveId));

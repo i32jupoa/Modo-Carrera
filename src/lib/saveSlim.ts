@@ -416,16 +416,33 @@ export function slimDetailedResult(result: any): any {
   return slimExtra ? { ...compact, extraTime: slimExtra } : compact;
 }
 
+// Carga rápida (2026-12-30): guardar/checkpoint repetía el recorte de los
+// ~16.100 partidos aunque casi todos ya estuvieran compactos. Caché por
+// identidad del resultado: un resultado ya recortado no se vuelve a mirar.
+// Si el partido se juega o cambia, su resultado es un objeto nuevo y la
+// caché no aplica. Sin cambio de formato ni de detalle guardado.
+const slimResultCache = new WeakMap<object, Map<string, any>>();
+
 function slimFixtureList(list: any, myTeamId: string, collection?: string): any {
   if (!Array.isArray(list)) return list;
   let changed = false;
   const compacted = list.map((fixture: any) => {
-    if (!fixture?.result) return fixture;
+    if (!fixture?.result || typeof fixture.result !== "object") return fixture;
     const mine = fixture.homeId === myTeamId || fixture.awayId === myTeamId;
-    const result =
-      mine || isVipFixture(fixture, collection)
+    const detailed = mine || isVipFixture(fixture, collection);
+    const cacheKey = detailed ? "detailed" : "background";
+    let byKind = slimResultCache.get(fixture.result);
+    let result = byKind?.get(cacheKey);
+    if (result === undefined) {
+      result = detailed
         ? slimDetailedResult(fixture.result)
         : slimBackgroundResult(fixture.result);
+      if (!byKind) {
+        byKind = new Map();
+        slimResultCache.set(fixture.result, byKind);
+      }
+      byKind.set(cacheKey, result);
+    }
     if (result === fixture.result) return fixture;
     changed = true;
     return { ...fixture, result };

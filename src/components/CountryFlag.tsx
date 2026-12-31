@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { getFlagCode, getFlagUrl, UNKNOWN_FLAG_CODE } from "@/lib/countryFlags";
 
 export { getFlagCode, getFlagUrl };
@@ -22,7 +22,7 @@ const SIZE_CLASSES = {
  * `public/flags/`; lo vacío o desconocido pinta `xx.svg`, así que un jugador
  * nunca se queda sin bandera.
  */
-export function CountryFlag({ country, className = "", size = "sm" }: CountryFlagProps) {
+export const CountryFlag = memo(function CountryFlag({ country, className = "", size = "sm" }: CountryFlagProps) {
   const code = getFlagCode(country);
   const [failed, setFailed] = useState(false);
 
@@ -43,4 +43,4 @@ export function CountryFlag({ country, className = "", size = "sm" }: CountryFla
       }}
     />
   );
-}
+});

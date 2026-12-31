@@ -12,12 +12,16 @@
  *   no anula un temporadón; la media alta exige más, pero con un solo
  *   freno suave, no tres multiplicados (media × potencial × producción).
  * - La media evoluciona durante la temporada, no solo en verano.
+ * - La SUBIDA por rendimiento se escala suave por nivel de liga
+ *   (2026-12-30): el mismo temporadón en Brasil/Arabia no fabrica la
+ *   misma élite que en la Premier. Las bajadas no se escalan.
  * - Los atributos evolucionan junto a la media, con especialización
  *   según la demarcación y magnitud coherente con el cambio de media.
  */
 
 import type { DynamicPlayerStats, PlayerAttributeRatings, SeasonStats } from "@/types/playerStats";
 import type { PosCode } from "@/lib/positions";
+import { leaguePrestige } from "./awardsCore.ts";
 
 const ATTRIBUTE_KEYS: Array<keyof PlayerAttributeRatings> = [
   "PAC",
@@ -341,6 +345,52 @@ function overallGrowthFactor(ovr: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+/**
+ * Factor de liga para la subida por rendimiento (2026-12-30).
+ *
+ * Auditoría reproducida: un DC de 26 años, 84/86, 28 goles y nota 7,45
+ * subía +3,21 hiciera el temporadón en Premier, Brasil o Arabia; la
+ * función ni recibía la liga. En premios esas ligas ya cuentan mucho
+ * menos (prestigio Brasil 0,42, Arabia 0,34 en `awardsCore`), pero en
+ * evolución valían lo mismo y las ligas menores fabricaban élite al
+ * mismo ritmo que Inglaterra.
+ *
+ * Escala suave y convexa sobre ese mismo prestigio, sin copiarlo tal
+ * cual (copiarlo castigaría Brasil al 42%): factor = 1 - 0,5·(1-p)^1,35.
+ * A media 84+ (puerta completa): Premier 1,00 · LaLiga 0,99 ·
+ * Bundesliga 0,98 · Ligue 1 0,97 · Portugal 0,89 · Eredivisie 0,87 ·
+ * Championship 0,78 · Brasil/Argentina 0,76 · México 0,74 · MLS/Japón
+ * 0,73 · Arabia/Corea 0,72 · India 0,64. Una temporada loca en liga
+ * menor sigue subiendo visiblemente, solo menos que en élite.
+ *
+ * Puerta por media: el castigo es para fabricar élite, no para el
+ * desarrollo normal del modesto (un 68 en Brasil que crece a 72 es el
+ * camino real de esa liga). La fuerza crece de 0,3 a media ≤68 hasta
+ * 1 a media 84+. Sin liga conocida (agente libre, harness, save que no
+ * resuelve club) el factor es 1: nada retroactivo ni inventado.
+ *
+ * Doble conteo revisado: la nota del motor depende de la media absoluta
+ * y la producción de un 84 contra defensas menores sale inflada, no
+ * desinflada; escalar la subida corrige, no castiga dos veces. Solo se
+ * escala el delta neto POSITIVO: mala temporada, banquillo y declive
+ * bajan igual en cualquier liga.
+ */
+export function leagueEvolutionFactor(
+  leagueId: string | null | undefined,
+  currentOVR: number,
+): number {
+  if (!leagueId) return 1;
+  const prestige = leaguePrestige(leagueId);
+  const base = 1 - 0.5 * Math.pow(1 - prestige, 1.35);
+  const strength = clamp((currentOVR - 68) / 16, 0.3, 1);
+  return 1 - (1 - base) * strength;
+}
+
+/** Escala solo la subida neta; las bajadas pasan intactas. */
+function scalePositiveDelta(delta: number, leagueId: string | null | undefined, ovr: number): number {
+  return delta > 0 ? delta * leagueEvolutionFactor(leagueId, ovr) : delta;
 }
 
 function calculateProductionImpact(
@@ -723,6 +773,28 @@ function updatePotentialEstimate(
   return clamp(next, 50, 99);
 }
 
+/**
+ * Potencial descubierto con la misma escala de liga que la subida: un
+ * temporadón en liga menor no descubre el mismo techo que en élite.
+ * Solo se escala el aumento; la convergencia/bajada del potencial pasa
+ * intacta, igual que las bajadas de media.
+ */
+function scaledPotentialEstimate(
+  stats: DynamicPlayerStats,
+  age: number,
+  performance: number,
+  leagueId: string | null | undefined,
+): number {
+  const next = updatePotentialEstimate(stats.potentialOVR, stats, age, performance);
+  const increase = next - stats.potentialOVR;
+  if (increase <= 0) return next;
+  return clamp(
+    stats.potentialOVR + increase * leagueEvolutionFactor(leagueId, stats.currentOVR),
+    50,
+    99,
+  );
+}
+
 function applyAttributeProgression(
   stats: DynamicPlayerStats,
   positions: PosCode[],
@@ -780,6 +852,8 @@ export function calculateMonthlyProgression(
   context?: {
     injuryDaysRemaining?: number;
     teamAverageOVR?: number;
+    /** Liga del club actual del jugador; escala solo la subida. */
+    leagueId?: string | null;
   },
 ): number {
   const safe = normalizeDynamicStats(
@@ -955,6 +1029,11 @@ export function calculateMonthlyProgression(
   else if (injuryDaysRemaining >= 30) delta *= 0.65;
   else if (injuryDaysRemaining >= 14) delta *= 0.82;
 
+  // Nivel de liga: la subida neta del mes se escala por la liga del
+  // club donde está ese mes (si cambia de liga a mitad de temporada,
+  // cada mes cuenta con su liga; las estadísticas acumuladas viajan).
+  delta = scalePositiveDelta(delta, context?.leagueId, safe.currentOVR);
+
   // Reparto mensual: ni el temporadón cae de golpe en verano ni la mala
   // temporada hunde en un mes.
   return clamp(delta, -0.38, 0.72);
@@ -965,7 +1044,13 @@ export function calculateSeasonEndProgression(
   age: number,
   positions: PosCode[],
   _seasonNumber: number,
-  context?: { injuryDaysRemaining?: number; teamAverageOVR?: number; dateIso?: string },
+  context?: {
+    injuryDaysRemaining?: number;
+    teamAverageOVR?: number;
+    dateIso?: string;
+    /** Liga del club al cierre; escala solo la subida. */
+    leagueId?: string | null;
+  },
 ): number {
   const safe = normalizeDynamicStats(
     stats,
@@ -1074,6 +1159,10 @@ export function calculateSeasonEndProgression(
   }
   if (delta < 0) delta *= clamp((safe.currentOVR - 61) / 12, 0.28, 1);
   delta += ageAdjustment;
+
+  // Nivel de liga al cierre: solo la subida neta (el grueso ya se
+  // escaló mes a mes con la liga de cada mes).
+  delta = scalePositiveDelta(delta, context?.leagueId, safe.currentOVR);
 
   return clamp(delta, -0.85, 0.75);
 }
@@ -1193,6 +1282,7 @@ export function applyMonthlyProgression(
     injuryDaysRemaining?: number;
     teamAverageOVR?: number;
     dateIso?: string;
+    leagueId?: string | null;
     /** El llamante ya pasó normalizeDynamicStats: no repetirlo por jugador. */
     preNormalized?: boolean;
   },
@@ -1255,11 +1345,11 @@ export function applyMonthlyProgression(
   );
 
   const potentialPerformance = calculatePerformanceIndex(updated, positions);
-  updated.potentialOVR = updatePotentialEstimate(
-    updated.potentialOVR,
+  updated.potentialOVR = scaledPotentialEstimate(
     updated,
     age,
     potentialPerformance,
+    context?.leagueId,
   );
 
   updated.lastProgressionMonth = currentMonth;
@@ -1308,7 +1398,12 @@ export function applySeasonEndProgression(
   positions: PosCode[],
   seasonNumber: number,
   teamId: string,
-  context?: { injuryDaysRemaining?: number; teamAverageOVR?: number; dateIso?: string },
+  context?: {
+    injuryDaysRemaining?: number;
+    teamAverageOVR?: number;
+    dateIso?: string;
+    leagueId?: string | null;
+  },
 ): DynamicPlayerStats {
   const updated = normalizeDynamicStats(
     stats,
@@ -1361,11 +1456,11 @@ export function applySeasonEndProgression(
     ...updated.careerSeasons.filter((s) => s.season !== seasonNumber),
     seasonRecord,
   ];
-  updated.potentialOVR = updatePotentialEstimate(
-    updated.potentialOVR,
+  updated.potentialOVR = scaledPotentialEstimate(
     updated,
     age,
     calculatePerformanceIndex(updated, positions, context),
+    context?.leagueId,
   );
 
   // El OVR base es el de inicio de carrera y NO se mueve. Así podemos medir la

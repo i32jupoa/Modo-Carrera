@@ -50,6 +50,7 @@ import {
   type PursuitMemoryEntry,
 } from "./TransferEngine";
 import { getCurrentSaveId } from "@/lib/savedGames";
+import { isSaveWriteBlocked } from "@/lib/multiTabLock";
 import { idbGetItem, idbListKeys, idbRemoveItem, idbSetItem } from "./marketIdb";
 import { MARKET_STATE_VERSION, MARKET_STORAGE_KEY_PREFIX } from "./constants";
 import type { ClubFinances, Rumor, TransferRecord } from "./types";
@@ -153,7 +154,9 @@ function hasLocalStorage(): boolean {
  * pequeña. Idempotente y silenciosa: si no hay nada que migrar no hace nada.
  */
 async function migrateKeyFromLocalStorage(baseKey: string): Promise<void> {
-  if (!hasLocalStorage()) return;
+  // Solo-lectura: ni migrar ni borrar las claves heredadas; la pestaña
+  // propietaria hará la migración y esta solo lee lo ya migrado.
+  if (!hasLocalStorage() || isSaveWriteBlocked()) return;
   try {
     const prefix = baseKey; // cubre baseKey y baseKey + MARKET_ARCHIVE_MARKER + ...
     const legacyKeys: string[] = [];
@@ -185,7 +188,7 @@ async function migrateKeyFromLocalStorage(baseKey: string): Promise<void> {
  * cuota.
  */
 export async function migrateAllMarketDataFromLocalStorage(): Promise<void> {
-  if (!hasLocalStorage()) return;
+  if (!hasLocalStorage() || isSaveWriteBlocked()) return;
   try {
     const legacyKeys: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
@@ -274,6 +277,9 @@ function groupByWindow<T extends { date: string }>(items: readonly T[]): Map<str
  * en curso más el estado vivo (simulación, finanzas, negociaciones). Nunca lanza.
  */
 export async function saveTransferSystem(): Promise<boolean> {
+  // Segunda pestaña en solo-lectura: el mercado no se escribe (antes sí,
+  // y divergía del SaveGame, que sí estaba bloqueado).
+  if (isSaveWriteBlocked()) return false;
   try {
     const baseKey = storageKeyForActiveSave();
     if (!baseKey) return false;
@@ -371,6 +377,7 @@ export async function loadTransferSave(): Promise<TransferSaveData | null> {
 }
 
 async function removeKeysWithPrefix(prefix: string): Promise<void> {
+  if (isSaveWriteBlocked()) return;
   const keys = await idbListKeys(prefix);
   for (const key of keys) {
     if (key === prefix || key.startsWith(prefix + MARKET_ARCHIVE_MARKER)) {
@@ -416,6 +423,7 @@ export async function clearTransferSaveFor(saveId: string): Promise<void> {
 
 /** Borra TODOS los mercados guardados (al crear una nueva partida desde cero). */
 export async function clearAllTransferSaves(): Promise<void> {
+  if (isSaveWriteBlocked()) return;
   try {
     if (hasLocalStorage()) {
       try {

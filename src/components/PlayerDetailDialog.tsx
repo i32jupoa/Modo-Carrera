@@ -17,6 +17,8 @@ import {
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { TeamLogo } from "@/components/TeamLogo";
 import { MoodFace, moodLabel } from "@/components/MoodFace";
+import { moraleFormDelta, moraleFormLabel } from "@/lib/moraleForm";
+import { recoveryState } from "@/lib/injuryRecovery";
 import { RoleTag } from "@/components/squad/SquadList";
 import { PlayerFace, roleFromPosition } from "@/components/PlayerFace";
 import { CountryFlag } from "@/components/CountryFlag";
@@ -600,6 +602,14 @@ export function PlayerDetailDialog({
         : "Lesionado",
       tone: "bad",
     });
+  const recovery = !injured && selectedStats ? recoveryState(selectedStats, today) : null;
+  if (recovery?.phase === "returning" && recovery.relapseRisk > 0.03)
+    badges.push({
+      key: "recovery",
+      icon: HeartPulse,
+      label: `Vuelta gradual · ${recovery.delta.toFixed(1)} de media · recaída ${Math.round(recovery.relapseRisk * 100)} % si juega 90'`,
+      tone: "warn",
+    });
   if (privateMode && suspendedMatches > 0)
     badges.push({
       key: "sus",
@@ -626,10 +636,16 @@ export function PlayerDetailDialog({
     });
 
   const birth = formatBirthdate(selected.birthdate);
+  const heightCm = Number(selected.Height) || 0;
+  const weightKg = Number(selected.Weight) || 0;
   const meta = [
     plural(Number(selected.Age) || 0, "año", "años"),
     selected.Nation,
     birth ? `Nacido el ${birth}` : null,
+    heightCm >= 140 && heightCm <= 220
+      ? `${(heightCm / 100).toFixed(2).replace(".", ",")} m`
+      : null,
+    weightKg >= 40 && weightKg <= 130 ? `${Math.round(weightKg)} kg` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -835,6 +851,15 @@ export function PlayerDetailDialog({
                 }
               >
                 <FormPills values={quick.form} />
+                <p className="pd-mood__reason">
+                  {moraleFormLabel({ morale, formHistory: quick.form })}: su moral y su forma{" "}
+                  {moraleFormDelta({ morale, formHistory: quick.form }) > 0.05
+                    ? "le suman en el campo"
+                    : moraleFormDelta({ morale, formHistory: quick.form }) < -0.05
+                      ? "le restan en el campo"
+                      : "no le mueven el rendimiento"}{" "}
+                  ahora mismo.
+                </p>
               </Section>
 
               {showMorale && (

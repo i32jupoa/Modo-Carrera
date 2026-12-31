@@ -9,7 +9,7 @@ import { usePlayersStore, type FcPlayer } from "@/store/playersStore";
 import { PlayersLoading, usePlayersReady } from "@/components/PlayersLoading";
 import { useTransferMarket } from "@/hooks/useTransferMarket";
 import { useUserMarket } from "@/hooks/useUserMarket";
-import { PlayerDetailDialog } from "@/components/PlayerDetailDialog";
+import { PlayerDetailDialog } from "@/components/PlayerDetailDialogLazy";
 import { LoanSearchModal } from "@/components/LoanSearchModal";
 import { ContractNegotiationModal } from "@/components/contracts/ContractNegotiationModal";
 import { RoomBackdrop } from "@/components/RoomBackdrop";

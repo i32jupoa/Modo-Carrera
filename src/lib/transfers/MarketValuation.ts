@@ -394,6 +394,9 @@ export function isAvailable(
 ): boolean {
   const player = getPlayer(playerId);
   if (!player || player.retired) return false;
+  // Cedido: juega en el receptor pero pertenece a otro club; no está en el
+  // mercado en firme hasta que la cesión se resuelva (vuelta/opción/obligación).
+  if (player.loanClubId || player.loanOwnerClubId) return false;
   // Recién fichado en esta misma ventana: acaba de firmar contrato y no se
   // vuelve a mover hasta el siguiente mercado.
   if (isPlayerSettled(playerId)) return false;

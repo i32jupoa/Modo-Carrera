@@ -115,6 +115,14 @@ const META: Record<SeasonNotification["type"], MessageMeta> = {
     wash: "from-rose-500/12 via-transparent to-transparent",
     kicker: "PARTE MÉDICO",
   },
+  lineup_completed: {
+    label: "Once completado",
+    icon: Activity,
+    tone: "text-amber-300 bg-amber-400/10 border-amber-400/25",
+    accent: "#fbbf24",
+    wash: "from-amber-500/12 via-transparent to-transparent",
+    kicker: "ALINEACIÓN",
+  },
   player_recovered: {
     label: "Recuperación",
     icon: HeartPulse,

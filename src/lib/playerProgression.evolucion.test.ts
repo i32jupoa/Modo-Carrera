@@ -29,6 +29,7 @@ import {
   applyMonthlyProgression,
   applySeasonEndProgression,
   initializeDynamicStats,
+  leagueEvolutionFactor,
   normalizeDynamicStats,
 } from "./playerProgression";
 import type { PosCode } from "./positions";
@@ -49,7 +50,7 @@ type Caso = {
   teamOVR?: number;
 };
 
-function temporada(c: Caso) {
+function temporada(c: Caso, leagueId?: string) {
   let dyn = initializeDynamicStats(c.ovr, c.potential);
   const attrs0 = { ...dyn.attributes };
   const MONTHS = [7, 8, 9, 10, 11, 0, 1, 2, 3, 4]; // ago-may, como en partida
@@ -68,9 +69,9 @@ function temporada(c: Caso) {
       seasonRatingCount: apps,
       seasonRatingTotal: c.rating * apps,
     });
-    dyn = applyMonthlyProgression(dyn, c.age, c.pos, MONTHS[month], 2026 + (MONTHS[month] < 6 ? 1 : 0), { teamAverageOVR: c.teamOVR ?? 78 });
+    dyn = applyMonthlyProgression(dyn, c.age, c.pos, MONTHS[month], 2026 + (MONTHS[month] < 6 ? 1 : 0), { teamAverageOVR: c.teamOVR ?? 78, leagueId });
   }
-  dyn = applySeasonEndProgression(dyn, c.age, c.pos, 1, "club-test", { teamAverageOVR: 78 });
+  dyn = applySeasonEndProgression(dyn, c.age, c.pos, 1, "club-test", { teamAverageOVR: c.teamOVR ?? 78, leagueId });
   const attrDelta = Object.fromEntries(
     Object.keys(attrs0).map((k) => [
       k,
@@ -359,5 +360,133 @@ describe("auditoría de demarcaciones: centros reales por demarcación (2026-12-
     expect(mejorMd.delta).toBeGreaterThan(1.1);
     expect(Math.abs(medianoMc.delta)).toBeLessThan(0.45);
     expect(peorMc.delta).toBeLessThan(-0.5);
+  });
+});
+
+
+describe("evolución según nivel de liga (2026-12-30)", () => {
+  // Caso de la auditoría: DC 26 años 84/86, 28 goles, nota 7,45 subía
+  // +3,21 idéntico en Premier, Brasil y Arabia (la función ni recibía
+  // la liga). Ahora la subida se escala suave por prestigio de premios.
+  const delantero = {
+    age: 26, pos: ["DC"] as PosCode[], ovr: 84, potential: 86, apps: 34,
+    minutes: 2850, goals: 28, assists: 7, rating: 7.45, mvps: 5,
+  };
+
+  it("el mismo temporadón sube menos en Brasil/Arabia que en Premier, pero sigue subiendo visiblemente", () => {
+    const premier = temporada(delantero, "premier");
+    const brasil = temporada(delantero, "brasileirao");
+    const arabia = temporada(delantero, "roshnsaudileague");
+    const portugal = temporada(delantero, "ligaportugal");
+    expect(premier.delta).toBeGreaterThan(3.0);
+    expect(premier.delta).toBeLessThan(3.4);
+    // Brasil sobre tres cuartos de la subida Premier; Arabia algo menos.
+    expect(brasil.delta).toBeGreaterThan(premier.delta * 0.7);
+    expect(brasil.delta).toBeLessThan(premier.delta * 0.85);
+    expect(arabia.delta).toBeLessThan(brasil.delta);
+    expect(arabia.delta).toBeGreaterThan(2.0);
+    // Intermedia en orden de nivel real: Portugal entre Premier y Brasil.
+    expect(portugal.delta).toBeLessThan(premier.delta);
+    expect(portugal.delta).toBeGreaterThan(brasil.delta);
+    // El potencial descubierto también se escala.
+    expect(brasil.potDelta).toBeLessThan(premier.potDelta);
+    expect(brasil.potDelta).toBeGreaterThan(0);
+  });
+
+  it("Olise en Bundesliga e Inácio en Portugal siguen siendo temporadón", () => {
+    const olise = temporada(
+      {
+        age: 25, pos: ["MD", "ED", "MCO"], ovr: 90, potential: 92, apps: 46,
+        minutes: 3900, goals: 28, assists: 24, mvps: 10, trophies: 2,
+        teamOVR: 86, rating: 7.65,
+      },
+      "bundesliga",
+    );
+    const inacio = temporada(
+      {
+        age: 26, pos: ["DFC", "LI"], ovr: 84, potential: 85, apps: 42,
+        minutes: 3600, goals: 3, assists: 2, clean: 0, mvps: 6,
+        trophies: 1, teamOVR: 82, rating: 7.45,
+      },
+      "ligaportugal",
+    );
+    expect(olise.delta).toBeGreaterThan(1.9);
+    expect(inacio.delta).toBeGreaterThan(1.5);
+    expect(inacio.delta).toBeLessThan(2.0);
+  });
+
+  it("las bajadas no se escalan: mala temporada baja igual en cualquier liga", () => {
+    const mala = {
+      age: 28, pos: ["MC"] as PosCode[], ovr: 85, potential: 86, apps: 30,
+      minutes: 2400, goals: 1, assists: 1, rating: 6.05,
+    };
+    const premier = temporada(mala, "premier");
+    const brasil = temporada(mala, "brasileirao");
+    const arabia = temporada(mala, "roshnsaudileague");
+    expect(premier.delta).toBeLessThan(-0.35);
+    expect(brasil.delta).toBeCloseTo(premier.delta, 6);
+    expect(arabia.delta).toBeCloseTo(premier.delta, 6);
+  });
+
+  it("sin liga conocida no hay escala (agente libre / save antiguo sin club)", () => {
+    const sinLiga = temporada(delantero);
+    const premier = temporada(delantero, "premier");
+    expect(sinLiga.delta).toBeCloseTo(premier.delta, 6);
+    expect(leagueEvolutionFactor(null, 84)).toBe(1);
+    expect(leagueEvolutionFactor(undefined, 84)).toBe(1);
+  });
+
+  it("puerta por media: al modesto apenas se le frena, a la élite sí", () => {
+    expect(leagueEvolutionFactor("premier", 84)).toBe(1);
+    expect(leagueEvolutionFactor("brasileirao", 84)).toBeGreaterThan(0.72);
+    expect(leagueEvolutionFactor("brasileirao", 84)).toBeLessThan(0.8);
+    expect(leagueEvolutionFactor("roshnsaudileague", 84)).toBeLessThan(
+      leagueEvolutionFactor("brasileirao", 84),
+    );
+    // Desarrollo normal en liga menor casi intacto.
+    expect(leagueEvolutionFactor("brasileirao", 68)).toBeGreaterThan(0.9);
+    expect(leagueEvolutionFactor("brasileirao", 72)).toBeGreaterThan(
+      leagueEvolutionFactor("brasileirao", 84),
+    );
+    const joven = {
+      age: 19, pos: ["DC"] as PosCode[], ovr: 72, potential: 86, apps: 30,
+      minutes: 2400, goals: 18, assists: 6, rating: 7.25, mvps: 3,
+    };
+    const jovenBrasil = temporada(joven, "brasileirao");
+    const jovenPremier = temporada(joven, "premier");
+    expect(jovenBrasil.delta).toBeGreaterThan(jovenPremier.delta * 0.85);
+  });
+
+  it("cambio de liga a mitad de temporada: cada mes cuenta con su liga", () => {
+    // Mitad de temporada en Brasil y mitad en Premier debe quedar entre
+    // temporada entera en Brasil y entera en Premier.
+    let dyn = initializeDynamicStats(delantero.ovr, delantero.potential);
+    const MONTHS = [7, 8, 9, 10, 11, 0, 1, 2, 3, 4];
+    for (let month = 0; month < 10; month++) {
+      const f = (month + 1) / 10;
+      const apps = Math.round(delantero.apps * f);
+      Object.assign(dyn, {
+        seasonGoals: Math.round(delantero.goals * f),
+        seasonAssists: Math.round(delantero.assists * f),
+        seasonAppearances: apps,
+        seasonMinutes: Math.round(delantero.minutes * f),
+        seasonMVPs: Math.round(delantero.mvps * f),
+        seasonAverageRating: delantero.rating,
+        seasonRatingCount: apps,
+        seasonRatingTotal: delantero.rating * apps,
+      });
+      dyn = applyMonthlyProgression(
+        dyn, delantero.age, delantero.pos, MONTHS[month],
+        2026 + (MONTHS[month] < 6 ? 1 : 0),
+        { teamAverageOVR: 78, leagueId: month < 5 ? "brasileirao" : "premier" },
+      );
+    }
+    dyn = applySeasonEndProgression(dyn, delantero.age, delantero.pos, 1, "club-test", {
+      teamAverageOVR: 78,
+      leagueId: "premier",
+    });
+    const mixta = dyn.currentOVR - delantero.ovr;
+    expect(mixta).toBeGreaterThan(temporada(delantero, "brasileirao").delta);
+    expect(mixta).toBeLessThan(temporada(delantero, "premier").delta);
   });
 });
