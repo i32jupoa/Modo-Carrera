@@ -6,6 +6,7 @@ import { loadCatalog } from "@/data/catalog";
 import {
   loadSave,
   newSave,
+  repairLeagueAssignments,
   saveSave,
   initializeUserSquadRoles,
   grantEuropeanParticipationAtSeasonStart,
@@ -170,6 +171,8 @@ function Index() {
 
     // Restaurar el snapshot completo (NO llamar a setMyTeam ni init después:
     // ambas reescribirían rosterIds/squad y perderías los fichajes).
+    // Antes que nada, la liga real de cada club: la usan plantillas y mercado.
+    repairLeagueAssignments(save);
     restorePlayersStoreState(save);
     // Fase H: reparar clubes pool ascendidos sin plantilla (partidas
     // anteriores jugaban con juveniles de emergencia de media 48-52) y

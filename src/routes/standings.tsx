@@ -1,10 +1,23 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { CalendarDays, ChartNoAxesColumn, Target, Trophy } from "lucide-react";
 import { ALL_LEAGUES, loadSave, SaveGame, getSortedStandings } from "@/lib/store";
 import { LEAGUES, leagueDisplayName, type LeagueId } from "@/data/teams";
 import { LeagueTable } from "@/components/LeagueTable";
 import { getTeamFormsForCompetition } from "@/lib/teamForm";
 import { LeagueLogo } from "@/components/LeagueLogo";
+import { CentralCard } from "@/components/central/CentralCard";
+import {
+  clubName,
+  CompetitionHeader,
+  CompetitionPage,
+  FactList,
+  ScorersCard,
+  type ScorerLine,
+} from "@/components/competition/CompetitionUi";
+import { usePlayersReady } from "@/components/PlayersLoading";
+import { competitionSkin } from "@/lib/competitionSkin";
+import { selectTopScorers } from "@/store/playersStore";
 import type { ScheduleFixture } from "@/lib/leagueSchedule";
 import { getSplitLeagueFormat } from "@/lib/leagueFormats/splitFormats";
 import { getShortLeagueFormat } from "@/lib/leagueFormats/shortTournaments";
@@ -88,48 +101,79 @@ function StandingsPage() {
     [save],
   );
 
+  const { ready: playersReady } = usePlayersReady();
+  const scorers = useMemo<ScorerLine[]>(
+    () =>
+      save && playersReady
+        ? selectTopScorers(viewLeague, 5, "league").map((player) => ({
+            playerId: String(player.id),
+            playerName: player.name,
+            teamId: player.teamId,
+            goals: player.goals ?? 0,
+            assists: player.assists ?? 0,
+          }))
+        : [],
+    [save, playersReady, viewLeague],
+  );
+
   if (!save) return null;
 
   const standings = getSortedStandings(save, viewLeague);
 
+  // Jornadas reales del calendario guardado (los saves antiguos conservan su
+  // formato; las partidas nuevas usan los topes C4a).
+  const leagueSaveFixtures = save.fixtures[viewLeague] ?? [];
+  const splitFormat = leagueSaveFixtures.some((f) => f.phaseId)
+    ? getSplitLeagueFormat(viewLeague)
+    : undefined;
+  const shortFormat = leagueSaveFixtures.some(
+    (f) => f.phaseId === "apertura" || f.phaseId === "clausura",
+  )
+    ? getShortLeagueFormat(viewLeague)
+    : undefined;
+  const mlsFormat = hasMlsFixtures(leagueSaveFixtures) ? getMlsFormat(viewLeague) : undefined;
+  const rounds =
+    splitFormat?.leagueRounds ??
+    shortFormat?.totalRounds ??
+    mlsFormat?.totalRounds ??
+    Math.max(0, ...leagueSaveFixtures.map((f) => Number(f.matchday) || 0));
+
+  const country = LEAGUES[viewLeague]?.country ?? null;
+  const leader = standings[0];
+  const hasPlayed = standings.some((row) => row.played > 0);
+  const matchesPlayed = standings.reduce((sum, row) => sum + row.played, 0) / 2;
+  const goals = standings.reduce((sum, row) => sum + row.gf, 0);
+  const currentRound = Math.max(0, ...standings.map((row) => row.played));
+  const bestBy = (score: (row: (typeof standings)[number]) => number) =>
+    standings.reduce((best, row) => (score(row) > score(best) ? row : best), standings[0]);
+  const attack = hasPlayed ? bestBy((row) => row.gf) : null;
+  const defense = hasPlayed ? bestBy((row) => -row.ga) : null;
+  const mostWins = hasPlayed ? bestBy((row) => row.won) : null;
+
+  const myIndex = standings.findIndex((row) => row.teamId === save.myTeamId);
+  const myRow = myIndex >= 0 ? standings[myIndex] : undefined;
+  const gap = myRow && leader ? leader.points - myRow.points : 0;
+  const chaser = myIndex === 0 ? standings[1] : undefined;
+
   return (
-    <div className="p-4 md:p-6 max-w-5xl mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <div>
-          <Link to="/season" className="text-sm text-muted-foreground hover:text-foreground">
-            ← Temporada
-          </Link>
-          <h1 className="text-2xl font-black mt-2">Clasificación</h1>
-          <p className="text-xs text-muted-foreground mt-1">
-            {leagueDisplayName(viewLeague)}
-            {(() => {
-              // Jornadas reales del calendario guardado (los saves antiguos
-              // conservan su formato; las partidas nuevas usan los topes C4a).
-              const leagueSaveFixtures = save.fixtures[viewLeague] ?? [];
-              const splitFormat = leagueSaveFixtures.some((f) => f.phaseId)
-                ? getSplitLeagueFormat(viewLeague)
-                : undefined;
-              const shortFormat = leagueSaveFixtures.some(
-                (f) => f.phaseId === "apertura" || f.phaseId === "clausura",
-              )
-                ? getShortLeagueFormat(viewLeague)
-                : undefined;
-              const mlsFormat = hasMlsFixtures(leagueSaveFixtures)
-                ? getMlsFormat(viewLeague)
-                : undefined;
-              const rounds =
-                splitFormat?.leagueRounds ??
-                shortFormat?.totalRounds ??
-                mlsFormat?.totalRounds ??
-                Math.max(0, ...leagueSaveFixtures.map((f) => Number(f.matchday) || 0));
-              return rounds > 0 ? ` · ${rounds} jornadas` : "";
-            })()}{" "}
-            · calculada en vivo desde los partidos jugados
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+    <CompetitionPage skin={competitionSkin("league", { league: viewLeague, country })}>
+      <CompetitionHeader
+        plate="light"
+        emblem={
+          <LeagueLogo
+            key={viewLeague}
+            league={LEAGUES[viewLeague]?.name ?? ""}
+            size="lg"
+            fallback={<Trophy aria-hidden="true" />}
+          />
+        }
+        eyebrow="Clasificación"
+        title={leagueDisplayName(viewLeague)}
+        status={rounds > 0 ? `Jornada ${Math.min(currentRound, rounds)} de ${rounds}` : undefined}
+        meta={[country, `Temporada ${save.season}`].filter(Boolean).join(" · ")}
+        action={
           <Select value={viewLeague} onValueChange={(value) => setViewLeague(value as LeagueId)}>
-            <SelectTrigger className="w-[200px]">
+            <SelectTrigger className="cp-select" aria-label="Cambiar de liga">
               <SelectValue placeholder="Selecciona liga" />
             </SelectTrigger>
             <SelectContent>
@@ -143,22 +187,94 @@ function StandingsPage() {
               ))}
             </SelectContent>
           </Select>
-          <Link to="/fixtures" className="text-xs font-semibold text-primary hover:underline">
-            Ver calendario de jornadas →
-          </Link>
-        </div>
-      </div>
-
-      <LeagueTable
-        league={viewLeague}
-        fixtures={leagueFixtures}
-        teamIds={standings.map((s) => s.teamId)}
-        myTeamId={save.myTeamId}
-        highlightTeamId={highlight || undefined}
-        formsByTeam={formsByTeam}
-        save={save}
-        fallbackRows={standings}
+        }
+        stats={[
+          { label: "Equipos", value: standings.length },
+          { label: "Partidos", value: Math.round(matchesPlayed) },
+          { label: "Goles", value: goals, tone: "accent" },
+          {
+            label: "Por partido",
+            value: matchesPlayed
+              ? (goals / matchesPlayed).toLocaleString("es-ES", { maximumFractionDigits: 2 })
+              : "—",
+            hint: "Media de goles por partido",
+          },
+        ]}
+        club={
+          myRow
+            ? {
+                teamId: save.myTeamId,
+                label: "Tu equipo",
+                value: hasPlayed ? `${myIndex + 1}.º con ${myRow.points} puntos` : "Sin debutar",
+                detail: !hasPlayed
+                  ? undefined
+                  : myIndex > 0
+                    ? `A ${gap} ${gap === 1 ? "punto" : "puntos"} del líder`
+                    : chaser
+                      ? `Líder con ${myRow.points - chaser.points} de ventaja`
+                      : undefined,
+              }
+            : {
+                teamId: save.myTeamId,
+                label: "Tu equipo",
+                value: "Juega en otra liga",
+                out: true,
+              }
+        }
       />
-    </div>
+
+      <div className="cp-layout" data-side="">
+        <LeagueTable
+          league={viewLeague}
+          fixtures={leagueFixtures}
+          teamIds={standings.map((s) => s.teamId)}
+          myTeamId={save.myTeamId}
+          highlightTeamId={highlight || undefined}
+          formsByTeam={formsByTeam}
+          save={save}
+          fallbackRows={standings}
+        />
+        <aside className="cp-side">
+          <ScorersCard
+            icon={Target}
+            title="Máximos goleadores"
+            rows={scorers}
+            myTeamId={save.myTeamId}
+            emptyText="Aún no hay goles registrados en esta liga."
+          />
+          <CentralCard icon={ChartNoAxesColumn} title="Lo mejor de la liga">
+            {leader && attack && defense && mostWins ? (
+              <FactList
+                facts={[
+                  { label: "Líder", value: clubName(leader.teamId), teamId: leader.teamId },
+                  {
+                    label: "Más goles",
+                    value: `${clubName(attack.teamId)} (${attack.gf})`,
+                    teamId: attack.teamId,
+                  },
+                  {
+                    label: "Menos encajados",
+                    value: `${clubName(defense.teamId)} (${defense.ga})`,
+                    teamId: defense.teamId,
+                  },
+                  {
+                    label: "Más victorias",
+                    value: `${clubName(mostWins.teamId)} (${mostWins.won})`,
+                    teamId: mostWins.teamId,
+                  },
+                ]}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Los datos aparecerán tras la primera jornada.
+              </p>
+            )}
+          </CentralCard>
+          <Link to="/fixtures" className="ct-btn ct-btn--ghost">
+            <CalendarDays className="h-4 w-4" aria-hidden="true" /> Ver las jornadas
+          </Link>
+        </aside>
+      </div>
+    </CompetitionPage>
   );
 }

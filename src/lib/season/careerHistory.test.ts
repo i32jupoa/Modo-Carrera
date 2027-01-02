@@ -77,7 +77,7 @@ describe("historial de tu carrera", () => {
     expect(career.records.find((r) => r.label === "Venta más cara")?.value).toBe("Vendido Caro");
     expect(career.records.find((r) => r.label === "Mayor goleada a favor")?.value).toBe("6-0");
     expect(career.records.find((r) => r.label === "Mayor goleada en contra")?.value).toBe("0-4");
-    expect(career.records.find((r) => r.label === "Más joven en marcar (con edad archivada)")?.value).toBe("Joven Canterano");
+    expect(career.records.find((r) => r.label === "Más joven en marcar")?.value).toBe("Joven Canterano");
   });
 
   it("partidos memorables: final, clásico, remontada y goleada, sin duplicar", () => {

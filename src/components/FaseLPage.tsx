@@ -7,19 +7,35 @@
  * Intercontinental: cuadro completo con todas las rondas del formato
  * (también las futuras, con sus plazas «Ganador de…»), filtrable por
  * ronda con pestañas como en Champions/Copa.
- * Supercopas: filtro por país con el mismo selector desplegable con
- * bandera que la Copa nacional (`src/routes/cup.tsx`), «Todas» por
- * defecto.
+ * Supercopas: filtro por país con el mismo desplegable con bandera que la
+ * Copa nacional (`CompetitionPicker`), «Todas» por defecto.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Eye, Play, Trophy } from "lucide-react";
+import { GitFork, Globe, LayoutGrid, Play, Swords, Trophy } from "lucide-react";
 import { initializeFaseLCompetitions, loadSave, saveSave } from "@/lib/store";
-import { teamById, LEAGUES } from "@/data/teams";
 import type { Fixture } from "@/lib/season";
-import { TeamLogo } from "@/components/TeamLogo";
 import { CountryFlag } from "@/components/CountryFlag";
 import { MatchStatsModal } from "@/components/MatchStatsModal";
+import {
+  ChampionBanner,
+  ClubCrest,
+  clubName,
+  CompetitionEmpty,
+  CompetitionHeader,
+  CompetitionPage,
+  CompetitionPicker,
+  CompetitionSteps,
+  CompetitionTabs,
+  MatchPanel,
+  MatchRow,
+  NextMatch,
+} from "@/components/competition/CompetitionUi";
+import { CompetitionBracket } from "@/components/competition/CompetitionBracket";
+import { FixtureRow, shortDate } from "@/components/competition/FixtureRow";
+import { KnockoutTieList } from "@/components/competition/KnockoutTieList";
+import { bracketTie, groupTies, isBracketShape, summarizeTie } from "@/lib/knockoutTie";
+import { competitionSkin, type CompetitionSkinKey } from "@/lib/competitionSkin";
 import { usePlayersStore } from "@/store/playersStore";
 import {
   faseLBracketRounds,
@@ -34,21 +50,6 @@ import { getCeremonyReveal, type DrawCeremonyKey } from "@/lib/drawCeremonies";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { PreDrawPanel } from "@/components/PreDrawPanel";
 
-function teamName(id: string): string {
-  try {
-    return teamById(id).name;
-  } catch {
-    return id;
-  }
-}
-function leagueNameOf(id: string): string {
-  try {
-    const team = teamById(id);
-    return LEAGUES[String(team.league)]?.name ?? String(team.league);
-  } catch {
-    return "";
-  }
-}
 function formatDate(iso?: string): string {
   if (!iso) return "";
   return new Date(`${iso}T12:00:00Z`).toLocaleDateString("es-ES", {
@@ -59,134 +60,46 @@ function formatDate(iso?: string): string {
   });
 }
 
-const KIND_TITLES: Record<string, { title: string; description: string }> = {
+const KIND_TITLES: Record<
+  string,
+  { title: string; eyebrow: string; description: string; skin: CompetitionSkinKey }
+> = {
   supercup: {
     title: "Supercopas",
+    eyebrow: "Campeones de cada país",
+    skin: "supercup",
     description:
       "Formato real de cada país adaptado al calendario agosto-mayo: final four en España y Arabia Saudí, Turquía a cuatro solo en la primera temporada y partido único en el resto.",
   },
   concacaf: {
     title: "Concacaf Champions Cup",
+    eyebrow: "Norteamérica y el Caribe",
+    skin: "concacaf",
     description:
       "16 clubes de MLS y Liga MX: octavos, cuartos y semifinales a doble partido y final única. Clasificación por la cascada MLS (MLS Cup, Shield, conferencias, tabla general) y campeones/acumulada de Liga MX.",
   },
   clubworld: {
     title: "Intercontinental",
+    eyebrow: "Campeones de confederación",
+    skin: "clubworld",
     description:
       "Seis campeones de confederación con cuadro escalonado real: play-off African-Asian-Pacific, Derby of the Americas, Challenger Cup y final contra el campeón de Europa.",
   },
   qualifying: {
     title: "Rondas clasificatorias",
+    eyebrow: "Competiciones europeas",
+    skin: "ucl",
     description:
       "Rondas clasificatorias de Champions, Europa y Conference a doble partido en agosto, dentro de cada competición europea.",
   },
 };
-
-/** Tarjeta de partido ya generado: clicable, con el detalle de Champions. */
-function FixtureCard({
-  fixture,
-  myTeamId,
-  onSelect,
-}: {
-  fixture: Fixture;
-  myTeamId: string;
-  onSelect: (id: string) => void;
-}) {
-  const result = fixture.result;
-  const penalties = (result as any)?.penalties;
-  const mine = fixture.homeId === myTeamId || fixture.awayId === myTeamId;
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(fixture.id)}
-      aria-label={`${teamName(fixture.homeId)} contra ${teamName(fixture.awayId)}${result ? `, ${result.homeGoals} a ${result.awayGoals}. Ver detalle` : ". Ver previa"}`}
-      className={`group w-full rounded-xl border bg-card/60 p-3.5 text-left transition hover:bg-card ${mine ? "border-primary/60" : "border-border/70"}`}
-    >
-      <span className="mb-2 flex items-center gap-2 text-[0.65rem] font-bold uppercase tracking-wide text-muted-foreground">
-        <span>{fixture.round}</span>
-        <span className="font-medium normal-case tracking-normal">{formatDate(fixture.date)}</span>
-        <span className="ml-auto flex items-center gap-1 font-semibold normal-case tracking-normal opacity-0 transition group-hover:opacity-100">
-          <Eye className="h-3.5 w-3.5" /> {result ? "Detalle" : "Previa"}
-        </span>
-      </span>
-      <span className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-        <span className="flex min-w-0 flex-row-reverse items-center gap-2 text-right">
-          <TeamLogo
-            teamName={teamName(fixture.homeId)}
-            leagueName={leagueNameOf(fixture.homeId)}
-            size={28}
-          />
-          <span
-            className={`truncate text-sm ${fixture.homeId === myTeamId ? "font-black text-primary" : "font-semibold"}`}
-          >
-            {teamName(fixture.homeId)}
-          </span>
-        </span>
-        <span className="shrink-0 rounded-lg bg-muted px-2.5 py-1 text-center text-lg font-black tabular-nums">
-          {result ? `${result.homeGoals} – ${result.awayGoals}` : "vs"}
-        </span>
-        <span className="flex min-w-0 items-center gap-2">
-          <TeamLogo
-            teamName={teamName(fixture.awayId)}
-            leagueName={leagueNameOf(fixture.awayId)}
-            size={28}
-          />
-          <span
-            className={`truncate text-sm ${fixture.awayId === myTeamId ? "font-black text-primary" : "font-semibold"}`}
-          >
-            {teamName(fixture.awayId)}
-          </span>
-        </span>
-      </span>
-      {penalties && (
-        <span className="mt-1 block text-center text-[0.65rem] font-bold text-muted-foreground">
-          Penaltis: {penalties.homeGoals}–{penalties.awayGoals}
-        </span>
-      )}
-    </button>
-  );
-}
-
-function PlaceholderSide({
-  teamId,
-  label,
-  myTeamId,
-  align,
-}: {
-  teamId?: string;
-  label?: string;
-  myTeamId: string;
-  align: "home" | "away";
-}) {
-  const inner = teamId ? (
-    <>
-      <TeamLogo teamName={teamName(teamId)} leagueName={leagueNameOf(teamId)} size={28} />
-      <span
-        className={`truncate text-sm ${teamId === myTeamId ? "font-black text-primary" : "font-semibold"}`}
-      >
-        {teamName(teamId)}
-      </span>
-    </>
-  ) : (
-    <span className="truncate text-sm font-medium italic text-muted-foreground">
-      {label ?? "Por definir"}
-    </span>
-  );
-  return (
-    <span
-      className={`flex min-w-0 items-center gap-2 ${align === "home" ? "flex-row-reverse text-right" : ""}`}
-    >
-      {inner}
-    </span>
-  );
-}
 
 /**
  * Llave de una ronda futura cuyo fixture aún no existe: enseña las plazas
  * ya conocidas del cuadro fijo y «Ganador de…» en las que faltan. No es
  * clicable porque todavía no hay partido que detallar.
  */
-function PlaceholderTieCard({
+function PlaceholderTieLine({
   tie,
   roundLabel,
   date,
@@ -197,40 +110,18 @@ function PlaceholderTieCard({
   date?: string;
   myTeamId: string;
 }) {
-  const bothKnown = Boolean(tie.homeId && tie.awayId);
   return (
-    <div
-      data-placeholder-tie=""
-      className="w-full rounded-xl border border-dashed border-border/70 bg-card/30 p-3.5"
-    >
-      <span className="mb-2 flex items-center gap-2 text-[0.65rem] font-bold uppercase tracking-wide text-muted-foreground">
-        <span>{tie.roundLabel ?? roundLabel}</span>
-        {date && (
-          <span className="font-medium normal-case tracking-normal">{formatDate(date)}</span>
-        )}
-      </span>
-      <span className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-        <PlaceholderSide
-          teamId={tie.homeId}
-          label={tie.homeLabel}
-          myTeamId={myTeamId}
-          align="home"
-        />
-        <span className="shrink-0 rounded-lg bg-muted px-2.5 py-1 text-center text-lg font-black tabular-nums text-muted-foreground">
-          vs
-        </span>
-        <PlaceholderSide
-          teamId={tie.awayId}
-          label={tie.awayLabel}
-          myTeamId={myTeamId}
-          align="away"
-        />
-      </span>
-      <span className="mt-1 block text-center text-[0.65rem] font-bold text-muted-foreground">
-        {bothKnown
-          ? "Cruce fijo · partido pendiente de generar"
-          : "Plaza por decidir en la ronda anterior"}
-      </span>
+    <div data-placeholder-tie="">
+      <MatchRow
+        homeId={tie.homeId}
+        awayId={tie.awayId}
+        homeLabel={tie.homeLabel}
+        awayLabel={tie.awayLabel}
+        myTeamId={myTeamId}
+        label={tie.roundLabel === roundLabel ? undefined : tie.roundLabel}
+        date={shortDate(date)}
+        goals={null}
+      />
     </div>
   );
 }
@@ -241,12 +132,156 @@ function tieIndexOf(fixture: Fixture): number | null {
   return match ? Number(match[1]) - 1 : null;
 }
 
+/** Títulos cortos para las columnas del cuadro de la Intercontinental. */
+const SHORT_ROUNDS: Record<string, string> = {
+  aap: "Play-off",
+  second: "Segunda ronda",
+  challenger: "Challenger Cup",
+};
+
+/** "Semifinal 1" en las plazas por decidir. */
+const PLACE_NAMES: Record<string, string> = { r16: "Octavos", qf: "Cuartos", sf: "Semifinal" };
+const KNOCKOUT_SIZE: Record<string, number> = { r16: 8, qf: 4, sf: 2, final: 1 };
+
+type BracketView = Pick<
+  Parameters<typeof CompetitionBracket>[0],
+  "rounds" | "layout" | "subtitle" | "badge"
+>;
+
 /**
- * Cuadro completo de la Intercontinental: pestañas por ronda (con
- * «Todas las rondas» por defecto, como el cuadro de Champions) y una
- * sección por ronda, incluidas las que aún no tienen fixture.
+ * Cuadro de una competición, o null si no tiene (supercopas a partido único).
+ * Las rondas sin partidos generados salen con sus plazas por decidir.
  */
-function ClubWorldBracket({
+function bracketOf(comp: any, fixtures: Fixture[], seasonStartYear: number): BracketView | null {
+  const all = faseLBracketRounds(comp, seasonStartYear);
+  if (comp.kind === "clubworld") {
+    const rounds = all.filter((round) => round.ties.length > 0);
+    if (rounds.length === 0) return null;
+    const ladder = rounds.some((round) => round.stage === "aap");
+    return {
+      layout: ladder ? "ladder" : "mirror",
+      subtitle: ladder
+        ? "Cada campeón entra en su ronda; el de Europa espera en la final"
+        : "Del primer cruce al título",
+      badge: "Partido único",
+      rounds: rounds.map((round) => ({
+        id: round.stage,
+        label: SHORT_ROUNDS[round.stage] ?? round.label,
+        subtitle: round.stage === "final" ? "Por el título" : undefined,
+        size: round.ties.length,
+        ties: round.ties.map((tie, index) => {
+          const fixture = fixtures.find(
+            (candidate) =>
+              candidate.faseLStage === round.stage && (tieIndexOf(candidate) ?? 0) === index,
+          );
+          return fixture
+            ? bracketTie(summarizeTie([fixture]))
+            : {
+                id: `${round.stage}-${index + 1}`,
+                legs: [],
+                teamA: tie.homeId,
+                teamB: tie.awayId,
+                labelA: tie.homeLabel,
+                labelB: tie.awayLabel,
+              };
+        }),
+      })),
+    };
+  }
+  const rounds = all.filter((round) => KNOCKOUT_SIZE[round.stage]);
+  const shaped =
+    isBracketShape(rounds.map((round) => KNOCKOUT_SIZE[round.stage])) &&
+    (comp.participants ?? []).length === KNOCKOUT_SIZE[rounds[0].stage] * 2;
+  if (!shaped) return null;
+  return {
+    subtitle: "Pulsa un cruce para ver sus partidos",
+    badge: rounds[0].legs === 2 ? "Ida y vuelta · Final única" : "Partido único",
+    rounds: rounds.map((round, r) => {
+      const size = KNOCKOUT_SIZE[round.stage];
+      const list = fixtures.filter((fixture) => fixture.faseLStage === round.stage);
+      const previous = r > 0 ? PLACE_NAMES[rounds[r - 1].stage] : null;
+      return {
+        id: round.stage,
+        label: round.label,
+        subtitle: round.stage === "final" ? "Por el título" : `${size * 2} equipos`,
+        size,
+        ties: list.length
+          ? groupTies(list).map(bracketTie)
+          : Array.from({ length: size }, (_, i) => ({
+              id: `${round.stage}-plaza-${i + 1}`,
+              legs: [],
+              labelA: previous ? `${previous} ${i * 2 + 1}` : undefined,
+              labelB: previous ? `${previous} ${i * 2 + 2}` : undefined,
+            })),
+      };
+    }),
+  };
+}
+
+/** Partidos de la Concacaf, ronda a ronda. */
+function ConcacafMatches({
+  comp,
+  fixtures,
+  seasonStartYear,
+  myTeamId,
+  onSelect,
+}: {
+  comp: any;
+  fixtures: Fixture[];
+  seasonStartYear: number;
+  myTeamId: string;
+  onSelect: (id: string) => void;
+}) {
+  const [selectedRound, setSelectedRound] = useState<string | null>(null);
+  const rounds = faseLBracketRounds(comp, seasonStartYear)
+    .map((round) => ({
+      ...round,
+      fixtures: fixtures.filter((fixture) => fixture.faseLStage === round.stage),
+    }))
+    .filter((round) => round.fixtures.length > 0);
+  const active =
+    rounds.find((round) => round.stage === selectedRound) ??
+    rounds.find((round) => round.fixtures.some((fixture) => !fixture.result)) ??
+    rounds[rounds.length - 1];
+  if (!active) return <CompetitionEmpty>Todavía no hay partidos generados.</CompetitionEmpty>;
+  return (
+    <>
+      {rounds.length > 1 && (
+        <CompetitionSteps
+          label="Rondas"
+          value={active.stage}
+          onChange={setSelectedRound}
+          steps={rounds.map((round) => {
+            const played = round.fixtures.filter((fixture) => fixture.result).length;
+            return {
+              id: round.stage,
+              label: round.label,
+              detail: `${played}/${round.fixtures.length} jugados`,
+              done: played === round.fixtures.length,
+              mine: round.fixtures.some(
+                (fixture) => fixture.homeId === myTeamId || fixture.awayId === myTeamId,
+              ),
+            };
+          })}
+        />
+      )}
+      <KnockoutTieList
+        title={active.label}
+        fixtures={active.fixtures}
+        myTeamId={myTeamId}
+        openPending
+        fullRoundName
+        onOpenFixture={(fixture) => onSelect(fixture.id)}
+      />
+    </>
+  );
+}
+
+/**
+ * Partidos de la Intercontinental: todas las rondas seguidas (o solo la
+ * elegida), incluidas las que aún no tienen fixture.
+ */
+function ClubWorldMatches({
   comp,
   fixtures,
   seasonStartYear,
@@ -282,10 +317,10 @@ function ClubWorldBracket({
 
   if ((comp.participants ?? []).length === 0 || rounds.length === 0) {
     return (
-      <p className="rounded-xl border border-border/60 p-4 text-sm text-muted-foreground">
+      <CompetitionEmpty>
         Todavía no hay participantes ni rondas de la Intercontinental esta temporada. Cuando se
         conozcan los campeones de cada confederación aparecerá aquí el cuadro completo.
-      </p>
+      </CompetitionEmpty>
     );
   }
 
@@ -294,39 +329,30 @@ function ClubWorldBracket({
     activeRound === "all" ? rounds : rounds.filter((round) => round.stage === activeRound);
 
   return (
-    <div className="space-y-4">
-      <div className="flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Rondas">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeRound === "all"}
-          data-round-tab="all"
-          onClick={() => setSelectedRound("all")}
-          className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition ${activeRound === "all" ? "border-primary bg-primary/15 text-primary" : "border-border/60 bg-card text-muted-foreground hover:border-primary/40"}`}
-        >
-          Todas las rondas
-        </button>
-        {rounds.map((round) => {
-          const roundFixtures = fixtures.filter((fixture) => fixture.faseLStage === round.stage);
-          const isDone =
-            roundFixtures.length > 0 && roundFixtures.every((fixture) => fixture.result);
-          const isActive = activeRound === round.stage;
-          return (
-            <button
-              key={round.stage}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              data-round-tab={round.stage}
-              onClick={() => setSelectedRound(round.stage)}
-              className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition ${isActive ? "border-primary bg-primary/15 text-primary" : "border-border/60 bg-card text-muted-foreground hover:border-primary/40"}`}
-            >
-              {round.label}
-              {isDone ? " ✓" : ""}
-            </button>
-          );
-        })}
-      </div>
+    <div className="cp-stack">
+      <CompetitionSteps
+        label="Rondas"
+        value={activeRound}
+        onChange={setSelectedRound}
+        steps={[
+          {
+            id: "all",
+            label: "Todas las rondas",
+            mark: <LayoutGrid />,
+            attrs: { "data-round-tab": "all" },
+          },
+          ...rounds.map((round, index) => {
+            const roundFixtures = fixtures.filter((fixture) => fixture.faseLStage === round.stage);
+            return {
+              id: round.stage,
+              label: round.label,
+              mark: index + 1,
+              done: roundFixtures.length > 0 && roundFixtures.every((fixture) => fixture.result),
+              attrs: { "data-round-tab": round.stage },
+            };
+          }),
+        ]}
+      />
 
       {visibleRounds.map((round) => {
         const roundFixtures = fixtures
@@ -346,26 +372,29 @@ function ClubWorldBracket({
         const played = roundFixtures.filter((fixture) => fixture.result).length;
         const dateLabel = round.dates.map((date) => formatDate(date)).join(" · ");
         return (
-          <section key={round.stage} data-round-section={round.stage} className="space-y-2">
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <h3 className="text-sm font-black">{round.label}</h3>
-              {dateLabel && <span className="text-xs text-muted-foreground">{dateLabel}</span>}
-              <span className="ml-auto text-xs text-muted-foreground">
-                {roundFixtures.length === 0
+          <section key={round.stage} data-round-section={round.stage}>
+            <MatchPanel
+              as="h3"
+              title={round.label}
+              // Con partidos, la fecha ya va en cada fila.
+              detail={roundFixtures.length === 0 ? dateLabel : undefined}
+              aside={
+                roundFixtures.length === 0
                   ? "Por definir"
-                  : `${played}/${roundFixtures.length} jugados`}
-              </span>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
+                  : `${played}/${roundFixtures.length} jugados`
+              }
+            >
               {Array.from({ length: slotCount }, (_, index) => {
                 const fixture = fixtureByTie.get(index);
                 if (fixture) {
                   return (
-                    <FixtureCard
+                    <FixtureRow
                       key={fixture.id}
                       fixture={fixture}
                       myTeamId={myTeamId}
-                      onSelect={onSelect}
+                      label={fixture.round === round.label ? undefined : fixture.round}
+                      openPending
+                      onOpen={(f) => onSelect(f.id)}
                     />
                   );
                 }
@@ -374,7 +403,7 @@ function ClubWorldBracket({
                   awayLabel: "Por definir",
                 };
                 return (
-                  <PlaceholderTieCard
+                  <PlaceholderTieLine
                     key={`${round.stage}-tie-${index}`}
                     tie={tie}
                     roundLabel={round.label}
@@ -383,97 +412,10 @@ function ClubWorldBracket({
                   />
                 );
               })}
-            </div>
+            </MatchPanel>
           </section>
         );
       })}
-    </div>
-  );
-}
-
-/**
- * Selector de país de las supercopas, réplica visual del de la Copa
- * nacional: botón con bandera y desplegable con bandera por país, más
- * la opción «Todas» por defecto.
- */
-function SupercupCountryDropdown({
-  value,
-  onChange,
-  options,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  options: string[];
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  return (
-    <div ref={dropdownRef} className="relative">
-      <button
-        type="button"
-        data-country-filter-button=""
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        aria-label="Filtrar supercopas por país"
-        onClick={() => setIsOpen(!isOpen)}
-        className="bg-secondary border border-border rounded px-3 py-1.5 text-sm flex items-center gap-2 min-w-[150px] justify-between"
-      >
-        <div className="flex items-center gap-2">
-          {value ? <CountryFlag country={value} /> : <Trophy className="h-4 w-4" />}
-          <span>{value || "Todas"}</span>
-        </div>
-        <span className="text-muted-foreground">{isOpen ? "▲" : "▼"}</span>
-      </button>
-
-      {isOpen && (
-        <div
-          role="listbox"
-          className="absolute right-0 mt-1 bg-card border border-border rounded shadow-lg max-h-60 overflow-y-auto z-50"
-        >
-          <button
-            type="button"
-            role="option"
-            aria-selected={value === ""}
-            data-country-option="Todas"
-            onClick={() => {
-              onChange("");
-              setIsOpen(false);
-            }}
-            className="w-full px-3 py-1.5 text-sm flex items-center gap-2 hover:bg-secondary/40 transition text-left"
-          >
-            <Trophy className="h-4 w-4 shrink-0" />
-            <span>Todas</span>
-          </button>
-          {options.map((country) => (
-            <button
-              key={country}
-              type="button"
-              role="option"
-              aria-selected={value === country}
-              data-country-option={country}
-              onClick={() => {
-                onChange(country);
-                setIsOpen(false);
-              }}
-              className="w-full px-3 py-1.5 text-sm flex items-center gap-2 hover:bg-secondary/40 transition text-left"
-            >
-              <CountryFlag country={country} />
-              <span>{country}</span>
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -483,6 +425,7 @@ export function FaseLPage({ kind }: { kind: FaseLKind }) {
   const [save, setSave] = useState<any>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [countryFilter, setCountryFilter] = useState<string>("");
+  const [tab, setTab] = useState<"partidos" | "cuadro">("partidos");
   const currentDate = usePlayersStore((s: any) => s.currentDate);
 
   useEffect(() => {
@@ -535,6 +478,8 @@ export function FaseLPage({ kind }: { kind: FaseLKind }) {
       ? competitions.filter((comp: any) => supercupCountry(comp) === activeCountryFilter)
       : competitions;
 
+  const Emblem = kind === "clubworld" ? Globe : Trophy;
+
   if (!save) {
     return (
       <div className="p-6 text-muted-foreground">
@@ -544,13 +489,18 @@ export function FaseLPage({ kind }: { kind: FaseLKind }) {
   }
   if (competitions.length === 0) {
     return (
-      <div className="mx-auto max-w-4xl space-y-3 p-6">
-        <h1 className="text-2xl font-black">{meta.title}</h1>
-        <p className="text-sm text-muted-foreground">
+      <CompetitionPage skin={competitionSkin(meta.skin)}>
+        <CompetitionHeader
+          emblem={<Emblem aria-hidden="true" />}
+          eyebrow={meta.eyebrow}
+          title={meta.title}
+          stats={[]}
+        />
+        <CompetitionEmpty>
           Esta competición se estrena en la próxima temporada de tu carrera (las partidas antiguas
           no reciben partidos retroactivos a mitad de campaña).
-        </p>
-      </div>
+        </CompetitionEmpty>
+      </CompetitionPage>
     );
   }
 
@@ -558,125 +508,240 @@ export function FaseLPage({ kind }: { kind: FaseLKind }) {
     navigate({ to: "/match", state: { matchType: "UCL", fixtureId: fixture.id } as never });
   };
 
+  const visibleIds = new Set(visibleCompetitions.map((comp: any) => comp.id));
+  const visibleAll = fixtures.filter((fixture) => visibleIds.has(fixture.faseLCompetition));
+  const playedAll = visibleAll.filter((fixture) => fixture.result);
+  const goals = playedAll.reduce(
+    (sum, fixture) => sum + (fixture.result!.homeGoals ?? 0) + (fixture.result!.awayGoals ?? 0),
+    0,
+  );
+  const clubs = new Set(visibleCompetitions.flatMap((comp: any) => comp.participants ?? []));
+  const mine: any = competitions.find((comp: any) =>
+    (comp.participants ?? []).includes(save.myTeamId),
+  );
+  const mineLost =
+    mine &&
+    !mine.champion &&
+    fixtures.some(
+      (fixture) =>
+        fixture.faseLCompetition === mine.id &&
+        fixture.result &&
+        fixture.round === "Final" &&
+        (fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId),
+    );
+  const finished = visibleCompetitions.filter((comp: any) => comp.champion).length;
+  const single: any = visibleCompetitions.length === 1 ? visibleCompetitions[0] : null;
+
+  // Lo que se puede enseñar de cada competición: sus partidos y su cuadro.
+  const views = visibleCompetitions.map((comp: any) => {
+    const compFixtures = fixtures
+      .filter((fixture) => fixture.faseLCompetition === comp.id)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
+    const myNext = compFixtures.find(
+      (fixture) =>
+        !fixture.result && (fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId),
+    );
+    // Anti-spoiler: Concacaf y las supercopas de España y Arabia Saudí
+    // tienen sorteo; sus cruces nacen calculados pero no se enseñan
+    // hasta celebrarse (o resolverse automáticamente si el usuario no
+    // participa). El resto de supercopas y la Intercontinental tienen
+    // cuadro fijo.
+    const drawKey: DrawCeremonyKey | null =
+      comp.kind === "concacaf"
+        ? "concacaf"
+        : comp.id === "saudi-super"
+          ? "supercup-saudi"
+          : comp.id === "supercopa-es"
+            ? "supercup-spain"
+            : null;
+    const ceremonyReveal = drawKey
+      ? getCeremonyReveal(
+          save,
+          drawKey,
+          getSeasonStartYear(save.season),
+          currentDate,
+          compFixtures.some((fixture) => fixture.result),
+        )
+      : { ceremony: null, revealed: true };
+    // Sin ceremonia (save antiguo sin los cuatro clasificados) no hay
+    // sorteo que proteger y el cuadro se enseña tal cual.
+    const reveal = ceremonyReveal.ceremony ? ceremonyReveal : { ceremony: null, revealed: true };
+    const visibleFixtures = reveal.revealed
+      ? compFixtures
+      : compFixtures.filter((fixture) => fixture.result);
+    return {
+      comp,
+      drawKey,
+      reveal,
+      visibleFixtures,
+      myNext: reveal.revealed ? myNext : undefined,
+      country: kind === "supercup" ? supercupCountry(comp) : null,
+      bracket: reveal.revealed ? bracketOf(comp, visibleFixtures, seasonStartYear) : null,
+    };
+  });
+  const hasBracket = views.some((view) => view.bracket);
+  const activeTab = hasBracket ? tab : "partidos";
+  const isDue = (fixture: Fixture) =>
+    Boolean(fixture.date && currentDate && fixture.date <= currentDate);
+  const playButton = (fixture: Fixture) => (
+    <button
+      type="button"
+      disabled={!isDue(fixture)}
+      onClick={() => playLive(fixture)}
+      className="ct-btn ct-btn--primary ct-btn--sm"
+    >
+      <Play className="h-3.5 w-3.5" />
+      {isDue(fixture) ? "Jugar mi partido en vivo" : `Mi partido: ${formatDate(fixture.date)}`}
+    </button>
+  );
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black md:text-3xl">{meta.title}</h1>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{meta.description}</p>
-        </div>
-        {kind === "supercup" && supercupCountries.length > 0 && (
-          <SupercupCountryDropdown
-            value={activeCountryFilter}
-            onChange={setCountryFilter}
-            options={supercupCountries}
-          />
-        )}
-      </header>
+    <CompetitionPage skin={competitionSkin(meta.skin, { country: activeCountryFilter || null })}>
+      <CompetitionHeader
+        emblem={
+          activeCountryFilter ? (
+            <CountryFlag country={activeCountryFilter} />
+          ) : (
+            <Emblem aria-hidden="true" />
+          )
+        }
+        eyebrow={meta.eyebrow}
+        title={meta.title}
+        status={
+          kind === "supercup" && !single
+            ? `${finished} de ${visibleCompetitions.length} con campeón`
+            : single?.champion
+              ? "Finalizada"
+              : "En curso"
+        }
+        meta={save.season ? `Temporada ${save.season}` : undefined}
+        action={
+          kind === "supercup" && supercupCountries.length > 0 ? (
+            <CompetitionPicker
+              value={activeCountryFilter}
+              onChange={setCountryFilter}
+              label="Filtrar supercopas por país"
+              options={[
+                { value: "", label: "Todas", icon: <Trophy className="h-4 w-4 shrink-0" /> },
+                ...supercupCountries.map((country) => ({
+                  value: country,
+                  label: country,
+                  icon: <CountryFlag country={country} />,
+                })),
+              ]}
+            />
+          ) : undefined
+        }
+        stats={[
+          ...(kind === "supercup"
+            ? [{ label: "Supercopas", value: visibleCompetitions.length }]
+            : []),
+          { label: "Clubes", value: clubs.size },
+          { label: "Partidos", value: playedAll.length },
+          { label: "Goles", value: goals, tone: "accent" as const },
+          ...(kind === "supercup"
+            ? []
+            : [
+                {
+                  label: "Por partido",
+                  value: playedAll.length
+                    ? (goals / playedAll.length).toLocaleString("es-ES", {
+                        maximumFractionDigits: 2,
+                      })
+                    : "—",
+                  hint: "Media de goles por partido",
+                },
+              ]),
+        ]}
+        club={
+          mine
+            ? {
+                teamId: save.myTeamId,
+                label: "Tu equipo",
+                value:
+                  mine.champion === save.myTeamId
+                    ? "¡Campeón!"
+                    : mine.champion || mineLost
+                      ? "Participante"
+                      : "Clasificado",
+                detail: mine.name,
+              }
+            : {
+                teamId: save.myTeamId,
+                label: "Tu equipo",
+                value: "No participa",
+                detail: "Esta temporada",
+                out: true,
+              }
+        }
+      />
+      <p className="cp-note cp-lead">{meta.description}</p>
 
       {visibleCompetitions.length === 0 && (
-        <p className="rounded-xl border border-border/60 p-4 text-sm text-muted-foreground">
+        <CompetitionEmpty>
           No hay supercopa de {activeCountryFilter} esta temporada.
-        </p>
+        </CompetitionEmpty>
       )}
 
-      {visibleCompetitions.map((comp: any) => {
-        const compFixtures = fixtures
-          .filter((fixture) => fixture.faseLCompetition === comp.id)
-          .sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
-        const myNext = compFixtures.find(
-          (fixture) =>
-            !fixture.result &&
-            (fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId),
-        );
-        const myNextDue = Boolean(myNext?.date && currentDate && myNext.date <= currentDate);
-        const iAmIn = (comp.participants ?? []).includes(save.myTeamId);
-        const country = kind === "supercup" ? supercupCountry(comp) : null;
-        // Anti-spoiler: Concacaf y las supercopas de España y Arabia Saudí
-        // tienen sorteo; sus cruces nacen calculados pero no se enseñan
-        // hasta celebrarse (o resolverse automáticamente si el usuario no
-        // participa). El resto de supercopas y la Intercontinental tienen
-        // cuadro fijo.
-        const drawKey: DrawCeremonyKey | null =
-          comp.kind === "concacaf"
-            ? "concacaf"
-            : comp.id === "saudi-super"
-              ? "supercup-saudi"
-              : comp.id === "supercopa-es"
-                ? "supercup-spain"
-                : null;
-        const ceremonyReveal = drawKey
-          ? getCeremonyReveal(
-              save,
-              drawKey,
-              getSeasonStartYear(save.season),
-              currentDate,
-              compFixtures.some((fixture) => fixture.result),
-            )
-          : { ceremony: null, revealed: true };
-        // Sin ceremonia (save antiguo sin los cuatro clasificados) no hay
-        // sorteo que proteger y el cuadro se enseña tal cual.
-        const reveal = ceremonyReveal.ceremony
-          ? ceremonyReveal
-          : { ceremony: null, revealed: true };
-        const visibleFixtures = reveal.revealed
-          ? compFixtures
-          : compFixtures.filter((fixture) => fixture.result);
+      {kind !== "supercup" &&
+        views.map(({ comp, myNext }) => (
+          <Fragment key={comp.id}>
+            {comp.champion && (
+              <ChampionBanner teamId={comp.champion} title={`Campeón · ${comp.name}`} />
+            )}
+            {myNext && (
+              <NextMatch
+                homeId={myNext.homeId}
+                awayId={myNext.awayId}
+                round={myNext.round}
+                date={formatDate(myNext.date)}
+              >
+                {playButton(myNext)}
+              </NextMatch>
+            )}
+          </Fragment>
+        ))}
+
+      {hasBracket && (
+        <CompetitionTabs
+          label="Secciones de la competición"
+          value={activeTab}
+          onChange={setTab}
+          tabs={[
+            { value: "partidos", label: "Partidos", icon: Swords },
+            { value: "cuadro", label: "Cuadro", icon: GitFork },
+          ]}
+        />
+      )}
+
+      {views.map(({ comp, drawKey, reveal, visibleFixtures, myNext, country, bracket }) => {
+        if (activeTab === "cuadro" && !bracket) return null;
+        const flag = country ? <CountryFlag country={country} /> : undefined;
         return (
           <section
             key={comp.id}
             data-competition-section={comp.id}
-            className="space-y-3 rounded-2xl border border-border/70 bg-card/50 p-4"
+            className="cp-comp cp-stack"
+            style={
+              // Cada supercopa lleva los colores de su país.
+              country && !activeCountryFilter
+                ? ({
+                    "--cp": competitionSkin("supercup", { country }).main,
+                    "--cp-2": competitionSkin("supercup", { country }).second,
+                  } as CSSProperties)
+                : undefined
+            }
           >
-            <div className="flex flex-wrap items-center gap-3">
-              {country && <CountryFlag country={country} />}
-              <h2 className="text-lg font-black">{comp.name}</h2>
-              {country && <span className="text-sm text-muted-foreground">{country}</span>}
-              <span className="rounded-full border border-border px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-muted-foreground">
-                {comp.champion ? "Finalizada" : comp.phase === "done" ? "Resuelta" : "En curso"}
-              </span>
-              {!iAmIn && (
-                <span className="rounded-full border border-border px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-muted-foreground">
-                  Tu club no participa
-                </span>
-              )}
-              {myNext && reveal.revealed && (
-                <button
-                  type="button"
-                  disabled={!myNextDue}
-                  onClick={() => playLive(myNext)}
-                  className="ml-auto flex items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-xs font-black text-primary-foreground transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  {myNextDue
-                    ? "Jugar mi partido en vivo"
-                    : `Mi partido: ${formatDate(myNext.date)}`}
-                </button>
-              )}
-            </div>
-
-            {comp.champion && (
-              <div className="flex items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
-                <Trophy className="h-5 w-5 shrink-0 text-amber-500" />
-                <TeamLogo
-                  teamName={teamName(comp.champion)}
-                  leagueName={leagueNameOf(comp.champion)}
-                  size={32}
-                />
-                <span className="font-bold">
-                  {teamName(comp.champion)} — campeón de {comp.name}
-                </span>
-              </div>
-            )}
-
-            <p className="text-xs text-muted-foreground">
-              Participantes:{" "}
-              {(comp.participants ?? []).length > 0
-                ? comp.participants.map((id: string) => teamName(id)).join(" · ")
-                : "todavía por conocer"}
-            </p>
-
-            {!reveal.revealed ? (
+            {activeTab === "cuadro" && bracket ? (
+              <CompetitionBracket
+                {...bracket}
+                title={kind === "supercup" ? comp.name : undefined}
+                icon={flag}
+                openPending
+                myTeamId={save.myTeamId}
+                onOpenFixture={(fixture) => setSelectedId(fixture.id)}
+              />
+            ) : !reveal.revealed ? (
               <PreDrawPanel
                 title={`Clasificados · ${comp.name}`}
                 date={reveal.ceremony?.date}
@@ -691,39 +756,73 @@ export function FaseLPage({ kind }: { kind: FaseLKind }) {
                 }
               />
             ) : comp.kind === "clubworld" ? (
-              <ClubWorldBracket
+              <ClubWorldMatches
                 comp={comp}
                 fixtures={visibleFixtures}
                 seasonStartYear={seasonStartYear}
                 myTeamId={save.myTeamId}
                 onSelect={setSelectedId}
               />
-            ) : visibleFixtures.length === 0 ? (
-              <p className="rounded-xl border border-border/60 p-4 text-sm text-muted-foreground">
-                Todavía no hay partidos generados.
-              </p>
+            ) : comp.kind === "concacaf" ? (
+              <ConcacafMatches
+                comp={comp}
+                fixtures={visibleFixtures}
+                seasonStartYear={seasonStartYear}
+                myTeamId={save.myTeamId}
+                onSelect={setSelectedId}
+              />
             ) : (
-              <div className="grid gap-3 md:grid-cols-2">
-                {visibleFixtures.map((fixture) => (
-                  <FixtureCard
-                    key={fixture.id}
-                    fixture={fixture}
+              <MatchPanel
+                icon={flag}
+                title={comp.name}
+                detail={country}
+                aside={
+                  comp.champion ? (
+                    <span className="cp-titleholder" title="Campeón">
+                      <Trophy aria-label="Campeón" />
+                      <ClubCrest id={comp.champion} size={26} />
+                      {clubName(comp.champion)}
+                    </span>
+                  ) : myNext ? (
+                    playButton(myNext)
+                  ) : (
+                    "En curso"
+                  )
+                }
+              >
+                {visibleFixtures.length > 0 ? (
+                  <KnockoutTieList
+                    bare
+                    fixtures={visibleFixtures}
                     myTeamId={save.myTeamId}
-                    onSelect={setSelectedId}
+                    openPending
+                    fullRoundName
+                    onOpenFixture={(fixture) => setSelectedId(fixture.id)}
                   />
-                ))}
-              </div>
+                ) : (
+                  <p className="px-5 py-6 text-center text-sm text-muted-foreground">
+                    {(comp.participants ?? []).length > 0
+                      ? `Clasificados: ${comp.participants.map(clubName).join(" · ")}. Todavía no hay partidos generados.`
+                      : "Participantes todavía por conocer."}
+                  </p>
+                )}
+              </MatchPanel>
             )}
           </section>
         );
       })}
+      {activeTab === "cuadro" && views.some((view) => !view.bracket) && (
+        <p className="cp-note">
+          Las supercopas a partido único no tienen cuadro: están en «Partidos».
+        </p>
+      )}
 
-      <p className="text-xs text-muted-foreground">
+      <p className="cp-note">
         Pulsa un partido jugado para ver goleadores, tarjetas, alineaciones y valoraciones, igual
         que en Champions. Fecha actual: {formatDate(currentDate)}.
       </p>
 
       {selected && <MatchStatsModal fixture={selected} onClose={() => setSelectedId(null)} />}
-    </div>
+    </CompetitionPage>
   );
 }

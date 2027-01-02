@@ -243,6 +243,7 @@ import {
   type ParallelHistoryState,
 } from "@/lib/leagueFormats/shortTournaments";
 import { hasMlsFixtures } from "@/lib/leagueFormats/mlsFormat";
+import { normalizeLeagueAssignments } from "@/lib/leagueFormats/leagueAssignments";
 import {
   EUROPEAN_ACCESS_VERSION,
   europeanQualifyingAlreadyPlayed,
@@ -2456,6 +2457,34 @@ function syncDynamicRivalries(save: SaveGame | null | undefined): void {
   refreshDynamicRivalries(save.saveId, save.season, save.seasonHistoryIndex ?? null);
 }
 
+/**
+ * Deja en la partida la liga real de cada club: conserva los descensos a
+ * divisiones no jugables y recupera los que se perdieron en cargas antiguas.
+ * Devuelve true si ha cambiado algo.
+ */
+export function repairLeagueAssignments(
+  save: Pick<SaveGame, "standings" | "teamLeagueOverrides">,
+): boolean {
+  const stored: unknown = save.teamLeagueOverrides;
+  const valid = stored && typeof stored === "object" && !Array.isArray(stored);
+  const before = (valid ? stored : {}) as Record<string, LeagueId>;
+  const after: Record<string, LeagueId> = normalizeLeagueAssignments({
+    overrides: before,
+    standings: save.standings,
+    clubs: getAllTeams({ teamLeagueOverrides: {} }),
+    leagues: LEAGUES,
+  });
+  const ids = Object.keys(after);
+  if (
+    valid &&
+    ids.length === Object.keys(before).length &&
+    ids.every((id) => before[id] === after[id])
+  )
+    return false;
+  save.teamLeagueOverrides = after;
+  return true;
+}
+
 export function loadSave(): SaveGame | null {
   recordCalendarJumpCounter("loadSave.calls");
   return measureCalendarJumpPhase("loadSave.total", loadSaveImpl);
@@ -2587,26 +2616,7 @@ function loadSaveImpl(): SaveGame | null {
 
     // Mutable divisions belong to the save, never to the shared Team registry.
     // Legacy saves simply start with no overrides and keep their existing tables.
-    if (
-      !parsed.teamLeagueOverrides ||
-      typeof parsed.teamLeagueOverrides !== "object" ||
-      Array.isArray(parsed.teamLeagueOverrides)
-    ) {
-      parsed.teamLeagueOverrides = {};
-      needsMigrationSave = true;
-    } else {
-      const knownTeamIds = new Set(getAllTeams().map((team) => team.id));
-      const validOverrides: Record<string, LeagueId> = {};
-      for (const [teamId, leagueId] of Object.entries(parsed.teamLeagueOverrides)) {
-        if (knownTeamIds.has(teamId) && typeof leagueId === "string" && LEAGUES[leagueId]) {
-          validOverrides[teamId] = leagueId;
-        }
-      }
-      if (JSON.stringify(validOverrides) !== JSON.stringify(parsed.teamLeagueOverrides)) {
-        parsed.teamLeagueOverrides = validOverrides;
-        needsMigrationSave = true;
-      }
-    }
+    if (repairLeagueAssignments(parsed as SaveGame)) needsMigrationSave = true;
 
     // Set the active read context before initializing any player/market helpers
     // below. Switching careers must not make migration resolve clubs using the

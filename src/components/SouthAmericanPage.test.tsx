@@ -103,15 +103,17 @@ function expectCompetitionPage(comp: ContinentalKey, title: string, groups: numb
   usePlayersStore.setState({ currentDate: "2026-09-10" });
   const el = renderPage(comp);
   expect(headingTexts(el, "h1")).toContain(title);
-  // Pestaña Grupos por defecto: tabla de cada grupo (con sus partidos
-  // colapsables por jornada) y pestañas de Partidos/Eliminatorias/
-  // Goleadores. Ya no hay lista infinita de partidos.
+  // Pestaña Grupos por defecto: solo la tabla de cada grupo, sin partidos;
+  // estos van en Partidos y el camino a la final, en Cuadro.
   const h2 = headingTexts(el, "h2");
   for (let g = 0; g < groups; g++) {
     expect(h2).toContain(`Grupo ${String.fromCharCode(65 + g)}`);
   }
   const buttonTexts = [...el.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? "");
-  for (const tab of ["Grupos", "Partidos", "Eliminatorias", "Goleadores"]) {
+  expect(
+    [...el.querySelectorAll("button")].some((b) => /Ver (previa|detalle)/.test(b.ariaLabel ?? "")),
+  ).toBe(false);
+  for (const tab of ["Grupos", "Partidos", "Cuadro", "Goleadores"]) {
     expect(buttonTexts).toContain(tab);
   }
 }
@@ -214,13 +216,13 @@ describe("SouthAmericanPage (Libertadores / Sudamericana / AFC)", () => {
       const el = renderPage("libertadores");
       clickButton(el, (b) => b.textContent?.trim() === "Partidos");
       // Selector de jornadas + tarjetas de la jornada por defecto.
-      expect(headingTexts(el, "h2").some((h) => h.startsWith("Partidos · Jornada"))).toBe(true);
+      expect(headingTexts(el, "h2").some((h) => h.startsWith("Jornada"))).toBe(true);
       const cards = [...el.querySelectorAll("button")].filter((b) =>
         b.getAttribute("aria-label")?.includes("Ver previa"),
       );
       expect(cards.length).toBeGreaterThan(0);
 
-      clickButton(el, (b) => b.textContent?.trim() === "Eliminatorias");
+      clickButton(el, (b) => b.textContent?.trim() === "Cuadro");
       // Anti-spoiler: huecos por posición, sin nombres ni cruces provisionales
       // hasta el sorteo de octavos.
       expect(el.textContent).toContain("Los cruces de octavos se conocerán en su sorteo");

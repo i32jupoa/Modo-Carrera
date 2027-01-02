@@ -164,7 +164,14 @@ const importedNormalized = Object.fromEntries(
   Object.entries(imported).map(([key, record]) => [normalize(key), record]),
 );
 
+/**
+ * Clubes que, sin las siglas, se llaman igual que otro más conocido: el
+ * Barcelona SC ecuatoriano y el Vitória brasileño no tienen ficha propia.
+ */
+const HOMONYMS = new Set(["barcelona sc", "vitória"]);
+
 export function getClubHonours(teamName: string): ClubHonoursRecord | null {
+  if (HOMONYMS.has(teamName.trim().toLowerCase())) return null;
   const normalizedName = normalize(teamName);
   const directImport = importedNormalized[normalizedName];
   if (directImport) return directImport;

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { CareerHistoryTab } from "./HistoryPanels";
+import { CareerHistoryTab } from "./CareerPanel";
 import type { SeasonArchive } from "@/lib/season/seasonHistory";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,7 +21,18 @@ const archive: SeasonArchive = {
       leagueId: "laliga",
       championId: "rma",
       table: [
-        { teamId: "rma", position: 1, played: 38, won: 28, drawn: 6, lost: 4, gf: 90, ga: 30, gd: 60, points: 90 },
+        {
+          teamId: "rma",
+          position: 1,
+          played: 38,
+          won: 28,
+          drawn: 6,
+          lost: 4,
+          gf: 90,
+          ga: 30,
+          gd: 60,
+          points: 90,
+        },
       ],
     },
   ],
@@ -33,12 +44,55 @@ const archive: SeasonArchive = {
   promotions: [],
   relegations: [],
   playerSeasonRecords: [
-    { playerId: "9", playerName: "Delantero Estrella", clubId: "rma", goals: 30, assists: 8, appearances: 36, positions: ["DC"], ovr: 91, averageRating: 7.8, nationality: "France" },
-    { playerId: "1", playerName: "Portero Fijo", clubId: "rma", goals: 0, assists: 0, appearances: 38, positions: ["GK"], ovr: 89 },
+    {
+      playerId: "9",
+      playerName: "Delantero Estrella",
+      clubId: "rma",
+      goals: 30,
+      assists: 8,
+      appearances: 36,
+      positions: ["DC"],
+      ovr: 91,
+      averageRating: 7.8,
+      nationality: "France",
+    },
+    {
+      playerId: "1",
+      playerName: "Portero Fijo",
+      clubId: "rma",
+      goals: 0,
+      assists: 0,
+      appearances: 38,
+      positions: ["GK"],
+      ovr: 89,
+    },
   ],
   myClubMatches: [
-    { id: "m1", leagueId: "laliga", matchday: 10, round: null, date: "2026-11-01", homeId: "rma", awayId: "bar", homeGoals: 3, awayGoals: 1, competitionLabel: "Liga", derbyTitle: "El Clásico" },
-    { id: "m4", leagueId: "ucl", matchday: 7, round: "Final", date: "2027-05-29", homeId: "rma", awayId: "mci", homeGoals: 2, awayGoals: 1, competitionLabel: "Champions League" },
+    {
+      id: "m1",
+      leagueId: "laliga",
+      matchday: 10,
+      round: null,
+      date: "2026-11-01",
+      homeId: "rma",
+      awayId: "bar",
+      homeGoals: 3,
+      awayGoals: 1,
+      competitionLabel: "Liga",
+      derbyTitle: "El Clásico",
+    },
+    {
+      id: "m4",
+      leagueId: "ucl",
+      matchday: 7,
+      round: "Final",
+      date: "2027-05-29",
+      homeId: "rma",
+      awayId: "mci",
+      homeGoals: 2,
+      awayGoals: 1,
+      competitionLabel: "Champions League",
+    },
   ],
 };
 

@@ -119,6 +119,8 @@ export type BallonDorCandidate = AwardPlayer & {
   prestigePoints: number;
 };
 export type ChampionsRankingEntry = AwardPlayer & { points: number };
+/** Clasificación de un premio sin desglose propio. */
+export type RankedAwardPlayer = AwardPlayer & { points: number };
 export type MonthlyRankingEntry = AwardPlayer & { points: number; monthlyStats: MonthlyStats };
 
 export type MonthlyAward = {
@@ -140,9 +142,11 @@ export type AwardsSnapshot = {
   ballon: SeasonAward;
   ballonRanking: BallonDorCandidate[];
   goldenBoy: SeasonAward;
+  goldenBoyRanking: RankedAwardPlayer[];
   shoe: { award: SeasonAward; leaderboard: GoldenShoeCandidate[] };
   pass: { award: SeasonAward; leaderboard: GoldenPassCandidate[] };
   glove: SeasonAward;
+  gloveRanking: RankedAwardPlayer[];
   seasonXI: SeasonXI;
   championsPlayer: SeasonAward;
   championsRanking: ChampionsRankingEntry[];
@@ -706,9 +710,34 @@ export function getBallonDor(
   };
 }
 
+export function getGoldenBoyRanking(
+  limit = 30,
+  players = getPlayers(loadSave() ?? undefined),
+): RankedAwardPlayer[] {
+  return (
+    players
+      .filter(
+        (p) =>
+          p.age <= 21 &&
+          p.seasonAppearances >= 5 &&
+          (p.rating >= 75 || p.potential >= 85) &&
+          isEuropeanTopFlight(p.leagueId),
+      )
+      // Misma puntuación base de temporada que el Balón de Oro, con un
+      // pequeño plus por potencial (es un premio de promesas).
+      .map((p) => ({ ...p, points: p.awardScore + Math.max(0, p.potential - 82) * 0.35 }))
+      .sort(
+        (a, b) =>
+          b.points - a.points || b.adjustedRating - a.adjustedRating || b.currentOVR - a.currentOVR,
+      )
+      .slice(0, limit)
+  );
+}
+
 export function getGoldenBoy(
   players = getPlayers(loadSave() ?? undefined),
   save = loadSave(),
+  ranking?: RankedAwardPlayer[],
 ): SeasonAward {
   if (!save)
     return {
@@ -718,33 +747,13 @@ export function getGoldenBoy(
       detail: "Sin partida activa",
       provisional: true,
     };
-  const candidates = players
-    .filter(
-      (p) =>
-        p.age <= 21 &&
-        p.seasonAppearances >= 5 &&
-        (p.rating >= 75 || p.potential >= 85) &&
-        isEuropeanTopFlight(p.leagueId),
-    )
-    .map((p) => ({
-      p,
-      // Misma puntuación base de temporada que el Balón de Oro, con un
-      // pequeño plus por potencial (es un premio de promesas).
-      score: p.awardScore + Math.max(0, p.potential - 82) * 0.35,
-    }))
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        b.p.adjustedRating - a.p.adjustedRating ||
-        b.p.currentOVR - a.p.currentOVR,
-    );
-  const top = candidates[0];
+  const top = (ranking ?? getGoldenBoyRanking(1, players))[0];
   return {
-    player: top?.p ?? null,
-    score: round(top?.score ?? 0),
+    player: top ?? null,
+    score: round(top?.points ?? 0),
     label: "Golden Boy",
     detail: top
-      ? `Sub-21 europeo · ${round(top.p.averageRating, 2)} de media · ${top.p.seasonGoals + top.p.seasonAssists} G+A`
+      ? `Sub-21 europeo · ${round(top.averageRating, 2)} de media · ${top.seasonGoals + top.seasonAssists} G+A`
       : "Sin candidato con muestra suficiente.",
     provisional: !seasonIsComplete(save),
   };
@@ -832,9 +841,35 @@ export function getGoldenPass(
   };
 }
 
+export function getGoldenGloveRanking(
+  limit = 30,
+  players = getPlayers(loadSave() ?? undefined),
+): RankedAwardPlayer[] {
+  // Porterías a cero ponderadas por nivel de liga (mismo criterio que el
+  // resto de premios): 20 en Arabia no valen lo que 20 en la Premier.
+  return players
+    .filter((p) => isGoalkeeper(p) && p.leagueAppearances > 0)
+    .map((p) => ({
+      ...p,
+      points:
+        p.leagueCleanSheets * (0.35 + 0.65 * p.leaguePrestige) +
+        p.uclCleanSheets * 0.9 +
+        p.uelCleanSheets * 0.65 +
+        p.ueclCleanSheets * 0.5,
+    }))
+    .sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.leagueCleanSheets - a.leagueCleanSheets ||
+        b.adjustedRating - a.adjustedRating,
+    )
+    .slice(0, limit);
+}
+
 export function getGoldenGlove(
   players = getPlayers(loadSave() ?? undefined),
   save = loadSave(),
+  ranking?: RankedAwardPlayer[],
 ): SeasonAward {
   if (!save)
     return {
@@ -844,28 +879,13 @@ export function getGoldenGlove(
       detail: "Sin partida activa",
       provisional: true,
     };
-  // Porterías a cero ponderadas por nivel de liga (mismo criterio que el
-  // resto de premios): 20 en Arabia no valen lo que 20 en la Premier.
-  const weightedCleanSheets = (p: AwardPlayer) =>
-    p.leagueCleanSheets * (0.35 + 0.65 * p.leaguePrestige) +
-    p.uclCleanSheets * 0.9 +
-    p.uelCleanSheets * 0.65 +
-    p.ueclCleanSheets * 0.5;
-  const candidates = players
-    .filter((p) => isGoalkeeper(p) && p.leagueAppearances > 0)
-    .sort(
-      (a, b) =>
-        weightedCleanSheets(b) - weightedCleanSheets(a) ||
-        b.leagueCleanSheets - a.leagueCleanSheets ||
-        b.adjustedRating - a.adjustedRating,
-    );
-  const top = candidates[0];
+  const top = (ranking ?? getGoldenGloveRanking(1, players))[0];
   return {
     player: top ?? null,
-    score: top ? round(weightedCleanSheets(top), 1) : 0,
+    score: top ? round(top.points, 1) : 0,
     label: "Guante de Oro",
     detail: top
-      ? `${top.leagueCleanSheets} porterías a cero en ${top.leagueName} · ${round(weightedCleanSheets(top), 1)} pts ponderados · ${top.leagueAppearances} partidos de liga`
+      ? `${top.leagueCleanSheets} porterías a cero en ${top.leagueName} · ${round(top.points, 1)} pts ponderados · ${top.leagueAppearances} partidos de liga`
       : "Sin porteros con partidos de liga.",
     provisional: !seasonIsComplete(save),
   };
@@ -1450,9 +1470,11 @@ export function getAwardsSnapshot(
       ballon: { ...empty, label: "Balón de Oro" },
       ballonRanking: [],
       goldenBoy: { ...empty, label: "Golden Boy" },
+      goldenBoyRanking: [],
       shoe: { award: { ...empty, label: "Bota de Oro" }, leaderboard: [] },
       pass: { award: { ...empty, label: "Pase de Oro" }, leaderboard: [] },
       glove: { ...empty, label: "Guante de Oro" },
+      gloveRanking: [],
       seasonXI: [],
       championsPlayer: { ...empty, label: "Mejor jugador Champions" },
       championsRanking: [],
@@ -1467,16 +1489,20 @@ export function getAwardsSnapshot(
   }
 
   const ballonRanking = getBallonDorRanking(30, players, save);
+  const goldenBoyRanking = getGoldenBoyRanking(30, players);
+  const gloveRanking = getGoldenGloveRanking(30, players);
   const championsRanking = getChampionsRanking(25, players, save);
   const europaLeagueRanking = getEuropaLeagueRanking(25, players, save);
   const conferenceLeagueRanking = getConferenceLeagueRanking(25, players, save);
   return {
     ballon: getBallonDor(players, save, ballonRanking),
     ballonRanking,
-    goldenBoy: getGoldenBoy(players, save),
+    goldenBoy: getGoldenBoy(players, save, goldenBoyRanking),
+    goldenBoyRanking,
     shoe: getGoldenShoe(players, save),
     pass: getGoldenPass(players, save),
-    glove: getGoldenGlove(players, save),
+    glove: getGoldenGlove(players, save, gloveRanking),
+    gloveRanking,
     seasonXI: getSeasonXI(players, save),
     championsPlayer: getChampionsBestPlayer(players, save, championsRanking),
     championsRanking,

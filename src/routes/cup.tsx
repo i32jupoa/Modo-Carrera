@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
-import { useEffect, useState, useRef } from "react";
-import { Trophy } from "lucide-react";
+import { useEffect, useState } from "react";
+import { GitFork, Route as RouteIcon, Swords, Target } from "lucide-react";
 
 import {
   getSurvivingCupTeams,
@@ -14,17 +14,27 @@ import { usePlayersStore } from "@/store/playersStore";
 import { PreDrawPanel } from "@/components/PreDrawPanel";
 import { isDrawRevealed } from "@/lib/drawCeremonies";
 
+import { LEAGUES, LeagueId, LEAGUES_BY_COUNTRY, getPrimaryLeagueForCountry } from "@/data/teams";
+
+import { CentralCard, OutcomePill } from "@/components/central/CentralCard";
 import {
-  LEAGUES,
-  LeagueId,
-  teamById,
-  LEAGUES_BY_COUNTRY,
-  getPrimaryLeagueForCountry,
-} from "@/data/teams";
-
-import { TeamBadge } from "@/components/TeamBadge";
-
-import { TeamLogo } from "@/components/TeamLogo";
+  ChampionBanner,
+  ClubCrest,
+  clubName,
+  CompetitionEmpty,
+  CompetitionHeader,
+  CompetitionPage,
+  CompetitionPicker,
+  CompetitionSteps,
+  CompetitionTabs,
+  MatchPanel,
+  ScorersCard,
+} from "@/components/competition/CompetitionUi";
+import { FixtureRow } from "@/components/competition/FixtureRow";
+import { CompetitionBracket } from "@/components/competition/CompetitionBracket";
+import { bracketTie, groupTies, isBracketShape } from "@/lib/knockoutTie";
+import { continentalScorers } from "@/lib/continentalView";
+import { competitionSkin } from "@/lib/competitionSkin";
 
 import { CountryFlag } from "@/components/CountryFlag";
 
@@ -38,56 +48,20 @@ import { nationalCupStartForSeason } from "@/lib/calendarRules";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import type { Fixture } from "@/lib/season";
 
-// Helper to get league name from league ID
-
-function getLeagueName(leagueId: string): string {
-  return LEAGUES[leagueId as LeagueId]?.name || leagueId;
-}
-
-// Helper to format cup result with extra time or penalties
-
-function formatCupResult(result: any): string {
-  if (!result) return "vs";
-
+/** Marcador de copa: goles tras la prórroga y, aparte, cómo se resolvió. */
+function cupScore(result: any): { score: string; note?: string } | null {
+  if (!result) return null;
   const { homeGoals, awayGoals, extraTime, penalties } = result;
-
-  if (penalties) {
-    // Format: Argentina 3 (4) - (2) 3 Francia
-
-    // The score shown is the result after 120 minutes (regular + extra time)
-
-    const totalHome = homeGoals + (extraTime?.homeGoals || 0);
-
-    const totalAway = awayGoals + (extraTime?.awayGoals || 0);
-
-    const formatted = `${totalHome} (${penalties.homeGoals}) - (${penalties.awayGoals}) ${totalAway}`;
-
-    return formatted;
-  } else if (extraTime) {
-    // Only show (prórroga) if there's a winner after extra time (not tied)
-
-    const totalHome = homeGoals + extraTime.homeGoals;
-
-    const totalAway = awayGoals + extraTime.awayGoals;
-
-    if (totalHome !== totalAway) {
-      // Format: España 1 - 0 Países Bajos (prórroga)
-
-      const formatted = `${totalHome} - ${totalAway} (prórroga)`;
-
-      return formatted;
-    }
-
-    // If still tied after extra time, don't show (prórroga) since it went to penalties
-
-    const formatted = `${totalHome} - ${totalAway}`;
-
-    return formatted;
-  }
-
-  const formatted = `${homeGoals} - ${awayGoals}`;
-
-  return formatted;
+  const home = homeGoals + (extraTime?.homeGoals || 0);
+  const away = awayGoals + (extraTime?.awayGoals || 0);
+  return {
+    score: `${home} – ${away}`,
+    note: penalties
+      ? `Pen. ${penalties.homeGoals}–${penalties.awayGoals}`
+      : extraTime
+        ? "Prórroga"
+        : undefined,
+  };
 }
 
 // Helper to determine winner of a cup match (considering extra time and penalties)
@@ -134,78 +108,6 @@ const ROUND_LABEL: Record<string, string> = {
   Final: "Final",
 };
 
-function CountryDropdown({
-  value,
-  onChange,
-  options,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  options: string[];
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside);
-
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const selectedOption = options.find((o) => o === value);
-
-  const countryLeagues = LEAGUES_BY_COUNTRY[value] || [];
-
-  const primaryLeague = countryLeagues[0]?.name || "";
-
-  return (
-    <div ref={dropdownRef} className="relative">
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="bg-secondary border border-border rounded px-3 py-1.5 text-sm flex items-center gap-2 min-w-[150px] justify-between"
-      >
-        <div className="flex items-center gap-2">
-          <CompetitionLogo country={value} className="h-6 w-6" />
-          <CountryFlag country={value} />
-
-          <span>{value}</span>
-        </div>
-
-        <span className="text-muted-foreground">{isOpen ? "▲" : "▼"}</span>
-      </button>
-
-      {isOpen && (
-        <div className="absolute right-0 mt-1 bg-card border border-border rounded shadow-lg max-h-60 overflow-y-auto z-50">
-          {options.map((c) => {
-            return (
-              <button
-                key={c}
-                onClick={() => {
-                  onChange(c);
-                  setIsOpen(false);
-                }}
-                className="w-full px-3 py-1.5 text-sm flex items-center gap-2 hover:bg-secondary/40 transition text-left"
-              >
-                <CompetitionLogo country={c} className="h-5 w-5" />
-                <CountryFlag country={c} />
-
-                <span>{c}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function CupPage() {
   const navigate = useNavigate();
   const currentDate = usePlayersStore((s) => s.currentDate);
@@ -216,6 +118,8 @@ export function CupPage() {
 
   const [selectedFixture, setSelectedFixture] = useState<Fixture | null>(null);
   const [selectedRound, setSelectedRound] = useState<string | null>(null);
+
+  const [tab, setTab] = useState<"partidos" | "cuadro">("partidos");
 
   useEffect(() => {
     setSelectedRound(null);
@@ -235,7 +139,8 @@ export function CupPage() {
     try {
       // Fecha del reloj del store, no la atrasada del save tras un salto;
       // el partido vencido del usuario también se cierra, el de hoy no.
-      const cupCutoff = String(s.currentDate ?? "") > currentDate ? String(s.currentDate) : currentDate;
+      const cupCutoff =
+        String(s.currentDate ?? "") > currentDate ? String(s.currentDate) : currentDate;
       const resumed = advanceNationalCupsToDate(s, cupCutoff);
       if (resumed !== s) saveSave(resumed);
       setSave(resumed);
@@ -292,45 +197,92 @@ export function CupPage() {
 
   const myId = save.myTeamId;
 
+  const cupInfo = getNationalCup(country);
+  const cupSteps: any[] = Array.isArray(cupSchedule) ? cupSchedule : [];
+  const playedFixtures = fixtures.filter((fixture) => fixture.result);
+  // El cuadro empieza en dieciseisavos: antes hay demasiados cruces para leerlo.
+  const bracketSteps = cupSteps.slice(
+    cupSteps.findIndex((_, i) => {
+      const sizes = cupSteps.slice(i).map((round) => Number(round.size) / 2);
+      return sizes[0] <= 16 && isBracketShape(sizes);
+    }),
+  );
+  const goals = playedFixtures.reduce(
+    (sum, fixture) =>
+      sum +
+      Number(fixture.result?.homeGoals ?? 0) +
+      Number(fixture.result?.awayGoals ?? 0) +
+      Number(fixture.result?.extraTime?.homeGoals ?? 0) +
+      Number(fixture.result?.extraTime?.awayGoals ?? 0),
+    0,
+  );
+  const scorers = continentalScorers(playedFixtures, 200).filter((row) => row.goals > 0);
+  const drawnTeams = new Set(fixtures.flatMap((fixture) => [fixture.homeId, fixture.awayId]));
+
+  // Camino del usuario en la copa de su país, ronda a ronda.
+  const myPath = cupSteps
+    .map((step) =>
+      fixtures.find((f) => f.round === step.round && (f.homeId === myId || f.awayId === myId)),
+    )
+    .filter((fixture): fixture is Fixture => Boolean(fixture));
+  const isMyCup = LEAGUES[save.myLeague]?.country === country;
+  const lastMine = myPath[myPath.length - 1];
+  const wonFixture = (fixture: Fixture) =>
+    getCupMatchWinner(fixture.result) === (fixture.homeId === myId ? "home" : "away");
+  const myStatus = !isMyCup
+    ? { value: "Juega en otro país", out: true }
+    : champion === myId
+      ? { value: "¡Campeón!" }
+      : lastMine?.result && !wonFixture(lastMine)
+        ? {
+            value: `Eliminado en ${(ROUND_LABEL[lastMine.round ?? ""] ?? lastMine.round ?? "").toLowerCase()}`,
+            out: true,
+          }
+        : lastMine
+          ? {
+              value: "Sigue en la copa",
+              detail: `Última ronda: ${(ROUND_LABEL[lastMine.round ?? ""] ?? lastMine.round ?? "").toLowerCase()}`,
+            }
+          : { value: "Por debutar" };
+
   return (
-    <div className="p-4 md:p-6 max-w-5xl mx-auto">
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-        <div className="flex items-center gap-3">
-          <CompetitionLogo country={country} className="h-14 w-14" />
-          <div>
-            <h1 className="text-2xl font-black">
-              {country ? getNationalCup(country).name : "Copa nacional"}
-            </h1>
+    <CompetitionPage skin={competitionSkin("cup", { country })}>
+      <CompetitionHeader
+        emblem={<CompetitionLogo key={country} country={country} className="h-full w-full" />}
+        eyebrow="Copa nacional"
+        title={country ? cupInfo.name : "Copa nacional"}
+        status={champion ? "Finalizada" : "Eliminatoria a partido único"}
+        meta={save.season ? `Temporada ${save.season}` : undefined}
+        action={
+          <CompetitionPicker
+            value={country}
+            onChange={setCountry}
+            label="Cambiar de país"
+            options={uniqueCountries.map((name) => ({
+              value: name,
+              label: name,
+              icon: <CountryFlag country={name} />,
+            }))}
+          />
+        }
+        stats={[
+          { label: "Rondas", value: cupSteps.length },
+          { label: "Partidos", value: playedFixtures.length },
+          { label: "Goles", value: goals, tone: "accent" },
+          {
+            label: "Por partido",
+            value: playedFixtures.length
+              ? (goals / playedFixtures.length).toLocaleString("es-ES", {
+                  maximumFractionDigits: 2,
+                })
+              : "—",
+            hint: "Media de goles por partido",
+          },
+        ]}
+        club={{ teamId: myId, label: "Tu equipo", ...myStatus }}
+      />
 
-            <p className="text-xs text-muted-foreground">
-              Copa nacional{country ? ` · ${country}` : ""} · Eliminatoria a partido único · Todos
-              los equipos del país
-            </p>
-          </div>
-        </div>
-
-        <CountryDropdown value={country} onChange={setCountry} options={uniqueCountries} />
-      </div>
-
-      {primaryLeague && country && (
-        <div className="flex items-center gap-2 mb-4">
-          <CompetitionLogo country={country} className="h-8 w-8" />
-
-          <span className="text-sm font-semibold text-muted-foreground">
-            {getNationalCup(country).name} · {country}
-          </span>
-        </div>
-      )}
-
-      {champion && (
-        <div className="panel-glow p-6 mb-6 text-center">
-          <Trophy className="h-10 w-10 mx-auto mb-2 text-primary/90" />
-
-          <div className="text-xs uppercase tracking-wider text-muted-foreground">Campeón</div>
-
-          <div className="text-2xl font-black text-primary">{teamById(champion).name}</div>
-        </div>
-      )}
+      {champion && <ChampionBanner teamId={champion} title={`Campeón · ${cupInfo.name}`} />}
 
       {(() => {
         const steps = Array.isArray(cupSchedule) ? cupSchedule : [];
@@ -352,11 +304,7 @@ export function CupPage() {
         );
         const step = steps[activeIndex];
         if (!step)
-          return (
-            <p className="text-sm text-muted-foreground">
-              No hay rondas configuradas para esta copa.
-            </p>
-          );
+          return <CompetitionEmpty>No hay rondas configuradas para esta copa.</CompetitionEmpty>;
         const rf = fixtures
           .filter((fixture) => fixture.round === step.round)
           .sort((a, b) => {
@@ -376,22 +324,31 @@ export function CupPage() {
         // Antes de la fecha —o con la ceremonia del usuario pendiente, cuando
         // aún no hay fixtures— solo clasificados y fecha del sorteo.
         const seasonStartYear = getSeasonStartYear(save.season);
-        const drawStart = new Date(`${nationalCupStartForSeason(seasonStartYear)}T00:00:00Z`);
-        drawStart.setUTCDate(drawStart.getUTCDate() + Number(step.drawMatchday ?? 0));
-        const drawDateIso = drawStart.toISOString().slice(0, 10);
-        const roundRevealed =
-          rf.length > 0 &&
-          isDrawRevealed({
-            date: drawDateIso,
-            currentDate,
-            userParticipates: rf.some(
-              (fixture) => fixture.homeId === myId || fixture.awayId === myId,
-            ),
-            // Fixtures existentes con la fecha ya llegada = sorteo aplicado
-            // (ceremonia completada o automático sin el usuario).
-            recordDone: Boolean(currentDate && currentDate >= drawDateIso),
-            hasPlayed: rf.some((fixture) => fixture.result),
-          });
+        const drawOf = (round: any) => {
+          const start = new Date(`${nationalCupStartForSeason(seasonStartYear)}T00:00:00Z`);
+          start.setUTCDate(start.getUTCDate() + Number(round.drawMatchday ?? 0));
+          return start.toISOString().slice(0, 10);
+        };
+        const isRoundRevealed = (round: any) => {
+          const list = fixtures.filter((fixture) => fixture.round === round.round);
+          const date = drawOf(round);
+          return (
+            list.length > 0 &&
+            isDrawRevealed({
+              date,
+              currentDate,
+              userParticipates: list.some(
+                (fixture) => fixture.homeId === myId || fixture.awayId === myId,
+              ),
+              // Fixtures existentes con la fecha ya llegada = sorteo aplicado
+              // (ceremonia completada o automático sin el usuario).
+              recordDone: Boolean(currentDate && currentDate >= date),
+              hasPlayed: list.some((fixture) => fixture.result),
+            })
+          );
+        };
+        const drawDateIso = drawOf(step);
+        const roundRevealed = isRoundRevealed(step);
         let preDrawParticipants: string[] = [];
         let preDrawPendingSlots = 0;
         if (!roundRevealed) {
@@ -417,11 +374,9 @@ export function CupPage() {
                   previousFixtures.every((fixture) => fixture.result)
                 ) {
                   const winners = getSurvivingCupTeams(save, primaryLeague);
-                  const previousTeams = new Set(
-                    previousFixtures.flatMap((fixture) => [fixture.homeId, fixture.awayId]),
-                  );
+                  // Exentos: solo quienes aún no han jugado ninguna ronda.
                   const byes = cupData.participants.filter(
-                    (id) => !previousTeams.has(id) && !cupData.preliminaryParticipants.includes(id),
+                    (id) => !drawnTeams.has(id) && !cupData.preliminaryParticipants.includes(id),
                   );
                   preDrawParticipants = [...new Set([...winners, ...byes])];
                 } else {
@@ -434,92 +389,156 @@ export function CupPage() {
           }
         }
         return (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-card/70 p-2">
-              <button
-                type="button"
-                onClick={() => setSelectedRound(steps[activeIndex - 1]?.round ?? null)}
-                disabled={activeIndex <= 0}
-                className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-sm font-bold transition hover:border-primary/50 disabled:opacity-30"
-                aria-label="Ronda anterior"
-              >
-                ‹ <span className="hidden sm:inline">Anterior</span>
-              </button>
-              <div className="min-w-0 text-center">
-                <div className="text-[0.62rem] uppercase tracking-wider text-muted-foreground">
-                  Ronda activa · {activeIndex + 1}/{steps.length}
-                </div>
-                <div className="truncate text-base font-black">
-                  {ROUND_LABEL[step.round] || step.round}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedRound(steps[activeIndex + 1]?.round ?? null)}
-                disabled={activeIndex >= steps.length - 1}
-                className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-sm font-bold transition hover:border-primary/50 disabled:opacity-30"
-                aria-label="Ronda siguiente"
-              >
-                <span className="hidden sm:inline">Siguiente</span> ›
-              </button>
-            </div>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
-              {steps.map((round: any, index: number) => {
-                const roundFixtures = fixtures.filter((fixture) => fixture.round === round.round);
-                const isActive = round.round === step.round;
-                const isDone =
-                  roundFixtures.length > 0 && roundFixtures.every((fixture) => !!fixture.result);
-                return (
-                  <button
-                    key={round.round}
-                    type="button"
-                    onClick={() => setSelectedRound(round.round)}
-                    aria-current={isActive ? "step" : undefined}
-                    className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition ${isActive ? "border-primary bg-primary/15 text-primary" : "border-border/60 bg-card text-muted-foreground hover:border-primary/40"}`}
-                  >
-                    {ROUND_LABEL[round.round] || round.round}
-                    {isDone ? " ✓" : ""}
-                  </button>
-                );
-              })}
-            </div>
-            <RoundBlock
-              label={ROUND_LABEL[step.round] || step.round}
-              matchday={step.matchday}
-              dateLabel={dateLabel}
-              seasonStartYear={getSeasonStartYear(save.season)}
-            >
-              {!roundRevealed ? (
-                <div className="p-3">
-                  <PreDrawPanel
-                    title={`Clasificados · ${ROUND_LABEL[step.round] || step.round}`}
-                    date={drawDateIso}
-                    participants={preDrawParticipants}
-                    myTeamId={myId}
-                    pendingSlots={preDrawPendingSlots}
-                    pendingLabel="Plaza por decidir en la ronda anterior"
-                    note="Pendiente de sortear: los emparejamientos se conocerán en el sorteo de esta ronda."
-                  />
-                </div>
-              ) : (
-                <div className="divide-y divide-border/40">
-                  {rf.map((fixture) => (
-                    <KOFixtureRow
-                      key={fixture.id}
-                      f={fixture}
-                      myId={myId}
-                      onClick={setSelectedFixture}
+          <div className="cp-stack">
+            {bracketSteps.length > 1 && (
+              <CompetitionTabs
+                label="Secciones de la copa"
+                value={tab}
+                onChange={setTab}
+                tabs={[
+                  { value: "partidos", label: "Partidos", icon: Swords },
+                  { value: "cuadro", label: "Cuadro", icon: GitFork },
+                ]}
+              />
+            )}
+            {tab === "cuadro" && bracketSteps.length > 1 ? (
+              <CompetitionBracket
+                subtitle="Cada ronda se sortea aparte: el camino se dibuja al conocerse los cruces"
+                badge="Partido único"
+                openDraw
+                myTeamId={myId}
+                onOpenFixture={setSelectedFixture}
+                rounds={bracketSteps.map((round: any) => ({
+                  id: round.round,
+                  label: ROUND_LABEL[round.round] || round.round,
+                  subtitle: round.size === 2 ? "Por el título" : `${round.size} equipos`,
+                  size: round.size / 2,
+                  ties: isRoundRevealed(round)
+                    ? groupTies(fixtures.filter((fixture) => fixture.round === round.round)).map(
+                        bracketTie,
+                      )
+                    : [],
+                }))}
+              />
+            ) : (
+              <>
+                <CompetitionSteps
+                  label="Rondas"
+                  value={step.round}
+                  onChange={setSelectedRound}
+                  steps={steps.map((round: any) => {
+                    const roundFixtures = fixtures.filter(
+                      (fixture) => fixture.round === round.round,
+                    );
+                    return {
+                      id: round.round,
+                      label: ROUND_LABEL[round.round] || round.round,
+                      done:
+                        roundFixtures.length > 0 &&
+                        roundFixtures.every((fixture) => !!fixture.result),
+                      detail: roundFixtures.length
+                        ? `${roundFixtures.filter((fixture) => fixture.result).length}/${roundFixtures.length} jugados`
+                        : "Por sortear",
+                    };
+                  })}
+                />
+                <div className="cp-layout" data-side="">
+                  <div className="cp-stack">
+                    {!roundRevealed ? (
+                      <PreDrawPanel
+                        title={`Clasificados · ${ROUND_LABEL[step.round] || step.round}`}
+                        date={drawDateIso}
+                        participants={preDrawParticipants}
+                        myTeamId={myId}
+                        pendingSlots={preDrawPendingSlots}
+                        pendingLabel="Plaza por decidir en la ronda anterior"
+                        note="Pendiente de sortear: los emparejamientos se conocerán en el sorteo de esta ronda."
+                      />
+                    ) : (
+                      <MatchPanel
+                        title={ROUND_LABEL[step.round] || step.round}
+                        detail={formatCupDateLabel(dateLabel, step.matchday, seasonStartYear)}
+                        aside={`${rf.filter((fixture) => fixture.result).length}/${rf.length} jugados`}
+                      >
+                        {rf.map((fixture) => (
+                          <FixtureRow
+                            key={fixture.id}
+                            fixture={fixture}
+                            myTeamId={myId}
+                            date={false}
+                            onOpen={setSelectedFixture}
+                          />
+                        ))}
+                      </MatchPanel>
+                    )}
+                  </div>
+                  <aside className="cp-side">
+                    {isMyCup && (
+                      <CentralCard icon={RouteIcon} title="Tu camino">
+                        {myPath.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">
+                            Tu equipo todavía no ha entrado en juego.
+                          </p>
+                        ) : (
+                          <ol className="cp-path">
+                            {myPath
+                              // Anti-spoiler: un cruce sin jugar solo se ve en su ronda ya sorteada.
+                              .filter(
+                                (fixture) =>
+                                  fixture.result || (fixture.round === step.round && roundRevealed),
+                              )
+                              .map((fixture) => {
+                                const rival =
+                                  fixture.homeId === myId ? fixture.awayId : fixture.homeId;
+                                const score = cupScore(fixture.result);
+                                return (
+                                  <li key={fixture.id}>
+                                    {fixture.result ? (
+                                      <OutcomePill outcome={wonFixture(fixture) ? "V" : "D"} />
+                                    ) : (
+                                      <span className="ct-outcome" data-outcome="none" />
+                                    )}
+                                    <span className="min-w-0">
+                                      <span className="cp-path__round">
+                                        {ROUND_LABEL[fixture.round ?? ""] ?? fixture.round}
+                                      </span>
+                                      <span className="cp-path__rival">
+                                        <ClubCrest id={rival} size={18} />
+                                        <span className="truncate">{clubName(rival)}</span>
+                                      </span>
+                                    </span>
+                                    <span className="cp-path__score">
+                                      {/* Los goles del usuario, siempre primero. */}
+                                      {score
+                                        ? fixture.homeId === myId
+                                          ? score.score
+                                          : score.score.split(" – ").reverse().join(" – ")
+                                        : "vs"}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                          </ol>
+                        )}
+                      </CentralCard>
+                    )}
+                    <ScorersCard
+                      icon={Target}
+                      title="Máximos goleadores"
+                      rows={scorers}
+                      myTeamId={myId}
+                      emptyText="Aún no hay goles registrados en esta copa."
                     />
-                  ))}
+                  </aside>
                 </div>
-              )}
-            </RoundBlock>
+              </>
+            )}
           </div>
         );
       })()}
 
       <MatchStatsModal fixture={selectedFixture} onClose={() => setSelectedFixture(null)} />
-    </div>
+    </CompetitionPage>
   );
 }
 
@@ -549,86 +568,4 @@ function formatCupDateLabel(
     year: "numeric",
     timeZone: "UTC",
   }).format(date);
-}
-
-function RoundBlock({
-  label,
-  matchday,
-  dateLabel,
-  seasonStartYear,
-  children,
-}: {
-  label: string;
-  matchday: number;
-  dateLabel?: string;
-  seasonStartYear: number;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-2">
-        <h2 className="text-sm font-bold uppercase tracking-wider">{label}</h2>
-
-        <span className="text-xs text-muted-foreground">
-          {formatCupDateLabel(dateLabel, matchday, seasonStartYear)}
-        </span>
-      </div>
-
-      <div className="panel">{children}</div>
-    </div>
-  );
-}
-
-export function KOFixtureRow({
-  f,
-  myId,
-  onClick,
-}: {
-  f: Fixture;
-  myId: string;
-  onClick?: (fixture: Fixture) => void;
-}) {
-  const home = teamById(f.homeId);
-
-  const away = teamById(f.awayId);
-
-  const isMine = f.homeId === myId || f.awayId === myId;
-
-  const winner = getCupMatchWinner(f.result);
-
-  return (
-    <div
-      className={`grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-4 py-3 ${isMine ? "bg-primary/10 border-l-4 border-primary ring-1 ring-inset ring-primary/20" : ""} ${f.result ? "cursor-pointer hover:bg-accent/20 transition" : ""}`}
-      onClick={() => f.result && onClick?.(f)}
-    >
-      <div className="flex items-center gap-2 justify-end min-w-0">
-        <span
-          className={`truncate text-sm ${winner === "home" ? "font-bold text-primary" : winner === "away" ? "text-muted-foreground line-through" : "font-semibold"}`}
-        >
-          {home.name}
-        </span>
-
-        <TeamLogo teamName={home.name} leagueName={getLeagueName(home.league)} size={26} />
-      </div>
-
-      <div className="flex min-w-[70px] flex-col items-center text-center">
-        {isMine && (
-          <span className="mb-1 rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-primary">
-            Tu partido
-          </span>
-        )}
-        <span className="scoreline text-base font-bold">{formatCupResult(f.result)}</span>
-      </div>
-
-      <div className="flex items-center gap-2 min-w-0">
-        <TeamLogo teamName={away.name} leagueName={getLeagueName(away.league)} size={26} />
-
-        <span
-          className={`truncate text-sm ${winner === "away" ? "font-bold text-primary" : winner === "home" ? "text-muted-foreground line-through" : "font-semibold"}`}
-        >
-          {away.name}
-        </span>
-      </div>
-    </div>
-  );
 }

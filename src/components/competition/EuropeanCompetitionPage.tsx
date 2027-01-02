@@ -5,9 +5,7 @@
  * Antes había tres rutas casi duplicadas (ucl.tsx 1.844 líneas,
  * europa-league.tsx y conference-league.tsx 1.954 cada una, estas dos
  * idénticas salvo ~20 tokens) y cada una arrastraba su copia muerta del
- * cuadro/resultados (en UEL/UECL el bracket vivo ya era
- * `EuropeanKnockoutBracket`; en UCL, el `BracketView` local, ahora
- * `UclBracketView`). Las rutas quedan como envoltorios finos que solo
+ * cuadro/resultados. Las rutas quedan como envoltorios finos que solo
  * fijan la competición; aquí vive toda la página con configuración por
  * competición (nombre, colores, claves del save, sincronización, fecha
  * de jornada y cuadro). Mismo aspecto y comportamiento que antes:
@@ -16,10 +14,10 @@
  *    y sincronizan con `simulatePendingEuropeanThroughDay`.
  *  - Tabla: UCL prefiere `leaguePhaseTable` si existe; UEL/UECL usan
  *    `table` en fase de liga y el snapshot después.
- *  - Cuadro: UCL usa `UclBracketView`; UEL/UECL, `EuropeanKnockoutBracket`.
+ *  - Cuadro: `EuropeanKnockoutBracket` en las tres.
  */
 import { useEffect, useState } from "react";
-import { Trophy } from "lucide-react";
+import { Footprints, GitFork, ListOrdered, Milestone, Swords, Target } from "lucide-react";
 import { NoSaveState } from "@/components/NoSaveState";
 import { CompetitionLogo } from "@/components/CompetitionLogo";
 import {
@@ -45,89 +43,63 @@ import { PreDrawPanel } from "@/components/PreDrawPanel";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { getEuropeanFixtureDateIso } from "@/lib/fixtureDates";
 import { usePlayersStore } from "@/store/playersStore";
-import { teamById, LEAGUES, type LeagueId } from "@/data/teams";
-import { TeamBadge } from "@/components/TeamBadge";
-import { TeamLogo } from "@/components/TeamLogo";
+import { teamById } from "@/data/teams";
 import { MatchStatsModal } from "@/components/MatchStatsModal";
+import {
+  ChampionBanner,
+  CompetitionEmpty,
+  CompetitionHeader,
+  CompetitionPage,
+  CompetitionSteps,
+  CompetitionTabs,
+  MatchPanel,
+  NextMatch,
+  ScorersCard,
+} from "@/components/competition/CompetitionUi";
+import { continentalScorers } from "@/lib/continentalView";
+import { competitionSkin } from "@/lib/competitionSkin";
+import { FixtureRow } from "@/components/competition/FixtureRow";
 import { KnockoutTieList } from "@/components/competition/KnockoutTieList";
 import { EuropeanKnockoutBracket } from "@/components/competition/EuropeanKnockoutBracket";
 import { EuropeanStandingsTable } from "@/components/competition/EuropeanStandingsTable";
-import { UclBracketView } from "@/components/competition/UclBracketView";
 import type { Fixture } from "@/lib/season";
 import { normalizeFaseLNames } from "@/lib/faseL";
 import { QualifyingRounds } from "@/components/competition/QualifyingRounds";
 
 export type EuropeanPageCompetition = "ucl" | "uel" | "uecl";
 
-type EuropeanPageTheme = {
-  userRow: string;
-  headerAccent: string;
-  phaseActive: string;
-  roundActive: string;
-  userDot: string;
-  roundHeaderBg: string;
-  roundTitle: string;
-  roundMeta: string;
-};
-
 type EuropeanPageConfig = {
   shortName: string;
   fullName: string;
-  emptyTitle: string;
   emptyText: string;
-  theme: EuropeanPageTheme;
+  eyebrow: string;
+  /** Color del estado en la cabecera. */
+  headerAccent: string;
 };
 
 export const EUROPEAN_PAGE_CONFIGS: Record<EuropeanPageCompetition, EuropeanPageConfig> = {
   ucl: {
     shortName: "Champions League",
     fullName: "UEFA Champions League",
-    emptyTitle: "Champions League",
     emptyText: "La Champions League comenzará el 3 de julio con el sorteo de la fase de liga.",
-    theme: {
-      userRow: "bg-blue-950/20 border-l-2 border-blue-400",
-      headerAccent: "text-blue-300",
-      phaseActive: "bg-blue-700 text-white",
-      roundActive: "bg-blue-600 text-white",
-      userDot: "bg-blue-400",
-      roundHeaderBg: "bg-blue-950/60",
-      roundTitle: "text-blue-200",
-      roundMeta: "text-blue-400",
-    },
+    eyebrow: "Máxima competición europea",
+    headerAccent: "text-blue-300",
   },
   uel: {
     shortName: "Europa League",
     fullName: "UEFA Europa League",
-    emptyTitle: "UEFA Europa League",
     emptyText:
       "UEFA Europa League comparte el formato de la Champions: sorteo, fase de liga, play-offs, eliminatorias y final.",
-    theme: {
-      userRow: "bg-orange-950/20 border-l-2 border-orange-400",
-      headerAccent: "text-orange-300",
-      phaseActive: "bg-orange-700 text-white",
-      roundActive: "bg-orange-600 text-white",
-      userDot: "bg-orange-400",
-      roundHeaderBg: "bg-orange-950/60",
-      roundTitle: "text-orange-200",
-      roundMeta: "text-orange-400",
-    },
+    eyebrow: "Competición europea",
+    headerAccent: "text-orange-300",
   },
   uecl: {
     shortName: "Conference League",
     fullName: "UEFA Conference League",
-    emptyTitle: "UEFA Conference League",
     emptyText:
       "UEFA Conference League comparte el formato de la Champions: sorteo, fase de liga, play-offs, eliminatorias y final.",
-    theme: {
-      userRow: "bg-green-950/20 border-l-2 border-green-400",
-      headerAccent: "text-green-300",
-      phaseActive: "bg-green-700 text-white",
-      roundActive: "bg-green-600 text-white",
-      userDot: "bg-green-400",
-      roundHeaderBg: "bg-green-950/60",
-      roundTitle: "text-green-200",
-      roundMeta: "text-green-400",
-    },
+    eyebrow: "Competición europea",
+    headerAccent: "text-green-300",
   },
 };
 
@@ -139,10 +111,6 @@ function teamName(id: string) {
   } catch {
     return id;
   }
-}
-
-function getLeagueName(leagueId: string): string {
-  return LEAGUES[leagueId as LeagueId]?.name || leagueId;
 }
 
 /**
@@ -173,183 +141,28 @@ function europeanPageFixtureDate(
   return "";
 }
 
-// ── Fixtures list ─────────────────────────────────────────────────────────────
+const ROUND_NAMES: Record<string, string> = {
+  Playoff: "Play-offs",
+  R16: "Octavos",
+  QF: "Cuartos",
+  SF: "Semifinales",
+};
 
-function FixtureRow({
-  f,
-  myTeamId,
-  fixtures,
-  userRowClass,
-  onClick,
-}: {
-  f: Fixture;
-  myTeamId: string;
-  fixtures: Fixture[];
-  /** Resalte de la fila del usuario según competición (antes hardcodeado por ruta). */
-  userRowClass: string;
-  onClick?: (fixture: Fixture) => void;
-}) {
-  const isUser = f.homeId === myTeamId || f.awayId === myTeamId;
-  const played = !!f.result;
-  const roundPrefix = f.round?.replace(/-Leg[12]$/, "");
-  const otherLeg =
-    roundPrefix && f.round?.includes("-Leg")
-      ? fixtures.find((candidate) => {
-          if (
-            candidate.id === f.id ||
-            !candidate.result ||
-            !candidate.round?.startsWith(`${roundPrefix}-Leg`)
-          )
-            return false;
-          return (
-            [candidate.homeId, candidate.awayId].sort().join("|") ===
-            [f.homeId, f.awayId].sort().join("|")
-          );
-        })
-      : undefined;
-  const goalsForTeam = (fixture: Fixture, teamId: string) => {
-    const result = fixture.result;
-    if (!result) return 0;
-    const regular = fixture.homeId === teamId ? result.homeGoals : result.awayGoals;
-    const extra =
-      fixture.homeId === teamId ? result.extraTime?.homeGoals : result.extraTime?.awayGoals;
-    return Number(regular ?? 0) + Number(extra ?? 0);
-  };
-  const aggregate =
-    f.result && otherLeg?.result
-      ? {
-          home: goalsForTeam(f, f.homeId) + goalsForTeam(otherLeg, f.homeId),
-          away: goalsForTeam(f, f.awayId) + goalsForTeam(otherLeg, f.awayId),
-        }
-      : null;
-  const isSecondLeg = /-Leg2$/.test(f.round ?? "");
-  const advancingTeamId =
-    aggregate && isSecondLeg
-      ? aggregate.home > aggregate.away
-        ? f.homeId
-        : aggregate.away > aggregate.home
-          ? f.awayId
-          : f.result?.penalties
-            ? f.result.penalties.homeGoals > f.result.penalties.awayGoals
-              ? f.homeId
-              : f.awayId
-            : undefined
-      : undefined;
-  const advancementDetail = f.result?.penalties
-    ? "por penaltis"
-    : f.result?.extraTime
-      ? "tras prórroga"
-      : "por el global";
-  let resultBg = "";
-  if (played && isUser) {
-    const myGoals = f.homeId === myTeamId ? f.result!.homeGoals : f.result!.awayGoals;
-    const theirGoals = f.homeId === myTeamId ? f.result!.awayGoals : f.result!.homeGoals;
-    resultBg =
-      myGoals > theirGoals
-        ? "bg-green-950/40 border-l-2 border-green-500"
-        : myGoals < theirGoals
-          ? "bg-red-950/40 border-l-2 border-red-500"
-          : "bg-yellow-950/30 border-l-2 border-yellow-500";
-  }
+/** "R16-Leg1" → "Octavos · Ida". */
+function roundLabel(round?: string): string {
+  const [, stage, leg] = /^(.*?)(?:-Leg([12]))?$/.exec(round ?? "") ?? [];
+  const name = ROUND_NAMES[stage] ?? stage ?? "";
+  return leg ? `${name} · ${leg === "1" ? "Ida" : "Vuelta"}` : name;
+}
 
-  function Logo({ id }: { id: string }) {
-    try {
-      const t = teamById(id);
-      return <TeamLogo teamName={t.name} leagueName={getLeagueName(t.league)} size={20} />;
-    } catch {
-      return <TeamBadge teamId={id} size={20} />;
-    }
-  }
-
-  return (
-    <div
-      className={`flex items-center gap-2 px-3 py-2 hover:bg-muted/30 text-sm ${isUser ? resultBg || userRowClass : ""} ${played ? "cursor-pointer" : ""}`}
-      onClick={() => played && onClick?.(f)}
-    >
-      <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
-        <span
-          className={`text-right truncate max-w-[130px] ${f.homeId === myTeamId ? "font-bold text-white" : ""}`}
-        >
-          {teamName(f.homeId)}
-        </span>
-        <Logo id={f.homeId} />
-      </div>
-      <div className="w-24 text-center shrink-0 py-1">
-        {isUser && (
-          <div className="mb-1">
-            <span className="rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-primary">
-              Tu partido
-            </span>
-          </div>
-        )}
-        {played ? (
-          (() => {
-            const { homeGoals, awayGoals, extraTime, penalties } = f.result!;
-            if (penalties) {
-              const totalHome = homeGoals + (extraTime?.homeGoals || 0);
-              const totalAway = awayGoals + (extraTime?.awayGoals || 0);
-              return (
-                <span className="font-mono font-bold text-xs whitespace-nowrap">
-                  {totalHome} ({penalties.homeGoals}) - ({penalties.awayGoals}) {totalAway}
-                </span>
-              );
-            } else if (extraTime) {
-              const totalHome = homeGoals + extraTime.homeGoals;
-              const totalAway = awayGoals + extraTime.awayGoals;
-              if (totalHome !== totalAway) {
-                return (
-                  <div className="flex flex-col items-center">
-                    <span className="font-mono font-bold text-xs whitespace-nowrap">
-                      {totalHome} - {totalAway}
-                    </span>
-                    <span className="text-[9px] text-muted-foreground">(prórroga)</span>
-                  </div>
-                );
-              }
-              return (
-                <span className="font-mono font-bold text-xs whitespace-nowrap">
-                  {totalHome} - {totalAway}
-                </span>
-              );
-            }
-            return (
-              <span className="font-mono font-bold text-sm whitespace-nowrap">
-                {homeGoals} – {awayGoals}
-              </span>
-            );
-          })()
-        ) : (
-          <span className="text-muted-foreground text-xs font-medium">vs</span>
-        )}
-        {aggregate && (
-          <div
-            className="mt-1 text-[0.58rem] font-bold text-primary whitespace-nowrap"
-            title="Marcador global de la eliminatoria"
-          >
-            <div>
-              Global {aggregate.home}–{aggregate.away}
-            </div>
-            {advancingTeamId && (
-              <div
-                className="max-w-[150px] truncate text-[0.52rem]"
-                title={`Clasifica ${teamName(advancingTeamId)} ${advancementDetail}`}
-              >
-                Clasifica: {teamName(advancingTeamId)} {advancementDetail}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="flex-1 flex items-center gap-2 min-w-0">
-        <Logo id={f.awayId} />
-        <span
-          className={`truncate max-w-[130px] ${f.awayId === myTeamId ? "font-bold text-white" : ""}`}
-        >
-          {teamName(f.awayId)}
-        </span>
-      </div>
-    </div>
-  );
+/** Ganador de la final, con prórroga y penaltis. */
+function finalWinner(fixtures: Fixture[]): string | null {
+  const final = fixtures.find((fixture) => fixture.round === "Final" && fixture.result);
+  if (!final?.result) return null;
+  const { homeGoals, awayGoals, extraTime, penalties } = final.result;
+  const home = penalties?.homeGoals ?? homeGoals + (extraTime?.homeGoals ?? 0);
+  const away = penalties?.awayGoals ?? awayGoals + (extraTime?.awayGoals ?? 0);
+  return home === away ? null : home > away ? final.homeId : final.awayId;
 }
 
 // ── Bracket view ──────────────────────────────────────────────────────────────
@@ -376,12 +189,11 @@ const FIXTURE_KEYS = {
 
 export function EuropeanCompetitionPage({ competition }: { competition: EuropeanPageCompetition }) {
   const config = EUROPEAN_PAGE_CONFIGS[competition];
-  const theme = config.theme;
   const [save, setSave] = useState<SaveGame | null>(null);
   const [saveChecked, setSaveChecked] = useState(false);
   const [tab, setTab] = useState<Tab>("tabla");
   const [selectedRound, setSelectedRound] = useState<string | null>(null);
-  const [phaseTab, setPhaseTab] = useState<PhaseTab>("liga");
+  const [phaseTab, setPhaseTab] = useState<PhaseTab | null>(null);
   const [selectedFixture, setSelectedFixture] = useState<Fixture | null>(null);
 
   const currentDate = usePlayersStore((s) => s.currentDate);
@@ -471,13 +283,15 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
 
   if (!ucl || !ucl.phase || !Array.isArray(ucl.participants)) {
     return (
-      <div className="p-6 text-center space-y-2">
-        <div className="text-4xl">
-          <Trophy className="h-10 w-10 text-white/90" />
-        </div>
-        <h2 className="text-xl font-bold">{config.emptyTitle}</h2>
-        <p className="text-muted-foreground">{config.emptyText}</p>
-      </div>
+      <CompetitionPage skin={competitionSkin(competition)}>
+        <CompetitionHeader
+          emblem={<CompetitionLogo competition={competition} className="h-full w-full" />}
+          eyebrow={config.eyebrow}
+          title={config.fullName}
+          stats={[{ label: "Equipos", value: 36 }]}
+        />
+        <CompetitionEmpty>{config.emptyText}</CompetitionEmpty>
+      </CompetitionPage>
     );
   }
 
@@ -600,65 +414,141 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
   ].sort((a, b) => a[1].matchday - b[1].matchday);
 
   const roundNames = jornadas.map(([r]) => r);
-  const activeRound = selectedRound ?? roundNames[0] ?? null;
+  // Se abre por donde va la competición: la primera jornada con algo por jugar.
+  const currentRound = jornadas.find(([, info]) => info.fixtures.some((f) => !f.result))?.[0];
+  const activeRound = selectedRound ?? currentRound ?? roundNames[roundNames.length - 1] ?? null;
+
+  const phaseText: Record<string, string> = {
+    league: "Fase de Liga — Sistema Suizo",
+    playoff: "Play-offs — Previa de Octavos",
+    r16: "Octavos de Final",
+    qf: "Cuartos de Final",
+    sf: "Semifinales",
+    final: "Gran Final",
+    done: "Temporada Finalizada",
+  };
+  const playedFixtures = fixtures.filter((fixture) => fixture.result);
+  const goals = playedFixtures.reduce(
+    (sum, fixture) =>
+      sum +
+      Number(fixture.result?.homeGoals ?? 0) +
+      Number(fixture.result?.awayGoals ?? 0) +
+      Number(fixture.result?.extraTime?.homeGoals ?? 0) +
+      Number(fixture.result?.extraTime?.awayGoals ?? 0),
+    0,
+  );
+  const scorers = continentalScorers(playedFixtures, 200);
+  const iParticipate = ucl.participants.includes(save.myTeamId);
+  const userEntry = userRank >= 0 ? sortedTable[userRank] : undefined;
+  const nextFixture = bracketFixtures
+    .filter(
+      (fixture) =>
+        !fixture.result &&
+        fixture.matchday > 0 &&
+        (fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId),
+    )
+    .sort((a, b) => a.matchday - b.matchday)[0];
+  const champion = ucl.phase === "done" ? finalWinner(fixtures) : null;
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="comp-hero px-4 md:px-6">
-        <div className="flex items-center gap-3">
-          <CompetitionLogo competition={competition} className="h-14 w-14" />
-          <div>
-            <h1 className="text-xl font-bold text-white">{config.fullName}</h1>
-            <p className={`${theme.headerAccent} text-sm`}>
-              {ucl.phase === "league" && "Fase de Liga — Sistema Suizo"}
-              {ucl.phase === "playoff" && "Play-offs — Previa de Octavos"}
-              {ucl.phase === "r16" && "Octavos de Final"}
-              {ucl.phase === "qf" && "Cuartos de Final"}
-              {ucl.phase === "sf" && "Semifinales"}
-              {ucl.phase === "final" && "Gran Final"}
-              {ucl.phase === "done" && "Temporada Finalizada"}
-            </p>
-          </div>
-        </div>
-      </div>
+    <CompetitionPage skin={competitionSkin(competition)}>
+      <CompetitionHeader
+        emblem={<CompetitionLogo competition={competition} className="h-full w-full" />}
+        eyebrow={config.eyebrow}
+        title={config.fullName}
+        status={phaseText[ucl.phase]}
+        statusClassName={config.headerAccent}
+        meta={save.season ? `Temporada ${save.season}` : undefined}
+        stats={[
+          { label: "Equipos", value: pendingLeagueSlots > 0 ? 36 : ucl.participants.length },
+          { label: "Partidos", value: playedFixtures.length },
+          { label: "Goles", value: goals, tone: "accent" },
+          {
+            label: "Por partido",
+            value: playedFixtures.length
+              ? (goals / playedFixtures.length).toLocaleString("es-ES", {
+                  maximumFractionDigits: 2,
+                })
+              : "—",
+            hint: "Media de goles por partido",
+          },
+        ]}
+        club={
+          iParticipate
+            ? {
+                teamId: save.myTeamId,
+                label: "Tu equipo",
+                value:
+                  drawState.leagueDone && userEntry
+                    ? `${userRank + 1}.º en la fase de liga`
+                    : "Clasificado",
+                detail:
+                  drawState.leagueDone && userEntry
+                    ? `${userEntry.points} puntos en ${userEntry.played} partidos`
+                    : "Pendiente del sorteo",
+              }
+            : {
+                teamId: save.myTeamId,
+                label: "Tu equipo",
+                value: "No participa",
+                detail: "Esta temporada",
+                out: true,
+              }
+        }
+      />
 
-      {/* Tabs */}
-      <div className="flex gap-1 px-4 py-2 border-b border-border bg-card">
-        {(
-          ["tabla", "clasificatorias", "partidos", ...(showBracket ? ["bracket"] : [])] as Tab[]
-        ).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`px-4 py-1.5 rounded text-sm font-medium transition-colors ${
-              tab === t
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            {t === "tabla"
-              ? "Tabla"
-              : t === "clasificatorias"
-                ? "Rondas clasificatorias"
-                : t === "partidos"
-                  ? "Partidos"
-                  : "Cuadro"}
-          </button>
-        ))}
-      </div>
+      {champion && <ChampionBanner teamId={champion} title={`Campeón de la ${config.shortName}`} />}
 
-      {/* Content */}
-      <div className="p-4">
+      {nextFixture && (
+        <NextMatch
+          homeId={nextFixture.homeId}
+          awayId={nextFixture.awayId}
+          round={roundLabel(nextFixture.round)}
+          date={europeanPageFixtureDate(competition, nextFixture.matchday, seasonStartYear)}
+        />
+      )}
+
+      <CompetitionTabs
+        label="Secciones de la competición"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: "tabla", label: "Tabla", icon: ListOrdered },
+          { value: "clasificatorias", label: "Rondas clasificatorias", icon: Milestone },
+          { value: "partidos", label: "Partidos", icon: Swords },
+          ...(showBracket ? [{ value: "bracket" as const, label: "Cuadro", icon: GitFork }] : []),
+        ]}
+      />
+
+      <div>
         {tab === "tabla" &&
           (drawState.leagueDone ? (
-            <div className="mx-auto w-full max-w-5xl">
+            <div className="cp-layout" data-side="">
               <EuropeanStandingsTable
                 table={displayTable}
                 userTeamId={save.myTeamId}
                 save={save}
                 competition={competition}
               />
+              <aside className="cp-side">
+                <ScorersCard
+                  icon={Target}
+                  title="Máximos goleadores"
+                  rows={scorers.filter((row) => row.goals > 0)}
+                  myTeamId={save.myTeamId}
+                  emptyText="Aún no hay goles registrados."
+                />
+                <ScorersCard
+                  icon={Footprints}
+                  title="Máximos asistentes"
+                  metric="assists"
+                  rows={scorers
+                    .filter((row) => row.assists > 0)
+                    .sort((a, b) => b.assists - a.assists || b.goals - a.goals)}
+                  myTeamId={save.myTeamId}
+                  emptyText="Aún no hay asistencias registradas."
+                />
+              </aside>
             </div>
           ) : (
             leaguePreDrawPanel
@@ -711,7 +601,7 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
                   phaseBuckets[phaseBuckets.length - 1];
 
                 return (
-                  <div className="space-y-3">
+                  <div className="cp-stack">
                     {!drawState.playoffDone &&
                       leagueFixtures.length > 0 &&
                       leagueFixtures.every((fixture) => fixture.result) && (
@@ -734,32 +624,24 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
                     )}
                     {/* Phase sub-tabs */}
                     {phaseBuckets.length > 1 && (
-                      <div className="flex gap-1 flex-wrap border-b border-border/50 pb-2">
-                        {phaseBuckets.map((b) => {
-                          const locked = PHASE_TAB_ORDER.indexOf(b.key) > maxUnlockedIdx;
-                          return (
-                            <button
-                              key={b.key}
-                              disabled={locked}
-                              onClick={() => {
-                                if (!locked) {
-                                  setPhaseTab(b.key);
-                                  setSelectedRound(null);
-                                }
-                              }}
-                              className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
-                                locked
-                                  ? "bg-muted/40 text-muted-foreground/50 cursor-not-allowed"
-                                  : activePhase?.key === b.key
-                                    ? theme.phaseActive
-                                    : "bg-muted text-muted-foreground hover:bg-muted/80"
-                              }`}
-                            >
-                              {b.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <CompetitionSteps
+                        label="Fases"
+                        value={activePhase?.key ?? null}
+                        onChange={(key) => {
+                          setPhaseTab(key as PhaseTab);
+                          setSelectedRound(null);
+                        }}
+                        steps={phaseBuckets.map((bucket) => ({
+                          id: bucket.key,
+                          label: bucket.label,
+                          done: bucket.fxs.every((fixture) => fixture.result),
+                          detail: `${bucket.fxs.filter((fixture) => fixture.result).length}/${bucket.fxs.length} jugados`,
+                          mine: bucket.fxs.some(
+                            (fixture) =>
+                              fixture.homeId === save.myTeamId || fixture.awayId === save.myTeamId,
+                          ),
+                        }))}
+                      />
                     )}
 
                     {activePhase &&
@@ -767,46 +649,24 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
                         if (activePhase.key === "liga") {
                           // Jornada selector
                           return (
-                            <div className="space-y-3">
+                            <div className="cp-stack">
                               {roundNames.length > 0 && (
-                                <div className="flex gap-1 flex-wrap">
-                                  {roundNames.map((r) => {
-                                    const info = jornadas.find(([name]) => name === r);
-                                    const md = info ? info[1].matchday : 0;
-                                    const hasUser = info
-                                      ? info[1].fixtures.some(
-                                          (f) =>
-                                            f.homeId === save.myTeamId ||
-                                            f.awayId === save.myTeamId,
-                                        )
-                                      : false;
-                                    return (
-                                      <button
-                                        key={r}
-                                        onClick={() => setSelectedRound(r)}
-                                        className={`px-3 py-1 rounded text-xs font-medium transition-colors relative ${
-                                          activeRound === r
-                                            ? theme.roundActive
-                                            : "bg-muted text-muted-foreground hover:bg-muted/80"
-                                        }`}
-                                      >
-                                        {r}
-                                        <span className="ml-1 text-[0.6rem] opacity-70">
-                                          {europeanPageFixtureDate(
-                                            competition,
-                                            md,
-                                            seasonStartYear,
-                                          )}
-                                        </span>
-                                        {hasUser && (
-                                          <span
-                                            className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ${theme.userDot}`}
-                                          />
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
+                                <CompetitionSteps
+                                  label="Jornadas"
+                                  compact
+                                  value={activeRound}
+                                  onChange={setSelectedRound}
+                                  steps={jornadas.map(([name, info]) => ({
+                                    id: name,
+                                    label: name,
+                                    detail: europeanPageFixtureDate(
+                                      competition,
+                                      info.matchday,
+                                      seasonStartYear,
+                                    ),
+                                    done: info.fixtures.every((fixture) => fixture.result),
+                                  }))}
+                                />
                               )}
                               {activeRound &&
                                 (() => {
@@ -815,55 +675,38 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
                                   const [, { matchday, fixtures: fxs }] = info;
                                   const played = fxs.filter((f) => f.result).length;
                                   return (
-                                    <div className="rounded-lg border border-border overflow-hidden">
-                                      <div
-                                        className={`${theme.roundHeaderBg} px-4 py-2.5 flex items-center justify-between`}
-                                      >
-                                        <div>
-                                          <span className={`text-sm font-bold ${theme.roundTitle}`}>
-                                            {activeRound}
-                                          </span>
-                                          <span className={`ml-2 text-xs ${theme.roundMeta}`}>
-                                            {europeanPageFixtureDate(
-                                              competition,
-                                              matchday,
-                                              seasonStartYear,
-                                            )}
-                                          </span>
-                                        </div>
-                                        <span className={`text-xs ${theme.roundMeta}`}>
-                                          {played}/{fxs.length} jugados
-                                        </span>
-                                      </div>
-                                      <div className="divide-y divide-border">
-                                        {fxs
-                                          .sort((a, b) => {
-                                            const aUser =
-                                              a.homeId === save.myTeamId ||
-                                              a.awayId === save.myTeamId;
-                                            const bUser =
-                                              b.homeId === save.myTeamId ||
-                                              b.awayId === save.myTeamId;
-                                            return aUser === bUser ? 0 : aUser ? -1 : 1;
-                                          })
-                                          .map((f) => (
-                                            <FixtureRow
-                                              key={f.id}
-                                              f={f}
-                                              myTeamId={save.myTeamId}
-                                              fixtures={fixtures}
-                                              userRowClass={theme.userRow}
-                                              onClick={setSelectedFixture}
-                                            />
-                                          ))}
-                                      </div>
-                                    </div>
+                                    <MatchPanel
+                                      title={activeRound}
+                                      detail={europeanPageFixtureDate(
+                                        competition,
+                                        matchday,
+                                        seasonStartYear,
+                                      )}
+                                      aside={`${played}/${fxs.length} jugados`}
+                                    >
+                                      {[...fxs]
+                                        .sort((a, b) => {
+                                          const mine = (f: Fixture) =>
+                                            f.homeId === save.myTeamId || f.awayId === save.myTeamId
+                                              ? 1
+                                              : 0;
+                                          return mine(b) - mine(a);
+                                        })
+                                        .map((f) => (
+                                          <FixtureRow
+                                            key={f.id}
+                                            fixture={f}
+                                            myTeamId={save.myTeamId}
+                                            onOpen={setSelectedFixture}
+                                          />
+                                        ))}
+                                    </MatchPanel>
                                   );
                                 })()}
                               {leagueFixtures.length === 0 && (
-                                <p className="text-muted-foreground text-sm text-center py-8">
+                                <CompetitionEmpty>
                                   Los partidos aparecerán aquí tras el sorteo de la fase de liga.
-                                </p>
+                                </CompetitionEmpty>
                               )}
                             </div>
                           );
@@ -871,8 +714,9 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
 
                         return (
                           <KnockoutTieList
+                            title={activePhase.label}
                             fixtures={activePhase.fxs}
-                            competition={competition}
+                            myTeamId={save.myTeamId}
                             onOpenFixture={setSelectedFixture}
                           />
                         );
@@ -881,24 +725,18 @@ export function EuropeanCompetitionPage({ competition }: { competition: European
                 );
               })())}
 
-        {tab === "bracket" &&
-          (competition === "ucl" ? (
-            <UclBracketView
-              bracket={bracketSlots}
-              fixtures={bracketFixtures}
-              onOpenFixture={setSelectedFixture}
-            />
-          ) : (
-            <EuropeanKnockoutBracket
-              competition={competition}
-              bracket={bracketSlots}
-              fixtures={bracketFixtures}
-              onOpenFixture={setSelectedFixture}
-            />
-          ))}
+        {tab === "bracket" && (
+          <EuropeanKnockoutBracket
+            competitionName={config.shortName}
+            bracket={bracketSlots}
+            fixtures={bracketFixtures}
+            myTeamId={save.myTeamId}
+            onOpenFixture={setSelectedFixture}
+          />
+        )}
       </div>
 
       <MatchStatsModal fixture={selectedFixture} onClose={() => setSelectedFixture(null)} />
-    </div>
+    </CompetitionPage>
   );
 }

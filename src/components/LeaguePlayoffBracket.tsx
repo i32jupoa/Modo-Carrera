@@ -13,7 +13,7 @@
  *   mejor de 3, forma reciente y acceso a jugarlo si es del usuario).
  */
 import { useMemo, useState } from "react";
-import { CalendarDays, Eye, Play, Trophy } from "lucide-react";
+import { CalendarDays, GitFork, Play, Swords, Trophy } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -27,6 +27,11 @@ import { FormChips } from "@/components/ContinentalMatchPreview";
 import { LEAGUES, teamById } from "@/data/teams";
 import type { Fixture } from "@/lib/season";
 import { formatContinentalDate, matchScorers, teamForm } from "@/lib/continentalView";
+import { CompetitionBracket } from "@/components/competition/CompetitionBracket";
+import { CompetitionTabs, MatchPanel } from "@/components/competition/CompetitionUi";
+import { FixtureRow } from "@/components/competition/FixtureRow";
+import { TieBlock } from "@/components/competition/KnockoutTieList";
+import type { BracketRound } from "@/lib/knockoutTie";
 import { resolveMlsGameWinner } from "@/lib/leagueFormats/mlsFormat";
 
 export type PlayoffTieView = {
@@ -91,89 +96,82 @@ export function playoffTieScore(tie: PlayoffTieView): { a: number; b: number; pl
   };
 }
 
-function TieMatchButton({
-  fixture,
-  tie,
-  myTeamId,
-  onOpen,
-}: {
-  fixture: Fixture;
-  tie: PlayoffTieView;
-  myTeamId?: string;
-  onOpen: (fixture: Fixture, tie: PlayoffTieView) => void;
-}) {
-  const result = fixture.result;
-  const mine = fixture.homeId === myTeamId || fixture.awayId === myTeamId;
-  const totalHome = result ? result.homeGoals + (result.extraTime?.homeGoals ?? 0) : 0;
-  const totalAway = result ? result.awayGoals + (result.extraTime?.awayGoals ?? 0) : 0;
-  const scorers = result ? matchScorers(fixture) : { home: [], away: [] };
+/** Cuántas llaves tiene cada ronda según su nombre; null si no es de cuadro. */
+function stageSize(tie: PlayoffTieView): number | null {
+  const label = tie.label.toLowerCase();
+  if (isMlsTie(tie)) {
+    if (label.includes("primera ronda")) return 8;
+    if (label.includes("semifinal de conferencia")) return 4;
+    if (label.includes("final de conferencia")) return 2;
+    return label.includes("mls cup") ? 1 : null;
+  }
+  if (label.includes("octavos")) return 8;
+  if (label.includes("cuartos")) return 4;
+  if (label.includes("semifinal")) return 2;
+  return /\bfinal\b/.test(label) ? 1 : null;
+}
 
-  const side = (teamId: string, won: boolean, align: "left" | "right") => (
-    <span
-      className={`flex min-w-0 items-center gap-2 ${align === "right" ? "flex-row-reverse text-right" : ""}`}
-    >
-      <TeamLogo teamName={teamName(teamId)} leagueName={leagueNameOf(teamId)} size={28} />
-      <span
-        className={`truncate text-sm ${
-          won ? "font-black" : result ? "font-medium text-muted-foreground" : "font-semibold"
-        } ${teamId === myTeamId ? "text-primary" : ""}`}
-      >
-        {teamName(teamId)}
-      </span>
-    </span>
-  );
+const STAGE_NAMES: Record<number, string> = {
+  8: "Octavos",
+  4: "Cuartos",
+  2: "Semifinales",
+  1: "Final",
+};
+const MLS_STAGE_NAMES: Record<number, string> = {
+  8: "Primera ronda",
+  4: "Semifinal de conf.",
+  2: "Final de conf.",
+  1: "MLS Cup",
+};
 
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(fixture, tie)}
-      aria-label={`${teamName(fixture.homeId)} contra ${teamName(fixture.awayId)}${
-        result ? `, ${totalHome} a ${totalAway}. Ver detalle` : ". Ver previa"
-      }`}
-      className={`group w-full rounded-xl border bg-card/60 p-3 text-left transition hover:bg-card ${
-        mine ? "border-primary/60" : "border-border/70"
-      }`}
-      style={mine ? { boxShadow: "inset 3px 0 0 var(--primary)" } : undefined}
-    >
-      <span className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.65rem] font-bold uppercase tracking-wide text-muted-foreground">
-        <span className="text-primary">{playoffLegLabel(fixture, tie.fixtures)}</span>
-        <span className="font-medium normal-case tracking-normal">
-          {formatContinentalDate(fixture.date)}
-        </span>
-        {mine && (
-          <span className="rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[0.55rem] font-black uppercase tracking-wider text-primary">
-            Tu partido
-          </span>
-        )}
-        <span className="ml-auto flex items-center gap-1 font-semibold normal-case tracking-normal opacity-0 transition group-hover:opacity-100">
-          <Eye className="h-3.5 w-3.5" /> {result ? "Detalle" : "Previa"}
-        </span>
-      </span>
-      <span className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-        {side(fixture.homeId, !!result && totalHome > totalAway, "right")}
-        <span className="shrink-0 rounded-lg bg-primary/10 px-2.5 py-1 text-center text-lg font-black tabular-nums">
-          {result ? `${totalHome} – ${totalAway}` : "vs"}
-        </span>
-        {side(fixture.awayId, !!result && totalAway > totalHome, "left")}
-      </span>
-      {result?.extraTime && (
-        <span className="mt-1 block text-center text-[0.65rem] font-bold text-muted-foreground">
-          Tras prórroga ({result.homeGoals}–{result.awayGoals} en 90')
-        </span>
-      )}
-      {result?.penalties && (
-        <span className="mt-1 block text-center text-[0.65rem] font-bold text-muted-foreground">
-          Penaltis: {result.penalties.homeGoals}–{result.penalties.awayGoals}
-        </span>
-      )}
-      {result && (scorers.home.length > 0 || scorers.away.length > 0) && (
-        <span className="mt-2 grid grid-cols-2 gap-2 border-t border-border/50 pt-2 text-[0.68rem] leading-relaxed text-muted-foreground">
-          <span className="text-right">{scorers.home.join(" · ") || "—"}</span>
-          <span>{scorers.away.join(" · ") || "—"}</span>
-        </span>
-      )}
-    </button>
-  );
+/**
+ * Cuadros que se pueden dibujar con estas eliminatorias: uno por torneo
+ * (Apertura y Clausura van aparte). Solo cuenta desde la primera ronda
+ * completa; las que faltan salen como plazas por decidir.
+ */
+export function playoffBrackets(
+  ties: PlayoffTieView[],
+): { id: string; title: string; rounds: BracketRound[] }[] {
+  const groups = new Map<string, PlayoffTieView[]>();
+  for (const tie of ties) {
+    if (stageSize(tie) === null) continue;
+    const title = isMlsTie(tie) ? "Playoffs MLS" : tie.label.split(" · ")[0];
+    groups.set(title, [...(groups.get(title) ?? []), tie]);
+  }
+  return [...groups.entries()].flatMap(([title, list]) => {
+    const names = isMlsTie(list[0]) ? MLS_STAGE_NAMES : STAGE_NAMES;
+    const at = (size: number) => list.filter((tie) => stageSize(tie) === size);
+    const start = [8, 4, 2].find((size) => at(size).length === size);
+    if (!start) return [];
+    const sizes = [8, 4, 2, 1].filter((size) => size <= start);
+    if (sizes.some((size) => at(size).length > size)) return [];
+    return [
+      {
+        id: title,
+        title,
+        rounds: sizes.map((size) => ({
+          id: `${title}-${size}`,
+          label: names[size],
+          size,
+          ties: at(size).map((tie) => {
+            const score = playoffTieScore(tie);
+            const first = tie.fixtures[0];
+            const penalties = tie.fixtures[tie.fixtures.length - 1]?.result?.penalties;
+            return {
+              id: tie.tieId,
+              teamA: first?.homeId,
+              teamB: first?.awayId,
+              scoreA: score.played ? score.a : null,
+              scoreB: score.played ? score.b : null,
+              winner: tie.winnerId,
+              note: penalties && tie.winnerId ? "Penaltis" : undefined,
+              legs: tie.fixtures,
+            };
+          }),
+        })),
+      },
+    ];
+  });
 }
 
 /**
@@ -279,8 +277,8 @@ export function LeaguePlayoffMatchPreview({
 }
 
 /**
- * Cuadro completo: eliminatorias agrupadas por ronda, en tarjetas
- * legibles, con detalle Champions para los jugados y previa para los
+ * Cuadro completo: el dibujo del torneo cuando sus rondas lo
+ * permiten y las eliminatorias agrupadas por ronda, en filas, con detalle Champions para los jugados y previa para los
  * pendientes. Lo usan la pestaña Playoffs de clasificación y la vista
  * de playoffs del calendario de jornadas.
  */
@@ -303,6 +301,13 @@ export function LeaguePlayoffBracket({
     return [...byLabel.entries()];
   }, [ties]);
 
+  const [tab, setTab] = useState<"partidos" | "cuadro">("partidos");
+  const brackets = useMemo(() => playoffBrackets(ties), [ties]);
+  const openFixture = (fixture: Fixture) => {
+    const tie = ties.find((candidate) => candidate.fixtures.some((leg) => leg.id === fixture.id));
+    if (tie) setSelected({ fixture, tie });
+  };
+
   if (ties.length === 0) {
     return (
       <p className="px-4 py-6 text-center text-sm text-muted-foreground">
@@ -312,94 +317,82 @@ export function LeaguePlayoffBracket({
   }
 
   return (
-    <div className="space-y-5" aria-label="Eliminatorias de playoff">
-      {rounds.map(([label, roundTies]) => (
-        <section key={label} aria-label={label}>
-          <h3 className="mb-2 flex items-center gap-2 text-[0.68rem] font-black uppercase tracking-wider text-muted-foreground">
-            <Trophy className="h-3.5 w-3.5 text-primary" />
-            {label}
-          </h3>
-          <div className="grid gap-3 lg:grid-cols-2">
-            {roundTies.map((tie) => {
-              const first = tie.fixtures[0];
-              const score = playoffTieScore(tie);
-              const penalties = tie.fixtures[tie.fixtures.length - 1]?.result?.penalties;
-              const mine = first && (first.homeId === myTeamId || first.awayId === myTeamId);
-              return (
-                <article
-                  key={tie.tieId}
-                  className={`rounded-2xl border bg-muted/10 p-3 ${
-                    mine ? "border-primary/50" : "border-border/60"
-                  }`}
-                >
-                  {first && (
-                    <header className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                      <span className="flex min-w-0 items-center gap-2 text-sm font-bold">
-                        <TeamLogo
-                          teamName={teamName(first.homeId)}
-                          leagueName={leagueNameOf(first.homeId)}
-                          size={24}
-                        />
-                        <span
-                          className={
-                            tie.winnerId === first.homeId ? "font-black text-emerald-300" : ""
-                          }
-                        >
-                          {teamName(first.homeId)}
-                        </span>
-                        <span className="font-black tabular-nums">
-                          {score.played ? `${score.a} – ${score.b}` : "vs"}
-                        </span>
-                        <span
-                          className={
-                            tie.winnerId === first.awayId ? "font-black text-emerald-300" : ""
-                          }
-                        >
-                          {teamName(first.awayId)}
-                        </span>
-                        <TeamLogo
-                          teamName={teamName(first.awayId)}
-                          leagueName={leagueNameOf(first.awayId)}
-                          size={24}
-                        />
-                      </span>
-                      <span className="text-[0.62rem] font-bold uppercase tracking-wider text-muted-foreground">
-                        {isMlsTie(tie)
-                          ? tie.fixtures.length > 1
+    <div className="cp-scope cp-stack" aria-label="Eliminatorias de playoff">
+      {brackets.length > 0 && (
+        <CompetitionTabs
+          label="Secciones de los playoffs"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: "partidos", label: "Partidos", icon: Swords },
+            { value: "cuadro", label: "Cuadro", icon: GitFork },
+          ]}
+        />
+      )}
+      {tab === "cuadro" && brackets.length > 0
+        ? brackets.map((bracket) => (
+            <CompetitionBracket
+              key={bracket.id}
+              title={bracket.title}
+              subtitle="El camino se dibuja al conocerse los cruces"
+              rounds={bracket.rounds}
+              openDraw
+              openPending
+              myTeamId={myTeamId}
+              onOpenFixture={openFixture}
+            />
+          ))
+        : rounds.map(([label, roundTies]) => (
+            <section key={label} aria-label={label}>
+              <MatchPanel
+                as="h3"
+                title={label}
+                aside={`${roundTies.filter((tie) => tie.winnerId).length}/${roundTies.length} decididas`}
+              >
+                {roundTies.map((tie) => {
+                  const first = tie.fixtures[0];
+                  if (!first) return null;
+                  const score = playoffTieScore(tie);
+                  const penalties = tie.fixtures[tie.fixtures.length - 1]?.result?.penalties;
+                  return (
+                    <TieBlock
+                      key={tie.tieId}
+                      teamA={first.homeId}
+                      teamB={first.awayId}
+                      goals={score.played ? [score.a, score.b] : null}
+                      winner={tie.winnerId}
+                      winnerVerb="Pasa"
+                      meta={
+                        tie.fixtures.length <= 1
+                          ? "Partido único"
+                          : isMlsTie(tie)
                             ? "Serie al mejor de 3"
-                            : "Partido único"
-                          : tie.fixtures.length > 1
-                            ? "Global · ida y vuelta"
-                            : "Partido único"}
-                        {penalties && tie.winnerId
-                          ? ` · pen. ${penalties.homeGoals}-${penalties.awayGoals}`
-                          : ""}
-                      </span>
-                    </header>
-                  )}
-                  <div className="space-y-2">
-                    {tie.fixtures.map((fixture) => (
-                      <TieMatchButton
-                        key={fixture.id}
-                        fixture={fixture}
-                        tie={tie}
-                        myTeamId={myTeamId}
-                        onOpen={(f, t) => setSelected({ fixture: f, tie: t })}
-                      />
-                    ))}
-                  </div>
-                  {tie.winnerId && (
-                    <p className="mt-2 flex items-center gap-1.5 text-xs font-black text-emerald-300">
-                      <Trophy className="h-3.5 w-3.5" />
-                      Pasa {teamName(tie.winnerId)}
-                    </p>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+                            : "Global · ida y vuelta"
+                      }
+                      note={
+                        penalties && tie.winnerId
+                          ? `Pen. ${penalties.homeGoals}–${penalties.awayGoals}`
+                          : undefined
+                      }
+                      myTeamId={myTeamId}
+                    >
+                      {tie.fixtures.map((fixture) => (
+                        <FixtureRow
+                          key={fixture.id}
+                          fixture={fixture}
+                          myTeamId={myTeamId}
+                          label={playoffLegLabel(fixture, tie.fixtures)}
+                          showScorers
+                          openPending
+                          onOpen={(f) => setSelected({ fixture: f, tie })}
+                        />
+                      ))}
+                    </TieBlock>
+                  );
+                })}
+              </MatchPanel>
+            </section>
+          ))}
 
       {selected?.fixture.result ? (
         <MatchStatsModal fixture={selected.fixture} onClose={() => setSelected(null)} />

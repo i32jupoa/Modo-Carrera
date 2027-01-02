@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 import { NewsCenter } from "./NewsCenter";
+import { inboxPeriod, prettyText } from "./inboxEntries";
 import type { SaveGame } from "@/lib/store";
 import { useNotificationsStore } from "@/store/notificationsStore";
 
@@ -127,11 +128,9 @@ describe("NewsCenter (Fase J)", () => {
   it("feed «Todo» mezcla buzón, mercado y noticias con su origen y badge total", () => {
     const { el } = renderCenter();
     const text = el.textContent ?? "";
-    expect(el.querySelector("h1")?.textContent).toBe("Novedades");
+    expect(el.querySelector("h1")?.textContent).toBe("Buzón");
     // Las tres fuentes, etiquetadas.
-    expect(text).toContain("Buzón");
-    expect(text).toContain("Mercado y chat");
-    expect(text).toContain("Noticias");
+    for (const tab of ["Club", "Mercado", "Noticias"]) expect(text).toContain(tab);
     expect(text).toContain("Ingreso por avanzar en copa.");
     expect(text).toContain("Un club ha ofertado por tu jugador.");
     expect(text).toContain("Mi Club");
@@ -152,12 +151,46 @@ describe("NewsCenter (Fase J)", () => {
     expect(persisted.news?.stories[0].read).toBe(true);
   });
 
-  it("pestaña Mercado: abrir una oferta navega a /transfers y la marca leída", () => {
+  it("pestaña Mercado: abrir una oferta la marca leída y su botón lleva al mercado", () => {
     const { el, onNavigate } = renderCenter();
-    clickButton(el, (b) => b.textContent?.trim().startsWith("Mercado y chat"));
+    clickButton(el, (b) => b.textContent?.trim().startsWith("Mercado") ?? false);
     clickButton(el, (b) => (b.getAttribute("aria-label") ?? "").includes("Oferta recibida"));
-    expect(onNavigate).toHaveBeenCalledWith("/transfers", { q: "", tab: "offers" });
     expect(useNotificationsStore.getState().items[0].read).toBe(true);
+    expect(onNavigate).not.toHaveBeenCalled();
+    clickButton(el, (b) => b.textContent === "Ver las ofertas");
+    expect(onNavigate).toHaveBeenCalledWith("/transfers", { q: "", tab: "offers" });
+  });
+
+  it("«Solo sin leer» conserva en la lista el mensaje que se acaba de abrir", () => {
+    const { el } = renderCenter();
+    act(() => el.querySelector<HTMLInputElement>(".ib-switch input")!.click());
+    clickButton(el, (b) => (b.getAttribute("aria-label") ?? "").includes("Premio de copa"));
+    expect(el.querySelectorAll(".ib-row")).toHaveLength(3);
+    expect(el.querySelectorAll(".ib-row[data-unread]")).toHaveLength(2);
+    expect(el.querySelector(".ib-read h2")?.textContent).toBe("Premio de copa");
+  });
+
+  it("los mensajes del chat ni salen en el buzón ni se marcan como leídos", () => {
+    const { items } = useNotificationsStore.getState();
+    useNotificationsStore.setState({
+      items: [
+        ...items,
+        {
+          id: "chat-1",
+          kind: "mailbox",
+          section: "mailbox",
+          text: "Jugador Prueba te ha escrito.",
+          date: "2026-09-08",
+          read: false,
+        },
+      ],
+      counts: { deals: 0, offers: 1, mailbox: 1 },
+    });
+    const { el } = renderCenter();
+    expect(el.textContent).not.toContain("te ha escrito");
+    expect(el.textContent).not.toContain("Chat");
+    clickButton(el, (b) => (b.textContent ?? "").includes("Marcar todo como leído"));
+    expect(useNotificationsStore.getState().items.map((item) => item.read)).toEqual([true, false]);
   });
 
   it("marcar todo como leído actúa sobre las tres fuentes", () => {
@@ -168,5 +201,24 @@ describe("NewsCenter (Fase J)", () => {
     expect(persisted.news?.stories[0].read).toBe(true);
     expect(useNotificationsStore.getState().items[0].read).toBe(true);
     expect(el.textContent).not.toContain("Marcar todo como leído");
+  });
+});
+
+describe("textos del buzón", () => {
+  it("escribe fechas y millones en español", () => {
+    expect(prettyText("Ofrece 56.0M € y 1.5 M € hasta el 2028-06-30.")).toBe(
+      "Ofrece 56 M € y 1,5 M € hasta el 30 de junio de 2028.",
+    );
+  });
+
+  it("agrupa por cercanía y después por mes", () => {
+    const periods = ["2027-03-12", "2027-03-11", "2027-03-07", "2027-03-01", "2026-12-30"];
+    expect(periods.map((date) => inboxPeriod(date, "2027-03-12"))).toEqual([
+      "Hoy",
+      "Ayer",
+      "Últimos 7 días",
+      "Marzo de 2027",
+      "Diciembre de 2026",
+    ]);
   });
 });

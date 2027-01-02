@@ -1,0 +1,23 @@
+Fotos de fondo de las pantallas de Competiciones.
+
+Guarda aquí cada imagen con este nombre exacto (vale .webp, .png o .jpg):
+
+  liga              Liga
+  copa              Copa
+  champions         Champions League
+  europa            Europa League
+  conference        Conference League
+  libertadores      Copa Libertadores
+  sudamericana      Copa Sudamericana
+  afc               AFC Champions League
+  supercopas        Supercopas
+  concacaf          Concacaf Champions Cup
+  intercontinental  Intercontinental
+
+Formato horizontal 16:9. Lo ideal es WebP de 1672x941 (calidad 80): pesa
+mucho menos que el PNG.
+
+Mientras una foto no exista se ve el fondo dibujado con los colores de la
+competición. Al cambiar una foto que ya estaba, sube PHOTO_VERSION en
+src/components/competition/CompetitionBackdrop.tsx para que el navegador no
+muestre la anterior.

@@ -3,8 +3,7 @@
  * competiciones (UCL/UEL/UECL) que antes eran tres rutas duplicadas.
  * Se comprueba mismo aspecto/comportamiento observable: estado sin
  * partida con su nombre, cabecera y color por competición, tabla,
- * partidos de la jornada y cuadro (UclBracketView en Champions,
- * EuropeanKnockoutBracket en Europa/Conference).
+ * partidos de la jornada y cuadro.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement, type ReactElement } from "react";
@@ -107,7 +106,7 @@ const CASES: Array<{
     shortName: "Champions League",
     fullName: "UEFA Champions League",
     accentClass: "text-blue-300",
-    bracketSubtitle: /Champions League · Dos caminos|Camino a la final/,
+    bracketSubtitle: /Champions League · Dos caminos/,
   },
   {
     competition: "uel",

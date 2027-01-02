@@ -1,47 +1,37 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { Bell } from "lucide-react";
+import { useEffect, useState } from "react";
 import { loadSave, saveSaveWithRetry, type SaveGame } from "@/lib/store";
+import { usePlayersStore } from "@/store/playersStore";
 import { NewsCenter } from "@/components/news/NewsCenter";
+import { PlayersLoading } from "@/components/PlayersLoading";
 
-/**
- * /mailbox es ahora el centro de novedades unificado (Fase J, P1-11):
- * buzón + mercado/chat + noticias en una vista (NewsCenter). La ruta se
- * conserva para no romper enlaces ni badges existentes.
- */
-export const Route = createFileRoute("/mailbox")({ component: NewsCenterPage });
+/** Buzón: club, mercado y noticias en una sola bandeja (NewsCenter). */
+export const Route = createFileRoute("/mailbox")({ component: MailboxPage });
 
-function NewsCenterPage() {
+function MailboxPage() {
   const navigate = useNavigate();
-  const [save, setSave] = useState<SaveGame | null>(() => loadSave());
+  const currentDate = usePlayersStore((state) => state.currentDate);
+  const [save, setSave] = useState<SaveGame | null>(null);
 
-  if (!save) {
-    return (
-      <div className="mx-auto max-w-3xl p-4 md:p-6">
-        <section className="rounded-2xl border border-border/60 bg-card/60 p-8 text-center">
-          <Bell className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
-          <h1 className="mt-3 text-xl font-black">Novedades</h1>
-          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            No hay una partida cargada: crea una carrera nueva o continúa la tuya para ver el buzón,
-            el mercado y las noticias de tu club.
-          </p>
-          <a
-            href="/"
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-black text-primary-foreground transition hover:brightness-110"
-          >
-            Crear o continuar partida
-          </a>
-        </section>
-      </div>
-    );
-  }
+  useEffect(() => {
+    // Sin partida, la raíz ya muestra su aviso (NoSaveState). Al avanzar el
+    // día hay que releerla: llegan mensajes y la copia anterior caduca.
+    const loaded = loadSave();
+    if (loaded) setSave(loaded);
+  }, [currentDate]);
 
+  if (!save) return <PlayersLoading message="Abriendo el buzón…" />;
   return (
     <NewsCenter
       save={save}
-      onPersistSave={(nextSave) => {
-        if (!saveSaveWithRetry(nextSave)) return;
-        setSave(nextSave);
+      onPersistSave={(next) => {
+        // Solo cambia lo leído: el resto sale de la partida más reciente.
+        const latest: SaveGame = {
+          ...(loadSave() ?? next),
+          seasonNotifications: next.seasonNotifications,
+          news: next.news,
+        };
+        if (saveSaveWithRetry(latest)) setSave(latest);
       }}
       onNavigate={(to, search) => {
         void navigate({ to: to as never, search: search as never });

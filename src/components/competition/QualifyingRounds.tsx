@@ -1,23 +1,18 @@
-import { ArrowRight, CalendarDays, Check, ChevronRight, Play, Trophy } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { LEAGUES, teamById, type LeagueId } from "@/data/teams";
-import { TeamBadge } from "@/components/TeamBadge";
-import { TeamLogo } from "@/components/TeamLogo";
 import type { Fixture } from "@/lib/season";
 import type { SaveGame } from "@/lib/store";
 import { getCeremonyReveal, type DrawCeremonyKey } from "@/lib/drawCeremonies";
 import { getSeasonStartYear } from "@/lib/season/calendarFactory";
 import { PreDrawPanel } from "@/components/PreDrawPanel";
+import { ClubCrest, clubName, CompetitionEmpty, MatchPanel } from "./CompetitionUi";
+import { FixtureRow } from "./FixtureRow";
+import { TieBlock } from "./KnockoutTieList";
 
 /**
- * Rondas clasificatorias europeas con el mismo lenguaje visual que el
- * cuadro de eliminatorias de la propia competición: cabecera con el color
- * de la competición, camino hacia la fase de liga, tarjeta por
- * eliminatoria con escudos contenidos, global (con prórroga/penaltis),
- * clasificado destacado, ida y vuelta clicables solo cuando ya se han
- * jugado (ficha del partido, como en Champions) y la eliminatoria del
- * usuario resaltada con su próximo partido. Antes del sorteo, anti-spoiler:
- * solo clasificados y fecha.
+ * Rondas clasificatorias europeas: el camino hacia la fase de liga y, por
+ * ronda, sus eliminatorias en filas con el global y los dos partidos (solo
+ * se abren los jugados). Antes del sorteo, solo clasificados y fecha.
  */
 
 export type QualifyingCompetition = "ucl" | "uel" | "uecl";
@@ -44,29 +39,6 @@ const LOSER_TEXT: Record<QualifyingCompetition, string> = {
   uel: "Los perdedores caen a la Conference League.",
   uecl: "Los perdedores quedan fuera de Europa esta temporada.",
 };
-
-function teamName(id: string): string {
-  try {
-    return teamById(id).name;
-  } catch {
-    return id;
-  }
-}
-
-function teamCrest(id: string, size = 30) {
-  try {
-    const team = teamById(id);
-    return (
-      <TeamLogo
-        teamName={team.name}
-        leagueName={LEAGUES[team.league as LeagueId]?.name ?? team.league}
-        size={size}
-      />
-    );
-  } catch {
-    return <TeamBadge teamId={id} size={size} />;
-  }
-}
 
 function goalsFor(fixture: Fixture, teamId: string): number {
   if (!fixture.result) return 0;
@@ -169,64 +141,6 @@ export function buildQualifyingTies(fixtures: Fixture[], myTeamId: string): Qual
   );
 }
 
-function tieStatus(tie: QualifyingTie): string {
-  if (tie.winnerId) return `Clasifica ${teamName(tie.winnerId)}`;
-  if (tie.complete) return "Global empatado";
-  if (tie.aggregate) return "En juego · global parcial";
-  return "Pendiente";
-}
-
-function TeamRow({
-  teamId,
-  goals,
-  isWinner,
-  isLoser,
-  mine,
-}: {
-  teamId: string;
-  goals: number | null;
-  isWinner: boolean;
-  isLoser: boolean;
-  mine: boolean;
-}) {
-  return (
-    <div
-      data-qualifying-team={teamId}
-      data-winner={isWinner || undefined}
-      className={`flex min-w-0 items-center gap-2.5 rounded-xl px-2.5 py-2 ${
-        isWinner ? "bg-[color-mix(in_oklab,var(--comp-accent,var(--primary))_14%,transparent)]" : ""
-      } ${isLoser ? "opacity-55" : ""}`}
-    >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-background/60 ring-1 ring-border/60">
-        {teamCrest(teamId, 30)}
-      </span>
-      <span
-        className={`min-w-0 flex-1 truncate text-sm ${isWinner ? "font-black" : "font-semibold"}`}
-      >
-        {teamName(teamId)}
-        {mine && (
-          <span className="ml-2 rounded-full bg-primary/15 px-1.5 py-0.5 text-[0.6rem] font-black uppercase tracking-wide text-primary">
-            Tu club
-          </span>
-        )}
-      </span>
-      {isWinner && (
-        <Check
-          className="h-4 w-4 shrink-0 text-[var(--comp-accent,var(--primary))]"
-          aria-label="Clasificado"
-        />
-      )}
-      <span
-        className={`min-w-7 shrink-0 text-right text-lg font-black tabular-nums ${
-          isWinner ? "text-[var(--comp-accent,var(--primary))]" : "text-muted-foreground"
-        }`}
-      >
-        {goals === null ? "–" : goals}
-      </span>
-    </div>
-  );
-}
-
 export function QualifyingRounds({
   save,
   competition,
@@ -272,21 +186,15 @@ export function QualifyingRounds({
 
   if (qualifyingFixtures.length === 0) {
     return (
-      <div className="mx-auto max-w-3xl rounded-2xl border border-border bg-card/50 p-5">
-        <h2 className="text-lg font-black">Rondas clasificatorias</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Esta temporada no hay rondas clasificatorias jugables de {competitionName}: los
-          participantes de la fase de liga ya están definidos. Cuando la clasificación de la próxima
-          temporada genere cruces, aparecerán aquí dentro de {competitionName}, con ida, vuelta,
-          global y detalle de cada partido.
-        </p>
-      </div>
+      <CompetitionEmpty>
+        Esta temporada no hay rondas clasificatorias de {competitionName}: los participantes de la
+        fase de liga ya están definidos. Cuando se jueguen, sus cruces aparecerán aquí.
+      </CompetitionEmpty>
     );
   }
 
   const ties = buildQualifyingTies(qualifyingFixtures, save.myTeamId);
   const rounds = [...new Set(ties.map((tie) => tie.round))];
-  const decided = ties.filter((tie) => tie.winnerId).length;
   const myTie = ties.find((tie) => tie.mine) ?? null;
   const myNext = myTie?.legs.find((fixture) => !fixture.result) ?? null;
   const myNextDue = Boolean(myNext?.date && currentDate && myNext.date <= currentDate);
@@ -297,86 +205,37 @@ export function QualifyingRounds({
     .sort();
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
-      {/* Cabecera como la del cuadro de eliminatorias */}
-      <section className="overflow-hidden rounded-2xl border border-border/70 bg-card/55 shadow-xl shadow-black/10 backdrop-blur-xl">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-4 md:px-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--comp-accent,var(--primary))]/30 bg-[var(--comp-accent,var(--primary))]/10 text-[var(--comp-accent,var(--primary))]">
-              <Trophy className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-black tracking-wide text-foreground">
-                Rondas clasificatorias
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {competitionName} · Camino a la fase de liga
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-            <span className="rounded-full border border-border/70 bg-background/50 px-3 py-1">
-              {ties.length} {ties.length === 1 ? "eliminatoria" : "eliminatorias"}
-            </span>
-            <span className="rounded-full border border-border/70 bg-background/50 px-3 py-1">
-              {ties.length} {ties.length === 1 ? "plaza" : "plazas"} en juego
-            </span>
-            <span className="rounded-full border border-border/70 bg-background/50 px-3 py-1">
-              Ida y vuelta
-            </span>
-            {decided > 0 && (
-              <span className="rounded-full border border-border/70 bg-background/50 px-3 py-1">
-                {decided}/{ties.length} decididas
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Camino: clasificatoria → fase de liga */}
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs md:px-5">
-          <span className="rounded-lg bg-[color-mix(in_oklab,var(--comp-accent,var(--primary))_16%,transparent)] px-2.5 py-1.5 font-black">
-            {rounds.join(" · ")}
-          </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-[var(--comp-accent,var(--primary))]" />
-          <span className="rounded-lg border border-border/70 bg-background/50 px-2.5 py-1.5 font-bold">
-            Fase de liga · 36 equipos
-          </span>
+    <div className="cp-stack">
+      <section className="cp-qual">
+        <div className="cp-qual__steps">
+          <h2>Rondas clasificatorias</h2>
+          <span>{rounds.join(" · ")}</span>
+          <ArrowRight aria-hidden="true" />
+          <span data-goal>Fase de liga · 36 equipos</span>
           {dates.length > 0 && (
-            <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
-              <CalendarDays className="h-3.5 w-3.5" />
+            <small>
               {formatDate(dates[0])} — {formatDate(dates[dates.length - 1])}
-            </span>
+            </small>
           )}
-          <p className="w-full text-muted-foreground">
-            Cruces a doble partido por una plaza en la fase de liga de {competitionName}.{" "}
-            {LOSER_TEXT[competition]} Pulsa un partido jugado para ver su ficha, igual que en las
-            eliminatorias.
-          </p>
         </div>
-
-        {/* Camino del usuario */}
+        <p>
+          Camino a la fase de liga de {competitionName}, a doble partido. {LOSER_TEXT[competition]}
+        </p>
         {myTie && myRival && (
-          <div
-            data-qualifying-my-path
-            className="flex flex-wrap items-center gap-3 border-t border-primary/30 bg-primary/10 px-4 py-3 md:px-5"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-background/60 ring-1 ring-primary/40">
-              {teamCrest(myRival, 34)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-black">
-                Tu camino: eliminatoria contra {teamName(myRival)}
-              </p>
-              <p className="text-xs text-muted-foreground">
+          <div data-qualifying-my-path className="cp-qual__mine">
+            <ClubCrest id={myRival} size={36} />
+            <div className="min-w-0">
+              <p>Tu camino: eliminatoria contra {clubName(myRival)}</p>
+              <small>
                 {myTie.winnerId === save.myTeamId
                   ? `Clasificado para la fase de liga de ${competitionName} (global ${myTie.aggregate?.home}–${myTie.aggregate?.away}).`
                   : myTie.winnerId
-                    ? `${teamName(myTie.winnerId)} se llevó la plaza (global ${myTie.aggregate?.home}–${myTie.aggregate?.away}). ${LOSER_TEXT[competition]}`
+                    ? `${clubName(myTie.winnerId)} se llevó la plaza (global ${myTie.aggregate?.home}–${myTie.aggregate?.away}). ${LOSER_TEXT[competition]}`
                     : myTie.aggregate
                       ? `Global parcial ${myTie.aggregate.home}–${myTie.aggregate.away} a falta de la vuelta.`
                       : "A ida y vuelta por una plaza en la fase de liga."}
                 {myNext && !myTie.winnerId ? ` Próximo partido: ${formatDate(myNext.date)}.` : ""}
-              </p>
+              </small>
             </div>
             {myNext && (
               <button
@@ -388,145 +247,63 @@ export function QualifyingRounds({
                     state: { matchType: "UCL", fixtureId: myNext.id } as never,
                   })
                 }
-                className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-xs font-black text-primary-foreground transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                className="ct-btn ct-btn--primary ct-btn--sm"
               >
                 <Play className="h-3.5 w-3.5" />
-                {myNextDue ? "Jugar mi partido en vivo" : `Mi partido: ${myNext.date}`}
+                {myNextDue ? "Jugar mi partido en vivo" : `Mi partido: ${formatDate(myNext.date)}`}
               </button>
             )}
           </div>
         )}
       </section>
 
-      {rounds.map((round) => (
-        <section key={round} data-qualifying-round={round} className="space-y-3">
-          <div className="flex items-center gap-2 px-1">
-            <span className="text-[10px] font-black tabular-nums text-[var(--comp-accent,var(--primary))]">
-              {String(rounds.indexOf(round) + 1).padStart(2, "0")}
-            </span>
-            <h3 className="text-xs font-extrabold uppercase tracking-wider">{round}</h3>
-            <span className="text-[10px] text-muted-foreground">
-              {ties.filter((tie) => tie.round === round).length} eliminatorias · ida y vuelta
-            </span>
-            <span className="h-px flex-1 bg-border/60" />
-          </div>
-
-          <div className="grid gap-3 lg:grid-cols-2">
-            {ties
-              .filter((tie) => tie.round === round)
-              .map((tie) => (
-                <article
+      {rounds.map((round) => {
+        const roundTies = ties.filter((tie) => tie.round === round);
+        const decided = roundTies.filter((tie) => tie.winnerId).length;
+        return (
+          <section key={round} data-qualifying-round={round}>
+            <MatchPanel
+              as="h3"
+              title={round}
+              detail="Ida y vuelta"
+              aside={`${decided}/${roundTies.length} decididas`}
+            >
+              {roundTies.map((tie) => (
+                <TieBlock
                   key={tie.key}
-                  data-qualifying-tie={tie.key}
-                  data-mine={tie.mine || undefined}
-                  className={`overflow-hidden rounded-2xl border bg-card/55 shadow-lg shadow-black/5 backdrop-blur-xl ${
-                    tie.mine ? "border-primary/60 ring-1 ring-primary/30" : "border-border/70"
-                  }`}
+                  teamA={tie.homeId}
+                  teamB={tie.awayId}
+                  goals={tie.aggregate ? [tie.aggregate.home, tie.aggregate.away] : null}
+                  winner={tie.winnerId}
+                  meta={
+                    tie.aggregate
+                      ? `Global ${tie.aggregate.home}–${tie.aggregate.away}${tie.complete ? "" : " (parcial)"}`
+                      : `Eliminatoria ${tie.index}`
+                  }
+                  note={
+                    tie.penalties ? `Pen. ${tie.penalties.home}-${tie.penalties.away}` : undefined
+                  }
+                  myTeamId={save.myTeamId}
+                  attrs={{ "data-qualifying-tie": tie.key }}
+                  teamAttr="data-qualifying-team"
                 >
-                  <header className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3.5 py-2.5">
-                    <span className="text-[10px] font-black uppercase tracking-[0.16em] text-muted-foreground">
-                      Eliminatoria {tie.index}
-                    </span>
-                    {tie.mine && (
-                      <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-primary">
-                        Tu eliminatoria
-                      </span>
-                    )}
-                    <span
-                      className={`ml-auto rounded-full px-2.5 py-1 text-[11px] font-black ${
-                        tie.winnerId
-                          ? "bg-[color-mix(in_oklab,var(--comp-accent,var(--primary))_16%,transparent)] text-[var(--comp-accent,var(--primary))]"
-                          : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {tieStatus(tie)}
-                      {tie.penalties ? ` · Pen. ${tie.penalties.home}-${tie.penalties.away}` : ""}
-                    </span>
-                  </header>
-
-                  <div className="space-y-1 px-2.5 py-2.5">
-                    <TeamRow
-                      teamId={tie.homeId}
-                      goals={tie.aggregate?.home ?? null}
-                      isWinner={tie.winnerId === tie.homeId}
-                      isLoser={Boolean(tie.winnerId && tie.winnerId !== tie.homeId)}
-                      mine={tie.homeId === save.myTeamId}
+                  {tie.legs.map((fixture, position) => (
+                    <FixtureRow
+                      key={fixture.id}
+                      fixture={fixture}
+                      myTeamId={save.myTeamId}
+                      showMine={false}
+                      label={legLabel(fixture, position)}
+                      onOpen={onOpenFixture}
+                      attrs={{ "data-qualifying-leg": fixture.id }}
                     />
-                    <div className="mx-2 h-px bg-border/50" />
-                    <TeamRow
-                      teamId={tie.awayId}
-                      goals={tie.aggregate?.away ?? null}
-                      isWinner={tie.winnerId === tie.awayId}
-                      isLoser={Boolean(tie.winnerId && tie.winnerId !== tie.awayId)}
-                      mine={tie.awayId === save.myTeamId}
-                    />
-                    {tie.aggregate && (
-                      <p className="px-2.5 pt-1 text-center text-[11px] font-bold tabular-nums text-muted-foreground">
-                        Global {tie.aggregate.home}–{tie.aggregate.away}
-                        {!tie.complete ? " (parcial)" : ""}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="divide-y divide-border/50 border-t border-border/60">
-                    {tie.legs.map((fixture, position) => {
-                      const played = Boolean(fixture.result);
-                      return (
-                        <button
-                          key={fixture.id}
-                          type="button"
-                          data-qualifying-leg={fixture.id}
-                          disabled={!played}
-                          aria-disabled={!played}
-                          aria-label={`${legLabel(fixture, position)}: ${teamName(fixture.homeId)} contra ${teamName(fixture.awayId)}. ${
-                            played
-                              ? "Ver ficha del partido"
-                              : "Pendiente, no disponible hasta jugarse"
-                          }`}
-                          onClick={() => played && onOpenFixture(fixture)}
-                          className={`flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm transition ${
-                            played
-                              ? "hover:bg-[color-mix(in_oklab,var(--comp-accent,var(--primary))_8%,transparent)]"
-                              : "cursor-not-allowed opacity-70"
-                          }`}
-                        >
-                          <span className="w-12 shrink-0 text-[10px] font-black uppercase tracking-[0.14em] text-[var(--comp-accent,var(--primary))]">
-                            {legLabel(fixture, position)}
-                          </span>
-                          <span className="flex min-w-0 flex-1 items-center justify-end gap-2">
-                            <span className="truncate text-right font-semibold">
-                              {teamName(fixture.homeId)}
-                            </span>
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden">
-                              {teamCrest(fixture.homeId, 22)}
-                            </span>
-                          </span>
-                          <span className="min-w-14 shrink-0 rounded bg-muted px-2 py-1 text-center font-black tabular-nums">
-                            {fixture.result
-                              ? `${goalsFor(fixture, fixture.homeId)} – ${goalsFor(fixture, fixture.awayId)}`
-                              : "vs"}
-                          </span>
-                          <span className="flex min-w-0 flex-1 items-center gap-2">
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden">
-                              {teamCrest(fixture.awayId, 22)}
-                            </span>
-                            <span className="truncate font-semibold">
-                              {teamName(fixture.awayId)}
-                            </span>
-                          </span>
-                          <span className="hidden shrink-0 items-center gap-1 text-[11px] text-muted-foreground sm:flex">
-                            {played ? "Ficha" : formatDate(fixture.date)}
-                            {played && <ChevronRight className="h-3.5 w-3.5" />}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </article>
+                  ))}
+                </TieBlock>
               ))}
-          </div>
-        </section>
-      ))}
+            </MatchPanel>
+          </section>
+        );
+      })}
     </div>
   );
 }

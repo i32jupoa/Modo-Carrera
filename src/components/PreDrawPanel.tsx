@@ -82,7 +82,7 @@ export function PreDrawPanel({
   return (
     <section
       aria-label={title}
-      className="mx-auto w-full max-w-5xl space-y-4 rounded-2xl border border-border bg-card/50 p-4 md:p-5"
+      className="cp-draw mx-auto w-full max-w-5xl space-y-4 rounded-2xl border border-border bg-card/50 p-4 md:p-5"
     >
       <header className="flex flex-wrap items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
@@ -90,15 +90,18 @@ export function PreDrawPanel({
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-black">{title}</h2>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-            <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <p className="mt-1 text-sm text-muted-foreground">
+            <CalendarDays
+              className="mr-1.5 inline-block h-4 w-4 align-[-0.2em]"
+              aria-hidden="true"
+            />
             {date ? (
               <span>
                 Sorteo el <strong className="text-foreground">{formatDrawDate(date)}</strong>
               </span>
             ) : (
               <span>Sorteo pendiente</span>
-            )}
+            )}{" "}
             <span>
               · {total} equipos · los cruces se conocerán tras el sorteo, de momento estos son los
               clasificados.

@@ -657,33 +657,25 @@ export function LeagueTable({
   const colCount = showForm ? 11 : 10;
 
   return (
-    <section
-      className={`overflow-hidden rounded-xl border border-border/80 bg-gradient-to-b from-card/90 to-background shadow-lg ${className}`}
-    >
-      <header className="border-b border-border/60 bg-muted/20 px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <h2 className="text-sm font-black uppercase tracking-wider text-foreground">
-            Clasificación
-          </h2>
-          <span className="text-[0.65rem] uppercase tracking-widest text-muted-foreground">
-            {isMlsLeague && mlsFormat?.label
-              ? mlsFormat.label
-              : isShortLeague && shortFormat?.label
-                ? shortFormat.label
-                : isSplitLeague && splitFormat?.label
-                  ? splitFormat.label
-                  : resolvedLeague === "championship"
-                    ? "46 jornadas · playoff 3º-8º"
-                    : resolvedLeague === "aleague"
-                      ? "26 jornadas · Premiers + Finals"
-                      : resolvedLeague === "isl"
-                        ? "24 partidos · Shield + ISL Cup"
-                        : "Temporada 25/26"}
-          </span>
-        </div>
-        {statusText && (
-          <p className="mt-1 text-[0.68rem] font-semibold text-muted-foreground">{statusText}</p>
-        )}
+    <section className={`cp-table ${className}`}>
+      <header className="cp-table__head">
+        <h2>Clasificación</h2>
+        <span>
+          {isMlsLeague && mlsFormat?.label
+            ? mlsFormat.label
+            : isShortLeague && shortFormat?.label
+              ? shortFormat.label
+              : isSplitLeague && splitFormat?.label
+                ? splitFormat.label
+                : resolvedLeague === "championship"
+                  ? "46 jornadas · playoff 3º-8º"
+                  : resolvedLeague === "aleague"
+                    ? "26 jornadas · Premiers + Finals"
+                    : resolvedLeague === "isl"
+                      ? "24 partidos · Shield + ISL Cup"
+                      : `Temporada ${save?.season ?? "25/26"}`}
+        </span>
+        {statusText && <p className="w-full">{statusText}</p>}
       </header>
 
       {(showTabs || playoffTies.length > 0) && (
@@ -691,10 +683,7 @@ export function LeagueTable({
           aria-label="Fases de la clasificación"
           className="overflow-x-auto border-b border-border/60 px-3 py-2"
         >
-          <div
-            role="tablist"
-            className="flex min-w-max gap-1 rounded-xl border border-border/70 bg-card/50 p-1"
-          >
+          <div role="tablist" className="flex min-w-max gap-1">
             {tabs.map((tab) => {
               const active = !showPlayoffs && activeTab?.id === tab.id;
               const containsMine = tab.rows.some((r) => r.teamId === myTeamId);
@@ -768,11 +757,11 @@ export function LeagueTable({
       ) : (
         <div className="overflow-x-auto">
           <table
-            className={`w-full border-collapse text-xs ${showForm ? "min-w-[34rem]" : "min-w-[28rem]"}`}
+            className={showForm ? "min-w-[34rem]" : "min-w-[28rem]"}
             aria-label={activeTab ? `Clasificación · ${activeTab.label}` : "Clasificación"}
           >
             <thead>
-              <tr className="bg-muted/30 uppercase tracking-wider text-muted-foreground">
+              <tr>
                 <th className="w-10 py-2.5 pl-4 pr-1 text-left font-bold">#</th>
                 <th className="min-w-[9rem] py-2.5 px-1 text-left font-bold">Equipo</th>
                 <th className="w-9 py-2.5 px-1 text-center font-bold">PJ</th>
@@ -782,7 +771,7 @@ export function LeagueTable({
                 <th className="hidden w-9 py-2.5 px-1 text-center font-bold sm:table-cell">GF</th>
                 <th className="hidden w-9 py-2.5 px-1 text-center font-bold sm:table-cell">GC</th>
                 <th className="w-10 py-2.5 px-1 text-center font-bold">DG</th>
-                <th className="w-11 py-2.5 px-1 text-center font-bold text-primary">
+                <th className="w-11 py-2.5 px-1 text-center font-bold">
                   {activeTab?.kind === "parallel" ? "PROM" : "PTS"}
                 </th>
                 {showForm && (
@@ -839,23 +828,16 @@ export function LeagueTable({
                     )}
                     <tr
                       title={zoneTitle || undefined}
-                      className={[
-                        "border-t border-border/40 transition-colors",
-                        isMe
-                          ? "bg-primary/15 hover:bg-primary/20"
-                          : isHighlighted
-                            ? "bg-accent/10 ring-1 ring-inset ring-accent/50"
-                            : i % 2 === 0
-                              ? "bg-background/40 hover:bg-muted/20"
-                              : "bg-muted/5 hover:bg-muted/15",
-                      ].join(" ")}
+                      data-team={row.teamId}
+                      data-mine={isMe || undefined}
+                      data-highlight={isHighlighted || undefined}
                     >
                       <td
                         className={`border-l-4 py-2.5 pl-3 pr-1 font-bold tabular-nums ${presentation?.borderClass ?? "border-l-transparent"}`}
                       >
                         <span
                           className={[
-                            "inline-flex h-6 min-w-6 items-center justify-center rounded px-0.5 text-[0.65rem]",
+                            "cp-table__pos",
                             presentation ? presentation.badgeClass : "text-muted-foreground",
                           ].join(" ")}
                         >
@@ -874,9 +856,7 @@ export function LeagueTable({
                             size={24}
                             className="shrink-0"
                           />
-                          <span className={`truncate font-semibold ${isMe ? "text-primary" : ""}`}>
-                            {team.name}
-                          </span>
+                          <span className="cp-table__team truncate font-semibold">{team.name}</span>
                           {((isSplitLeague &&
                             pos === 1 &&
                             activeTab.kind !== "regular" &&
@@ -933,7 +913,7 @@ export function LeagueTable({
                         {row.gd > 0 ? `+${row.gd}` : row.gd}
                       </td>
                       <td
-                        className="py-2 pr-1 text-center text-sm font-black tabular-nums text-primary"
+                        className="cp-table__pts py-2 pr-1 text-center"
                         title={
                           row.carryPoints != null && activeTab.kind !== "regular"
                             ? `Entró al split con ${row.carryPoints} pts${row.roundingBonus ? " (medio punto de redondeo a su favor)" : ""}`
@@ -959,22 +939,18 @@ export function LeagueTable({
       )}
 
       {(legend.length > 0 || isSplitLeague || isShortLeague || isMlsLeague) && (
-        <footer className="border-t border-border/40 px-4 py-2.5">
-          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[0.6rem] uppercase tracking-wider text-muted-foreground">
-            {legend.map((item) => (
-              <span key={item.label} className="inline-flex items-center gap-1.5">
-                <span className={`h-2 w-2 shrink-0 rounded-full ${item.dotClass}`} />
-                {item.label}
-              </span>
-            ))}
-          </div>
+        <footer className="cp-table__foot">
+          {legend.map((item) => (
+            <span key={item.label}>
+              <i aria-hidden="true" className={`cp-key ${item.dotClass}`} />
+              {item.label}
+            </span>
+          ))}
           {(isShortLeague || isMlsLeague) && activeTab?.note && (
-            <p className="mt-1.5 text-[0.65rem] leading-snug text-muted-foreground">
-              {activeTab.note}
-            </p>
+            <p className="w-full">{activeTab.note}</p>
           )}
           {isSplitLeague && (
-            <div className="mt-1.5 space-y-0.5 text-[0.65rem] leading-snug text-muted-foreground">
+            <div className="w-full space-y-0.5">
               {!splitStarted && (
                 <p>
                   Tras la jornada {splitFormat?.regularRounds} la liga se parte en{" "}

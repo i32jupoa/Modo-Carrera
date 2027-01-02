@@ -271,17 +271,17 @@ export function buildCareerHistory(archives: readonly SeasonArchive[]): CareerHi
   pushPlayerRecord(
     "Más goles en tu era",
     [...eraPlayers].sort((a, b) => b.goals - a.goals)[0],
-    (p) => `${p.goals} goles · ${p.seasons} temporada(s)`,
+    (p) => `${p.goals} ${p.goals === 1 ? "gol" : "goles"} · ${p.seasons} ${p.seasons === 1 ? "temporada" : "temporadas"}`,
   );
   pushPlayerRecord(
     "Más asistencias en tu era",
     [...eraPlayers].sort((a, b) => b.assists - a.assists)[0],
-    (p) => `${p.assists} asistencias · ${p.seasons} temporada(s)`,
+    (p) => `${p.assists} asistencias · ${p.seasons} ${p.seasons === 1 ? "temporada" : "temporadas"}`,
   );
   pushPlayerRecord(
     "Más partidos en tu era",
     [...eraPlayers].sort((a, b) => b.appearances - a.appearances)[0],
-    (p) => `${p.appearances} partidos · ${p.seasons} temporada(s)`,
+    (p) => `${p.appearances} partidos · ${p.seasons} ${p.seasons === 1 ? "temporada" : "temporadas"}`,
   );
   const bestSeasonPlayer = [...eraPlayers]
     .filter((p) => p.bestSeason)
@@ -290,17 +290,17 @@ export function buildCareerHistory(archives: readonly SeasonArchive[]): CareerHi
         b.bestSeason!.goals + b.bestSeason!.assists - (a.bestSeason!.goals + a.bestSeason!.assists),
     )[0];
   pushPlayerRecord("Mejor temporada individual", bestSeasonPlayer, (p) =>
-    `${p.bestSeason!.goals} goles y ${p.bestSeason!.assists} asistencias en ${p.bestSeason!.season}`,
+    `${p.bestSeason!.goals} ${p.bestSeason!.goals === 1 ? "gol" : "goles"} y ${p.bestSeason!.assists} asistencias en ${p.bestSeason!.season}`,
   );
   pushPlayerRecord(
-    "Más joven en jugar (con edad archivada)",
+    "Más joven en jugar",
     [...eraPlayers]
       .filter((p) => p.youngestAge != null)
       .sort((a, b) => a.youngestAge! - b.youngestAge!)[0],
     (p) => `${p.youngestAge} años`,
   );
   pushPlayerRecord(
-    "Más joven en marcar (con edad archivada)",
+    "Más joven en marcar",
     [...eraPlayers]
       .filter((p) => p.youngestScorerAge != null)
       .sort((a, b) => a.youngestScorerAge! - b.youngestScorerAge!)[0],
@@ -394,13 +394,13 @@ export function buildCareerHistory(archives: readonly SeasonArchive[]): CareerHi
     records.push({
       label: "Racha de victorias",
       value: `${bestWinStreak} seguidas`,
-      detail: "En partidos archivados de tu club",
+      detail: "En todas las competiciones",
     });
   if (bestUnbeaten >= 5)
     records.push({
       label: "Racha invicto",
       value: `${bestUnbeaten} partidos`,
-      detail: "En partidos archivados de tu club",
+      detail: "En todas las competiciones",
     });
 
   // Once de tu era: rendimiento acumulado con demarcaciones naturales,
